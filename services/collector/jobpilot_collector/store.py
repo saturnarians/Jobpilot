@@ -1,0 +1,127 @@
+from __future__ import annotations
+
+import hashlib
+import json
+import sqlite3
+from pathlib import Path
+from typing import Iterable
+from uuid import uuid4
+
+from .models import NormalizedJob, SourcePolicy, utc_now
+
+
+class JobStore:
+    """SQLite persistence shared with the single-node Node API in local development."""
+
+    def __init__(self, db_path: str, migrations_dir: str | Path | None = None):
+        self.db_path = db_path
+        self.connection = sqlite3.connect(db_path, timeout=5)
+        self.connection.row_factory = sqlite3.Row
+        self.connection.execute("PRAGMA foreign_keys = ON")
+        self.connection.execute("PRAGMA busy_timeout = 5000")
+        if migrations_dir:
+            root = Path(migrations_dir)
+            for migration in sorted(root.glob("*.sql")):
+                self.connection.executescript(migration.read_text(encoding="utf-8"))
+        columns = {row["name"] for row in self.connection.execute("PRAGMA table_info(job_sources)").fetchall()}
+        for name, definition in {
+            "terms_url": "TEXT", "terms_reviewed_at": "TEXT",
+            "min_interval_seconds": "INTEGER NOT NULL DEFAULT 300", "retention_days": "INTEGER NOT NULL DEFAULT 30",
+            "max_response_bytes": "INTEGER NOT NULL DEFAULT 2000000", "max_records_per_response": "INTEGER NOT NULL DEFAULT 500",
+        }.items():
+            if name not in columns:
+                self.connection.execute(f"ALTER TABLE job_sources ADD COLUMN {name} {definition}")
+        self.connection.commit()
+
+    def close(self) -> None:
+        self.connection.close()
+
+    def register_source(self, policy: SourcePolicy) -> None:
+        now = utc_now()
+        self.connection.execute(
+            """INSERT INTO job_sources
+            (id,name,feed_url,permission_basis,terms_url,terms_reviewed_at,attribution,allowed_hosts_json,enabled,
+             max_requests_per_run,min_interval_seconds,retention_days,max_response_bytes,max_records_per_response,created_at,updated_at)
+            VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+            ON CONFLICT(id) DO UPDATE SET name=excluded.name, feed_url=excluded.feed_url,
+            permission_basis=excluded.permission_basis, terms_url=excluded.terms_url,
+            terms_reviewed_at=excluded.terms_reviewed_at, attribution=excluded.attribution,
+            allowed_hosts_json=excluded.allowed_hosts_json,
+            enabled=CASE WHEN job_sources.last_status='BLOCKED' THEN 0 ELSE excluded.enabled END,
+            max_requests_per_run=excluded.max_requests_per_run, min_interval_seconds=excluded.min_interval_seconds,
+            retention_days=excluded.retention_days, max_response_bytes=excluded.max_response_bytes,
+            max_records_per_response=excluded.max_records_per_response, updated_at=excluded.updated_at""",
+            (policy.source_id, policy.name, policy.feed_url, policy.permission_basis, policy.terms_url,
+             policy.terms_reviewed_at, policy.attribution, json.dumps(policy.allowed_hosts), int(policy.enabled),
+             policy.max_requests_per_run, policy.min_interval_seconds, policy.retention_days,
+             policy.max_response_bytes, policy.max_records_per_response, now, now),
+        )
+        self.connection.commit()
+
+    def source_state(self, source_id: str) -> sqlite3.Row | None:
+        return self.connection.execute("SELECT * FROM job_sources WHERE id = ?", (source_id,)).fetchone()
+
+    def update_source_state(self, source_id: str, *, status: str, fetched_at: str | None = None,
+                            etag: str | None = None, last_modified: str | None = None,
+                            next_allowed_at: str | None = None, error: str | None = None,
+                            http_status: int | None = None) -> None:
+        self.connection.execute(
+            """UPDATE job_sources SET last_status=?, last_fetched_at=COALESCE(?,last_fetched_at),
+            etag=COALESCE(?,etag), last_modified=COALESCE(?,last_modified), next_allowed_at=?,
+            last_error=?, requests_used=requests_used+1, updated_at=? WHERE id=?""",
+            (status, fetched_at, etag, last_modified, next_allowed_at, error, utc_now(), source_id),
+        )
+        self.connection.commit()
+
+    def save_jobs(self, source_id: str, jobs: Iterable[NormalizedJob]) -> tuple[int, int]:
+        inserted = updated = 0
+        now = utc_now()
+        with self.connection:
+            for job in jobs:
+                current = self.connection.execute(
+                    "SELECT id, content_hash FROM jobs WHERE source_id=? AND external_id=?",
+                    (source_id, job.external_id),
+                ).fetchone()
+                if current is None:
+                    job_id = hashlib.sha256(f"{source_id}\0{job.external_id}".encode()).hexdigest()
+                    self.connection.execute(
+                        """INSERT INTO jobs (id,source_id,external_id,title,company,location,work_mode,description,
+                        apply_url,source_url,posted_at,first_seen_at,last_seen_at,content_hash,active)
+                        VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,1)""",
+                        (job_id, source_id, job.external_id, job.title, job.company, job.location, job.work_mode,
+                         job.description, job.apply_url, job.source_url, job.posted_at, now, now, job.content_hash),
+                    )
+                    inserted += 1
+                else:
+                    self.connection.execute(
+                        """UPDATE jobs SET title=?,company=?,location=?,work_mode=?,description=?,apply_url=?,source_url=?,
+                        posted_at=?,last_seen_at=?,content_hash=?,active=1 WHERE id=?""",
+                        (job.title, job.company, job.location, job.work_mode, job.description, job.apply_url,
+                         job.source_url, job.posted_at, now, job.content_hash, current["id"]),
+                    )
+                    if current["content_hash"] != job.content_hash:
+                        updated += 1
+        return inserted, updated
+
+    def expire_stale_jobs(self, source_id: str, retention_days: int) -> int:
+        """Deactivate jobs unseen beyond the source's configured retention window."""
+        from datetime import datetime, timedelta, timezone
+        cutoff = (datetime.now(timezone.utc) - timedelta(days=retention_days)).isoformat(timespec="seconds")
+        cursor = self.connection.execute(
+            "UPDATE jobs SET active=0 WHERE source_id=? AND active=1 AND last_seen_at < ?",
+            (source_id, cutoff),
+        )
+        self.connection.commit()
+        return cursor.rowcount
+
+    def record_run(self, source_id: str, *, started_at: str, status: str, http_status: int | None = None,
+                   records_seen: int = 0, inserted: int = 0, updated: int = 0,
+                   rejected: int = 0, error_code: str | None = None) -> None:
+        self.connection.execute(
+            """INSERT INTO job_source_runs
+            (id,source_id,started_at,finished_at,status,http_status,records_seen,records_inserted,records_updated,records_rejected,error_code)
+            VALUES (?,?,?,?,?,?,?,?,?,?,?)""",
+            (str(uuid4()), source_id, started_at, utc_now(), status, http_status, records_seen,
+             inserted, updated, rejected, error_code),
+        )
+        self.connection.commit()

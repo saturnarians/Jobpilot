@@ -1,0 +1,35 @@
+{
+  "name": "jobpilot",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "A safety-first job discovery and application preparation platform.",
+  "packageManager": "pnpm@10.18.3",
+  "engines": {
+    "node": ">=22.6.0"
+  },
+  "scripts": {
+    "dev": "node --experimental-strip-types apps/api/src/server.ts",
+    "start": "node --experimental-strip-types apps/api/src/server.ts",
+    "test": "node --experimental-strip-types --test",
+    "test:watch": "node --experimental-strip-types --test --watch",
+    "check": "node scripts/check-project.mjs",
+    "test:identity": "node --experimental-strip-types --test tests/identity.test.ts",
+    "test:phase1": "node --experimental-strip-types --test tests/identity.test.ts tests/application-persistence.test.ts tests/cv-storage.test.ts",
+    "test:collector": "PYTHONPATH=services/collector python3 -m unittest discover -s tests/collector -v",
+    "typecheck": "tsc --noEmit",
+    "test:all": "node --experimental-strip-types --test && PYTHONPATH=services/collector python3 -m unittest discover -s tests/collector -v && tsc --noEmit",
+    "test:matching": "node --experimental-strip-types --test tests/matching.test.ts tests/automation.test.ts",
+    "backup:check": "node scripts/backup-restore-check.mjs",
+    "load:smoke": "node scripts/load-smoke.mjs",
+    "jobpilot": "node scripts/jobpilot-cli.mjs",
+    "test:settings": "node --experimental-strip-types --test tests/application-settings.test.ts"
+  },
+  "dependencies": {
+    "better-sqlite3": "^12.2.0"
+  },
+  "devDependencies": {
+    "@types/node": "^22.18.0",
+    "typescript": "^5.8.3"
+  }
+}

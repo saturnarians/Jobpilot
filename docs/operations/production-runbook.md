@@ -1,0 +1,53 @@
+# JobPilot Production Runbook (release gate draft)
+
+## Current deployment posture
+
+**Not approved for public production.** The checked-in API is a single-process, loopback-bound development implementation using SQLite and local CV storage. Production startup intentionally refuses the built-in SQLite fallback. Do not scale this deployment across serverless instances or expose the local filesystem as shared storage.
+
+## Required configuration
+
+- `NODE_ENV=production`
+- `APP_ORIGIN` set to the exact HTTPS browser origin
+- `EMAIL_DELIVERY_URL` and `EMAIL_DELIVERY_TOKEN` supplied by a trusted secret manager
+- `CV_STORAGE_DIR` absolute private path; never a public/static directory
+- `JOBPILOT_DB_PATH` points to durable private storage for local validation only
+- `JOBPILOT_ADMIN_TOKEN` configured only in a secret manager if source health is needed
+- Source-specific collector settings reviewed and injected outside Git; keep source disabled until permission, terms, attribution, quota, and retention are approved
+
+Never echo secret values into logs, bug reports, shell history, or CI output. Rotate exposed secrets and invalidate sessions if session-signing/storage credentials are ever introduced.
+
+## Release gates
+
+1. Use PostgreSQL and private object storage for any multi-instance deployment. Review and test all schema migrations; SQLite SQL is not directly portable.
+2. Run `pnpm install --frozen-lockfile` from a clean checkout and run `pnpm test:all`. Lockfile must be committed.
+3. Validate real email provider delivery, retries, domain authentication, suppression, and monitoring.
+4. Validate real ClamAV scanning with maintained signatures and safe clean/infected fixtures. Production must fail closed on scanner errors.
+5. Run production-mode startup tests for CSRF origin checks, Secure cookies, cookie renewal/logout, and proxy headers.
+6. Configure centralized redacted logs, metrics, alerting, quota budgets, abuse controls, and a documented incident contact.
+7. Perform a database backup and restore drill against the selected production database and private object storage. Set RPO/RTO and prove them with timestamps.
+8. Run dependency/license/security scans, external penetration testing, accessibility checks, and load tests at agreed traffic profiles.
+9. Verify account deletion, data export, job retention, CV deletion, backups expiry, and incident response against applicable law and provider contracts.
+10. Complete human launch review; this runbook alone is not launch authorization.
+
+## Backup/restore local check
+
+For a local SQLite database only:
+
+```bash
+node scripts/backup-restore-check.mjs ./.data/jobpilot.sqlite /secure/path/jobpilot-backup.sqlite
+```
+
+The script creates a SQLite snapshot with `VACUUM INTO`, checks SQLite integrity, copies the snapshot to a temporary restore location, and verifies the restored copy. It does **not** validate encryption at rest, off-site durability, access control, production RPO/RTO, PostgreSQL, or object storage.
+
+## Incident response outline
+
+1. Assign incident lead; record start time and affected systems.
+2. Contain: disable affected source integrations, revoke compromised sessions/tokens, and block abusive traffic without deleting forensic records.
+3. Preserve redacted logs and audit events; do not capture passwords, session cookies, CV contents, or provider secrets.
+4. Determine affected tenants/users and notify the responsible privacy/security contact.
+5. Recover from a verified backup; validate integrity and user/tenant boundaries before reopening writes.
+6. Document cause, impact, corrective action, owner, and due date; test the corrective control.
+
+## Operational SLOs to agree before launch
+
+No production SLO is claimed yet. Define targets for API availability/latency, collector freshness, email delivery, CV scan time, queue delay, backup RPO/RTO, and incident response. Alert thresholds must be tied to measured baselines rather than invented from this local build.

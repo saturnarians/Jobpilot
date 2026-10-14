@@ -1,0 +1,165 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { spawn, type ChildProcess } from 'node:child_process';
+import { createServer } from 'node:net';
+import { createServer as createHttpServer } from 'node:http';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { setTimeout as delay } from 'node:timers/promises';
+import { DatabaseSync } from 'node:sqlite';
+
+test('HTTP API completes Phase 1 identity, tenant isolation, profile, CV and persisted application flows', async () => {
+  const directory = mkdtempSync(join(tmpdir(), 'jobpilot-api-test-'));
+  const port = await findFreePort();
+  const deliveryEvents: Array<{ authorization: string | undefined; idempotencyKey: string | undefined; body: any }> = [];
+  const deliveryServer = createHttpServer(async (request, response) => {
+    const chunks: Buffer[] = [];
+    for await (const chunk of request) chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk));
+    deliveryEvents.push({ authorization: request.headers.authorization, idempotencyKey: request.headers['idempotency-key'] as string | undefined, body: JSON.parse(Buffer.concat(chunks).toString('utf8')) });
+    response.writeHead(deliveryEvents.length === 1 ? 503 : 202); response.end();
+  });
+  await new Promise<void>((resolve, reject) => deliveryServer.once('error', reject).listen(0, '127.0.0.1', resolve));
+  const deliveryAddress = deliveryServer.address();
+  if (!deliveryAddress || typeof deliveryAddress === 'string') throw new Error('Could not start mock email delivery server.');
+  let child: ChildProcess | undefined;
+  let stderr = '';
+  try {
+    child = spawn(process.execPath, ['--experimental-strip-types', 'apps/api/src/server.ts'], {
+      cwd: process.cwd(),
+      env: { ...process.env, PORT: String(port), NODE_ENV: 'test', ENABLE_DEV_AUTH: 'false',
+        EMAIL_DELIVERY_URL: `http://127.0.0.1:${deliveryAddress.port}/deliver`, EMAIL_DELIVERY_TOKEN: 'integration-test-token',
+        JOBPILOT_DB_PATH: join(directory, 'jobpilot.sqlite'), CV_STORAGE_DIR: join(directory, 'private-cvs'), JOBPILOT_ADMIN_TOKEN: 'integration-admin-token' },
+      stdio: ['ignore', 'ignore', 'pipe'],
+    });
+    child.stderr?.on('data', (chunk: Buffer) => { stderr += chunk.toString(); });
+    const base = `http://127.0.0.1:${port}`;
+    let healthy = false;
+    for (let attempt = 0; attempt < 60; attempt++) {
+      if (child.exitCode !== null) throw new Error(`API exited before becoming healthy. ${stderr}`);
+      try { const response = await fetch(`${base}/health`); if (response.status === 200) { healthy = true; break; } } catch { /* server is still starting */ }
+      await delay(100);
+    }
+    assert.equal(healthy, true, `API did not become healthy. ${stderr}`);
+    assert.equal((await fetch(`${base}/ready`)).status, 200);
+
+    const request = async (path: string, options: { method?: string; body?: unknown; cookie?: string; headers?: Record<string, string> } = {}) => {
+      const isBuffer = Buffer.isBuffer(options.body);
+      const response = await fetch(`${base}${path}`, {
+        method: options.method ?? 'GET',
+        headers: { ...(options.body !== undefined && !isBuffer ? { 'content-type': 'application/json' } : {}),
+          ...(options.cookie ? { cookie: options.cookie } : {}), ...(options.headers ?? {}) },
+        body: options.body === undefined ? undefined : isBuffer ? options.body as Buffer : JSON.stringify(options.body),
+      });
+      let data: any = {};
+      try { data = await response.json(); } catch { /* keep status for non-JSON responses */ }
+      return { status: response.status, data, cookie: response.headers.get('set-cookie')?.split(';')[0] };
+    };
+
+    const registration = await request('/api/v1/auth/register', { method: 'POST', body: { email: 'first@example.com', password: 'correct-horse-battery-42' } });
+    assert.equal(registration.status, 201);
+    assert.equal(deliveryEvents.length, 2, 'transient 5xx should be retried once');
+    assert.equal(deliveryEvents[0].authorization, 'Bearer integration-test-token');
+    assert.equal(deliveryEvents[0].body.to, 'first@example.com');
+    assert.equal(deliveryEvents[0].body.template, 'jobpilot-email-verification');
+    assert.equal(deliveryEvents[0].body.token, registration.data.data.developmentVerificationToken);
+    assert.ok(deliveryEvents[0].idempotencyKey);
+    assert.equal(deliveryEvents[0].idempotencyKey, deliveryEvents[1].idempotencyKey, 'retry must reuse idempotency key');
+    const blockedLogin = await request('/api/v1/auth/login', { method: 'POST', body: { email: 'first@example.com', password: 'correct-horse-battery-42' } });
+    assert.equal(blockedLogin.status, 401);
+    const verified = await request('/api/v1/auth/verify-email', { method: 'POST', body: { token: registration.data.data.developmentVerificationToken } });
+    assert.equal(verified.status, 200);
+    const login = await request('/api/v1/auth/login', { method: 'POST', body: { email: 'first@example.com', password: 'correct-horse-battery-42' } });
+    assert.equal(login.status, 200);
+    assert.ok(login.cookie);
+    let cookie = login.cookie!;
+    assert.equal((await request('/api/v1/auth/me', { cookie })).status, 200);
+
+    const csrf = await request('/api/v1/profile/facts', { method: 'POST', cookie, headers: { origin: 'https://attacker.example' }, body: { key: 'skills', value: 'TypeScript' } });
+    assert.equal(csrf.status, 403);
+    const fact = await request('/api/v1/profile/facts', { method: 'POST', cookie, body: { key: 'skills', value: 'TypeScript' } });
+    assert.equal(fact.status, 201);
+
+    const db = new DatabaseSync(join(directory, 'jobpilot.sqlite'));
+    const now = new Date().toISOString();
+    db.prepare(`INSERT INTO job_sources (id,name,feed_url,permission_basis,attribution,allowed_hosts_json,enabled,created_at,updated_at)
+      VALUES (?,?,?,?,?,?,1,?,?)`).run('test-source', 'Integration Fixture', 'https://feed.example/jobs', 'Test-owned fixture', 'Fixture attribution', '["feed.example"]', now, now);
+    db.prepare(`INSERT INTO jobs (id,source_id,external_id,title,company,location,work_mode,description,apply_url,source_url,posted_at,first_seen_at,last_seen_at,content_hash,active)
+      VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,1)`).run('seed-job-1', 'test-source', 'job-1', 'Backend Engineer', 'Example Co', 'Remote', 'REMOTE', 'TypeScript API work', 'https://jobs.example/apply/1', 'https://jobs.example/jobs/1', now, now, now, 'fixture-hash');
+    db.close();
+    assert.equal((await request('/api/v1/admin/job-sources/health', { cookie, headers: { 'x-admin-token': 'wrong-token' } })).status, 403);
+    const sourceHealth = await request('/api/v1/admin/job-sources/health', { cookie, headers: { 'x-admin-token': 'integration-admin-token' } });
+    assert.equal(sourceHealth.status, 200);
+    assert.equal(sourceHealth.data.data[0].id, 'test-source');
+    const jobs = await request('/api/v1/jobs?query=engineer&workMode=REMOTE', { cookie });
+    assert.equal(jobs.status, 200);
+    assert.equal(jobs.data.pagination.total, 1);
+    assert.equal(jobs.data.data[0].id, 'seed-job-1');
+    assert.equal(jobs.data.data[0].attribution, 'Fixture attribution');
+    assert.equal((await request('/api/v1/jobs/seed-job-1', { cookie })).status, 200);
+    assert.equal((await request('/api/v1/jobs/seed-job-1/save', { method: 'POST', cookie })).status, 201);
+    assert.equal((await request('/api/v1/jobs/saved', { cookie })).data.data.length, 1);
+    assert.equal((await request('/api/v1/jobs/seed-job-1/save', { method: 'PATCH', cookie, body: { status: 'APPLIED' } })).status, 200);
+    assert.equal((await request('/api/v1/jobs/saved?status=APPLIED', { cookie })).data.data.length, 1);
+    assert.equal((await request('/api/v1/jobs/seed-job-1/prepare', { method: 'POST', cookie, body: { consent: false } })).status, 400);
+    const prepared = await request('/api/v1/jobs/seed-job-1/prepare', { method: 'POST', cookie, body: { consent: true } });
+    assert.equal(prepared.status, 200);
+    assert.equal(prepared.data.data.automatedSubmission, false);
+    assert.equal(prepared.data.data.consentRecorded, true);
+    const preparationAudit = new DatabaseSync(join(directory, 'jobpilot.sqlite'));
+    assert.equal(preparationAudit.prepare("SELECT COUNT(*) AS n FROM application_events WHERE event_type='APPLICATION_PREPARED'").get()?.n, 1);
+    preparationAudit.close();
+    const match = await request('/api/v1/jobs/seed-job-1/match', { method: 'POST', cookie, body: { keywords: ['TypeScript'], preferredWorkModes: ['REMOTE'] } });
+    assert.equal(match.status, 200);
+    assert.ok(match.data.data.score >= 35);
+    const draft = await request('/api/v1/jobs/seed-job-1/draft-materials', { method: 'POST', cookie });
+    assert.equal(draft.status, 201);
+    assert.equal(draft.data.data.status, 'NEEDS_USER_REVIEW');
+    assert.ok(draft.data.data.claims.some((claim: any) => claim.key === 'skills'));
+    assert.equal((await request('/api/v1/materials', { cookie })).data.data.length, 1);
+    assert.equal((await request(`/api/v1/materials/${draft.data.data.id}/review`, { method: 'PATCH', cookie, body: { status: 'APPROVED' } })).data.data.reviewStatus, 'APPROVED');
+
+    const application = await request('/api/v1/applications', { method: 'POST', cookie, headers: { 'idempotency-key': 'same-application' }, body: { jobTitle: 'Engineer', companyName: 'Acme' } });
+    assert.equal(application.status, 201);
+    const duplicate = await request('/api/v1/applications', { method: 'POST', cookie, headers: { 'idempotency-key': 'same-application' }, body: { jobTitle: 'Engineer', companyName: 'Acme' } });
+    assert.equal(duplicate.status, 201);
+    assert.equal(duplicate.data.data.id, application.data.data.id);
+
+    const secondRegistration = await request('/api/v1/auth/register', { method: 'POST', body: { email: 'second@example.com', password: 'correct-horse-battery-43' } });
+    assert.equal(secondRegistration.status, 201);
+    assert.equal((await request('/api/v1/auth/verify-email', { method: 'POST', body: { token: secondRegistration.data.data.developmentVerificationToken } })).status, 200);
+    const secondLogin = await request('/api/v1/auth/login', { method: 'POST', body: { email: 'second@example.com', password: 'correct-horse-battery-43' } });
+    assert.equal(secondLogin.status, 200);
+    assert.equal((await request(`/api/v1/applications/${application.data.data.id}`, { cookie: secondLogin.cookie! })).status, 404);
+
+    assert.equal((await request('/api/v1/jobs/saved', { cookie: secondLogin.cookie! })).data.data.length, 0);
+    assert.equal((await request('/api/v1/materials', { cookie: secondLogin.cookie! })).data.data.length, 0);
+
+    const cv = await request('/api/v1/profile/cv', { method: 'POST', cookie, headers: { 'content-type': 'application/pdf', 'x-file-name': 'resume.pdf' }, body: Buffer.from('%PDF-1.7\nfixture CV') });
+    assert.equal(cv.status, 201);
+    assert.equal((await request('/api/v1/profile/cv', { cookie })).status, 200);
+    const renewed = await request('/api/v1/auth/renew', { method: 'POST', cookie });
+    assert.equal(renewed.status, 200);
+    cookie = renewed.cookie!;
+    assert.equal((await request('/api/v1/auth/logout', { method: 'POST', cookie })).status, 200);
+    assert.equal((await request('/api/v1/auth/me', { cookie })).status, 401);
+  } finally {
+    if (child && child.exitCode === null) {
+      child.kill('SIGTERM');
+      await Promise.race([new Promise<void>((resolve) => child?.once('exit', () => resolve())), delay(2_000)]);
+      if (child.exitCode === null) child.kill('SIGKILL');
+    }
+    rmSync(directory, { recursive: true, force: true });
+    await new Promise<void>((resolve) => deliveryServer.close(() => resolve()));
+  }
+});
+
+async function findFreePort(): Promise<number> {
+  const server = createServer();
+  await new Promise<void>((resolve, reject) => server.once('error', reject).listen(0, '127.0.0.1', resolve));
+  const address = server.address();
+  if (!address || typeof address === 'string') throw new Error('Could not allocate a test port.');
+  const port = address.port;
+  await new Promise<void>((resolve, reject) => server.close((error) => error ? reject(error) : resolve()));
+  return port;
+}

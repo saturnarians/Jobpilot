@@ -1,0 +1,471 @@
+import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
+import { isAbsolute } from 'node:path';
+import { randomUUID } from 'node:crypto';
+import { ApplicationError, ApplicationService } from '../../../packages/applications/src/application-service.ts';
+import { AuthService, IdentityError, type IssuedAccountToken } from '../../../packages/identity/src/auth-service.ts';
+import { SqliteStore } from '../../../packages/persistence/src/sqlite-store.ts';
+import { CvStorageError, CvStorageService } from '../../../packages/storage/src/cv-storage.ts';
+import { isApplicationStatus } from '../../../packages/contracts/src/application.ts';
+import { draftApplicationMaterials, scoreJob } from '../../../packages/matching/src/matching.ts';
+import { createHash, timingSafeEqual } from 'node:crypto';
+
+const store = new SqliteStore();
+const service = new ApplicationService(store);
+const auth = new AuthService(store);
+const cvStorage = new CvStorageService(store);
+const port = Number(process.env.PORT ?? 3000);
+const isProduction = process.env.NODE_ENV === 'production';
+// Containers need a non-loopback bind; local development remains loopback-only.
+const host = process.env.HOST ?? (isProduction ? '0.0.0.0' : '127.0.0.1');
+const COOKIE_NAME = 'jobpilot_session';
+const MAX_JSON_BYTES = 32_000;
+const MAX_CV_BYTES = 5 * 1024 * 1024;
+
+if (isProduction) {
+  if (!process.env.APP_ORIGIN) throw new Error('APP_ORIGIN is required in production for CSRF validation.');
+  if (!process.env.EMAIL_DELIVERY_URL || !process.env.EMAIL_DELIVERY_TOKEN) throw new Error('EMAIL_DELIVERY_URL and EMAIL_DELIVERY_TOKEN are required in production.');
+  if (!process.env.CV_STORAGE_DIR || !isAbsolute(process.env.CV_STORAGE_DIR)) throw new Error('Set CV_STORAGE_DIR to an absolute private storage path in production.');
+}
+
+const server = createServer(async (request, response) => {
+  setJsonHeaders(response);
+  const url = new URL(request.url ?? '/', `http://${request.headers.host ?? 'localhost'}`);
+  const sessionToken = readCookie(request.headers.cookie, COOKIE_NAME);
+  const method = request.method ?? 'GET';
+  const ip = request.socket.remoteAddress ?? 'unknown';
+
+  if (sessionToken && ['POST', 'PUT', 'PATCH', 'DELETE'].includes(method) && !isValidOrigin(request.headers.origin, request.headers.host)) {
+    return send(response, 403, { error: { code: 'CSRF_REJECTED', message: 'Request origin is not allowed.' } });
+  }
+
+  if (method === 'GET' && url.pathname === '/health') {
+    return send(response, 200, { status: 'ok', service: 'jobpilot-api' });
+  }
+
+  if (method === 'GET' && url.pathname === '/ready') {
+    try {
+      store.db.prepare('SELECT 1 AS ready').get();
+      return send(response, 200, { status: 'ready', service: 'jobpilot-api' });
+    } catch {
+      return send(response, 503, { status: 'not_ready', service: 'jobpilot-api' });
+    }
+  }
+
+  try {
+    if (method === 'POST' && url.pathname === '/api/v1/auth/register') {
+      if (!rateLimit(response, `register:${ip}`, 5, 60 * 60_000)) return;
+      const body = await readJson(request);
+      const created = auth.register(body.email, body.password);
+      await deliverAccountToken('EMAIL_VERIFY', created.verification);
+      return send(response, 201, { data: { userId: created.userId, tenantId: created.tenantId, verificationRequired: true,
+        ...(!isProduction ? { developmentVerificationToken: created.verification.token } : {}) } });
+    }
+
+    if (method === 'POST' && url.pathname === '/api/v1/auth/verify-email') {
+      if (!rateLimit(response, `verify:${ip}`, 20, 60 * 60_000)) return;
+      const body = await readJson(request);
+      auth.verifyEmail(body.token);
+      return send(response, 200, { data: { verified: true } });
+    }
+
+    if (method === 'POST' && url.pathname === '/api/v1/auth/verification/resend') {
+      if (!rateLimit(response, `verify-resend:${ip}`, 3, 15 * 60_000)) return;
+      const body = await readJson(request);
+      const issued = auth.requestEmailVerification(body.email);
+      if (issued) await deliverAccountToken('EMAIL_VERIFY', issued);
+      return send(response, 202, { data: { accepted: true, ...(!isProduction && issued ? { developmentVerificationToken: issued.token } : {}) } });
+    }
+
+    if (method === 'POST' && url.pathname === '/api/v1/auth/login') {
+      if (!rateLimit(response, `login:${ip}`, 10, 15 * 60_000)) return;
+      const body = await readJson(request);
+      const login = auth.login(body.email, body.password);
+      setSessionCookie(response, login.token, login.expiresAt);
+      return send(response, 200, { data: { userId: login.userId, tenantId: login.tenantId, expiresAt: login.expiresAt } });
+    }
+
+    if (method === 'POST' && url.pathname === '/api/v1/auth/password-reset/request') {
+      if (!rateLimit(response, `password-reset:${ip}`, 5, 15 * 60_000)) return;
+      const body = await readJson(request);
+      const issued = auth.requestPasswordReset(body.email);
+      if (issued) await deliverAccountToken('PASSWORD_RESET', issued);
+      // Always the same public response, regardless of whether the email exists.
+      return send(response, 202, { data: { accepted: true,
+        ...(!isProduction && issued ? { developmentResetToken: issued.token } : {}) } });
+    }
+
+    if (method === 'POST' && url.pathname === '/api/v1/auth/password-reset/confirm') {
+      if (!rateLimit(response, `password-reset-confirm:${ip}`, 10, 15 * 60_000)) return;
+      const body = await readJson(request);
+      auth.resetPassword(body.token, body.password);
+      return send(response, 200, { data: { passwordReset: true, sessionsRevoked: true } });
+    }
+
+    if (method === 'POST' && url.pathname === '/api/v1/auth/logout') {
+      auth.logout(sessionToken);
+      clearSessionCookie(response);
+      return send(response, 200, { data: { loggedOut: true } });
+    }
+
+    if (method === 'POST' && url.pathname === '/api/v1/auth/renew') {
+      if (!rateLimit(response, `session-renew:${ip}`, 30, 15 * 60_000)) return;
+      if (!sessionToken) return send(response, 401, { error: { code: 'AUTH_REQUIRED', message: 'Sign in to continue.' } });
+      const renewed = auth.renewSession(sessionToken);
+      if (!renewed) { clearSessionCookie(response); return send(response, 401, { error: { code: 'SESSION_INVALID', message: 'Sign in to continue.' } }); }
+      setSessionCookie(response, renewed.token, renewed.expiresAt);
+      return send(response, 200, { data: { userId: renewed.userId, tenantId: renewed.tenantId, expiresAt: renewed.expiresAt } });
+    }
+
+    const session = auth.resolveSession(sessionToken);
+    if (method === 'GET' && url.pathname === '/api/v1/auth/me') {
+      if (!session) return send(response, 401, { error: { code: 'AUTH_REQUIRED', message: 'Sign in to continue.' } });
+      return send(response, 200, { data: { userId: session.userId, tenantId: session.tenantId, expiresAt: session.expiresAt } });
+    }
+
+    // Development-only identity shim; never available in production.
+    const devUserId = !isProduction && process.env.ENABLE_DEV_AUTH !== 'false' ? request.headers['x-dev-user-id'] : undefined;
+    const userId = session?.userId ?? (typeof devUserId === 'string' && devUserId.trim() ? devUserId.trim() : undefined);
+    const tenantId = session?.tenantId;
+    if (!userId) return send(response, 401, { error: { code: 'AUTH_REQUIRED', message: 'Sign in to continue.' } });
+
+    if (method === 'GET' && url.pathname === '/api/v1/profile/facts') {
+      if (!tenantId) return send(response, 403, { error: { code: 'AUTH_REQUIRED', message: 'Profile facts require an authenticated account.' } });
+      const rows = store.db.prepare(`SELECT id, fact_key AS key, fact_value AS value, source, verified, created_at AS createdAt, updated_at AS updatedAt
+        FROM profile_facts WHERE user_id = ? AND tenant_id = ? ORDER BY created_at DESC`).all(userId, tenantId);
+      return send(response, 200, { data: rows });
+    }
+
+    if (method === 'POST' && url.pathname === '/api/v1/profile/facts') {
+      if (!tenantId) return send(response, 403, { error: { code: 'AUTH_REQUIRED', message: 'Profile facts require an authenticated account.' } });
+      const body = await readJson(request);
+      const key = cleanText(body.key, 'key', 80);
+      const value = cleanText(body.value, 'value', 2000);
+      const source = cleanText(body.source ?? 'user_provided', 'source', 80);
+      const now = new Date().toISOString();
+      const id = cryptoRandomId();
+      store.db.prepare(`INSERT INTO profile_facts (id, user_id, tenant_id, fact_key, fact_value, source, verified, created_at, updated_at)
+        VALUES (?, ?, ?, ?, ?, ?, 0, ?, ?)
+        ON CONFLICT(user_id, fact_key) DO UPDATE SET fact_value = excluded.fact_value, source = excluded.source, verified = 0, updated_at = excluded.updated_at`)
+        .run(id, userId, tenantId, key, value, source, now, now);
+      const row = store.db.prepare(`SELECT id, fact_key AS key, fact_value AS value, source, verified, created_at AS createdAt, updated_at AS updatedAt
+        FROM profile_facts WHERE user_id = ? AND tenant_id = ? AND fact_key = ?`).get(userId, tenantId, key);
+      return send(response, 201, { data: row });
+    }
+
+    if (url.pathname === '/api/v1/profile/cv' && method === 'GET') {
+      if (!tenantId) return send(response, 403, { error: { code: 'AUTH_REQUIRED', message: 'CV documents require an authenticated account.' } });
+      return send(response, 200, { data: cvStorage.list(userId, tenantId) });
+    }
+
+    if (url.pathname === '/api/v1/profile/cv' && method === 'POST') {
+      if (!tenantId) return send(response, 403, { error: { code: 'AUTH_REQUIRED', message: 'CV documents require an authenticated account.' } });
+      const bytes = await readRaw(request, MAX_CV_BYTES);
+      const name = decodeURIComponent(String(request.headers['x-file-name'] ?? 'resume'));
+      const mimeType = String(request.headers['content-type'] ?? '').split(';')[0].trim().toLowerCase();
+      const document = cvStorage.upload(userId, tenantId, name, mimeType, bytes);
+      return send(response, 201, { data: document });
+    }
+
+    const cvDelete = url.pathname.match(/^\/api\/v1\/profile\/cv\/([^/]+)$/);
+    if (cvDelete && method === 'DELETE') {
+      if (!tenantId) return send(response, 403, { error: { code: 'AUTH_REQUIRED', message: 'CV documents require an authenticated account.' } });
+      cvStorage.delete(userId, tenantId, decodeURIComponent(cvDelete[1]));
+      return send(response, 200, { data: { deleted: true } });
+    }
+
+    if (url.pathname === '/api/v1/jobs' && method === 'GET') {
+      const query = (url.searchParams.get('query') ?? '').trim().slice(0, 100);
+      const location = (url.searchParams.get('location') ?? '').trim().slice(0, 100);
+      const workMode = (url.searchParams.get('workMode') ?? '').trim().toUpperCase();
+      if (workMode && !['REMOTE', 'HYBRID', 'ONSITE', 'UNKNOWN'].includes(workMode)) {
+        return send(response, 400, { error: { code: 'VALIDATION', message: 'workMode is not recognized.' } });
+      }
+      const limit = boundedInteger(url.searchParams.get('limit'), 20, 1, 50);
+      const offset = boundedInteger(url.searchParams.get('offset'), 0, 0, 10_000);
+      const where = ['j.active = 1'];
+      const params: unknown[] = [];
+      if (query) { where.push("(instr(lower(j.title), ?) > 0 OR instr(lower(j.company), ?) > 0 OR instr(lower(COALESCE(j.description, '')), ?) > 0)"); const term = query.toLowerCase(); params.push(term, term, term); }
+      if (location) { where.push("instr(lower(COALESCE(j.location, '')), ?) > 0"); params.push(location.toLowerCase()); }
+      if (workMode) { where.push('j.work_mode = ?'); params.push(workMode); }
+      const whereSql = where.join(' AND ');
+      const total = (store.db.prepare(`SELECT COUNT(*) AS total FROM jobs j WHERE ${whereSql}`).get(...params) as { total: number }).total;
+      const rows = store.db.prepare(`SELECT j.id, j.title, j.company, j.location, j.work_mode AS workMode, j.description,
+        j.apply_url AS applyUrl, j.source_url AS sourceUrl, j.posted_at AS postedAt, j.first_seen_at AS firstSeenAt,
+        j.last_seen_at AS lastSeenAt, s.id AS sourceId, s.name AS sourceName, s.attribution
+        FROM jobs j JOIN job_sources s ON s.id = j.source_id WHERE ${whereSql}
+        ORDER BY COALESCE(j.posted_at, j.last_seen_at) DESC, j.id ASC LIMIT ? OFFSET ?`).all(...params, limit, offset);
+      return send(response, 200, { data: rows, pagination: { limit, offset, total, hasMore: offset + rows.length < total } });
+    }
+
+    if (url.pathname === '/api/v1/jobs/saved' && method === 'GET') {
+      if (!tenantId) return send(response, 403, { error: { code: 'AUTH_REQUIRED', message: 'Saved jobs require an authenticated account.' } });
+      const status = (url.searchParams.get('status') ?? 'SAVED').toUpperCase();
+      if (!['SAVED', 'APPLIED', 'DISMISSED'].includes(status)) return send(response, 400, { error: { code: 'VALIDATION', message: 'status is not recognized.' } });
+      const rows = store.db.prepare(`SELECT j.id, j.title, j.company, j.location, j.work_mode AS workMode, j.apply_url AS applyUrl,
+        j.source_url AS sourceUrl, j.posted_at AS postedAt, sj.status, sj.notes, sj.saved_at AS savedAt, sj.updated_at AS updatedAt
+        FROM saved_jobs sj JOIN jobs j ON j.id = sj.job_id
+        WHERE sj.user_id = ? AND sj.tenant_id = ? AND sj.status = ? ORDER BY sj.updated_at DESC`).all(userId, tenantId, status);
+      return send(response, 200, { data: rows });
+    }
+
+    const savedJobMatch = url.pathname.match(/^\/api\/v1\/jobs\/([^/]+)\/save$/);
+    if (savedJobMatch && method === 'POST') {
+      if (!tenantId) return send(response, 403, { error: { code: 'AUTH_REQUIRED', message: 'Saving jobs requires an authenticated account.' } });
+      const jobId = decodeURIComponent(savedJobMatch[1]);
+      const job = store.db.prepare('SELECT id FROM jobs WHERE id = ? AND active = 1').get(jobId);
+      if (!job) return send(response, 404, { error: { code: 'NOT_FOUND', message: 'Job not found.' } });
+      const now = new Date().toISOString();
+      store.db.prepare(`INSERT INTO saved_jobs (user_id,tenant_id,job_id,status,saved_at,updated_at) VALUES (?,?,?,'SAVED',?,?)
+        ON CONFLICT(user_id,tenant_id,job_id) DO UPDATE SET status='SAVED',updated_at=excluded.updated_at`).run(userId, tenantId, jobId, now, now);
+      return send(response, 201, { data: { jobId, status: 'SAVED' } });
+    }
+
+    if (savedJobMatch && method === 'PATCH') {
+      if (!tenantId) return send(response, 403, { error: { code: 'AUTH_REQUIRED', message: 'Saved jobs require an authenticated account.' } });
+      const body = await readJson(request);
+      const status = typeof body.status === 'string' ? body.status.toUpperCase() : '';
+      if (!['SAVED', 'APPLIED', 'DISMISSED'].includes(status)) return send(response, 400, { error: { code: 'VALIDATION', message: 'status must be SAVED, APPLIED, or DISMISSED.' } });
+      const result = store.db.prepare('UPDATE saved_jobs SET status=?, updated_at=? WHERE user_id=? AND tenant_id=? AND job_id=?')
+        .run(status, new Date().toISOString(), userId, tenantId, decodeURIComponent(savedJobMatch[1]));
+      if (!result.changes) return send(response, 404, { error: { code: 'NOT_FOUND', message: 'Saved job not found.' } });
+      return send(response, 200, { data: { jobId: decodeURIComponent(savedJobMatch[1]), status } });
+    }
+
+    if (savedJobMatch && method === 'DELETE') {
+      if (!tenantId) return send(response, 403, { error: { code: 'AUTH_REQUIRED', message: 'Saved jobs require an authenticated account.' } });
+      const result = store.db.prepare('DELETE FROM saved_jobs WHERE user_id=? AND tenant_id=? AND job_id=?')
+        .run(userId, tenantId, decodeURIComponent(savedJobMatch[1]));
+      if (!result.changes) return send(response, 404, { error: { code: 'NOT_FOUND', message: 'Saved job not found.' } });
+      return send(response, 200, { data: { deleted: true } });
+    }
+
+    const jobMatch = url.pathname.match(/^\/api\/v1\/jobs\/([^/]+)$/);
+    if (jobMatch && method === 'GET') {
+      const row = store.db.prepare(`SELECT j.id, j.title, j.company, j.location, j.work_mode AS workMode, j.description,
+        j.apply_url AS applyUrl, j.source_url AS sourceUrl, j.posted_at AS postedAt, j.first_seen_at AS firstSeenAt,
+        j.last_seen_at AS lastSeenAt, s.id AS sourceId, s.name AS sourceName, s.attribution
+        FROM jobs j JOIN job_sources s ON s.id=j.source_id WHERE j.id=? AND j.active=1`).get(decodeURIComponent(jobMatch[1]));
+      return row ? send(response, 200, { data: row }) : send(response, 404, { error: { code: 'NOT_FOUND', message: 'Job not found.' } });
+    }
+
+    const prepareJob = url.pathname.match(/^\/api\/v1\/jobs\/([^/]+)\/prepare$/);
+    if (prepareJob && method === 'POST') {
+      if (!tenantId) return send(response, 403, { error: { code: 'AUTH_REQUIRED', message: 'Preparation requires an authenticated account.' } });
+      const body = await readJson(request);
+      if (body.consent !== true) return send(response, 400, { error: { code: 'CONSENT_REQUIRED', message: 'Explicit consent is required to prepare a user-guided application.' } });
+      const jobId = decodeURIComponent(prepareJob[1]);
+      const job = store.db.prepare('SELECT id,title,company,apply_url AS applyUrl,source_url AS sourceUrl FROM jobs WHERE id=? AND active=1').get(jobId) as any;
+      if (!job) return send(response, 404, { error: { code: 'NOT_FOUND', message: 'Job not found.' } });
+      const application = service.create({ userId, jobTitle: job.title, companyName: job.company }, `prepare:${jobId}`, tenantId);
+      const now = new Date().toISOString();
+      store.db.prepare(`INSERT INTO application_events(id,application_id,user_id,tenant_id,event_type,metadata_json,created_at)
+        VALUES(?,?,?,?,?,?,?)`).run(cryptoRandomId(),application.id,userId,tenantId,'APPLICATION_PREPARED',JSON.stringify({ jobId, adapter: 'manual-web', consent: true, consentScope: 'PREPARE_MATERIALS_AND_OPEN_EMPLOYER_SITE' }),now);
+      return send(response, 200, { data: { applicationId: application.id, jobId, status: application.status,
+        adapter: 'manual-web', applyUrl: job.applyUrl, sourceUrl: job.sourceUrl, consentRecorded: true,
+        nextAction: 'USER_OPENS_EMPLOYER_SITE', automatedSubmission: false,
+        notice: 'Review your draft, open the employer site yourself, and submit only after checking every field.' } });
+    }
+
+    const matchJob = url.pathname.match(/^\/api\/v1\/jobs\/([^/]+)\/match$/);
+    if (matchJob && method === 'POST') {
+      if (!tenantId) return send(response, 403, { error: { code: 'AUTH_REQUIRED', message: 'Matching requires an authenticated account.' } });
+      const job = store.db.prepare(`SELECT id,title,company,location,work_mode AS workMode,description FROM jobs WHERE id=? AND active=1`).get(decodeURIComponent(matchJob[1])) as any;
+      if (!job) return send(response, 404, { error: { code: 'NOT_FOUND', message: 'Job not found.' } });
+      const facts = store.db.prepare('SELECT fact_key AS key,fact_value AS value,source,verified FROM profile_facts WHERE user_id=? AND tenant_id=?').all(userId, tenantId) as any[];
+      const body = await readJson(request);
+      const keywords = Array.isArray(body.keywords) ? body.keywords.filter((value): value is string => typeof value === 'string').slice(0, 30) : [];
+      const preferredLocations = Array.isArray(body.preferredLocations) ? body.preferredLocations.filter((value): value is string => typeof value === 'string').slice(0, 10) : [];
+      const preferredWorkModes = Array.isArray(body.preferredWorkModes) ? body.preferredWorkModes.filter((value): value is string => typeof value === 'string').slice(0, 4) : [];
+      return send(response, 200, { data: scoreJob(job, facts, { keywords, preferredLocations, preferredWorkModes }) });
+    }
+
+    const draftJob = url.pathname.match(/^\/api\/v1\/jobs\/([^/]+)\/draft-materials$/);
+    if (draftJob && method === 'POST') {
+      if (!tenantId) return send(response, 403, { error: { code: 'AUTH_REQUIRED', message: 'Drafting requires an authenticated account.' } });
+      const job = store.db.prepare(`SELECT id,title,company,location,work_mode AS workMode,description FROM jobs WHERE id=? AND active=1`).get(decodeURIComponent(draftJob[1])) as any;
+      if (!job) return send(response, 404, { error: { code: 'NOT_FOUND', message: 'Job not found.' } });
+      const facts = store.db.prepare('SELECT fact_key AS key,fact_value AS value,source,verified FROM profile_facts WHERE user_id=? AND tenant_id=?').all(userId, tenantId) as any[];
+      const draft = draftApplicationMaterials(job, facts);
+      const id = cryptoRandomId(); const now = new Date().toISOString();
+      store.db.prepare(`INSERT INTO generated_materials(id,user_id,tenant_id,job_id,material_type,content,claims_json,warnings_json,review_status,created_at,updated_at)
+        VALUES(?,?,?,?,?,?,?,?,?,?,?)`).run(id,userId,tenantId,job.id,'COVER_LETTER',draft.coverLetter,JSON.stringify(draft.claims),JSON.stringify(draft.warnings),'NEEDS_USER_REVIEW',now,now);
+      return send(response, 201, { data: { id, ...draft } });
+    }
+
+    if (url.pathname === '/api/v1/materials' && method === 'GET') {
+      if (!tenantId) return send(response, 403, { error: { code: 'AUTH_REQUIRED', message: 'Materials require an authenticated account.' } });
+      const rows = store.db.prepare(`SELECT id,job_id AS jobId,material_type AS type,content,claims_json AS claimsJson,warnings_json AS warningsJson,
+        review_status AS reviewStatus,created_at AS createdAt,updated_at AS updatedAt FROM generated_materials WHERE user_id=? AND tenant_id=? ORDER BY updated_at DESC LIMIT 100`).all(userId,tenantId) as any[];
+      return send(response, 200, { data: rows.map((row) => ({ ...row, claims: JSON.parse(row.claimsJson), warnings: JSON.parse(row.warningsJson), claimsJson: undefined, warningsJson: undefined })) });
+    }
+
+    const materialReview = url.pathname.match(/^\/api\/v1\/materials\/([^/]+)\/review$/);
+    if (materialReview && method === 'PATCH') {
+      if (!tenantId) return send(response, 403, { error: { code: 'AUTH_REQUIRED', message: 'Review requires an authenticated account.' } });
+      const body = await readJson(request);
+      const reviewStatus = body.status === 'APPROVED' || body.status === 'REJECTED' ? body.status : null;
+      if (!reviewStatus) return send(response, 400, { error: { code: 'VALIDATION', message: 'status must be APPROVED or REJECTED.' } });
+      const result = store.db.prepare('UPDATE generated_materials SET review_status=?,updated_at=? WHERE id=? AND user_id=? AND tenant_id=?')
+        .run(reviewStatus,new Date().toISOString(),decodeURIComponent(materialReview[1]),userId,tenantId);
+      if (!result.changes) return send(response, 404, { error: { code: 'NOT_FOUND', message: 'Draft not found.' } });
+      return send(response, 200, { data: { id: decodeURIComponent(materialReview[1]), reviewStatus } });
+    }
+
+    if (url.pathname === '/api/v1/admin/job-sources/health' && method === 'GET') {
+      const configuredToken = process.env.JOBPILOT_ADMIN_TOKEN ?? '';
+      const providedToken = typeof request.headers['x-admin-token'] === 'string' ? request.headers['x-admin-token'] : '';
+      if (!configuredToken || !providedToken || !safeTokenEqual(configuredToken, providedToken)) return send(response, 403, { error: { code: 'ADMIN_REQUIRED', message: 'Admin access is not configured or authorized.' } });
+      const rows = store.db.prepare(`SELECT id,name,enabled,last_status AS status,last_fetched_at AS lastFetchedAt,next_allowed_at AS nextAllowedAt,
+        last_error AS lastError,requests_used AS requestsUsed,retention_days AS retentionDays FROM job_sources ORDER BY name`).all();
+      return send(response, 200, { data: rows });
+    }
+
+    if (url.pathname === '/api/v1/applications' && method === 'GET') return send(response, 200, { data: service.listForUser(userId, tenantId) });
+
+    if (url.pathname === '/api/v1/applications' && method === 'POST') {
+      const body = await readJson(request);
+      const idempotencyHeader = request.headers['idempotency-key'];
+      const application = service.create({ userId, jobTitle: body.jobTitle as string, companyName: body.companyName as string }, typeof idempotencyHeader === 'string' ? idempotencyHeader : undefined, tenantId);
+      return send(response, 201, { data: application });
+    }
+
+    const statusMatch = url.pathname.match(/^\/api\/v1\/applications\/([^/]+)\/status$/);
+    if (statusMatch && method === 'PATCH') {
+      const body = await readJson(request);
+      if (!isApplicationStatus(body.status)) return send(response, 400, { error: { code: 'VALIDATION', message: 'status is not recognized.' } });
+      return send(response, 200, { data: service.transition(decodeURIComponent(statusMatch[1]), userId, body.status, tenantId) });
+    }
+
+    const match = url.pathname.match(/^\/api\/v1\/applications\/([^/]+)$/);
+    if (match && method === 'GET') return send(response, 200, { data: service.getForUser(decodeURIComponent(match[1]), userId, tenantId) });
+
+    return send(response, 404, { error: { code: 'NOT_FOUND', message: 'Route not found.' } });
+  } catch (error) {
+    if (error instanceof ApplicationError) {
+      const status = error.code === 'NOT_FOUND' ? 404 : error.code === 'VALIDATION' ? 400 : 409;
+      return send(response, status, { error: { code: error.code, message: error.message } });
+    }
+    if (error instanceof IdentityError) {
+      const status = error.code === 'VALIDATION' || error.code === 'TOKEN_INVALID' ? 400 : error.code === 'EMAIL_TAKEN' ? 409 : 401;
+      const message = error.code === 'VALIDATION' ? 'Provide a valid email and a password of 12–256 characters.' : error.code === 'EMAIL_TAKEN' ? 'An account with that email already exists.' : error.code === 'TOKEN_INVALID' ? 'Token is invalid or expired.' : 'Email or password is incorrect.';
+      return send(response, status, { error: { code: error.code, message } });
+    }
+    if (error instanceof CvStorageError) {
+      const status = error.code === 'NOT_FOUND' ? 404 : error.code === 'SCANNER_UNAVAILABLE' ? 503 : error.code === 'INFECTED' ? 422 : 400;
+      return send(response, status, { error: { code: error.code, message: error.code === 'VALIDATION' ? 'Upload a valid PDF or DOCX CV no larger than 5 MB.' : error.code === 'SCANNER_UNAVAILABLE' ? 'CV scanning is unavailable; upload was rejected.' : error.code === 'INFECTED' ? 'CV was rejected by malware scanning.' : 'CV document not found.' } });
+    }
+    if (error instanceof SyntaxError) return send(response, 400, { error: { code: 'INVALID_JSON', message: 'Request body must be valid JSON.' } });
+    if (error instanceof TypeError && error.message.startsWith('Invalid')) return send(response, 400, { error: { code: 'VALIDATION', message: error.message } });
+    if (error instanceof Error && error.message === 'BODY_TOO_LARGE') return send(response, 413, { error: { code: 'BODY_TOO_LARGE', message: 'Request body exceeds the allowed size.' } });
+    console.error('Unhandled API error', error);
+    return send(response, 500, { error: { code: 'INTERNAL_ERROR', message: 'Unexpected server error.' } });
+  }
+});
+
+function cryptoRandomId(): string { return randomUUID(); }
+function boundedInteger(value: string | null, fallback: number, min: number, max: number): number {
+  if (value === null || value.trim() === '') return fallback;
+  const parsed = Number(value);
+  return Number.isSafeInteger(parsed) ? Math.min(max, Math.max(min, parsed)) : fallback;
+}
+function rateLimit(response: ServerResponse, key: string, limit: number, windowMs: number): boolean {
+  if (store.consumeRateLimit(key, limit, windowMs)) return true;
+  response.setHeader('retry-after', String(Math.ceil(windowMs / 1000)));
+  send(response, 429, { error: { code: 'RATE_LIMITED', message: 'Too many requests. Try again later.' } });
+  return false;
+}
+function isValidOrigin(originHeader: string | undefined, hostHeader: string | undefined): boolean {
+  if (!originHeader) return !isProduction;
+  try {
+    const origin = new URL(originHeader).origin;
+    const expected = process.env.APP_ORIGIN ? new URL(process.env.APP_ORIGIN).origin : `http://${hostHeader ?? 'localhost'}`;
+    return origin === expected;
+  } catch { return false; }
+}
+async function deliverAccountToken(purpose: 'EMAIL_VERIFY' | 'PASSWORD_RESET', issued: IssuedAccountToken): Promise<void> {
+  const endpoint = process.env.EMAIL_DELIVERY_URL;
+  const token = process.env.EMAIL_DELIVERY_TOKEN;
+  if (!endpoint || !token) {
+    if (isProduction) throw new Error('Email delivery is not configured.');
+    return; // local development exposes one-time tokens in the response only
+  }
+  const payload = JSON.stringify({ to: issued.email, template: purpose === 'EMAIL_VERIFY' ? 'jobpilot-email-verification' : 'jobpilot-password-reset', token: issued.token, expiresAt: issued.expiresAt });
+  // The stable idempotency key lets compatible delivery gateways suppress duplicate sends on retry.
+  const idempotencyKey = createHash('sha256').update(`${purpose}:${issued.token}`).digest('hex');
+  let lastError: unknown;
+  for (let attempt = 0; attempt < 2; attempt++) {
+    try {
+      const response = await fetch(endpoint, {
+        method: 'POST',
+        headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json', 'idempotency-key': idempotencyKey },
+        body: payload,
+        signal: AbortSignal.timeout(5_000),
+      });
+      if (response.ok) return;
+      if (response.status < 500 || attempt === 1) throw new Error(`Email delivery provider returned HTTP ${response.status}.`);
+      lastError = new Error(`Email delivery provider returned HTTP ${response.status}.`);
+    } catch (error) {
+      if (error instanceof Error && error.message.startsWith('Email delivery provider returned HTTP ') && !/HTTP 5\d\d\./.test(error.message)) throw error;
+      lastError = error;
+      if (attempt === 1) break;
+    }
+    await new Promise((resolve) => setTimeout(resolve, 150));
+  }
+  // Never include provider response bodies, auth headers, or the one-time token in errors/logs.
+  throw new Error(`Email delivery failed after bounded retries (${lastError instanceof Error ? lastError.name : 'unknown error'}).`);
+}
+function cleanText(value: unknown, field: string, max: number): string {
+  if (typeof value !== 'string' || !value.trim() || value.trim().length > max) throw new TypeError(`Invalid ${field}: expected 1-${max} characters.`);
+  return value.trim();
+}
+function setJsonHeaders(response: ServerResponse): void {
+  response.setHeader('content-type', 'application/json; charset=utf-8');
+  response.setHeader('cache-control', 'no-store');
+  response.setHeader('x-content-type-options', 'nosniff');
+  response.setHeader('referrer-policy', 'no-referrer');
+}
+function safeTokenEqual(expected: string, actual: string): boolean {
+  const a = createHash('sha256').update(expected).digest();
+  const b = createHash('sha256').update(actual).digest();
+  return timingSafeEqual(a, b);
+}
+
+function send(response: ServerResponse, status: number, body: unknown): void { response.statusCode = status; response.end(JSON.stringify(body)); }
+function setSessionCookie(response: ServerResponse, token: string, expiresAt: string): void {
+  const maxAge = Math.max(0, Math.floor((Date.parse(expiresAt) - Date.now()) / 1000));
+  response.setHeader('set-cookie', `${COOKIE_NAME}=${token}; HttpOnly; SameSite=Strict; Path=/; Max-Age=${maxAge}${isProduction ? '; Secure' : ''}`);
+}
+function clearSessionCookie(response: ServerResponse): void { response.setHeader('set-cookie', `${COOKIE_NAME}=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0${isProduction ? '; Secure' : ''}`); }
+function readCookie(cookieHeader: string | undefined, name: string): string | undefined {
+  for (const part of (cookieHeader ?? '').split(';')) {
+    const separator = part.indexOf('=');
+    if (separator < 0) continue;
+    if (part.slice(0, separator).trim() === name) return decodeURIComponent(part.slice(separator + 1).trim());
+  }
+  return undefined;
+}
+async function readJson(request: IncomingMessage): Promise<Record<string, unknown>> {
+  const raw = await readRaw(request, MAX_JSON_BYTES);
+  const parsed: unknown = JSON.parse(raw.toString('utf8') || '{}');
+  if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) throw new ApplicationError('Request body must be a JSON object.', 'VALIDATION');
+  return parsed as Record<string, unknown>;
+}
+async function readRaw(request: IncomingMessage, maxBytes: number): Promise<Buffer> {
+  const chunks: Buffer[] = [];
+  let size = 0;
+  for await (const chunk of request) {
+    const buffer = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
+    size += buffer.length;
+    if (size > maxBytes) throw new Error('BODY_TOO_LARGE');
+    chunks.push(buffer);
+  }
+  return Buffer.concat(chunks, size);
+}
+
+server.listen(port, host, () => {
+  console.log(`JobPilot API listening on ${host}:${port}`);
+  if (!isProduction) console.log('Local SQLite development persistence enabled. Do not expose this adapter publicly.');
+});
+function shutdown(): void { server.close(() => { store.close(); process.exit(0); }); }
+process.on('SIGINT', shutdown);
+process.on('SIGTERM', shutdown);
