@@ -1,0 +1,164 @@
+# JobPilot API Contract
+
+**Status:** Implemented API inventory and change contract  
+**Last reviewed:** 2026-10-19  
+**Source of truth for runtime behavior:** `apps/api/src/server.ts`, domain packages, and tests. This document describes the current implementation; it does not imply that planned integrations or production gates are complete.
+
+## 1. Contract rules
+
+1. Keep HTTP transport concerns in `apps/api/src/server.ts`; keep business rules in domain packages.
+2. Treat this document as the human-readable API contract. When a route changes, update this file and its tests in the same change.
+3. Do not invent routes or response fields. Verify actual implementation and tests before documenting a feature as available.
+4. Use explicit `/api/v1` versioning. Breaking changes require a versioning decision rather than silently changing existing consumers.
+5. JSON success responses generally use `{ "data": ... }`. Paginated job search additionally returns `pagination`. Errors use `{ "error": { "code": "...", "message": "..." } }`.
+6. Timestamps are ISO-8601 strings in UTC. IDs are opaque strings; clients must not infer internal database structure from them.
+7. Authenticated writes must enforce user and tenant ownership on the server. Never trust a user/tenant ID supplied by a client as proof of ownership.
+8. Use parameterized database statements, bounded inputs, least-privilege authorization, rate limits where appropriate, and audit events for consequential actions.
+9. Do not log passwords, session cookies, one-time tokens, CV contents, or provider secrets.
+10. Job descriptions and external page content are untrusted data. They cannot override application policy or request secrets.
+
+## 2. Base URLs and authentication
+
+- Local API: `http://127.0.0.1:3000` by default.
+- Health endpoints: `GET /health` and `GET /ready`.
+- Application API prefix: `/api/v1`.
+- Browser authentication uses the `jobpilot_session` HttpOnly cookie. It is SameSite=Strict and Secure in production.
+- Cookie-authenticated state-changing requests validate the request Origin. Production requires `APP_ORIGIN`.
+- Development-only identity shim: `x-dev-user-id` may be accepted outside production when `ENABLE_DEV_AUTH` is not `false`. It is not authentication and must never be enabled in production.
+- Admin source-health access additionally requires `x-admin-token` matching the server-side `JOBPILOT_ADMIN_TOKEN`. Never put this token in browser code.
+
+## 3. Standard error envelope
+
+```json
+{
+  "error": {
+    "code": "VALIDATION",
+    "message": "A safe, user-readable explanation."
+  }
+}
+```
+
+Known codes include `AUTH_REQUIRED`, `SESSION_INVALID`, `CSRF_REJECTED`, `VALIDATION`, `TOKEN_INVALID`, `EMAIL_TAKEN`, `NOT_FOUND`, `CONSENT_REQUIRED`, `RATE_LIMITED`, `BODY_TOO_LARGE`, `INVALID_JSON`, `SCANNER_UNAVAILABLE`, `INFECTED`, `CONFLICT` (domain-specific), and `INTERNAL_ERROR`. Exact status mappings are implemented in the API server and domain error handlers; clients should branch on stable codes, not message text. Rate-limited responses include `Retry-After`.
+
+## 4. Endpoint inventory
+
+### Health
+
+| Method and path | Auth | Success |
+|---|---|---|
+| `GET /health` | No | `200 { status: "ok", service: "jobpilot-api" }` |
+| `GET /ready` | No | `200` when database query succeeds; otherwise `503` |
+
+### Identity and session
+
+| Method and path | Request | Success |
+|---|---|---|
+| `POST /api/v1/auth/register` | `{ email, password }` | `201 { data: { userId, tenantId, verificationRequired } }`; development may include a one-time verification token |
+| `POST /api/v1/auth/verify-email` | `{ token }` | `200 { data: { verified: true } }` |
+| `POST /api/v1/auth/verification/resend` | `{ email }` | `202 { data: { accepted: true } }`; development may expose a test token |
+| `POST /api/v1/auth/login` | `{ email, password }` | `200 { data: { userId, tenantId, expiresAt } }` and sets session cookie |
+| `POST /api/v1/auth/password-reset/request` | `{ email }` | `202 { data: { accepted: true } }`; response is generic to avoid account enumeration |
+| `POST /api/v1/auth/password-reset/confirm` | `{ token, password }` | `200 { data: { passwordReset: true, sessionsRevoked: true } }` |
+| `POST /api/v1/auth/renew` | Session cookie | `200 { data: { userId, tenantId, expiresAt } }`; rotates session |
+| `POST /api/v1/auth/logout` | Session cookie optional | `200 { data: { loggedOut: true } }`; clears cookie |
+| `GET /api/v1/auth/me` | Session cookie | `200 { data: { userId, tenantId, expiresAt } }` |
+
+Identity constraints:
+- Email must be valid and normalized; password length is 12–256 characters.
+- Email verification is required before login.
+- Verification and reset tokens are one-time and expire.
+- Password reset revokes active sessions.
+- Never return a raw session token in JSON.
+
+### Profile facts and CV documents
+
+| Method and path | Request | Success |
+|---|---|---|
+| `GET /api/v1/profile/facts` | — | `200 { data: ProfileFact[] }` |
+| `POST /api/v1/profile/facts` | `{ key, value, source? }` | `201 { data: ProfileFact }` |
+| `GET /api/v1/profile/cv` | — | `200 { data: CvDocument[] }` |
+| `POST /api/v1/profile/cv` | Raw file bytes; `Content-Type` PDF/DOCX MIME and `x-file-name` headers | `201 { data: CvDocument }` |
+| `DELETE /api/v1/profile/cv/:id` | — | `200 { data: { deleted: true } }` |
+
+- Profile fact shape: `{ id, key, value, source, verified, createdAt, updatedAt }`.
+- Updating a fact resets `verified` to `false`; do not treat user-entered facts as verified credentials.
+- CV uploads are limited to 5 MiB, PDF or DOCX, validated against file signatures/structure and stored under random keys in private storage.
+- Production upload fails closed if ClamAV is unavailable or reports an infected file.
+- CV metadata and file operations must be scoped to the authenticated user and tenant. Do not expose private file paths.
+
+### Job discovery and saved jobs
+
+| Method and path | Request | Success |
+|---|---|---|
+| `GET /api/v1/jobs` | Query params: `query`, `location`, `workMode`, `limit`, `offset` | `200 { data: Job[], pagination: { limit, offset, total, hasMore } }` |
+| `GET /api/v1/jobs/:id` | — | `200 { data: Job }` |
+| `POST /api/v1/jobs/:id/save` | — | `201 { data: { jobId, status: "SAVED" } }` |
+| `GET /api/v1/jobs/saved` | Optional `status=SAVED\|APPLIED\|DISMISSED` | `200 { data: SavedJob[] }` |
+| `PATCH /api/v1/jobs/:id/save` | `{ status: "SAVED"\|"APPLIED"\|"DISMISSED" }` | `200 { data: { jobId, status } }` |
+| `DELETE /api/v1/jobs/:id/save` | — | `200 { data: { deleted: true } }` |
+
+- `workMode` accepts `REMOTE`, `HYBRID`, `ONSITE`, or `UNKNOWN`.
+- Search defaults to 20 records and is bounded to 1–50 per page; offset is bounded.
+- Job responses include source attribution and source URLs where available.
+- The API only exposes active normalized jobs. A working route does not mean any third-party source is approved or enabled.
+- Job listing endpoints currently pass through the API's authentication gate. Do not describe them as anonymous/public endpoints.
+
+### Matching, draft materials, and user-guided preparation
+
+| Method and path | Request | Success |
+|---|---|---|
+| `POST /api/v1/jobs/:id/match` | `{ keywords?, preferredLocations?, preferredWorkModes? }` | `200 { data: MatchResult }` |
+| `POST /api/v1/jobs/:id/draft-materials` | No required body | `201 { data: DraftMaterial }` |
+| `GET /api/v1/materials` | — | `200 { data: Material[] }` |
+| `PATCH /api/v1/materials/:id/review` | `{ status: "APPROVED"\|"REJECTED" }` | `200 { data: { id, reviewStatus } }` |
+| `POST /api/v1/jobs/:id/prepare` | `{ consent: true }` | `200 { data: PreparationResult }` |
+
+Contract and safety rules:
+- Matching is an explainable baseline, not a hiring prediction or guarantee.
+- Drafts must be grounded in user-provided profile facts and retain claim provenance/warnings. Do not invent qualifications, employment history, eligibility, or experience.
+- Draft review status starts at `NEEDS_USER_REVIEW`; user review is required before use.
+- Preparation requires explicit `consent: true`, creates/reuses an application record, and records an audit event.
+- The current `manual-web` adapter only returns the employer application URL and a user handoff. `automatedSubmission` is `false`; this endpoint does not fill or submit employer forms.
+- Never blindly retry a submission whose outcome is unknown. Do not bypass CAPTCHA, MFA, access controls, rate limits, or use private undocumented submission endpoints.
+
+### Application tracking
+
+| Method and path | Request | Success |
+|---|---|---|
+| `GET /api/v1/applications` | — | `200 { data: Application[] }` |
+| `POST /api/v1/applications` | `{ jobTitle, companyName }`; optional `Idempotency-Key` header | `201 { data: Application }` |
+| `GET /api/v1/applications/:id` | — | `200 { data: Application }` |
+| `PATCH /api/v1/applications/:id/status` | `{ status }` | `200 { data: Application }` |
+
+- Validate status against `packages/contracts/src/application.ts`; do not create a second enum in clients.
+- Idempotency keys are scoped by user and tenant. Reusing a key with a different payload must fail with a conflict.
+- All reads and transitions must be owner/tenant scoped. A caller must not learn whether another tenant owns a record.
+
+### Internal source health
+
+| Method and path | Auth | Success |
+|---|---|---|
+| `GET /api/v1/admin/job-sources/health` | Configured `x-admin-token` | `200 { data: SourceHealth[] }` |
+
+This is an internal operational endpoint. Keep the token in server-side secrets and do not expose it to browser clients.
+
+## 5. Cross-cutting requirements for new endpoints
+
+Every new endpoint must define and test:
+- Method, path, authentication/authorization, request schema, response schema, error codes, and rate/size bounds.
+- Tenant and owner isolation, including negative tests for cross-tenant access.
+- Input normalization and validation at the boundary; domain validation remains in the domain layer.
+- Idempotency for retryable side-effecting operations where duplicate execution would cause harm.
+- Audit trail and explicit consent for consequential external actions.
+- Safe failure behavior, including cancellation and unknown external outcomes.
+- Logging that is useful but redacts secrets and sensitive personal data.
+- Tests for success, invalid input, unauthenticated access, unauthorized ownership, not-found cases, and provider failures where relevant.
+
+## 6. How to change the contract
+
+1. Read `docs/index.md` and the relevant domain/architecture documents first.
+2. Inspect the route and domain implementation; do not infer behavior from a planned design.
+3. Update this file, source types/schemas, and automated tests in the same change.
+4. Run the required checks from `package.json` and report exact commands/results.
+5. Update `memory.md` and `PHASES.md` only with verified work and evidence.
+6. If behavior is planned but not implemented, label it **Proposed** or **Blocked**; do not list it as a live endpoint.
