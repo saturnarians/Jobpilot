@@ -23,7 +23,11 @@
     "backup:check": "node scripts/backup-restore-check.mjs",
     "load:smoke": "node scripts/load-smoke.mjs",
     "jobpilot": "node scripts/jobpilot-cli.mjs",
-    "test:settings": "node --experimental-strip-types --test tests/application-settings.test.ts"
+    "test:settings": "node --experimental-strip-types --test tests/application-settings.test.ts",
+    "docker:up": "docker compose up --build -d",
+    "docker:demo": "docker compose --profile demo run --rm seed-demo",
+    "docker:down": "docker compose down",
+    "test:demo": "python3 -m unittest tests/collector/test_demo_seed.py -v"
   },
   "dependencies": {
     "better-sqlite3": "^12.2.0"
