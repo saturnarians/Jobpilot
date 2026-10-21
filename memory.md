@@ -1,5 +1,13 @@
 # JobPilot Project Memory
 
+## Continuation update — Docker demo environment
+
+- GitHub branch `feat/docker-demo-workflows` adds a local Docker Compose stack, email webhook contract mock, idempotent synthetic job seeder, and local development instructions. The synthetic source is disabled and no external job source is contacted by the seed script.
+- Added `tests/collector/test_demo_seed.py` and package scripts for Docker startup/demo seeding. These files have been committed to the feature branch; full CI/runtime verification has not yet been performed in this environment.
+- Docker is a local development/test profile, not a production deployment. Production still requires real email delivery, ClamAV, durable production database/storage, authorized source integrations, security review, and deployment verification.
+
+
+
 Last updated: 2026-10-14 (readiness, retry, and CI follow-up)
 
 ## Current position at a glance
