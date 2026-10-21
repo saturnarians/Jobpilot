@@ -2,7 +2,7 @@ import ast
 import unittest
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parents[1]
+ROOT = Path(__file__).resolve().parents[2]
 
 class DemoSeedTests(unittest.TestCase):
     def test_seed_is_synthetic_and_source_stays_disabled(self):
