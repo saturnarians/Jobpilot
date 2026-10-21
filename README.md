@@ -2,6 +2,20 @@
 
 JobPilot is a safety-first job discovery and application-preparation platform for Nigeria and global remote roles. It is being built in explicit phases. The local slice includes account identity, tenant isolation, profile facts, private CV storage, persistent application tracking, and feed-first job discovery, explainable matching, provenance-aware draft materials, and user-guided application preparation.
 
+## Docker demo (recommended first run)
+
+The repository includes a local Docker Compose stack, a contract-only email webhook mock, and clearly labeled synthetic job fixtures. It requires no real job-board credentials, email provider, or LLM. It never submits applications.
+
+```bash
+docker compose up --build -d
+docker compose --profile demo run --rm seed-demo
+curl http://127.0.0.1:3000/health
+curl http://127.0.0.1:3000/ready
+curl 'http://127.0.0.1:3000/api/v1/jobs?limit=10'
+```
+
+See [`docs/local-development.md`](./docs/local-development.md) for account verification, mock boundaries, reset commands, and production limitations. Demo application links are placeholders; do not submit personal information to them.
+
 ## Requirements
 
 - Node.js 22.6+ (the current test fallback uses Node's built-in TypeScript stripping and experimental `node:sqlite`).
