@@ -32,6 +32,7 @@ If a referenced file is missing or a path has moved, search the repository and r
 | File | Owns |
 |---|---|
 | [`README.md`](../README.md) | Setup, requirements, local run instructions, high-level capability overview |
+| [`docs/local-development.md`](local-development.md) | Docker Compose, synthetic fixtures, mock services, and local verification |
 | [`docs/PRD.md`](PRD.md) | Product requirements, goals, non-goals, and acceptance expectations |
 | [`PHASES.md`](../PHASES.md) | Phase plan, deliverables, exit criteria, release gates |
 | [`memory.md`](../memory.md) | Progress journal, verified evidence, blockers, and handoff to the next agent |
