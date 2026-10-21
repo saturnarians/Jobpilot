@@ -1,0 +1,7 @@
+FROM python:3.13-slim
+ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1
+WORKDIR /service
+COPY services/dev-mocks/email_webhook.py ./email_webhook.py
+USER 65532:65532
+EXPOSE 8025
+CMD ["python", "/service/email_webhook.py"]
