@@ -73,7 +73,7 @@ Publish numerator, denominator, cohort age, and outcome-capture rate beside any 
 4. Public launch only when production, privacy, security, support, and incident-response gates are evidenced.
 5. Expand sources and portals only when they improve relevant coverage or interview yield enough to justify maintenance and risk.
 
-## Brand and trust rules
+## Competitive positioning\n\nPosition JobPilot between a high-volume background bot and a manual-only copilot: automate the repeatable, authorized parts of the workflow, but pause when the portal, data, or submission outcome is uncertain. The differentiation is verified personalization, eligibility-aware discovery, supported-portal automation, clear confirmation states, and interview-yield learning.\n\nDo not use the competitor comparison as a public factual attack or repeat unverified competitor quotas, pricing, failure rates, or technical claims. Keep the [competitor evaluation](competitor-evaluation.md) as internal strategy input until vendor capabilities and terms are independently verified and dated.\n\n## Brand and trust rules
 
 - Be transparent about what is automated and what still needs user input.
 - Never imply the system can guarantee hiring outcomes.
