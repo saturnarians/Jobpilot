@@ -1,6 +1,6 @@
 # JobPilot Project Memory
 
-Last updated: 2026-10-14 (readiness, retry, and CI follow-up)
+Last updated: 2026-10-25 (product strategy alignment draft)
 
 ## Current position at a glance
 
@@ -136,3 +136,13 @@ This work is being continued in `/mnt/data/jobpilot-git-work`, cloned from the e
 - Local verification: `node --experimental-strip-types --test` PASS (33/33); Python collector suite PASS (24/24); `node scripts/check-project.mjs` PASS (40 required files). `tsc --noEmit` BLOCKED because `@types/node` is not installed in this environment.
 - Attempted direct GitHub network access from the shell; it failed because `github.com` could not be resolved. The GitHub connector is available for API operations, but this environment has no direct bridge to stream the complete local source tree into a Git commit through that connector. Therefore **no remote commit or push was performed**. Created local source commit `6661619` as a transfer fallback; the commit is not on GitHub. Do not claim publication until the remote branch and commit are verified.
 - Remaining publication step: use a network-enabled environment with GitHub credentials/connector file-upload support to publish the actual source tree (not only a ZIP), then verify `main` contains the expected files and CI results.
+
+
+## Adopted product strategy (2026-10-25)
+
+- **Automation:** Trusted automation for pre-authorized supported portals, only when strict safety/provider-permission gates pass. User preference alone does not authorize execution.
+- **Initial market:** Nigeria-first plus global remote roles when candidate eligibility is established.
+- **North-star metric:** Interviews earned per 100 applications; report numerator/denominator, cohort maturity, and outcome-capture rate. Supporting guardrails include fit, confirmed-submission integrity, unknown outcomes, duplicate/unauthorized actions, account restrictions, and privacy incidents.
+- **Strategy documents drafted on branch `docs/trusted-automation-product-strategy`:** `docs/product-strategy.md`, `docs/marketing-strategy.md`, with README, `docs/index.md`, `docs/automation-safety.md`, and `PHASES.md` alignment. Not merged at time of this note; verify CI and review the PR before treating these changes as merged/current main.
+- **Implementation truth remains unchanged:** current `manual-web` is `USER_GUIDED_ONLY` and `supportsSubmit: false`; no automatic-submission adapter is enabled. Current source activation is opt-in and no third-party source should be enabled without a documented permission review. Product strategy must not be marketed as already shipped functionality.
+- **Next engineering priorities:** verify CI and clean dependency install; instrument application/interview outcome events; review and enable one permitted real source; choose one portal with a documented authorized integration; implement scoped authorization and adapter gates; only then consider a limited opt-in auto-submit pilot. Production remains blocked on provider verification, managed database/storage, real email and malware scanning, security review, and deployment evidence.
