@@ -813,3 +813,59 @@ Avoid alerting on percentages alone when the sample size is small. Runtime telem
 - Pause at CAPTCHA, MFA, login, access restriction, or other challenge boundaries and hand control to the user.
 
 - Keep execution credentials isolated from the web client and avoid shared browser sessions on multi-user servers.
+
+## 15. Interview-outcome integration (Proposed)
+
+**Status: Proposed — not implemented.** This design extends application tracking; it does not claim that mailbox access, outcome detection, or production persistence currently exists.
+
+### Architecture decision
+
+Use separate Gmail and Outlook provider adapters behind one provider-neutral mailbox interface. Keep the integration inside the existing modular monolith and domain boundaries; do not introduce a new service, database, or queue solely for this feature. Reuse the existing database/repository approach until the PostgreSQL production adapter is implemented.
+
+```mermaid
+flowchart TD
+  User[User grants mailbox consent] --> OAuth[Provider-specific OAuth flow]
+  OAuth --> Gmail[Gmail adapter]
+  OAuth --> Outlook[Microsoft Graph / Outlook adapter]
+  Gmail --> Normalize[Normalize message metadata and permitted snippets]
+  Outlook --> Normalize
+  Normalize --> Matcher[Outcome candidate matcher]
+  Apps[(User-owned application records)] --> Matcher
+  Matcher --> Confidence[Evidence + confidence policy]
+  Confidence -->|High confidence| Record[Idempotent outcome event]
+  Confidence -->|Medium / low confidence| Review[Outcome suggestion for review]
+  Record --> Audit[Audit and provenance]
+  Review --> UI[Correction controls]
+  UI --> Audit
+  Audit --> Store[(Existing persistence layer)]
+```
+
+### Provider adapter boundary
+
+Define a provider-neutral interface for authorization status, incremental message retrieval, cursor/checkpoint management, revocation, and provider error normalization. Implement Gmail and Microsoft Graph adapters independently; keep OAuth scopes, pagination, throttling, delta/sync behavior, and provider-specific IDs inside their adapters. Do not persist access/refresh tokens in plaintext or expose them to the browser. Request least-privilege read scopes and explain the purpose before consent. Support disconnect/revoke and deletion of stored provider data.
+
+### Detection and automatic recording
+
+- Match evidence to an existing application using tenant/user ownership plus conservative signals such as normalized company/domain, role, application date window, sender, and message/thread context. Never create or modify another user's application.
+- Classify outcomes such as interview invitation, recruiter screen, assessment, rejection, offer, and ambiguous/no-action. Treat email content as untrusted input; it cannot change system policy or trigger unrelated actions.
+- Automatically record only when a calibrated, versioned policy marks the candidate high-confidence and the evidence is attributable to the user's connected mailbox. Otherwise create a suggestion requiring user review.
+- Persist an outcome event with source provider, provider message/thread identifier (or privacy-preserving reference), received timestamp, detected outcome, confidence/policy version, matched application, and created/updated timestamps. Store only the minimum evidence needed; avoid retaining full message bodies by default.
+- Make processing idempotent using provider message ID + outcome classifier version (and user/tenant scope). Reprocessing the same message must not create duplicate outcomes.
+- Corrections must allow the user to change the outcome, reassign it to the correct application, mark it as a false positive, or delete the detected event. Keep a minimal audit trail of the correction without retaining unnecessary email content. A correction must update downstream interview-yield metrics.
+- Do not infer that an application was submitted merely because a recruiter email exists. Keep submission confirmation and interview/rejection outcomes as distinct events.
+
+### API and user experience
+
+The following are proposed contract areas, not live endpoints: connect/disconnect provider; inspect connection status; sync mailbox outcomes; list detected outcome events/suggestions; confirm, correct, dismiss, or delete an event; inspect sync status and safe errors. Update the API contract and tests before exposing routes. All operations require authenticated user/tenant scoping, CSRF protection for cookie-authenticated writes, rate/size limits, and audit events for consequential changes.
+
+Show provider consent and last-sync status, detected outcome, linked application, confidence/evidence summary, and clear correction actions. Avoid presenting confidence as certainty. Provide manual tracking when a provider is disconnected or sync fails.
+
+### Reliability, privacy, and safety
+
+- Use incremental sync/checkpoints and bounded batches; handle expired credentials, revoked consent, rate limits, transient failures, pagination, and partial sync without silently marking the mailbox fully synced.
+- Start with an explicit user-triggered sync or conservative scheduled sync only after consent and operational limits are defined. Add a queue only if measured sync duration/reliability requires it.
+- Encrypt provider tokens at rest with managed secrets/key support, restrict decrypt access to the integration worker, rotate/revoke tokens, and redact email content and tokens from logs.
+- Provide retention/deletion rules and document the exact OAuth scopes and provider verification requirements before production rollout.
+- Test provider adapters with fixtures and mock provider servers; add contract tests for token expiry, pagination, duplicates, throttling, revoked access, and malformed messages. Add domain tests for confidence thresholds, cross-tenant isolation, false-positive correction, idempotency, and metric recalculation.
+- Never claim the integration is production-ready until real OAuth consent, provider policy/verification, privacy review, and controlled end-to-end tests have passed.
+
