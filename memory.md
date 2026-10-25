@@ -146,3 +146,14 @@ This work is being continued in `/mnt/data/jobpilot-git-work`, cloned from the e
 - **Strategy documents drafted on branch `docs/trusted-automation-product-strategy`:** `docs/product-strategy.md`, `docs/marketing-strategy.md`, with README, `docs/index.md`, `docs/automation-safety.md`, and `PHASES.md` alignment. Not merged at time of this note; verify CI and review the PR before treating these changes as merged/current main.
 - **Implementation truth remains unchanged:** current `manual-web` is `USER_GUIDED_ONLY` and `supportsSubmit: false`; no automatic-submission adapter is enabled. Current source activation is opt-in and no third-party source should be enabled without a documented permission review. Product strategy must not be marketed as already shipped functionality.
 - **Next engineering priorities:** verify CI and clean dependency install; instrument application/interview outcome events; review and enable one permitted real source; choose one portal with a documented authorized integration; implement scoped authorization and adapter gates; only then consider a limited opt-in auto-submit pilot. Production remains blocked on provider verification, managed database/storage, real email and malware scanning, security review, and deployment evidence.
+
+## 2026-10-25 interview-outcome integration decision
+
+- User selected **both Gmail and Outlook** with separate provider adapters behind a provider-neutral interface.
+- User selected **automatic recording for high-confidence outcomes**, with correction controls. Medium/low-confidence or ambiguous messages must remain review suggestions.
+- Architecture plan: keep this inside the modular monolith; reuse current application tracking and persistence abstractions; do not add a new service, database, queue, or calendar integration without measured need.
+- Planned phases: (A) domain contract/persistence/idempotency; (B) Gmail + Microsoft Graph adapters with least-privilege OAuth; (C) versioned confidence policy and matching; (D) corrections/audit/metric recalculation; (E) controlled opt-in rollout.
+- Privacy/safety constraints: no full email body retention by default; tokens server-side and encrypted at rest; provider disconnect/revocation and data deletion; strict user/tenant isolation; manual fallback; application submission remains distinct from interview outcomes.
+- Documentation plan recorded in docs/architecture.md, docs/api_contract.md, and PHASES.md on branch docs/trusted-automation-product-strategy.
+- **Implementation status:** design/docs only. Gmail/Outlook OAuth, provider adapters, outcome classifier, persistence changes, correction UI, and real-provider end-to-end tests have not been implemented or verified.
+
