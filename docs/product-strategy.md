@@ -152,7 +152,7 @@ Support the claim with:
 
 Do not advertise guaranteed interviews, universal portal support, undetectable automation, unlimited applications, or capabilities not enabled and verified. Before sufficient outcome data exists, market the workflow and safety design—not a numerical performance uplift.
 
-## 9. Decision rules
+## 9. Competitive strategy\n\nThe competitor evaluation and its evidence caveats are recorded in [`competitor-evaluation.md`](competitor-evaluation.md). JobPilot should combine continuous discovery, role-specific materials, deterministic field mapping, optional review, and durable outcome tracking—but differentiate through evidence-backed reliability rather than raw submission volume. Each adapter must be versioned and capability-scoped; unexpected forms or ambiguous fields fail closed; possible post-submit timeouts enter `SUBMISSION_UNKNOWN` and are reconciled rather than blindly retried. These controls directly address the failure patterns described in the supplied competitor comparison without treating those vendor claims as independently verified facts.\n\n## 10. Decision rules
 
 When choices conflict, prioritize in this order:
 1. Legal/provider authorization and user consent.
