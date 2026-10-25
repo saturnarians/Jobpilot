@@ -2,7 +2,7 @@
 
 **Purpose:** This is the mandatory entry point for human contributors and AI coding agents working in JobPilot. Read it before changing code, architecture, schemas, API behavior, automation, or project status.
 
-**Product:** JobPilot — safety-first job discovery, matching, application preparation, and tracking for Nigeria and global remote roles.  
+**Product:** JobPilot — trusted job-search automation for Nigeria-first candidates and eligible global remote roles; north-star metric: interviews earned per 100 applications.  
 **Package manager:** pnpm 10.18.3.  
 **Runtime baseline:** Node.js 22.6+ (CI currently targets Node.js 22.16.0).  
 **Current release posture:** Not approved for public production. Follow `memory.md` and `PHASES.md`; never infer completion from the presence of files.
@@ -14,14 +14,16 @@ Every agent must follow this sequence:
 1. **This file — `docs/index.md`:** operating rules, document map, and change workflow.
 2. **`memory.md`:** latest recorded state, completed work, blockers, evidence, and next action. Check whether it is stale before relying on it.
 3. **`PHASES.md`:** current phase, deliverables, dependencies, and exit criteria. A phase is complete only when exit criteria are evidenced.
-4. **`docs/PRD.md`:** product scope, goals, non-goals, and acceptance expectations.
-5. **Relevant design contracts before implementation:**
+4. **`docs/product-strategy.md`:** canonical product decisions, north-star metric, trusted-automation gates, architecture implications, and strategic roadmap.
+5. **`docs/marketing-strategy.md`:** positioning, target audience, acquisition experiments, launch sequencing, and marketing claims policy.
+6. **`docs/PRD.md`:** feature-level product scope, goals, non-goals, and acceptance expectations.
+7. **Relevant design contracts before implementation:**
    - `docs/architecture.md` for module boundaries and system decisions.
    - `docs/api_contract.md` for implemented HTTP endpoints, request/response shapes, and API change rules.
    - `docs/schema.md` for domain types, enums, and validation conventions.
    - `docs/DB.md` for database entities, constraints, and migration expectations.
-6. **Relevant policy/operational documents:** `docs/automation-safety.md`, `docs/job-collection-engine.md`, and the appropriate documents under `docs/operations/` or security review documents.
-7. **Actual implementation and tests:** inspect source files and test scripts before concluding that a documented or planned capability exists.
+8. **Relevant policy/operational documents:** `docs/automation-safety.md`, `docs/job-collection-engine.md`, and the appropriate documents under `docs/operations/` or security review documents.
+9. **Actual implementation and tests:** inspect source files and test scripts before concluding that a documented or planned capability exists.
 
 If a referenced file is missing or a path has moved, search the repository and report the discrepancy. Do not silently create a second source of truth.
 
@@ -32,7 +34,7 @@ If a referenced file is missing or a path has moved, search the repository and r
 | File | Owns |
 |---|---|
 | [`README.md`](../README.md) | Setup, requirements, local run instructions, high-level capability overview |
-| [`docs/PRD.md`](PRD.md) | Product requirements, goals, non-goals, and acceptance expectations |
+| [`docs/product-strategy.md`](product-strategy.md) | Adopted product decisions, metric definition, market, trusted-automation gates, architecture and roadmap |\n| [`docs/marketing-strategy.md`](marketing-strategy.md) | Positioning, messaging, audience, distribution experiments, launch sequence and claim rules |\n| [`docs/PRD.md`](PRD.md) | Feature-level product requirements, goals, non-goals, and acceptance expectations |
 | [`PHASES.md`](../PHASES.md) | Phase plan, deliverables, exit criteria, release gates |
 | [`memory.md`](../memory.md) | Progress journal, verified evidence, blockers, and handoff to the next agent |
 
