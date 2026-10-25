@@ -138,3 +138,21 @@ Blocked before production:
 - [x] Fixed `.gitignore` to retain nested `*.example` environment templates while continuing to ignore real environment files.
 - [blocked] Publish source tree and create the first remote commit: shell network cannot resolve `github.com`, and the current GitHub connector has no direct transfer bridge from this local filesystem. Local transfer commit `6661619` exists; no remote commit has been created.
 - [blocked] Run CI on GitHub and verify the remote commit before marking the project shipped.
+
+
+## Product strategy alignment — required for all remaining phases
+
+The adopted product decision is recorded in `docs/product-strategy.md` and `docs/marketing-strategy.md`. All phase planning and implementation must align with:
+- Trusted automation only for explicitly pre-authorized, supported portals after all safety and provider-permission gates pass.
+- Nigeria-first candidates plus global remote roles only when candidate eligibility is established.
+- North-star metric: interviews earned per 100 confirmed/eligible submitted applications, with raw numerator, denominator, cohort maturity, and outcome-capture rate visible.
+
+### Strategy-aligned delivery sequence
+1. **Evidence-backed foundation:** clean install/CI, tenant-safe data, verified profile facts, provenance-aware materials, lifecycle/idempotency, audit records, and outcome-event contracts.
+2. **Authorized discovery and baseline:** enable one real source only after policy review; establish freshness, eligibility quality, and interview-outcome capture.
+3. **Review-first portal adapter:** start with a documented permitted integration; build adapter capabilities, scoped authorization, pause/cancel, sensitive-field review, submission reconciliation, and tests for unknown outcomes.
+4. **Trusted automation pilot:** permit auto-submit only for a single adapter/action that passes every gate in `docs/automation-safety.md`; opt-in cohort, bounded budgets, kill switch, monitoring, and incident procedure required.
+5. **Optimize interview yield:** evaluate mature cohorts and improve matching/personalization without weakening factuality, eligibility, consent, or safety gates.
+6. **Production and scale:** managed PostgreSQL, private object storage, real email, malware scanning, secrets, backups, observability, load/security tests, privacy/retention and deployment gates.
+
+This strategy sequence does not replace the detailed phase exit criteria above. No phase is complete without recorded evidence. The current product does not yet have an enabled automatic-submission adapter, and the repository is not approved for public production.
