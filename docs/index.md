@@ -34,7 +34,7 @@ If a referenced file is missing or a path has moved, search the repository and r
 | File | Owns |
 |---|---|
 | [`README.md`](../README.md) | Setup, requirements, local run instructions, high-level capability overview |
-| [`docs/product-strategy.md`](product-strategy.md) | Adopted product decisions, metric definition, market, trusted-automation gates, architecture and roadmap |\n| [`docs/marketing-strategy.md`](marketing-strategy.md) | Positioning, messaging, audience, distribution experiments, launch sequence and claim rules |\n| [`docs/PRD.md`](PRD.md) | Feature-level product requirements, goals, non-goals, and acceptance expectations |
+| [`docs/product-strategy.md`](product-strategy.md) | Adopted product decisions, metric definition, market, trusted-automation gates, architecture and roadmap |\n| [`docs/marketing-strategy.md`](marketing-strategy.md) | Positioning, messaging, audience, distribution experiments, launch sequence and claim rules |\n| [`docs/competitor-evaluation.md`](competitor-evaluation.md) | Internal competitor comparison, reliability lessons, adapter controls, and evidence caveats |\n| [`docs/PRD.md`](PRD.md) | Feature-level product requirements, goals, non-goals, and acceptance expectations |
 | [`PHASES.md`](../PHASES.md) | Phase plan, deliverables, exit criteria, release gates |
 | [`memory.md`](../memory.md) | Progress journal, verified evidence, blockers, and handoff to the next agent |
 
