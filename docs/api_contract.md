@@ -162,3 +162,28 @@ Every new endpoint must define and test:
 4. Run the required checks from `package.json` and report exact commands/results.
 5. Update `memory.md` and `PHASES.md` only with verified work and evidence.
 6. If behavior is planned but not implemented, label it **Proposed** or **Blocked**; do not list it as a live endpoint.
+
+## 7. Proposed interview-outcome integration contract (Not implemented)
+
+This section records planned API behavior only. These endpoints are **not live** and must not be added to the endpoint inventory above until routes, schemas, authorization, and tests exist.
+
+Proposed route families:
+- Provider connection lifecycle and status for Gmail and Outlook/Microsoft Graph.
+- Explicit or scheduled mailbox sync status and safe sync errors.
+- User-scoped detected outcome events and review suggestions.
+- Correction operations: confirm, change outcome, relink to an application, dismiss as false positive, or delete.
+- Optional sync trigger with bounded work and idempotent behavior.
+
+Contract requirements:
+1. Use separate Gmail and Outlook adapters behind a provider-neutral domain interface.
+2. Require explicit OAuth consent with least-privilege scopes. Keep provider tokens server-side, encrypted at rest, revocable, and absent from logs/client responses.
+3. Scope every connection, message reference, application, and outcome event to the authenticated user and tenant; add cross-tenant negative tests.
+4. Automatically record only events that pass a versioned high-confidence policy. Lower-confidence or ambiguous detections become suggestions for review.
+5. Store minimal provenance (provider, stable provider message/thread reference or privacy-preserving identifier, timestamps, classifier/policy version, confidence, and matched application); do not store full email bodies by default.
+6. Enforce idempotency for repeated syncs and message reprocessing. Keep application submission confirmation separate from recruiter/interview outcomes.
+7. Corrections must be authorized, auditable, and reflected in interview-yield metrics. Provide safe manual fallback if sync is unavailable.
+8. Define retention/deletion, disconnect/revocation, rate/size limits, error codes, and observability before production.
+9. Test with fixtures/mock provider servers first. Real-provider rollout requires OAuth/provider verification, privacy/security review, and controlled end-to-end evidence.
+
+Do not report the proposed integration as implemented until the route inventory, source schemas, tests, and verified provider flows support that claim.
+
