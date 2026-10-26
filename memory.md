@@ -157,3 +157,14 @@ This work is being continued in `/mnt/data/jobpilot-git-work`, cloned from the e
 - Documentation plan recorded in docs/architecture.md, docs/api_contract.md, and PHASES.md on branch docs/trusted-automation-product-strategy.
 - **Implementation status:** design/docs only. Gmail/Outlook OAuth, provider adapters, outcome classifier, persistence changes, correction UI, and real-provider end-to-end tests have not been implemented or verified.
 
+## 2026-10-26 outcome tracking foundation
+
+- Added outcome domain contracts for provider, event types/statuses, confidence threshold, detection inputs, and correction inputs.
+- Added SQLite migration `004_application_outcomes.sql` for outcome events and append-only audit records, with owner/application indexes and uniqueness for provider message + classifier version per user/tenant.
+- Added `OutcomeService` with high-confidence automatic recording (threshold 0.90), suggestions for lower-confidence or ambiguous detections, idempotent processing, user/tenant ownership checks, correction/relink, dismissal, soft deletion, and audit writes.
+- Applied the new migration from `SqliteStore`.
+- Added authenticated API routes to list, correct, dismiss, and soft-delete outcome events. Detection ingestion is deliberately not exposed as a public route; future trusted provider adapters must call the service server-side.
+- Added service tests for confidence handling, idempotency, owner/tenant isolation, corrections/relinking, audit events, and invalid input. These tests have been committed but have **not yet been executed in this GitHub-only workflow**.
+- **Still not implemented:** Gmail/Outlook OAuth, mailbox provider adapters, synchronization, message classifier, LLM provider, production PostgreSQL adapter, frontend correction UI, and live-provider verification.
+- **LLM finding:** current `packages/matching/src/matching.ts` uses deterministic matching and template-based draft generation; no active LLM provider/model was found in the inspected package or environment template. See `docs/llm-strategy.md` for proposed optional integration and cost/privacy guardrails.
+
