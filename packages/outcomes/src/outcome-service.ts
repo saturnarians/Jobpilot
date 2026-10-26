@@ -19,7 +19,8 @@ export class OutcomeError extends Error {
  * as policy or authorization input.
  */
 export class OutcomeService {
-  constructor(private readonly store: SqliteStore) {}
+  private readonly store: SqliteStore;
+  constructor(store: SqliteStore) { this.store = store; }
 
   detect(input: DetectOutcomeInput): ApplicationOutcomeEvent {
     validateDetection(input);
