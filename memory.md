@@ -168,3 +168,10 @@ This work is being continued in `/mnt/data/jobpilot-git-work`, cloned from the e
 - **Still not implemented:** Gmail/Outlook OAuth, mailbox provider adapters, synchronization, message classifier, LLM provider, production PostgreSQL adapter, frontend correction UI, and live-provider verification.
 - **LLM finding:** current `packages/matching/src/matching.ts` uses deterministic matching and template-based draft generation; no active LLM provider/model was found in the inspected package or environment template. See `docs/llm-strategy.md` for proposed optional integration and cost/privacy guardrails.
 
+## 2026-10-26 follow-up: CI findings and LLM cost plan
+
+- GitHub Actions exposed two blockers after the outcome-service changes: Node 22's built-in TypeScript stripping rejects TypeScript constructor parameter properties, and the native `better-sqlite3` binding was missing in CI.
+- Fixed the outcome service constructor to use an explicit class field and allowlisted `better-sqlite3` in `pnpm-workspace.yaml` so pnpm can run its native build script. A new workflow run was queued; these fixes are **not verified green yet**.
+- Added `docs/llm-strategy.md`: no provider/model is currently active; recommends deterministic-first behavior and describes Gemini 3.1 Flash-Lite as a candidate, not an adopted/live integration. Cost estimates use the official paid Standard rates and exclude infrastructure/taxes/retries. Do not send sensitive CV/mailbox data to a free tier until data-use terms are reviewed.
+- Outcome integration API tests were added to the integration suite, including owner/tenant isolation, correction, and dismissal visibility. Wait for CI to finish before treating them as passing.
+
