@@ -44,6 +44,7 @@ If a referenced file is missing or a path has moved, search the repository and r
 |---|---|
 | [`docs/architecture.md`](architecture.md) | Component boundaries, responsibilities, and architecture decisions |
 | [`docs/api_contract.md`](api_contract.md) | HTTP routes, auth expectations, request/response behavior, error envelopes, API change process |
+| [`docs/llm-strategy.md`](llm-strategy.md) | Optional LLM usage boundaries, provider selection, cost controls, and privacy requirements |
 | [`docs/schema.md`](schema.md) | Domain/API types, enums, validation and naming conventions |
 | [`docs/DB.md`](DB.md) | Data model, relationships, integrity constraints, persistence design |
 
