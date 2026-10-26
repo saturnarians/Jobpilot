@@ -187,3 +187,20 @@ Contract requirements:
 
 Do not report the proposed integration as implemented until the route inventory, source schemas, tests, and verified provider flows support that claim.
 
+## 8. Implemented outcome-event management endpoints
+
+These routes manage already-detected outcome events. They do **not** connect to Gmail/Outlook or expose a public detection-ingestion endpoint.
+
+| Method and path | Auth | Request | Success |
+|---|---|---|---|
+| `GET /api/v1/outcomes` | Signed-in user | — | `200 { data: ApplicationOutcomeEvent[] }` |
+| `PATCH /api/v1/outcomes/:id` | Signed-in owner | `{ outcomeType, applicationId?, reason }` | `200 { data: ApplicationOutcomeEvent }` |
+| `POST /api/v1/outcomes/:id/dismiss` | Signed-in owner | `{ reason }` | `200 { data: { dismissed: true } }` |
+| `DELETE /api/v1/outcomes/:id` | Signed-in owner | `{ reason }` | `200 { data: { deleted: true } }` |
+
+- Outcomes are scoped to authenticated user and tenant. A user cannot relink an event to another user's application.
+- Corrections reject `AMBIGUOUS` as a final outcome. Dismissal/deletion/correction require a reason and write an audit record.
+- Deletion is a soft delete (`status: DELETED`) so auditability and duplicate suppression remain intact.
+- Trusted server-side adapters may call the internal `OutcomeService.detect` function. The browser cannot submit its own confidence score or claim an outcome was detected by a provider.
+- `GMAIL` and `OUTLOOK` event ingestion is not yet connected to real OAuth/mailbox adapters. The outcome routes are management endpoints, not proof of mailbox integration.
+
