@@ -156,7 +156,9 @@ test('HTTP API completes Phase 1 identity, tenant isolation, profile, CV and per
     assert.equal(correctedOutcome.data.data.status, 'CORRECTED');
     assert.equal(correctedOutcome.data.data.outcomeType, 'RECRUITER_SCREEN');
     assert.equal((await request(`/api/v1/outcomes/${outcomeId}/dismiss`, { method: 'POST', cookie, body: { reason: 'False positive after review' } })).status, 200);
-    assert.equal((await request('/api/v1/outcomes', { cookie })).data.data.length, 0);
+    const afterDismiss = await request('/api/v1/outcomes', { cookie });
+    assert.equal(afterDismiss.data.data.length, 1);
+    assert.equal(afterDismiss.data.data[0].status, 'DISMISSED');
 
     assert.equal((await request('/api/v1/jobs/saved', { cookie: secondLogin.cookie! })).data.data.length, 0);
     assert.equal((await request('/api/v1/materials', { cookie: secondLogin.cookie! })).data.data.length, 0);
