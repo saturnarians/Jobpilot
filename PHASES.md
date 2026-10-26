@@ -195,3 +195,13 @@ This strategy sequence does not replace the detailed phase exit criteria above. 
 - Existing CI/dependency failures must be fixed before using CI as trustworthy verification.
 - Calendar integration remains out of scope until evidence shows it materially improves interview-outcome capture.
 
+## LLM integration and cost controls (Proposed)
+
+**Current status:** Core matching and draft generation are deterministic; no live LLM provider/model has been verified in the code. Do not describe JobPilot as LLM-powered until a configured adapter and tests exist.
+
+1. Add a provider-neutral text-generation interface and one optional provider adapter selected by server-side configuration. Keep provider credentials out of the browser.
+2. Use LLMs only for tasks that benefit from language understanding: rewriting user-approved facts into tailored application materials, extracting structured outcome candidates from minimized email metadata/snippets, and explaining ambiguous job descriptions. Do not use an LLM as the source of truth for eligibility, authorization, submission status, or high-confidence outcome recording.
+3. Keep deterministic rules as the fallback when the provider is absent, rate-limited, or over budget. LLM output must be schema-validated and claim-grounded; never invent profile facts.
+4. Add per-user quotas, input/output token limits, request timeouts, bounded retries, cost telemetry, and a hard monthly spend cap. Do not send full CVs or full email bodies by default. Use only provider plans/settings suitable for the data classification and privacy commitments.
+5. Exit criteria: mocked provider contract tests, prompt-injection tests, schema-validation tests, no-secret/log-redaction checks, spend-limit tests, and measured quality/cost against deterministic baseline. Live provider testing remains opt-in until credentials and privacy terms are reviewed.
+
