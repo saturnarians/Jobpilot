@@ -2,7 +2,7 @@ import { mkdirSync, readFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 
-// better-sqlite3 is the supported production driver. The built-in driver is a dependency-free local test fallback only.
+// better-sqlite3 is the supported production driver. node:sqlite is an explicit dev/test fallback.
 const betterSqliteModule: any = await import('better-sqlite3').catch(() => null);
 
 export interface StoredUser {
