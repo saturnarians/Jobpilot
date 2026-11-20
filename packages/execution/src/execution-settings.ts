@@ -7,7 +7,13 @@ export const consentScopes = ['DRAFT', 'AUTOFILL', 'SUBMIT'] as const;
 export type ConsentScope = (typeof consentScopes)[number];
 
 export class ExecutionSettingsError extends Error {
-  constructor(message: string, readonly code: 'VALIDATION' | 'NOT_FOUND') { super(message); this.name = 'ExecutionSettingsError'; }
+  readonly code: 'VALIDATION' | 'NOT_FOUND';
+
+  constructor(message: string, code: 'VALIDATION' | 'NOT_FOUND') {
+    super(message);
+    this.name = 'ExecutionSettingsError';
+    this.code = code;
+  }
 }
 
 export class ExecutionSettingsService {
