@@ -1,6 +1,18 @@
 # JobPilot Project Memory
 
-Last updated: 2026-11-20 (hybrid execution architecture decision documented)
+Last updated: 2026-11-20 (platform PRD and execution preference/consent persistence)
+
+## 2026-11-20 — Platform PRD and execution preference/consent implementation
+
+- Replaced the misleading platform-level `docs/PRD.md` with the canonical JobPilot product requirements document.
+- Preserved the former Launch Readiness Registry PRD at `docs/internal/readiness/PRD.md`; readiness-specific architecture/schema/database docs remain explicitly scoped.
+- Added migration `004_execution_preferences_and_consents.sql` for tenant/user-scoped execution preferences and consent records.
+- Added `packages/execution/src/execution-settings.ts` with default APPROVAL_REQUIRED preference, validated mode updates, scoped DRAFT/AUTOFILL/SUBMIT consent, bounded expiry, listing and revocation.
+- Added authenticated API routes for preference GET/PATCH and consent GET/POST/revoke. Ownership derives from the authenticated session; routes are rate-limited.
+- Added `tests/execution-settings.test.ts` for default/persistence, tenant isolation, revocation and invalid/expired consent.
+- Updated API contract and execution schema to distinguish implemented preference/consent persistence from unimplemented execution orchestration.
+- **Verification pending:** repository connector cannot run the Node test suite or TypeScript compiler. Do not claim tests passed until CI or a local checkout runs them. API integration tests for cookie auth, CSRF and route behavior are also still required.
+- **Safety limitation:** persisted AUTONOMOUS is only a user preference. No execution policy consumes it; no ATS adapter, form fill or submission capability is enabled.
 
 ## 2026-11-20 — Hybrid execution decision and documentation update
 
