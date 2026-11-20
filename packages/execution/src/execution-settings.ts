@@ -11,7 +11,9 @@ export class ExecutionSettingsError extends Error {
 }
 
 export class ExecutionSettingsService {
-  constructor(private readonly store: SqliteStore) {}
+  private readonly store: SqliteStore;
+
+  constructor(store: SqliteStore) { this.store = store; }
 
   getPreference(userId: string, tenantId: string) {
     const row = this.store.db.prepare(`SELECT mode, updated_at AS updatedAt FROM execution_preferences WHERE user_id=? AND tenant_id=?`).get(userId, tenantId) as { mode: ExecutionMode; updatedAt: string } | undefined;
