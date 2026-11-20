@@ -113,6 +113,19 @@ Blocked before production:
 - Real email delivery, real ClamAV scanning, production Secure-cookie/CSRF checks, remote backup durability/restore objectives, accessibility, external security review, and representative load tests remain unverified. The retry/timeout behavior is covered only against a local mock webhook.
 - No production SLO or launch approval is claimed. Follow `docs/operations/production-runbook.md` and `docs/operations/postgres-migration-plan.md`.
 
+## 2026-11-20 — Hybrid execution architecture decision
+
+- [x] Accepted ADR-0001: Model C, hybrid human-supervised autonomy.
+- [x] Documented `MANUAL`, `APPROVAL_REQUIRED` and bounded `AUTONOMOUS` modes; intended product default is `APPROVAL_REQUIRED`.
+- [x] Documented proposed execution domain records, enforcement precedence, auditability, limits and failure semantics.
+- [ ] Persist per-user/tenant execution preferences and scoped consent through authenticated APIs.
+- [ ] Implement backend policy evaluation, execution orchestrator, lifecycle transitions and durable audit events.
+- [ ] Implement pause/cancel/revocation and server-enforced budgets.
+- [ ] Keep current `manual-web` adapter user-guided until a provider integration is authorized and verified end-to-end.
+- [ ] Add ATS adapters only after authorization, supported interface, confirmation signals and safety tests are established.
+
+**Important:** This is an architecture/documentation decision only. It does not mean autonomous execution, form filling, or ATS submission has been implemented.
+
 ## Rules
 - Complete phases in order unless `memory.md` documents a reviewed dependency exception.
 - Update `memory.md` only with work actually completed and test evidence actually observed.
