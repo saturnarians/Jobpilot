@@ -181,7 +181,23 @@ Before adding endpoints, inspect current route handlers, consent utilities, appl
 
 Exact routes, payloads and error codes must be reconciled with existing implementation and API conventions before coding.
 
-## 7. How to change the contract
+## 7. Execution preferences and consent (implemented in current branch)
+
+These endpoints require an authenticated account session and derive user/tenant ownership from the session. Client-supplied user or tenant IDs are ignored. Requests are rate-limited per authenticated user/tenant.
+
+| Method and path | Request | Success |
+|---|---|---|
+| GET /api/v1/execution-preference | — | 200 { data: { mode, updatedAt } } |
+| PATCH /api/v1/execution-preference | { mode: MANUAL | APPROVAL_REQUIRED | AUTONOMOUS } | 200 { data: { mode, updatedAt } } |
+| GET /api/v1/execution-consents | — | 200 { data: ExecutionConsent[] } |
+| POST /api/v1/execution-consents | { scope: DRAFT | AUTOFILL | SUBMIT, target?, expiresAt?, policyVersion? } | 201 { data: ExecutionConsent } |
+| POST /api/v1/execution-consents/:id/revoke | — | 200 { data: revoked ExecutionConsent } |
+
+Consent defaults to a 30-day expiry and may not exceed one year. Scopes are action-specific; target is optional. Revocation is recorded with a timestamp. Repeated or out-of-scope revocation returns NOT_FOUND. Invalid mode, scope, target, policy version or expiry returns VALIDATION.
+
+**Critical limitation:** These APIs persist candidate preference and consent only. They are not yet consumed by an execution policy/orchestrator and do not enable form filling or ATS submission. The manual-web adapter remains USER_GUIDED_ONLY and supportsSubmit=false. AUTONOMOUS is currently a stored preference, not an operational permission.
+
+## 8. How to change the contract
 
 1. Read `docs/index.md` and the relevant domain/architecture documents first.
 2. Inspect the route and domain implementation; do not infer behavior from a planned design.
