@@ -14,7 +14,16 @@ Every agent must follow this sequence:
 1. **This file — `docs/index.md`:** operating rules, document map, and change workflow.
 2. **`memory.md`:** latest recorded state, completed work, blockers, evidence, and next action. Check whether it is stale before relying on it.
 3. **`PHASES.md`:** current phase, deliverables, dependencies, and exit criteria. A phase is complete only when exit criteria are evidenced.
-4. **`docs/PRD.md`:** product scope, goals, non-goals, and acceptance expectations.
+4. **Product requirements:** `docs/PRD.md` currently describes the *internal Launch Readiness Registry*, not the overall JobPilot product. Do not treat it as the platform PRD. The platform scope is summarized in `docs/architecture/system-architecture.md`; a canonical platform PRD remains to be authored.
+5. **Hybrid execution decision:** read `docs/adr/0001-hybrid-human-supervised-execution.md`, `docs/product/execution-modes.md`, and `docs/product/execution-schema.md` before changing application automation.
+6. **Readiness registry:** `docs/architecture.md`, `docs/schema.md`, and `docs/DB.md` currently describe the internal Launch Readiness Registry, not the overall JobPilot platform. Do not use them as platform-wide architecture/schema/database contracts.
+7. **Relevant platform contracts before implementation:**
+   - `docs/architecture/system-architecture.md` for the overall platform architecture direction.
+   - `docs/api_contract.md` for implemented HTTP endpoints and explicitly proposed execution API behavior.
+   - `docs/automation-safety.md` for application automation safety policy.
+   - `docs/job-collection-engine.md` for job-source policy and collector behavior.
+
+If a referenced file is missing or a path has moved, search the repository and report the discrepancy. Do not silently create a second source of truth.
 5. **Relevant design contracts before implementation:**
    - `docs/architecture.md` for module boundaries and system decisions.
    - `docs/api_contract.md` for implemented HTTP endpoints, request/response shapes, and API change rules.
@@ -32,7 +41,9 @@ If a referenced file is missing or a path has moved, search the repository and r
 | File | Owns |
 |---|---|
 | [`README.md`](../README.md) | Setup, requirements, local run instructions, high-level capability overview |
-| [`docs/PRD.md`](PRD.md) | Product requirements, goals, non-goals, and acceptance expectations |
+| [`docs/PRD.md`](PRD.md) | **Internal Launch Readiness Registry PRD only**; not the overall JobPilot product PRD |
+| [`docs/product/execution-modes.md`](product/execution-modes.md) | Accepted user-facing execution modes and their enforcement precedence |
+| [`docs/product/execution-schema.md`](product/execution-schema.md) | Proposed hybrid execution domain contracts; not implemented persistence |
 | [`PHASES.md`](../PHASES.md) | Phase plan, deliverables, exit criteria, release gates |
 | [`memory.md`](../memory.md) | Progress journal, verified evidence, blockers, and handoff to the next agent |
 
@@ -40,10 +51,13 @@ If a referenced file is missing or a path has moved, search the repository and r
 
 | File | Owns |
 |---|---|
-| [`docs/architecture.md`](architecture.md) | Component boundaries, responsibilities, and architecture decisions |
+| [`docs/architecture/system-architecture.md`](architecture/system-architecture.md) | Overall JobPilot platform architecture direction |
+| [`docs/adr/0001-hybrid-human-supervised-execution.md`](adr/0001-hybrid-human-supervised-execution.md) | Accepted hybrid execution architecture decision |
+| [`docs/architecture.md`](architecture.md) | **Internal Launch Readiness Registry architecture only** |
 | [`docs/api_contract.md`](api_contract.md) | HTTP routes, auth expectations, request/response behavior, error envelopes, API change process |
-| [`docs/schema.md`](schema.md) | Domain/API types, enums, validation and naming conventions |
-| [`docs/DB.md`](DB.md) | Data model, relationships, integrity constraints, persistence design |
+| [`docs/schema.md`](schema.md) | **Internal Launch Readiness Registry schema only** |
+| [`docs/DB.md`](DB.md) | **Internal Launch Readiness Registry database design only** |
+| [`docs/product/execution-schema.md`](product/execution-schema.md) | Proposed application execution domain schema; inspect existing tables before implementation |
 
 ### Safety, collection, security, and operations
 
