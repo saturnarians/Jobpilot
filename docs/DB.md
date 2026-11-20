@@ -1,4 +1,6 @@
-# JobPilot Launch Readiness Registry --- Database Design
+# JobPilot Launch Readiness Registry — Database Design
+
+> **Scope warning:** This file defines database design for the internal Launch Readiness Registry only. It is not the platform-wide JobPilot database design. Hybrid execution persistence is proposed in `docs/product/execution-schema.md`; inspect existing tables and migration conventions before implementation.
 
 **Status:** Proposed\
 **Database:** PostgreSQL\
