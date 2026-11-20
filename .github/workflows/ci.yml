@@ -34,9 +34,9 @@ jobs:
       - name: Install Node dependencies
         # Temporary until a lockfile can be generated in a network-enabled environment.
         run: pnpm install --no-frozen-lockfile
-      - name: Build native SQLite dependency
-        run: pnpm rebuild better-sqlite3
       - name: Install collector dependencies
         run: python -m pip install -r services/collector/requirements.txt
       - name: Run project gates
+        env:
+          JOBPILOT_SQLITE_DRIVER: node
         run: pnpm test:all && pnpm check
