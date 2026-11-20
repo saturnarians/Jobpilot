@@ -148,9 +148,12 @@ const server = createServer(async (request, response) => {
         const consent = executionSettings.grantConsent(userId, tenantId, { scope: body.scope, target: body.target, expiresAt: body.expiresAt, policyVersion: body.policyVersion });
         return send(response, 201, { data: consent });
       }
-      const revokeConsent = url.pathname.match(/^\\/api\\/v1\\/execution-consents\\/([^/]+)\\/revoke$/);
-      if (revokeConsent && method === 'POST') {
-        return send(response, 200, { data: executionSettings.revokeConsent(userId, tenantId, decodeURIComponent(revokeConsent[1])) });
+      const consentRevokePrefix = '/api/v1/execution-consents/';
+      const consentRevokeSuffix = '/revoke';
+      if (url.pathname.startsWith(consentRevokePrefix) && url.pathname.endsWith(consentRevokeSuffix) && method === 'POST') {
+        const consentId = url.pathname.slice(consentRevokePrefix.length, -consentRevokeSuffix.length);
+        if (!consentId || consentId.includes('/')) return send(response, 404, { error: { code: 'NOT_FOUND', message: 'Consent not found.' } });
+        return send(response, 200, { data: executionSettings.revokeConsent(userId, tenantId, decodeURIComponent(consentId)) });
       }
     }
 
