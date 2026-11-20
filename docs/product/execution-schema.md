@@ -1,6 +1,6 @@
 # JobPilot Execution Domain Schema
 
-**Status:** Proposed contract — not evidence of implemented tables or API behavior.
+**Status:** Partially implemented contract. Preference and consent persistence are implemented in the current branch; execution runs, events and budgets remain proposed.
 **Decision:** [ADR-0001](../adr/0001-hybrid-human-supervised-execution.md).
 
 This schema describes the minimum conceptual model for hybrid execution. Before implementation, inspect existing application, consent, event and idempotency tables; extend them where appropriate rather than creating duplicate sources of truth.
@@ -39,6 +39,10 @@ export const adapterSupportStates = [
 ```
 
 ## Core records
+
+Implementation mapping:
+- `ExecutionPreference` and `ExecutionConsent` are persisted by migration `004_execution_preferences_and_consents.sql` and `packages/execution/src/execution-settings.ts`.
+- ExecutionRun, ExecutionEvent and ExecutionBudget are still proposed and have no runtime persistence yet.
 
 ### ExecutionPreference
 
