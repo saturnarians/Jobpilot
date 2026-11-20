@@ -23,7 +23,6 @@ Every agent must follow this sequence:
    - `docs/automation-safety.md` for application automation safety policy.
    - `docs/job-collection-engine.md` for job-source policy and collector behavior.
 
-If a referenced file is missing or a path has moved, search the repository and report the discrepancy. Do not silently create a second source of truth.
 8. **Actual implementation and tests:** inspect source files and test scripts before concluding that a documented or planned capability exists.
 
 ## 2. Document map and authority
