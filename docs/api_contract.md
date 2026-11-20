@@ -170,16 +170,14 @@ Before adding endpoints, inspect current route handlers, consent utilities, appl
 - Provide pause/cancel/revoke behavior and enforce per-user/per-tenant/per-adapter limits.
 - Include cross-tenant, expired/revoked consent, unsupported adapter, sensitive-field, challenge, duplicate-request, cancellation and ambiguous-outcome tests.
 
-### Proposed endpoint families (do not implement or document as live until verified)
+### Proposed endpoint families (not implemented)
 
 | Proposed purpose | Candidate route | Status |
 |---|---|---|
-| Read/update current user's execution preference | `GET/PATCH /api/v1/execution-preference` | Proposed |
-| Grant/list/revoke scoped consent | `/api/v1/execution-consents` | Proposed |
 | Create and inspect execution runs | `/api/v1/execution-runs` | Proposed |
 | Pause/cancel an execution run | `/api/v1/execution-runs/:id/...` | Proposed |
 
-Exact routes, payloads and error codes must be reconciled with existing implementation and API conventions before coding.
+Exact routes, payloads and error codes must be reconciled with existing implementation and API conventions before coding. Preference and consent endpoints are implemented below.
 
 ## 7. Execution preferences and consent (implemented in current branch)
 
