@@ -1,6 +1,16 @@
 # JobPilot Project Memory
 
-Last updated: 2026-10-14 (readiness, retry, and CI follow-up)
+Last updated: 2026-11-20 (hybrid execution architecture decision documented)
+
+## 2026-11-20 — Hybrid execution decision and documentation update
+
+- **Accepted decision:** Model C — Hybrid, human-supervised autonomy. Intended modes: `MANUAL`, `APPROVAL_REQUIRED` (intended product default), and bounded `AUTONOMOUS`.
+- Added `docs/adr/0001-hybrid-human-supervised-execution.md` (ADR-0001), `docs/product/execution-modes.md`, `docs/product/execution-schema.md`, and `docs/architecture/system-architecture.md`.
+- Updated `docs/index.md`, `docs/api_contract.md`, and `docs/automation-safety.md` to route agents to the new decision and distinguish proposed contracts from implemented behavior.
+- **No runtime code, database migration, API endpoint, settings UI, or ATS adapter was changed.** Existing `manual-web` remains `USER_GUIDED_ONLY` and `supportsSubmit: false`; automatic submission is not enabled.
+- Documentation review found a source-of-truth mismatch: `docs/PRD.md`, `docs/architecture.md`, `docs/schema.md`, and `docs/DB.md` describe the internal Launch Readiness Registry rather than the overall JobPilot platform. `docs/index.md` now explicitly warns agents and points to the new platform architecture overview. A canonical overall JobPilot PRD and platform-wide schema/database documentation remain outstanding.
+- Changes are being prepared on branch `docs/hybrid-execution-model-c`; not merged to `main`. Documentation writes are committed individually by the GitHub contents API. No tests were run because this change is documentation-only; no CI result is claimed.
+
 
 ## Current position at a glance
 
