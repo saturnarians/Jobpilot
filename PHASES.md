@@ -118,7 +118,7 @@ Blocked before production:
 - [x] Accepted ADR-0001: Model C, hybrid human-supervised autonomy.
 - [x] Documented `MANUAL`, `APPROVAL_REQUIRED` and bounded `AUTONOMOUS` modes; intended product default is `APPROVAL_REQUIRED`.
 - [x] Documented proposed execution domain records, enforcement precedence, auditability, limits and failure semantics.
-- [ ] Persist per-user/tenant execution preferences and scoped consent through authenticated APIs.
+- [x] Persist per-user/tenant execution preferences and scoped consent through authenticated APIs in migration 004 and the authenticated API routes (tests added; verification pending).
 - [ ] Implement backend policy evaluation, execution orchestrator, lifecycle transitions and durable audit events.
 - [ ] Implement pause/cancel/revocation and server-enforced budgets.
 - [ ] Keep current `manual-web` adapter user-guided until a provider integration is authorized and verified end-to-end.
