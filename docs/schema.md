@@ -1,4 +1,6 @@
-# JobPilot Launch Readiness Registry --- Domain and API Schema
+# JobPilot Launch Readiness Registry — Domain and API Schema
+
+> **Scope warning:** This file defines schemas for the internal Launch Readiness Registry only. It is not the platform-wide JobPilot domain schema. Proposed application execution contracts live in `docs/product/execution-schema.md`.
 
 **Status:** Proposed\
 **Validation approach:** TypeScript types plus runtime validation (for
