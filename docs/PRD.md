@@ -1,411 +1,171 @@
-# JobPilot Launch Readiness Registry --- Product Requirements Document
+# JobPilot Product Requirements Document
 
-**Status:** Draft for implementation\
-**Product:** JobPilot\
-**Feature:** Internal launch-readiness registry and dashboard\
-**Owner:** JobPilot Engineering\
-**Decision:** Internal-admin-only for MVP
+**Status:** Canonical platform PRD baseline
+**Last updated:** 2026-11-20
+**Initial market:** Nigeria and global remote opportunities
 
-## 1. Summary
+## 1. Vision and positioning
 
-The Launch Readiness Registry gives JobPilot's internal team one
-auditable place to define launch requirements, record verification
-results, attach safe evidence references, and determine whether an
-environment is eligible for release.
+JobPilot helps people discover relevant employment opportunities, understand their fit, prepare truthful applications and manage progress from discovery through hiring outcomes.
 
-The registry complements---but does not replace---source-controlled
-engineering checklists. Markdown documents define requirements and
-repeatable verification procedures; PostgreSQL stores
-environment-specific verification records and evidence metadata; the
-dashboard makes current status and blockers visible.
+**Positioning:** Your intelligent career agent — from opportunity discovery to getting hired.
 
-A checked box in a document is not proof that a control passed. A
-requirement is considered verified only when an authorized reviewer
-records a passing result with the required metadata and evidence.
+JobPilot is not merely an auto-apply bot. Its long-term differentiation is candidate-centered career intelligence: verified candidate evidence, explainable matching, grounded application materials, controlled execution and learning from application outcomes.
 
 ## 2. Problem
 
-Launch checklists can become unreliable when: - checked boxes have no
-reproducible evidence; - different environments have different
-configuration or provider status; - status is duplicated across
-documents, spreadsheets, and chat; - failed or expired checks are not
-visible to release decision-makers; - changes to a requirement are not
-connected to previous verification records; - sensitive information is
-pasted into evidence or logs.
+Job seekers face fragmented job sources, stale or duplicate listings, unclear eligibility, repetitive forms, generic application materials and poor visibility into progress. Candidates often cannot explain why a role fits or which recurring skill gaps prevent qualification. Nigeria-based candidates targeting local and global remote work also need clear location, work-authorization, salary-currency, timezone and visa information.
 
-JobPilot needs an auditable, fail-visible process for readiness
-decisions.
+## 3. Target users
 
-## 3. Goals
+- **Individual job seekers:** discover jobs, understand fit, prepare truthful applications and track outcomes.
+- **Graduates and career changers:** identify recurring skill/evidence gaps and plan portfolio improvements.
+- **Future organizational customers:** universities, career programs and coaches managing candidate cohorts. This requires explicit organization permissions and privacy controls and is outside the current MVP.
 
-1.  Maintain a canonical, version-controlled list of readiness
-    requirements.
-2.  Track verification per environment (for example, `local`, `staging`,
-    `production`).
-3.  Require authenticated internal administrators to record and review
-    verification results.
-4.  Show failures, blockers, missing checks, and expired evidence
-    clearly.
-5.  Prevent a release from being marked ready while critical
-    requirements are missing, failing, blocked, in progress, or expired.
-6.  Keep an audit trail of who changed a result and when.
-7.  Make status reproducible through documented verification methods and
-    evidence references.
-8.  Avoid storing secrets, private CVs, access tokens, or unnecessary
-    personal data in the registry.
+## 4. Product principles
 
-## 4. Non-goals for MVP
+1. Truth before conversion: never fabricate candidate qualifications or answers.
+2. Explainability: show why a role matches and which evidence supports the assessment.
+3. Candidate agency: consequential external actions require explicit, scoped and revocable authorization.
+4. Permission-first data: activate sources only after terms and intended use are reviewed.
+5. Privacy by default: minimize collection and scope data by tenant and user.
+6. Reliable lifecycle: distinguish preparation, form completion, confirmed submission and unknown outcomes.
+7. Accessible, low-friction UX: mobile usability, clear next actions and low-bandwidth resilience.
+8. Incremental architecture: modular monolith, feature-oriented boundaries, DDD and Hexagonal Architecture.
 
--   Tenant-facing readiness dashboards.
--   Automatically asserting that a third-party provider is healthy
-    without a trusted verification integration.
--   Replacing CI, deployment health checks, incident management, or
-    security testing.
--   Automatically changing production configuration.
--   Storing raw logs, screenshots, documents, or secrets directly in
-    verification notes.
--   Treating a green dashboard as a guarantee that the system can handle
-    a particular traffic level.
--   Automatically approving a release solely because all non-critical
-    checks pass.
+## 5. Scope and current status
 
-## 5. Users and permissions
+### Implemented baseline (verify source/tests before release)
+- Account registration, email verification, login, session renewal and logout.
+- Tenant/user-scoped profile facts and CV metadata/storage workflows.
+- Job discovery APIs, normalized job records, filters and pagination.
+- Saved-job tracking.
+- Deterministic, explainable baseline job matching.
+- Grounded cover-letter drafts with claim provenance, warnings and candidate review states.
+- Application records, lifecycle transitions and internal idempotency.
+- User-guided preparation returning the employer application URL.
+- Source registry/collector controls and source-run health data.
+- CLI application-confirmation preference and fail-closed submission gate.
 
-### Internal administrator
+### Delivered in this branch
+- Persisted execution-mode preference per user and tenant.
+- Persisted scoped, expiring and revocable execution-consent records.
+- Authenticated APIs to read/update preferences and grant/list/revoke consent.
+- Tenant/user ownership checks and per-user request rate limiting.
 
--   View requirements and verification history across environments.
--   Create, edit, activate, and retire requirements.
--   Record verification outcomes and safe evidence references.
--   Review blockers and readiness summaries.
--   View audit history.
+### Not implemented / future scope
+- Candidate-facing settings UI.
+- Execution policy that consumes persisted preference and consent to authorize adapter actions.
+- Durable execution orchestrator, queue/worker, run/attempt/event ledger and outcome reconciliation.
+- ATS form-fill or submission adapters and autonomous application submission.
+- Semantic/vector matching, LLM resume rewriting, interview analytics and career coaching agents.
+- Organization/coach administration and billing.
+- Production PostgreSQL, distributed queues, object storage and multi-instance guarantees.
 
-### Read-only internal reviewer (optional MVP extension)
+## 6. Core journeys
 
--   View status, evidence references, and history.
--   Cannot alter requirements or verification outcomes.
+### Discover and evaluate
+Candidate searches/browses jobs, filters by role/location/work mode, opens a listing with attribution/freshness, requests a match assessment and sees matching signals and missing evidence. Scores are advisory, not hiring probabilities.
 
-### Tenant user
+### Prepare an application
+Candidate saves a job; JobPilot drafts materials from approved profile facts; candidate reviews claims/warnings; candidate explicitly consents to preparation; JobPilot creates or reuses an application and provides the employer URL. Current manual-web behavior leaves form completion and submission to the candidate.
 
--   No access to the readiness registry in MVP.
+### Manage execution preference and consent
+Candidate reads the execution mode (first-use default APPROVAL_REQUIRED), chooses MANUAL, APPROVAL_REQUIRED or AUTONOMOUS, and separately grants consent for DRAFT, AUTOFILL or SUBMIT with optional target and expiry. Candidate can inspect and revoke consent. Preferences and consent records do not themselves enable an integration or authorize external side effects. Until policy enforcement and verified adapters exist, actual behavior remains user-guided.
 
-Access must be enforced on the server, not only by hiding UI routes. The
-default is deny. Only explicitly authorized internal identities may
-access admin APIs or pages.
-
-## 6. Core concepts
-
--   **Requirement:** Stable, source-controlled readiness criterion with
-    a durable ID such as `DB-001`.
--   **Verification:** An environment-specific record of a check
-    performed at a particular time.
--   **Evidence reference:** A URI or identifier pointing to a safe
-    artifact or CI run. The artifact itself may live elsewhere in an
-    access-controlled system.
--   **Critical requirement:** A requirement that must be currently
-    passing for the target environment to be considered ready.
--   **Freshness:** Whether the verification is still valid according to
-    its expiry policy.
--   **Readiness result:** A computed summary based on active
-    requirements and the latest applicable verification for the selected
-    environment.
+### Future career intelligence
+JobPilot identifies recurring role requirements, compares them with candidate evidence, recommends portfolio/learning improvements and can record interviews, rejections and offers. Outcome analysis must disclose limitations and avoid unsupported causal claims.
 
 ## 7. Functional requirements
 
-### FR-1: Requirement catalog
+| ID | Requirement | Priority | Status |
+|---|---|---|---|
+| FR-01 | Authenticate candidates and scope private data by tenant/user | P0 | Implemented baseline; release verification remains |
+| FR-02 | Ingest jobs only from reviewed/authorized sources | P0 | Collector implemented; live source activation blocked |
+| FR-03 | Normalize, deduplicate and expire stale listings | P0 | Implemented baseline |
+| FR-04 | Search/filter jobs with bounded pagination and attribution | P0 | Implemented baseline |
+| FR-05 | Save jobs and track application lifecycle | P0 | Implemented baseline |
+| FR-06 | Match jobs against explicit candidate facts/preferences | P0 | Deterministic baseline |
+| FR-07 | Draft truthful materials with provenance and review | P0 | Implemented baseline |
+| FR-08 | Prepare application with consent and user handoff | P0 | Implemented; user-guided only |
+| FR-09 | Persist execution mode per user and tenant | P1 | Implemented in this branch; tests pending |
+| FR-10 | Grant/list/revoke scoped execution consents | P1 | Implemented in this branch; tests pending |
+| FR-11 | Enforce preference/consent against adapter capabilities | P1 | Not implemented |
+| FR-12 | Provide user-reviewed form autofill through verified adapters | P2 | Not implemented |
+| FR-13 | Permit bounded autonomy only for authorized verified adapters | P2 | Not implemented |
+| FR-14 | Track career skill gaps and application outcomes | P2 | Not implemented |
 
--   Every requirement has a stable unique ID, category, title,
-    description, criticality, verification method, active state, and
-    source path.
--   IDs must not be reused after a requirement is retired.
--   Requirements can be retired instead of hard-deleted so historical
-    records remain meaningful.
--   Changes to verification criteria must be reviewed in version
-    control.
+## 8. Hybrid execution policy
 
-### FR-2: Verification records
+JobPilot adopts Model C: Hybrid, human-supervised autonomy, as recorded in ADR-0001.
 
--   Record the requirement, environment, outcome, verifier, verification
-    time, optional expiry, safe evidence reference, and notes.
--   Supported outcomes: `NOT_STARTED`, `IN_PROGRESS`, `PASS`, `FAIL`,
-    `BLOCKED`.
--   A `PASS` requires a verifier and verification timestamp; critical
-    checks should also require an evidence reference or an explicitly
-    approved exception.
--   Each verification is an append-only event for normal workflow.
-    Corrections create a new record rather than silently overwriting
-    history.
--   Do not allow users to backdate records without a recorded reason and
-    elevated permission.
+- MANUAL: prepare and guide; candidate performs external actions.
+- APPROVAL_REQUIRED: a verified adapter may populate supported fields, but candidate reviews and approves submission.
+- AUTONOMOUS: bounded actions only under explicit scoped consent, verified/authorized adapter, platform rules, verified candidate facts and server-enforced limits.
 
-### FR-3: Dashboard
+The product default is APPROVAL_REQUIRED. Preference is not permission. Consent is separate by action scope. Adapter authorization and platform confirmation requirements override user preference. CAPTCHA, MFA, access restrictions and uncertain submission outcomes always pause execution. Current manual-web remains user-guided and cannot submit.
 
--   Filter by environment, category, criticality, and status.
--   Show counts for passing, failing, blocked, in-progress, missing, and
-    expired checks.
--   Show critical blockers prominently, including the requirement ID and
-    latest verification details.
--   Show when the dashboard's readiness calculation was evaluated.
--   Clearly distinguish "not verified" from "failed."
+## 9. Non-functional requirements
 
-### FR-4: Readiness calculation
+### Security and privacy
+- Authenticate every private API operation.
+- Derive tenant/user identity from validated session; never trust client-supplied ownership IDs.
+- Enforce tenant/user scope in queries and database constraints.
+- Hash credentials/tokens at rest; never log secrets, full CVs or full application answers.
+- Store consent scope, policy version, grant time, expiry and revocation.
+- Provide export/deletion and retention controls before production launch.
+- Apply CSRF protection to cookie-authenticated state-changing routes.
 
-For an environment, calculate readiness from all active requirements and
-the latest valid verification for each requirement: - `READY`: every
-active critical requirement has a current `PASS`, and no policy-defined
-global blocker exists. - `NOT_READY`: one or more active critical
-requirements are missing, non-passing, or expired. - `REVIEW_REQUIRED`:
-verification data is inconsistent, stale policy metadata is missing, or
-an exception requires human review. - Non-critical failures remain
-visible and may still block a release if the release policy says so.
+### Reliability and performance
+- Bound request bodies, pagination, rate limits, worker concurrency and external calls.
+- Use idempotency for internal operations; do not assume external ATS actions are idempotent.
+- Represent unknown external outcomes distinctly; never blindly retry them.
+- Use durable queues and PostgreSQL before multi-instance execution.
+- Treat 10,000 API requests/minute as a capacity objective, not a current claim. Validate with representative load/soak/failure tests and publish p50/p95/p99 latency, errors, queue lag and resource saturation.
 
-Readiness is a policy result, not a guarantee of security, availability,
-or capacity.
+### Accessibility and observability
+- Mobile-first, keyboard-accessible workflows with clear status, attribution, match explanations, consent scope and cancellation.
+- Structured redacted logs and correlation IDs.
+- Measure job freshness, source failures, draft review, application transitions, consent grants/revocations and API latency.
+- Do not expose private candidate content through telemetry.
 
-### FR-5: Evidence handling
+## 10. Success metrics
 
--   Store only an evidence URI or reference, not arbitrary file contents
-    in the database.
--   Evidence references must be access-controlled and must not contain
-    credentials or sensitive query parameters.
--   Notes must warn users not to paste secrets, private CVs,
-    authentication cookies, or personal data.
--   If file uploads are added later, use private object storage,
-    content-type and size validation, malware scanning where feasible,
-    and short-lived authorized links.
+Measure outcomes rather than raw automation volume: relevant jobs viewed/saved per active candidate; listing freshness and source-policy compliance; usefulness of match explanations; draft approval/edit/rejection rates; candidate-reported time saved; interview invitations/offers per tracked cohort with sample-size and attribution caveats; consent comprehension/revocation success; blocked unauthorized-action attempts; availability, latency, errors, queue lag and tenant-isolation incidents.
 
-### FR-6: Auditability
+Do not market higher interview conversion or hiring probability without transparent, adequately sized evaluation.
 
--   Record actor, action, target, timestamp, and correlation/request ID
-    for administrative changes.
--   Audit records must not include secrets or full sensitive payloads.
--   Deletion of audit records through the application is prohibited.
--   Log failed access attempts in a privacy-conscious way.
+## 11. Monetization and distribution
 
-### FR-7: Release gate
-
--   Provide a machine-readable readiness summary for CI or a release
-    workflow.
--   The gate must fail closed when required status data is unavailable
-    or malformed.
--   Gate behavior and the set of blocking requirements must be
-    version-controlled.
--   A human release approval may still be required even when the
-    readiness result is `READY`.
-
-### FR-8: Reliability and errors
-
--   Validation errors must be explicit.
--   Database or evidence-provider failures must never be reported as a
-    passing result.
--   API responses must distinguish authorization failures, invalid
-    input, missing records, conflicts, and server failures.
--   All mutating operations must be traceable.
-
-## 8. Non-functional requirements
-
-### Security
-
--   Authenticated internal access only.
--   Server-side authorization on every endpoint and mutation.
--   Least-privilege database access and tenant data isolation for the
-    wider JobPilot platform.
--   Parameterized database queries and validated inputs.
--   CSRF protections appropriate to the chosen session/authentication
-    model.
--   Rate limits for sensitive admin endpoints.
--   No secrets in browser bundles, logs, evidence fields, or source
-    control.
-
-### Performance
-
--   Dashboard summary should target p95 under 500 ms under normal
-    expected admin load, excluding slow external evidence lookups.
--   The dashboard should not call third-party providers synchronously
-    for every page render.
--   Add indexes for environment, requirement, status, and verification
-    time.
--   Validate actual performance with measurements; these targets are not
-    capacity guarantees.
-
-### Availability and recovery
-
--   Registry data is backed up with the main PostgreSQL database.
--   Migrations are forward-only by default and tested against a clean
-    database and a representative existing database.
--   If the registry is unavailable, the release gate fails closed rather
-    than assuming readiness.
-
-### Accessibility and usability
-
--   Keyboard-operable filters and actions.
--   Text labels and icons for statuses; color must not be the only
-    status signal.
--   Clear empty, loading, stale, error, and permission-denied states.
--   Confirm destructive or irreversible actions.
-
-## 9. Data and status rules
-
--   Requirement IDs are stable and human-readable.
--   Verification history is preserved.
--   The latest record is not necessarily valid: expired evidence or a
-    superseded requirement version must not count as current.
--   Every status summary must identify its environment and policy
-    version.
--   A failed or blocked critical requirement makes the environment
-    `NOT_READY`.
--   Missing data is not equivalent to success.
--   External provider checks must include source, timestamp, and
-    validity period.
-
-## 10. MVP scope
-
-Included: - Requirement catalog seeded from version-controlled
-definitions. - PostgreSQL tables for requirements, verification history,
-and audit events. - Internal-admin authorization. - Dashboard and
-requirement detail/history view. - Create verification record and review
-history. - Environment filter. - Computed readiness status and critical
-blocker list. - Automated tests for authorization, readiness
-calculations, and audit behavior. - CI/release-gate endpoint or command.
-
-Deferred: - Tenant-specific readiness. - Direct integrations with every
-job provider, AI provider, hosting provider, or storage service. -
-Uploading evidence files directly through the dashboard. - Custom
-workflow builder and configurable approval chains. - Notifications and
-scheduled evidence-expiry reminders.
-
-## 11. Acceptance criteria
-
-1.  An unauthenticated request to any admin readiness route is rejected.
-2.  A normal tenant user cannot access or mutate readiness data.
-3.  A critical requirement with no verification is reported as missing
-    and blocks readiness.
-4.  A critical requirement with `FAIL`, `BLOCKED`, `IN_PROGRESS`, or
-    expired `PASS` blocks readiness.
-5.  A current `PASS` with required metadata is accepted.
-6.  The dashboard and release gate return the same result for the same
-    environment and policy version.
-7.  Every mutation records an audit event with actor and timestamp.
-8.  Verification history cannot be silently overwritten or deleted
-    through normal application actions.
-9.  Invalid status values and malformed IDs are rejected by schema
-    validation.
-10. Database errors, timeouts, or missing policy data never produce a
-    false `READY`.
-11. Evidence fields reject unsafe schemes and document the prohibition
-    on secrets.
-12. Integration and security tests cover role enforcement,
-    cross-environment filtering, stale evidence, and release-gate
-    behavior.
+Potential progression: free discovery/matching/tracking; individual premium for deeper matching, application materials and career intelligence; future career-program dashboards with explicit data access controls. Do not promise unlimited automated applications before adapter cost, provider limits, operational burden and authorization are established. Distribution should emphasize practical job-search value, transparency and measurable candidate outcomes.
 
 ## 12. Risks and mitigations
 
-  -----------------------------------------------------------------------
-  Risk                                Mitigation
-  ----------------------------------- -----------------------------------
-  A user marks a check passed without Require method, verifier,
-  doing the work                      timestamp, and evidence; retain
-                                      audit history; use CI integrations
-                                      for objective checks
+| Risk | Mitigation |
+|---|---|
+| Unauthorized source use | Review terms, intended use, attribution, retention and quotas |
+| Fabricated AI claims | Ground drafts in candidate facts; provenance and review |
+| Duplicate/uncertain submissions | Idempotency, trusted confirmation, unknown state, no blind retry |
+| ATS changes/account restrictions | Adapter verification, degradation controls and human handoff |
+| Cross-tenant exposure | Server-derived scope, DB constraints and negative tests |
+| Overstated match quality | Explainable baseline and evaluation sets |
+| Cost spikes | Budgets, quotas, caching and bounded workers |
+| Premature scale claims | Load tests and production infrastructure gates |
 
-  Status becomes stale                Expiry policies and visible stale
-                                      states; scheduled reminders can be
-                                      added later
+## 13. Release gates
 
-  Registry diverges from              Stable IDs, seeded catalog, source
-  source-controlled requirements      paths, and CI drift checks
+JobPilot is not approved for public production until clean reproducible pnpm install/lockfile, supported SQLite driver verification, live email delivery, real ClamAV, an authorized live job source, PostgreSQL/private object storage for multi-instance deployment, durable queue/distributed limits, production backup/restore, security/accessibility review and representative load/failure testing are complete.
 
-  Sensitive data is pasted into       UI warnings, URI validation,
-  evidence                            limited notes, log redaction, and
-                                      access controls
+New execution-preference and consent endpoints require automated tests and security review before release. Their existence does not mean application execution is automated.
 
-  Dashboard says ready while an       Readiness is scoped and time-bound;
-  external service is down            provider integrations must report
-                                      freshness; retain separate runtime
-                                      monitoring
+## 14. Source-of-truth references
 
-  Release gate fails open             Fail-closed behavior and explicit
-                                      tests
-  -----------------------------------------------------------------------
-
-## 13. Delivery plan
-
-1.  Agree on stable requirement IDs, categories, and blocking policy.
-2.  Add database migration and typed contracts.
-3.  Implement readiness calculation as a pure, unit-tested domain
-    function.
-4.  Implement server-side authorization and APIs.
-5.  Build dashboard and history views.
-6.  Add audit logging and evidence validation.
-7.  Add CI/release-gate integration.
-8.  Run security, migration, and integration tests.
-9.  Pilot in staging before using it as a production release gate.
-
-## 14. Open decisions
-
--   Which identity provider or existing JobPilot admin role is
-    authoritative?
--   Which checks require evidence for every pass versus allowing a
-    documented exception?
--   What is the maximum age for each class of verification?
--   Should a release require a separate human approval after the gate
-    passes?
--   Which CI provider and artifact URI formats should be allowed?
-
-## 15. Job application execution reliability and safety
-
-This section extends the readiness registry requirements to cover JobPilot's application-execution workflows. The readiness registry remains a release-governance feature; it does not replace runtime monitoring.
-
-### Product principles
-- Prefer documented, authorized integrations and user-controlled browser autofill.
-- Separate preparing an application from submitting it.
-- Use only user-provided or verified profile facts in generated answers.
-- Pause when the platform presents a CAPTCHA, access restriction, unsupported step, or sensitive question requiring user judgment.
-- Never report an application as submitted without reliable confirmation.
-- Never blindly retry a submission whose outcome is unknown.
-
-### Additional functional requirements
-
-**FR-9: Supported-platform policy**
-- Every adapter declares its supported capabilities, authorization basis, known limitations, and current health state.
-- Unsupported or unverified workflows must be blocked or switched to user-guided mode.
-- Private endpoint reverse-engineering, CAPTCHA-solving services, and fingerprint-evasion mechanisms are not supported execution strategies.
-
-**FR-10: Profile-grounded answer generation**
-- AI-generated answers must be grounded in approved profile facts and the relevant job description.
-- The system must distinguish known facts, user-confirmed facts, and unknown facts.
-- If the system cannot answer truthfully from available information, it must ask the user or mark the field `NEEDS_REVIEW` rather than inventing an answer.
-- Zod or equivalent schema validation verifies structure only; it must not be treated as proof of factual accuracy.
-
-**FR-11: Explicit execution lifecycle**
-- Track at least `READY`, `QUEUED`, `RUNNING`, `NEEDS_REVIEW`, `BLOCKED`, `SUBMITTED`, `FAILED`, `CANCELLED`, and `SUBMISSION_UNKNOWN`.
-- Record transitions and attempts as durable events.
-- `SUBMITTED` requires a trusted confirmation signal defined by the adapter contract.
-- `SUBMISSION_UNKNOWN` must not automatically transition back to `QUEUED`; verification or user review is required first.
-
-**FR-12: Idempotency and retry safety**
-- Every submission intent receives an idempotency key scoped to the user/application and target platform.
-- Duplicate requests with the same key must not create parallel submission attempts.
-- Retry policies must classify failures as retryable, non-retryable, or outcome-unknown.
-- Do not retry after a submit action if the remote outcome cannot be established.
-
-**FR-13: Runtime telemetry**
-- Record structured execution outcomes such as `SUCCESS_CONFIRMED`, `PARTIAL_FILL`, `DOM_MISMATCH`, `BLOCKED_BY_CHALLENGE`, `VALIDATION_ERROR`, `RATE_LIMITED`, `FAILED`, and `SUBMISSION_UNKNOWN`.
-- Telemetry must include adapter version, event time, correlation ID, and a sanitized error category.
-- Telemetry must exclude passwords, session cookies, access tokens, raw form contents, CV text, and unnecessary personal data.
-- Apply authentication, validation, rate limiting, and retention controls to telemetry ingestion.
-
-**FR-14: Adapter health**
-- Track per-adapter last verified time, error rates, confirmation rates, sample counts, and current support status.
-- Low sample sizes must be visible; a percentage without a denominator is insufficient.
-- A material increase in errors may disable an adapter or downgrade it to user-guided mode according to policy.
-- Runtime health signals may create readiness warnings or trigger re-verification; they must not silently rewrite verification history.
-
-### Additional acceptance criteria
-1. An answer unsupported by the user's approved profile is not submitted automatically.
-2. A CAPTCHA or access restriction pauses execution and offers a user handoff; the system does not attempt to solve or bypass it.
-3. A form-fill success is not counted as a confirmed application submission.
-4. A network timeout after the submit action results in `SUBMISSION_UNKNOWN` unless a trusted confirmation resolves it.
-5. Duplicate execution requests are protected by idempotency controls.
-6. Telemetry rejects malformed events and redacts sensitive values.
-7. Adapter health metrics include numerator, denominator, time window, and adapter version.
-8. A broken or unsupported adapter cannot be marked ready without a new verification under the current policy.
+- Engineering index: index.md
+- Platform architecture: architecture/system-architecture.md
+- Hybrid execution ADR: adr/0001-hybrid-human-supervised-execution.md
+- Execution modes: product/execution-modes.md
+- Execution domain schema: product/execution-schema.md
+- API contract: api_contract.md
+- Automation safety: automation-safety.md
+- Implementation phases: ../PHASES.md
+- Project memory: ../memory.md
