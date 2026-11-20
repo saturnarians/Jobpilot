@@ -11,7 +11,7 @@ Last updated: 2026-11-20 (platform PRD and execution preference/consent persiste
 - Added authenticated API routes for preference GET/PATCH and consent GET/POST/revoke. Ownership derives from the authenticated session; routes are rate-limited.
 - Added `tests/execution-settings.test.ts` for default/persistence, tenant isolation, revocation and invalid/expired consent.
 - Updated API contract and execution schema to distinguish implemented preference/consent persistence from unimplemented execution orchestration.
-- **Verification pending:** repository connector cannot run the Node test suite or TypeScript compiler. Do not claim tests passed until CI or a local checkout runs them. API integration tests for cookie auth, CSRF and route behavior are also still required.
+- **Verification (GitHub Actions run 44753918291): PASS** — 36 Node tests, 24 Python collector tests, strict TypeScript check, and project structure check (40 required files). CI used the explicit node:sqlite development/test fallback; this does not verify the native better-sqlite3 production driver. API integration coverage specifically exercising the new execution-preference/consent HTTP routes, cookie auth, CSRF and tenant isolation remains outstanding.
 - **Safety limitation:** persisted AUTONOMOUS is only a user preference. No execution policy consumes it; no ATS adapter, form fill or submission capability is enabled.
 
 ## 2026-11-20 — Hybrid execution decision and documentation update
