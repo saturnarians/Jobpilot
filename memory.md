@@ -136,3 +136,18 @@ This work is being continued in `/mnt/data/jobpilot-git-work`, cloned from the e
 - Local verification: `node --experimental-strip-types --test` PASS (33/33); Python collector suite PASS (24/24); `node scripts/check-project.mjs` PASS (40 required files). `tsc --noEmit` BLOCKED because `@types/node` is not installed in this environment.
 - Attempted direct GitHub network access from the shell; it failed because `github.com` could not be resolved. The GitHub connector is available for API operations, but this environment has no direct bridge to stream the complete local source tree into a Git commit through that connector. Therefore **no remote commit or push was performed**. Created local source commit `6661619` as a transfer fallback; the commit is not on GitHub. Do not claim publication until the remote branch and commit are verified.
 - Remaining publication step: use a network-enabled environment with GitHub credentials/connector file-upload support to publish the actual source tree (not only a ZIP), then verify `main` contains the expected files and CI results.
+
+
+## 2026-11-21 Instant Apply design handoff
+
+- **Status:** Documentation/design only. No Instant Apply runtime code, route, extension, extraction worker, migration or ATS integration was implemented by this change.
+- **Product decisions:** both URL launcher and browser extension; hybrid execution with guided mode as default; modular monolith architecture.
+- **Architecture:** keep the current modular monolith and reuse identity/tenancy, jobs, matching, applications, generated materials, review, consent and execution records. New orchestration/extraction modules are proposed only where current packages do not already own the responsibility.
+- **New documentation:** `docs/instant-apply.md`, `docs/instant-apply-security.md`, and `docs/phases/instant-apply.md` define the feature and evidence gates.
+- **Updated contracts:** architecture, API contract, schema, DB and agent index now link to the proposed design. All new endpoints/data additions are explicitly marked proposed, not implemented.
+- **Important reuse rule:** existing `generated_materials`, `applications`, `application_events`, and the proposed `execution_attempts`/`execution_events` model must be inspected and reused. Do not create duplicate materials or execution tables.
+- **Security requirements:** SSRF/DNS rebinding/redirect controls, isolated extraction, least-privilege Manifest V3 extension, short-lived extension authentication, prompt-injection handling, tenant isolation, granular consent, bounded queue/AI usage and no blind submission retry.
+- **Capacity:** 10,000 API requests/minute remains a target requiring representative production-like load/soak evidence; no capacity claim is made.
+- **Existing blockers remain:** frozen pnpm lockfile/CI and native `better-sqlite3`, approved live job source, real email/ClamAV, PostgreSQL, private object storage, backup/recovery, production deployment, security/accessibility review and load validation. See the uploaded Stack And APIs Planning checklist and the existing release sections above.
+- **Verification:** documentation-only GitHub changes. No application tests were run because no runtime code changed. Remote branch/PR/CI status must be checked after publication.
+- **Next action:** implement IA-0 only after inspecting the latest repository and resolving the existing reproducible-install/CI blocker. Then implement IA-1 as the smallest vertical slice with URL policy, durable intake/idempotency, session status and SSRF tests.

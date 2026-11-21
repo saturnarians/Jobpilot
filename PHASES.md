@@ -138,3 +138,18 @@ Blocked before production:
 - [x] Fixed `.gitignore` to retain nested `*.example` environment templates while continuing to ignore real environment files.
 - [blocked] Publish source tree and create the first remote commit: shell network cannot resolve `github.com`, and the current GitHub connector has no direct transfer bridge from this local filesystem. Local transfer commit `6661619` exists; no remote commit has been created.
 - [blocked] Run CI on GitHub and verify the remote commit before marking the project shipped.
+
+
+## Instant Apply — proposed feature phases
+
+Instant Apply has a separate evidence-gated plan so it does not silently change the status of the existing job-discovery and production-readiness phases. The detailed deliverables, acceptance matrix and exit criteria are in [`docs/phases/instant-apply.md`](docs/phases/instant-apply.md). **No Instant Apply phase is complete or implemented by this documentation change.**
+
+- [ ] IA-0 — Reconcile foundation and contracts; fix the existing CI/lockfile/native SQLite blockers first.
+- [ ] IA-1 — Secure URL intake, durable acknowledgement and launcher.
+- [ ] IA-2 — Structured/HTTP extraction and Manifest V3 extension.
+- [ ] IA-3 — Explainable matching and provenance-aware materials using existing services.
+- [ ] IA-4 — Guided and assisted execution using the existing execution model.
+- [ ] IA-5 — One authorized ATS integration, only after permission and verification.
+- [ ] IA-6 — PostgreSQL, durable workers, private storage, security review and measured production capacity.
+
+Phase completion requires the evidence in the feature phase plan and updates to `memory.md`; checkboxes are not proof.

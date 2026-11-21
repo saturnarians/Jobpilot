@@ -20,8 +20,8 @@ Every agent must follow this sequence:
    - `docs/api_contract.md` for implemented HTTP endpoints, request/response shapes, and API change rules.
    - `docs/schema.md` for domain types, enums, and validation conventions.
    - `docs/DB.md` for database entities, constraints, and migration expectations.
-6. **Relevant policy/operational documents:** `docs/automation-safety.md`, `docs/job-collection-engine.md`, and the appropriate documents under `docs/operations/` or security review documents.
-7. **Actual implementation and tests:** inspect source files and test scripts before concluding that a documented or planned capability exists.
+6. **Feature-specific design:** for Instant Apply, read `docs/instant-apply.md`, `docs/instant-apply-security.md`, and `docs/phases/instant-apply.md` before changing intake, extraction, extension, materials or execution behavior.\n7. **Relevant policy/operational documents:** `docs/automation-safety.md`, `docs/job-collection-engine.md`, and the appropriate documents under `docs/operations/` or security review documents.
+8. **Actual implementation and tests:** inspect source files and test scripts before concluding that a documented or planned capability exists.
 
 If a referenced file is missing or a path has moved, search the repository and report the discrepancy. Do not silently create a second source of truth.
 

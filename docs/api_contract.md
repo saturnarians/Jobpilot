@@ -162,3 +162,94 @@ Every new endpoint must define and test:
 4. Run the required checks from `package.json` and report exact commands/results.
 5. Update `memory.md` and `PHASES.md` only with verified work and evidence.
 6. If behavior is planned but not implemented, label it **Proposed** or **Blocked**; do not list it as a live endpoint.
+
+
+## 7. Instant Apply API proposal (not implemented)
+
+The routes in this section are proposed only. They are not part of the current runtime API inventory until matching route handlers, schemas and tests are merged.
+
+### 7.1 Proposed routes
+
+| Method | Route | Purpose |
+|---|---|---|
+| POST | `/api/v1/instant-apply/intakes` | Create a URL or extension-snapshot intake |
+| GET | `/api/v1/instant-apply/sessions/:sessionId` | Read owner-scoped preparation state |
+| POST | `/api/v1/instant-apply/sessions/:sessionId/retry` | Retry eligible extraction |
+| POST | `/api/v1/instant-apply/sessions/:sessionId/cancel` | Cancel pending preparation |
+| GET | `/api/v1/instant-apply/sessions/:sessionId/match` | Read explainable matching |
+| POST | `/api/v1/instant-apply/sessions/:sessionId/materials` | Request generation using existing material workflow |
+| POST | `/api/v1/applications/:applicationId/executions` | Reuse proposed execution API contract from the execution design |
+
+Existing material list/review routes should be reused where compatible; do not add duplicate routes without inspecting current handlers.
+
+### 7.2 Intake request
+
+```json
+{
+  "sourceUrl": "https://careers.example/jobs/123",
+  "entryPoint": "URL_LAUNCHER",
+  "pageSnapshot": null,
+  "consent": {
+    "processJobPage": true,
+    "useProfileForTailoring": true,
+    "policyVersion": "1"
+  }
+}
+```
+
+Allowed entry points: `URL_LAUNCHER`, `BROWSER_EXTENSION`, `DASHBOARD`.
+
+The optional extension snapshot must use the versioned, bounded schema in `docs/instant-apply.md`. Do not accept arbitrary unbounded HTML as an intake payload.
+
+Require an `Idempotency-Key` for intake. Bind it to tenant, user, operation and canonical payload hash. Same key/same payload returns the original logical result; same key/different payload returns `409 CONFLICT`.
+
+Return `202 Accepted` only after the intake and durable queue/outbox record are committed. If durable enqueue is not available, return an explicit failure rather than acknowledging work that can be lost.
+
+### 7.3 Session response (illustrative)
+
+```json
+{
+  "data": {
+    "id": "opaque-session-id",
+    "status": "READY_FOR_REVIEW",
+    "job": {
+      "title": "Frontend Developer",
+      "company": "Example Company",
+      "location": "Remote"
+    },
+    "match": {
+      "scoreBand": "STRONG",
+      "matchedRequirements": [],
+      "notEvidencedRequirements": [],
+      "confirmedGaps": [],
+      "warnings": []
+    },
+    "materials": {
+      "resume": "GENERATED",
+      "coverLetter": "GENERATED",
+      "screeningAnswers": "NEEDS_USER_INPUT"
+    }
+  }
+}
+```
+
+### 7.4 Proposed state and errors
+
+Preparation states: `RECEIVED`, `EXTRACTING`, `EXTRACTED`, `ANALYZING`, `GENERATING`, `READY_FOR_REVIEW`, `NEEDS_USER_INPUT`, `BLOCKED`, `FAILED`, `CANCELLED`, `EXPIRED`.
+
+Preparation is separate from the existing application/execution state machine.
+
+Proposed errors: `CONSENT_REQUIRED`, `URL_BLOCKED`, `EXTRACTION_FAILED`, `UNSUPPORTED_PLATFORM`, `CONFLICT`, `RATE_LIMITED`, `NEEDS_USER_INPUT`. Continue using the existing standard error envelope.
+
+### 7.5 Security requirements
+
+- Authentication and CSRF/Origin behavior must match existing API conventions.
+- Derive tenant/user from authenticated identity; ignore client-supplied owner IDs.
+- Validate URL and snapshot server-side, including SSRF and redirect/DNS controls.
+- Enforce owner and tenant scope on session, job snapshot, material and application access.
+- Scope consent separately for page processing, profile use, generation, employer handoff, prefill and submission.
+- Apply payload bounds, rate limits, idempotency and safe audit logging.
+- Do not expose provider secrets, browser cookies, raw CV content or complete form payloads.
+- Add unauthenticated, cross-user, cross-tenant, replay, duplicate and failure-path tests.
+
+See `docs/instant-apply.md` and `docs/instant-apply-security.md` for the complete proposal.
