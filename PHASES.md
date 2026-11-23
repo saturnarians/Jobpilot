@@ -104,7 +104,7 @@ Completed:
 - Source health endpoint, source quota/retention metadata, rate-limit guards, and disabled-by-default external sources.
 - `/health` liveness and `/ready` database-readiness endpoints; API bind host is configurable, with loopback as the development default and a container-compatible production default.
 - Email webhook delivery has a five-second request timeout, one bounded retry for transient network/5xx failures, and a stable idempotency key for compatible providers; integration test covers 503-then-202.
-- GitHub Actions CI workflow runs Node/Python tests, type checking, and structure checks. It currently uses `--no-frozen-lockfile` because no lockfile could be generated in the offline sandbox; this is a temporary bootstrap, not reproducible-install closure.
+- GitHub Actions CI now reports the test suite, TypeScript check, and repository structure check as separate gates. Node uses 22.16.0; pnpm is pinned to 10.18.3; pnpm store and Python pip dependencies are cached. The pnpm cache key temporarily hashes `package.json` because `pnpm-lock.yaml` is still absent. Installs still use `--no-frozen-lockfile`; reproducible-install closure remains blocked until a real lockfile is generated and committed.
 - Smoke-load script with configurable concurrency/request count and latency percentiles; it reports measurements without claiming an SLO.
 
 Blocked before production:
