@@ -1,6 +1,6 @@
 # JobPilot Project Memory
 
-Last updated: 2026-10-14 (readiness, retry, and CI follow-up)
+Last updated: 2026-11-23 (CI gate and caching update)
 
 ## Current position at a glance
 
@@ -151,3 +151,16 @@ This work is being continued in `/mnt/data/jobpilot-git-work`, cloned from the e
 - **Existing blockers remain:** frozen pnpm lockfile/CI and native `better-sqlite3`, approved live job source, real email/ClamAV, PostgreSQL, private object storage, backup/recovery, production deployment, security/accessibility review and load validation. See the uploaded Stack And APIs Planning checklist and the existing release sections above.
 - **Verification:** documentation-only GitHub changes. No application tests were run because no runtime code changed. Remote branch/PR/CI status must be checked after publication.
 - **Next action:** implement IA-0 only after inspecting the latest repository and resolving the existing reproducible-install/CI blocker. Then implement IA-1 as the smallest vertical slice with URL policy, durable intake/idempotency, session status and SSRF tests.
+
+
+## 2026-11-23 CI gate and caching update
+
+- **Branch:** `docs/instant-apply-blueprint` (PR #4).
+- **Workflow:** `.github/workflows/ci.yml` now has distinct `Run all tests`, `Run TypeScript checks`, and `Run project checks` steps. A failing step stops later steps, so the failure is attributed to the correct gate.
+- **Runtime/toolchain:** Node.js is pinned to 22.16.0, satisfying the declared `>=22.6.0` engine. pnpm remains pinned to the repository's `packageManager` value, 10.18.3.
+- **Caching:** pnpm's store is cached using `actions/cache`; its temporary key hashes `package.json` because the lockfile does not exist yet. Python pip caching is enabled and keyed from `services/collector/requirements.txt`.
+- **Scripts:** `pnpm test:all` now runs Node and Python collector tests. TypeScript checking is exposed through the existing `pnpm typecheck` script and runs as its own CI step. `pnpm check` remains a separate repository validation gate.
+- **Python setup:** `actions/setup-python` provides Python 3.13. No redundant `sudo apt-get install python3` command was present in the inspected workflow.
+- **Lockfile blocker:** `pnpm-lock.yaml` is still absent. CI deliberately retains `pnpm install --no-frozen-lockfile`; changing to `--frozen-lockfile` before committing a generated lockfile would make CI fail. Do not hand-write a lockfile. Generate it with pnpm in a network-enabled environment, commit it, change the pnpm cache key to hash the lockfile, and then switch CI to `pnpm install --frozen-lockfile`.
+- **Verification:** GitHub file updates were committed through the connected repository integration. No GitHub Actions run or local test execution was performed as part of these remote file edits. Verify the PR workflow after the branch update; clean install, lockfile generation and supported native `better-sqlite3` validation remain open.
+- **Next action:** Generate and commit `pnpm-lock.yaml` from the declared pnpm 10.18.3 toolchain in a network-enabled environment, then enable frozen installs and verify the full CI run.
