@@ -331,7 +331,7 @@ const server = createServer(async (request, response) => {
       return send(response, 200, { data: outcomeService.listForUser(userId, tenantId) });
     }
 
-    const outcomeMatch = url.pathname.match(/^\\/api\\/v1\\/outcomes\\/([^/]+)$/);
+    const outcomeMatch = url.pathname.match(/^\/api\/v1\/outcomes\/([^/]+)$/);
     if (outcomeMatch && method === 'PATCH') {
       if (!tenantId) return send(response, 403, { error: { code: 'AUTH_REQUIRED', message: 'Outcome corrections require an authenticated account.' } });
       const body = await readJson(request);
@@ -349,7 +349,7 @@ const server = createServer(async (request, response) => {
       return send(response, 200, { data: event });
     }
 
-    const outcomeDismissMatch = url.pathname.match(/^\\/api\\/v1\\/outcomes\\/([^/]+)\\/dismiss$/);
+    const outcomeDismissMatch = url.pathname.match(/^\/api\/v1\/outcomes\/([^/]+)\/dismiss$/);
     if (outcomeDismissMatch && method === 'POST') {
       if (!tenantId) return send(response, 403, { error: { code: 'AUTH_REQUIRED', message: 'Outcome updates require an authenticated account.' } });
       const body = await readJson(request);
