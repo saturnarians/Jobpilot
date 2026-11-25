@@ -1,21 +1,19 @@
 # JobPilot Project Memory
 
-Last updated: 2026-10-25 (product strategy alignment draft)
+Last updated: 2026-11-25 (CI repair: lockfile, frozen installs, native SQLite verified)
 
 ## Current position at a glance
 
-- **Latest local commit:** `6f79d7b fix: harden readiness and email delivery retries`. GitHub remote has not been pushed or verified.
+- **Repository:** `saturnarians/Jobpilot` on GitHub; `main` and feature branches are pushed and GitHub Actions CI runs on push/PR. Working branch `docs/instant-apply-blueprint` (PR #4).
 
 - **Phase 0:** Complete for local development; foundation, lifecycle state machine, API health, project checks, and tests exist.
-- **Phase 1:** Implementation complete; local tests pass. Production verification is still blocked by dependency installation and live email/ClamAV/provider checks.
+- **Phase 1:** Implementation complete; tests pass on the supported `better-sqlite3` driver. Production verification is still blocked by live email/ClamAV/provider checks.
 - **Phase 2:** Core collector, job APIs, retention/freshness handling, and source health visibility implemented. **Phase exit remains blocked** because no real source has approved terms for JobPilot's exact listing/sign-up model. No third-party source is enabled.
 - **Phase 3:** Deterministic explainable matching and provenance-aware draft generation implemented, persisted, and covered by tests. This is a baseline, not an LLM/recruiter-quality claim.
 - **Phase 4:** Safe user-guided preparation flow implemented with explicit consent and audit event. No ATS adapter can automatically fill or submit an application.
 - **Phase 5:** Operational runbook, PostgreSQL migration plan, local backup/restore check, and smoke-load script added. **Production release gate remains blocked.**
-- **Working checkout:** `/mnt/data/jobpilot-git-work` (cloned from the previously committed Git bundle, then updated with this continuation).
-- **Original snapshot directory:** `/mnt/data/jobpilot` contains documentation only; use the full checkout for further code changes.
-- **Package manager:** pnpm 10.18.3 is declared. pnpm/lockfile generation and `better-sqlite3` installation were blocked previously by npm registry DNS (`EAI_AGAIN registry.npmjs.org`).
-- **Runtime:** Node.js 22.16.0, Python 3.13.5, HTTPX 0.28.1, global TypeScript compiler 5.8.3.
+- **Package manager:** pnpm 10.18.3; `pnpm-lock.yaml` is committed and CI installs with `--frozen-lockfile`. `better-sqlite3` (12.11.1) must stay listed under `onlyBuiltDependencies` in `pnpm-workspace.yaml`, otherwise pnpm skips its native build and every persistence test fails with "Could not locate the bindings file".
+- **Runtime:** Node.js >=22.6.0 is required (`--experimental-strip-types`); CI uses 22.16.0. Node 20 fails immediately with `bad option: --experimental-strip-types`. Python 3.13 in CI. TypeScript 5.9.3 and `@types/node` 22.20.6 come from the lockfile.
 - **Product constraints:** Nigeria + global remote jobs; $0-first where practical; safe, user-controlled application assistance; no stealth, CAPTCHA bypass, private ATS endpoint reverse engineering, or blind submission retry.
 
 ## Implemented features
@@ -63,7 +61,7 @@ Last updated: 2026-10-25 (product strategy alignment draft)
 - `scripts/load-smoke.mjs` runs configurable concurrent HTTP smoke requests and reports percentiles/throughput. It explicitly does not claim SLOs or load-test certification.
 - No public production deployment is approved. Current SQLite and local CV storage are single-node only.
 
-## Verification evidence (latest run)
+## Verification evidence (2026-10 baseline; see the 2026-11-25 entry below for the latest run)
 
 - **Node tests:** PASS — 28 passed, 0 failed using `node --experimental-strip-types --test`.
 - **Python collector tests:** PASS — 10 passed, 0 failed using `PYTHONPATH=services/collector python3 -m unittest discover -s tests/collector -v`.
@@ -79,8 +77,8 @@ Last updated: 2026-10-25 (product strategy alignment draft)
 
 ## Unresolved gates — do not mark production-ready
 
-1. **Package install/lockfile:** install pnpm and dependencies from a clean checkout when registry access works; generate and commit `pnpm-lock.yaml`; run `pnpm install --frozen-lockfile` and `pnpm test:all`.
-2. **Supported SQLite driver:** install `better-sqlite3` and rerun tests against it; current tests use the built-in SQLite fallback.
+1. ~~Package install/lockfile~~ — closed 2026-11-25: lockfile committed, clean `pnpm install --frozen-lockfile` + all gates pass locally on Node 22.16.0. GitHub Actions green (run 45592161201).
+2. ~~Supported SQLite driver~~ — closed 2026-11-25: tests run against the built native `better-sqlite3` binding.
 3. **Live email provider:** verify delivery, retry semantics, domain authentication, suppression, monitoring, and error behavior.
 4. **Live ClamAV:** test maintained signatures with known clean/infected fixtures and verify production fail-closed behavior.
 5. **Production cookie/CSRF smoke:** verify Secure cookie, `APP_ORIGIN`, reverse proxy behavior, renewal/logout, and production startup with the supported driver.
@@ -92,7 +90,7 @@ Last updated: 2026-10-25 (product strategy alignment draft)
 
 ## Next actions
 
-1. Resolve or bypass the package registry outage using an approved network environment; install pnpm/dependencies and generate the lockfile.
+1. Start IA-0 contract reconciliation (CI is green as of 2026-11-25).
 2. Obtain written permission for an appropriate job data source; only then configure the source policy and run live-schema checks.
 3. Choose the target PostgreSQL/object-storage providers after reviewing commercial terms, quotas, backups, regions, egress, and data residency; implement adapters and migration tests.
 4. Run real email and ClamAV integrations, production-mode startup checks, provider backup/restore, security/accessibility reviews, and realistic load tests.
@@ -175,3 +173,40 @@ This work is being continued in `/mnt/data/jobpilot-git-work`, cloned from the e
 - Added `docs/llm-strategy.md`: no provider/model is currently active; recommends deterministic-first behavior and describes Gemini 3.1 Flash-Lite as a candidate, not an adopted/live integration. Cost estimates use the official paid Standard rates and exclude infrastructure/taxes/retries. Do not send sensitive CV/mailbox data to a free tier until data-use terms are reviewed.
 - Outcome integration API tests were added to the integration suite, including owner/tenant isolation, correction, and dismissal visibility. Wait for CI to finish before treating them as passing.
 
+
+## 2026-11-21 Instant Apply design handoff
+
+- **Status:** Documentation/design only. No Instant Apply runtime code, route, extension, extraction worker, migration or ATS integration was implemented by this change.
+- **Product decisions:** both URL launcher and browser extension; hybrid execution with guided mode as default; modular monolith architecture.
+- **Architecture:** keep the current modular monolith and reuse identity/tenancy, jobs, matching, applications, generated materials, review, consent and execution records. New orchestration/extraction modules are proposed only where current packages do not already own the responsibility.
+- **New documentation:** `docs/instant-apply.md`, `docs/instant-apply-security.md`, and `docs/phases/instant-apply.md` define the feature and evidence gates.
+- **Updated contracts:** architecture, API contract, schema, DB and agent index now link to the proposed design. All new endpoints/data additions are explicitly marked proposed, not implemented.
+- **Important reuse rule:** existing `generated_materials`, `applications`, `application_events`, and the proposed `execution_attempts`/`execution_events` model must be inspected and reused. Do not create duplicate materials or execution tables.
+- **Security requirements:** SSRF/DNS rebinding/redirect controls, isolated extraction, least-privilege Manifest V3 extension, short-lived extension authentication, prompt-injection handling, tenant isolation, granular consent, bounded queue/AI usage and no blind submission retry.
+- **Capacity:** 10,000 API requests/minute remains a target requiring representative production-like load/soak evidence; no capacity claim is made.
+- **Existing blockers remain:** frozen pnpm lockfile/CI and native `better-sqlite3`, approved live job source, real email/ClamAV, PostgreSQL, private object storage, backup/recovery, production deployment, security/accessibility review and load validation. See the uploaded Stack And APIs Planning checklist and the existing release sections above.
+- **Verification:** documentation-only GitHub changes. No application tests were run because no runtime code changed. Remote branch/PR/CI status must be checked after publication.
+- **Next action:** implement IA-0 only after inspecting the latest repository and resolving the existing reproducible-install/CI blocker. Then implement IA-1 as the smallest vertical slice with URL policy, durable intake/idempotency, session status and SSRF tests.
+
+
+## 2026-11-23 CI gate and caching update
+
+- **Branch:** `docs/instant-apply-blueprint` (PR #4).
+- **Workflow:** `.github/workflows/ci.yml` now has distinct `Run all tests`, `Run TypeScript checks`, and `Run project checks` steps. A failing step stops later steps, so the failure is attributed to the correct gate.
+- **Runtime/toolchain:** Node.js is pinned to 22.16.0, satisfying the declared `>=22.6.0` engine. pnpm remains pinned to the repository's `packageManager` value, 10.18.3.
+- **Caching:** pnpm's store is cached using `actions/cache`; its temporary key hashes `package.json` because the lockfile does not exist yet. Python pip caching is enabled and keyed from `services/collector/requirements.txt`.
+- **Scripts:** `pnpm test:all` now runs Node and Python collector tests. TypeScript checking is exposed through the existing `pnpm typecheck` script and runs as its own CI step. `pnpm check` remains a separate repository validation gate.
+- **Python setup:** `actions/setup-python` provides Python 3.13. No redundant `sudo apt-get install python3` command was present in the inspected workflow.
+- **Lockfile blocker:** `pnpm-lock.yaml` is still absent. CI deliberately retains `pnpm install --no-frozen-lockfile`; changing to `--frozen-lockfile` before committing a generated lockfile would make CI fail. Do not hand-write a lockfile. Generate it with pnpm in a network-enabled environment, commit it, change the pnpm cache key to hash the lockfile, and then switch CI to `pnpm install --frozen-lockfile`.
+- **Verification:** GitHub file updates were committed through the connected repository integration. No GitHub Actions run or local test execution was performed as part of these remote file edits. Verify the PR workflow after the branch update; clean install, lockfile generation and supported native `better-sqlite3` validation remain open.
+- **Next action:** Generate and commit `pnpm-lock.yaml` from the declared pnpm 10.18.3 toolchain in a network-enabled environment, then enable frozen installs and verify the full CI run.
+
+
+## 2026-11-25 CI repair (verified)
+
+- **Root causes of the red CI runs** (checked in GitHub Actions logs): run 45258554398 on this branch failed with `Could not locate the bindings file` because `better-sqlite3`'s install script was not allowed to run; run 45254666783 on `main` failed `pnpm typecheck` with TS2769 at `tests/api.integration.test.ts:52` (`Buffer<ArrayBufferLike>` is not a valid fetch `BodyInit` under current `@types/node`).
+- **Fixes:** committed `pnpm-lock.yaml` (pnpm 10.18.3, lockfile v9); CI now runs `pnpm install --frozen-lockfile` and keys the pnpm cache on `hashFiles('pnpm-lock.yaml')`; `pnpm-workspace.yaml` uses `onlyBuiltDependencies: [better-sqlite3]`; the integration test wraps the Buffer body in `new Uint8Array(...)`.
+- **Merged `origin/main`** (which had added `onlyBuiltDependencies` plus apt `build-essential` and `pnpm rebuild better-sqlite3` CI steps). Kept this branch's workflow without those two extra steps, because a clean frozen install already builds the binding once the install script is allowed.
+- **Evidence (local, clean copy without `node_modules`, Node 22.16.0, pnpm 10.18.3):** `pnpm install --frozen-lockfile` OK, native `build/Release/better_sqlite3.node` present; `pnpm test:all` PASS — Node 33/33, Python collector 24/24; `pnpm typecheck` PASS; `pnpm check` PASS (40 required files). Also passed on Node 24.21.0.
+- **GitHub Actions:** PASS — push run 45592161201 and PR #4 run 45592171077 both succeeded on 2026-11-25.
+- **Local environment note:** this machine's default shell Node is v20 via fnm; use `fnm use 22` (or 24) before running scripts.

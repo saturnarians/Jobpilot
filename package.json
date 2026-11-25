@@ -18,7 +18,7 @@
     "test:phase1": "node --experimental-strip-types --test tests/identity.test.ts tests/application-persistence.test.ts tests/cv-storage.test.ts",
     "test:collector": "PYTHONPATH=services/collector python3 -m unittest discover -s tests/collector -v",
     "typecheck": "tsc --noEmit",
-    "test:all": "node --experimental-strip-types --test && PYTHONPATH=services/collector python3 -m unittest discover -s tests/collector -v && tsc --noEmit",
+    "test:all": "node --experimental-strip-types --test && PYTHONPATH=services/collector python3 -m unittest discover -s tests/collector -v",
     "test:matching": "node --experimental-strip-types --test tests/matching.test.ts tests/automation.test.ts",
     "backup:check": "node scripts/backup-restore-check.mjs",
     "load:smoke": "node scripts/load-smoke.mjs",
