@@ -77,7 +77,7 @@ Last updated: 2026-11-25 (CI repair: lockfile, frozen installs, native SQLite ve
 
 ## Unresolved gates — do not mark production-ready
 
-1. ~~Package install/lockfile~~ — closed 2026-11-25: lockfile committed, clean `pnpm install --frozen-lockfile` + all gates pass locally on Node 22.16.0. Confirm the next GitHub Actions run is green.
+1. ~~Package install/lockfile~~ — closed 2026-11-25: lockfile committed, clean `pnpm install --frozen-lockfile` + all gates pass locally on Node 22.16.0. GitHub Actions green (run 45592161201).
 2. ~~Supported SQLite driver~~ — closed 2026-11-25: tests run against the built native `better-sqlite3` binding.
 3. **Live email provider:** verify delivery, retry semantics, domain authentication, suppression, monitoring, and error behavior.
 4. **Live ClamAV:** test maintained signatures with known clean/infected fixtures and verify production fail-closed behavior.
@@ -90,7 +90,7 @@ Last updated: 2026-11-25 (CI repair: lockfile, frozen installs, native SQLite ve
 
 ## Next actions
 
-1. Confirm GitHub Actions is green on PR #4 after the 2026-11-25 CI repair push, then start IA-0.
+1. Start IA-0 contract reconciliation (CI is green as of 2026-11-25).
 2. Obtain written permission for an appropriate job data source; only then configure the source policy and run live-schema checks.
 3. Choose the target PostgreSQL/object-storage providers after reviewing commercial terms, quotas, backups, regions, egress, and data residency; implement adapters and migration tests.
 4. Run real email and ClamAV integrations, production-mode startup checks, provider backup/restore, security/accessibility reviews, and realistic load tests.
@@ -170,5 +170,5 @@ This work is being continued in `/mnt/data/jobpilot-git-work`, cloned from the e
 - **Fixes:** committed `pnpm-lock.yaml` (pnpm 10.18.3, lockfile v9); CI now runs `pnpm install --frozen-lockfile` and keys the pnpm cache on `hashFiles('pnpm-lock.yaml')`; `pnpm-workspace.yaml` uses `onlyBuiltDependencies: [better-sqlite3]`; the integration test wraps the Buffer body in `new Uint8Array(...)`.
 - **Merged `origin/main`** (which had added `onlyBuiltDependencies` plus apt `build-essential` and `pnpm rebuild better-sqlite3` CI steps). Kept this branch's workflow without those two extra steps, because a clean frozen install already builds the binding once the install script is allowed.
 - **Evidence (local, clean copy without `node_modules`, Node 22.16.0, pnpm 10.18.3):** `pnpm install --frozen-lockfile` OK, native `build/Release/better_sqlite3.node` present; `pnpm test:all` PASS — Node 33/33, Python collector 24/24; `pnpm typecheck` PASS; `pnpm check` PASS (40 required files). Also passed on Node 24.21.0.
-- **Not yet verified:** the GitHub Actions run for this push. Do not mark the CI gate green until it is.
+- **GitHub Actions:** PASS — push run 45592161201 and PR #4 run 45592171077 both succeeded on 2026-11-25.
 - **Local environment note:** this machine's default shell Node is v20 via fnm; use `fnm use 22` (or 24) before running scripts.
