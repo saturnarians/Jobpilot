@@ -22,8 +22,9 @@ Every agent must follow this sequence:
    - `docs/api_contract.md` for implemented HTTP endpoints and explicitly proposed execution API behavior.
    - `docs/automation-safety.md` for application automation safety policy.
    - `docs/job-collection-engine.md` for job-source policy and collector behavior.
-
-8. **Actual implementation and tests:** inspect source files and test scripts before concluding that a documented or planned capability exists.
+8. **Feature-specific design:** for Instant Apply, read `docs/instant-apply.md`, `docs/instant-apply-security.md`, and `docs/phases/instant-apply.md` before changing intake, extraction, extension, materials or execution behavior.
+9. **Relevant operational documents:** the appropriate documents under `docs/operations/` or security review documents.
+10. **Actual implementation and tests:** inspect source files and test scripts before concluding that a documented or planned capability exists.
 
 ## 2. Document map and authority
 
@@ -50,6 +51,9 @@ Every agent must follow this sequence:
 | [`docs/schema.md`](schema.md) | **Internal Launch Readiness Registry schema only** |
 | [`docs/DB.md`](DB.md) | **Internal Launch Readiness Registry database design only** |
 | [`docs/product/execution-schema.md`](product/execution-schema.md) | Proposed application execution domain schema; inspect existing tables before implementation |
+| [`docs/instant-apply.md`](instant-apply.md) | Instant Apply workflow, launcher/extension, extraction, matching, materials and proposed APIs |
+| [`docs/instant-apply-security.md`](instant-apply-security.md) | Instant Apply threat model, SSRF, extension, tenancy, consent and security verification |
+| [`docs/phases/instant-apply.md`](phases/instant-apply.md) | Instant Apply phases, acceptance matrix and evidence-based exit criteria |
 
 ### Safety, collection, security, and operations
 

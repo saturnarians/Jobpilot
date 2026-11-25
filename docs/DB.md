@@ -510,3 +510,69 @@ Check that `window_end > window_start`, and validate that counts are logically c
 - Telemetry payloads exceeding the configured limit are rejected.
 - Telemetry metadata cannot store prohibited sensitive fields.
 - Adapter health calculations retain sample counts and time windows.
+
+
+## 16. Instant Apply persistence additions (proposed; migration not written)
+
+This section extends the existing application and execution model. It does not authorize creation of duplicate `applications`, `generated_materials`, `application_events`, `execution_attempts` or `execution_events` tables.
+
+### 16.1 Reuse first
+
+Before adding tables, inspect current migrations and repositories for:
+- `tenants` and `users`;
+- `jobs` and source attribution;
+- `applications` and `application_idempotency`;
+- `generated_materials` and review state;
+- `application_events`;
+- proposed/current `execution_attempts` and `execution_events`;
+- existing queue/outbox and storage abstractions.
+
+Extend the existing records and lifecycle when they already express the requirement.
+
+### 16.2 Candidate `instant_apply_sessions`
+
+Only add this table if no existing entity can own the preparation workflow. Candidate fields:
+
+- `id`: primary key using the repository's established ID type;
+- `tenant_id`, `user_id`: owner scope, with composite integrity constraints where supported;
+- `entry_point`: constrained enum/text;
+- `original_url`: retained only under an explicit retention policy;
+- `canonical_url_hash`: deduplication key, not an authorization token;
+- `status`: constrained preparation state;
+- `job_snapshot_id`: reference to a snapshot if a separate snapshot entity is justified;
+- `application_id`: nullable reference to the existing application;
+- `consent_policy_version`, `created_at`, `updated_at`, `expires_at`.
+
+A partial unique index may prevent concurrent active duplicates on `(tenant_id, user_id, canonical_url_hash)`. Define the exact non-terminal state set in the migration and test transitions. Do not include the primary key in the uniqueness key; that would not deduplicate sessions.
+
+### 16.3 Candidate `job_page_snapshots`
+
+Only add a snapshot table if existing `jobs` cannot preserve the source payload needed for application preparation. Candidate fields:
+
+- tenant scope and owner/session reference;
+- source URL and hostname;
+- normalized job JSON payload;
+- content hash;
+- extraction method and adapter version;
+- extracted timestamp and retention expiry.
+
+Keep snapshots minimal and delete them according to source terms, privacy policy and retention requirements. User-submitted URLs do not grant rights to republish listings.
+
+### 16.4 Existing execution model
+
+The current design already describes `execution_attempts` and `execution_events` in Section 12. Reuse those records for Instant Apply. Do not introduce a parallel `application_executions` table or a second execution state machine.
+
+### 16.5 Transaction and idempotency requirements
+
+- Persist intake and durable queue/outbox intent atomically before acknowledging `202 Accepted`.
+- Bind idempotency to tenant, user, operation and canonical payload hash.
+- Same key with a different payload is a conflict.
+- Claim queue work with atomic leases; expired leases may be recovered without duplicate logical side effects.
+- Record state transition and event in one transaction.
+- Enforce tenant ownership with composite foreign keys/constraints where compatible with existing IDs and migration style.
+- Keep execution event history append-only through normal workflows.
+- Test concurrent duplicate intake, worker crash/recovery, lease expiry, invalid transitions, cross-tenant references and deletion/retention.
+
+### 16.6 Migration gate
+
+No production SQL should be generated from this proposal until the active schema, SQLite migration conventions, PostgreSQL migration plan, ID types and production driver are reconciled. SQLite and PostgreSQL behavior must be tested independently.

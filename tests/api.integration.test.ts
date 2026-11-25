@@ -49,7 +49,7 @@ test('HTTP API completes Phase 1 identity, tenant isolation, profile, CV and per
         method: options.method ?? 'GET',
         headers: { ...(options.body !== undefined && !isBuffer ? { 'content-type': 'application/json' } : {}),
           ...(options.cookie ? { cookie: options.cookie } : {}), ...(options.headers ?? {}) },
-        body: options.body === undefined ? undefined : isBuffer ? Uint8Array.from(options.body as Buffer).buffer : JSON.stringify(options.body),
+        body: options.body === undefined ? undefined : isBuffer ? new Uint8Array(options.body as Buffer) : JSON.stringify(options.body),
       });
       let data: any = {};
       try { data = await response.json(); } catch { /* keep status for non-JSON responses */ }

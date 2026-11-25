@@ -45,11 +45,11 @@ Verification evidence (2026-10-13):
 - HTTP integration verifies registration, mock email webhook payload/authentication, verification, login, CSRF rejection, profile facts, job discovery APIs, application idempotency, tenant isolation, CV upload/list, session renewal, and logout.
 - CV scanner fail-closed behavior is tested with fake `clamscan` executables (missing, infected, clean); a real ClamAV deployment has not been tested.
 
-**Production verification remains partially blocked:** Corepack cannot download pnpm because npm registry DNS returns `EAI_AGAIN`. `better-sqlite3` is not installed; Node's experimental SQLite fallback was used. The real email provider and ClamAV service are not configured. See `memory.md` for each gate and evidence. Phase 1 implementation is complete, but do not mark production verification complete until these external gates pass.
+**Production verification remains partially blocked:** the real email provider and ClamAV service are not configured. (Resolved 2026-11-25: pnpm lockfile committed and `better-sqlite3` installed and tested; see `memory.md`.) See `memory.md` for each gate and evidence. Phase 1 implementation is complete, but do not mark production verification complete until these external gates pass.
 
 Exit criteria for full production verification:
-- [blocked] Install and test with the supported `better-sqlite3` driver.
-- [pass on fallback only] Auth, application persistence, and tenant isolation tests pass on Node built-in SQLite.
+- [x] Install and test with the supported `better-sqlite3` driver (2026-11-25, Node 22.16.0, clean frozen install).
+- [x] Auth, application persistence, and tenant isolation tests pass on `better-sqlite3`.
 - [pass with mock; live gate blocked] CV scanner failure behavior is safe; validate with real ClamAV and known clean/infected test files.
 - [pass with mock; live gate blocked] Email webhook contract is verified; validate real-provider delivery, retries, domain authentication, and monitoring.
 - [not run] Production-mode startup, Secure-cookie behavior, and `APP_ORIGIN` checks require the supported driver and deployment-like environment.
@@ -104,12 +104,11 @@ Completed:
 - Source health endpoint, source quota/retention metadata, rate-limit guards, and disabled-by-default external sources.
 - `/health` liveness and `/ready` database-readiness endpoints; API bind host is configurable, with loopback as the development default and a container-compatible production default.
 - Email webhook delivery has a five-second request timeout, one bounded retry for transient network/5xx failures, and a stable idempotency key for compatible providers; integration test covers 503-then-202.
-- GitHub Actions CI workflow runs Node/Python tests, type checking, and structure checks. It currently uses `--no-frozen-lockfile` because no lockfile could be generated in the offline sandbox; this is a temporary bootstrap, not reproducible-install closure.
+- GitHub Actions CI now reports the test suite, TypeScript check, and repository structure check as separate gates. Node uses 22.16.0; pnpm is pinned to 10.18.3; pnpm store and Python pip dependencies are cached. `pnpm-lock.yaml` is committed, installs use `--frozen-lockfile`, and the pnpm cache key hashes the lockfile (2026-11-25). Clean frozen install and all three gates verified locally; GitHub Actions green (run 45592161201).
 - Smoke-load script with configurable concurrency/request count and latency percentiles; it reports measurements without claiming an SLO.
 
 Blocked before production:
 - PostgreSQL adapter/migrations, durable queue/worker, and private object storage are not implemented. Current SQLite/local CV storage is single-node only.
-- pnpm install/lockfile and `better-sqlite3` driver verification are blocked by npm registry DNS in the sandbox. DNS lookup and HTTPS access to `registry.npmjs.org` were retried on 2026-10-14 and failed with `Could not resolve host`; do not hand-write a lockfile.
 - Real email delivery, real ClamAV scanning, production Secure-cookie/CSRF checks, remote backup durability/restore objectives, accessibility, external security review, and representative load tests remain unverified. The retry/timeout behavior is covered only against a local mock webhook.
 - No production SLO or launch approval is claimed. Follow `docs/operations/production-runbook.md` and `docs/operations/postgres-migration-plan.md`.
 
@@ -149,5 +148,20 @@ Blocked before production:
 - [x] Ran local Node tests (33/33), Python collector tests (24/24), and project structure check (40 required files).
 - [x] Basic secret-pattern scan found no common token/private-key patterns; this is not a full security audit.
 - [x] Fixed `.gitignore` to retain nested `*.example` environment templates while continuing to ignore real environment files.
-- [blocked] Publish source tree and create the first remote commit: shell network cannot resolve `github.com`, and the current GitHub connector has no direct transfer bridge from this local filesystem. Local transfer commit `6661619` exists; no remote commit has been created.
-- [blocked] Run CI on GitHub and verify the remote commit before marking the project shipped.
+- [x] Publish source tree: `main` and feature branches are on GitHub (verified 2026-11-25).
+- [x] CI runs on GitHub. Earlier runs failed on the missing native binding and a TS2769 typecheck error; both fixed 2026-11-25; run 45592161201 passed.
+
+
+## Instant Apply — proposed feature phases
+
+Instant Apply has a separate evidence-gated plan so it does not silently change the status of the existing job-discovery and production-readiness phases. The detailed deliverables, acceptance matrix and exit criteria are in [`docs/phases/instant-apply.md`](docs/phases/instant-apply.md). **No Instant Apply phase is complete or implemented by this documentation change.**
+
+- [ ] IA-0 — Reconcile foundation and contracts. (CI/lockfile/native SQLite blockers fixed 2026-11-25; contract reconciliation remains.)
+- [ ] IA-1 — Secure URL intake, durable acknowledgement and launcher.
+- [ ] IA-2 — Structured/HTTP extraction and Manifest V3 extension.
+- [ ] IA-3 — Explainable matching and provenance-aware materials using existing services.
+- [ ] IA-4 — Guided and assisted execution using the existing execution model.
+- [ ] IA-5 — One authorized ATS integration, only after permission and verification.
+- [ ] IA-6 — PostgreSQL, durable workers, private storage, security review and measured production capacity.
+
+Phase completion requires the evidence in the feature phase plan and updates to `memory.md`; checkboxes are not proof.

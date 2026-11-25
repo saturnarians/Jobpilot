@@ -430,3 +430,113 @@ For generated application answers, keep an internal provenance record with:
 - the final answer only where retention is necessary and permitted.
 
 Avoid duplicating sensitive profile information in logs. A schema-valid answer can still be false; factual support and user review remain separate checks.
+
+
+## 14. Instant Apply contracts (proposed; not implemented)
+
+These are feature-level design contracts. Before implementation, reconcile enum names, ID types and validation conventions with existing `packages/contracts` and current runtime schemas. Do not duplicate existing application, generated-material or execution types.
+
+### 14.1 Intake and extension snapshot
+
+```ts
+export type InstantApplyEntryPoint =
+  | "URL_LAUNCHER"
+  | "BROWSER_EXTENSION"
+  | "DASHBOARD";
+
+export interface JobPageSnapshotV1 {
+  schemaVersion: 1;
+  pageUrl: string;
+  capturedAt: string;
+  title?: string;
+  company?: string;
+  location?: string;
+  descriptionText: string;
+  structuredData?: unknown; // bounded and validated at the server boundary
+}
+
+export interface InstantApplyIntakeRequest {
+  sourceUrl: string;
+  entryPoint: InstantApplyEntryPoint;
+  pageSnapshot?: JobPageSnapshotV1 | null;
+  consent: {
+    processJobPage: true;
+    useProfileForTailoring: boolean;
+    policyVersion: string;
+  };
+}
+```
+
+The server derives tenant and user from the authenticated session. These fields must not be accepted from the client.
+
+### 14.2 Preparation states
+
+```ts
+export const instantApplySessionStates = [
+  "RECEIVED",
+  "EXTRACTING",
+  "EXTRACTED",
+  "ANALYZING",
+  "GENERATING",
+  "READY_FOR_REVIEW",
+  "NEEDS_USER_INPUT",
+  "BLOCKED",
+  "FAILED",
+  "CANCELLED",
+  "EXPIRED"
+] as const;
+
+export type InstantApplySessionState =
+  (typeof instantApplySessionStates)[number];
+```
+
+Session preparation is separate from application and execution states already defined elsewhere in this schema.
+
+### 14.3 Normalized job
+
+```ts
+export interface NormalizedJob {
+  title: string;
+  company: string | null;
+  location: string | null;
+  workMode: "REMOTE" | "HYBRID" | "ONSITE" | "UNKNOWN";
+  employmentType: string | null;
+  seniority: string | null;
+  description: string;
+  responsibilities: string[];
+  requiredSkills: string[];
+  preferredSkills: string[];
+  qualifications: string[];
+  experienceRequirements: string[];
+  applicationUrl: string;
+  source: {
+    hostname: string;
+    extractionMethod: string;
+    extractedAt: string;
+    contentHash: string;
+  };
+}
+```
+
+Unknown facts remain null/empty. The normalized payload must retain extraction provenance and warnings.
+
+### 14.4 Evidence classification
+
+Matching should distinguish:
+- `VERIFIED_MATCH`: supported by approved candidate facts.
+- `NOT_EVIDENCED`: not found in available candidate data; not proof of absence.
+- `CONFIRMED_GAP`: candidate-confirmed missing requirement.
+
+Scores remain advisory and explainable. Do not infer protected attributes.
+
+### 14.5 Consent scopes
+
+Proposed scopes: `PROCESS_JOB_PAGE`, `USE_PROFILE_FOR_TAILORING`, `GENERATE_MATERIALS`, `OPEN_EMPLOYER_SITE`, `PREFILL_FIELDS`, `SUBMIT_APPLICATION`.
+
+Consent is application/session-scoped, versioned, expiring and revocable. Granting one scope does not grant another.
+
+### 14.6 Adapter capability rules
+
+Extraction, prefill and submission are independent capabilities. A supported adapter must declare its state/version, allowed domains, authorization basis, capabilities, limitations and confirmation signals. The existing `manual-web` adapter remains user-guided and non-submitting.
+
+See `docs/instant-apply.md` for API proposals and `docs/instant-apply-security.md` for security requirements.
