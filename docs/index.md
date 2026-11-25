@@ -14,17 +14,17 @@ Every agent must follow this sequence:
 1. **This file — `docs/index.md`:** operating rules, document map, and change workflow.
 2. **`memory.md`:** latest recorded state, completed work, blockers, evidence, and next action. Check whether it is stale before relying on it.
 3. **`PHASES.md`:** current phase, deliverables, dependencies, and exit criteria. A phase is complete only when exit criteria are evidenced.
-4. **`docs/PRD.md`:** product scope, goals, non-goals, and acceptance expectations.
-5. **Relevant design contracts before implementation:**
-   - `docs/architecture.md` for module boundaries and system decisions.
-   - `docs/api_contract.md` for implemented HTTP endpoints, request/response shapes, and API change rules.
-   - `docs/schema.md` for domain types, enums, and validation conventions.
-   - `docs/DB.md` for database entities, constraints, and migration expectations.
-6. **Feature-specific design:** for Instant Apply, read `docs/instant-apply.md`, `docs/instant-apply-security.md`, and `docs/phases/instant-apply.md` before changing intake, extraction, extension, materials or execution behavior.
-7. **Relevant policy/operational documents:** `docs/automation-safety.md`, `docs/job-collection-engine.md`, and the appropriate documents under `docs/operations/` or security review documents.
-8. **Actual implementation and tests:** inspect source files and test scripts before concluding that a documented or planned capability exists.
-
-If a referenced file is missing or a path has moved, search the repository and report the discrepancy. Do not silently create a second source of truth.
+4. **Platform product requirements:** `docs/PRD.md` is the canonical JobPilot platform PRD.
+5. **Internal readiness registry:** `docs/internal/readiness/PRD.md`, `docs/architecture.md`, `docs/schema.md`, and `docs/DB.md` describe the internal Launch Readiness Registry only. Do not treat them as platform-wide product or data contracts.
+6. **Hybrid execution decision:** read `docs/adr/0001-hybrid-human-supervised-execution.md`, `docs/product/execution-modes.md`, and `docs/product/execution-schema.md` before changing application automation.
+7. **Relevant platform contracts before implementation:**
+   - `docs/architecture/system-architecture.md` for the overall platform architecture direction.
+   - `docs/api_contract.md` for implemented HTTP endpoints and explicitly proposed execution API behavior.
+   - `docs/automation-safety.md` for application automation safety policy.
+   - `docs/job-collection-engine.md` for job-source policy and collector behavior.
+8. **Feature-specific design:** for Instant Apply, read `docs/instant-apply.md`, `docs/instant-apply-security.md`, and `docs/phases/instant-apply.md` before changing intake, extraction, extension, materials or execution behavior.
+9. **Relevant operational documents:** the appropriate documents under `docs/operations/` or security review documents.
+10. **Actual implementation and tests:** inspect source files and test scripts before concluding that a documented or planned capability exists.
 
 ## 2. Document map and authority
 
@@ -33,7 +33,10 @@ If a referenced file is missing or a path has moved, search the repository and r
 | File | Owns |
 |---|---|
 | [`README.md`](../README.md) | Setup, requirements, local run instructions, high-level capability overview |
-| [`docs/PRD.md`](PRD.md) | Product requirements, goals, non-goals, and acceptance expectations |
+| [`docs/PRD.md`](PRD.md) | Canonical JobPilot platform product requirements |
+| [`docs/internal/readiness/PRD.md`](internal/readiness/PRD.md) | Internal Launch Readiness Registry PRD |
+| [`docs/product/execution-modes.md`](product/execution-modes.md) | Accepted user-facing execution modes and their enforcement precedence |
+| [`docs/product/execution-schema.md`](product/execution-schema.md) | Proposed hybrid execution domain contracts; not implemented persistence |
 | [`PHASES.md`](../PHASES.md) | Phase plan, deliverables, exit criteria, release gates |
 | [`memory.md`](../memory.md) | Progress journal, verified evidence, blockers, and handoff to the next agent |
 
@@ -41,10 +44,13 @@ If a referenced file is missing or a path has moved, search the repository and r
 
 | File | Owns |
 |---|---|
-| [`docs/architecture.md`](architecture.md) | Component boundaries, responsibilities, and architecture decisions |
+| [`docs/architecture/system-architecture.md`](architecture/system-architecture.md) | Overall JobPilot platform architecture direction |
+| [`docs/adr/0001-hybrid-human-supervised-execution.md`](adr/0001-hybrid-human-supervised-execution.md) | Accepted hybrid execution architecture decision |
+| [`docs/architecture.md`](architecture.md) | Internal Launch Readiness Registry architecture only |
 | [`docs/api_contract.md`](api_contract.md) | HTTP routes, auth expectations, request/response behavior, error envelopes, API change process |
-| [`docs/schema.md`](schema.md) | Domain/API types, enums, validation and naming conventions |
-| [`docs/DB.md`](DB.md) | Data model, relationships, integrity constraints, persistence design |
+| [`docs/schema.md`](schema.md) | **Internal Launch Readiness Registry schema only** |
+| [`docs/DB.md`](DB.md) | **Internal Launch Readiness Registry database design only** |
+| [`docs/product/execution-schema.md`](product/execution-schema.md) | Proposed application execution domain schema; inspect existing tables before implementation |
 | [`docs/instant-apply.md`](instant-apply.md) | Instant Apply workflow, launcher/extension, extraction, matching, materials and proposed APIs |
 | [`docs/instant-apply-security.md`](instant-apply-security.md) | Instant Apply threat model, SSRF, extension, tenancy, consent and security verification |
 | [`docs/phases/instant-apply.md`](phases/instant-apply.md) | Instant Apply phases, acceptance matrix and evidence-based exit criteria |

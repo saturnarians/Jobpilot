@@ -2,6 +2,28 @@
 
 Last updated: 2026-11-25 (CI repair: lockfile, frozen installs, native SQLite verified)
 
+## 2026-11-20 — Platform PRD and execution preference/consent implementation
+
+- Replaced the misleading platform-level `docs/PRD.md` with the canonical JobPilot product requirements document.
+- Preserved the former Launch Readiness Registry PRD at `docs/internal/readiness/PRD.md`; readiness-specific architecture/schema/database docs remain explicitly scoped.
+- Added migration `004_execution_preferences_and_consents.sql` for tenant/user-scoped execution preferences and consent records.
+- Added `packages/execution/src/execution-settings.ts` with default APPROVAL_REQUIRED preference, validated mode updates, scoped DRAFT/AUTOFILL/SUBMIT consent, bounded expiry, listing and revocation.
+- Added authenticated API routes for preference GET/PATCH and consent GET/POST/revoke. Ownership derives from the authenticated session; routes are rate-limited.
+- Added `tests/execution-settings.test.ts` for default/persistence, tenant isolation, revocation and invalid/expired consent.
+- Updated API contract and execution schema to distinguish implemented preference/consent persistence from unimplemented execution orchestration.
+- **Verification (GitHub Actions run 44753918291): PASS** — 36 Node tests, 24 Python collector tests, strict TypeScript check, and project structure check (40 required files). CI used the explicit node:sqlite development/test fallback; this does not verify the native better-sqlite3 production driver. API integration coverage specifically exercising the new execution-preference/consent HTTP routes, cookie auth, CSRF and tenant isolation remains outstanding.
+- **Safety limitation:** persisted AUTONOMOUS is only a user preference. No execution policy consumes it; no ATS adapter, form fill or submission capability is enabled.
+
+## 2026-11-20 — Hybrid execution decision and documentation update
+
+- **Accepted decision:** Model C — Hybrid, human-supervised autonomy. Intended modes: `MANUAL`, `APPROVAL_REQUIRED` (intended product default), and bounded `AUTONOMOUS`.
+- Added `docs/adr/0001-hybrid-human-supervised-execution.md` (ADR-0001), `docs/product/execution-modes.md`, `docs/product/execution-schema.md`, and `docs/architecture/system-architecture.md`.
+- Updated `docs/index.md`, `docs/api_contract.md`, and `docs/automation-safety.md` to route agents to the new decision and distinguish proposed contracts from implemented behavior.
+- **No runtime code, database migration, API endpoint, settings UI, or ATS adapter was changed.** Existing `manual-web` remains `USER_GUIDED_ONLY` and `supportsSubmit: false`; automatic submission is not enabled.
+- Documentation review found a source-of-truth mismatch: `docs/PRD.md`, `docs/architecture.md`, `docs/schema.md`, and `docs/DB.md` describe the internal Launch Readiness Registry rather than the overall JobPilot platform. `docs/index.md` now explicitly warns agents and points to the new platform architecture overview. A canonical overall JobPilot PRD and platform-wide schema/database documentation remain outstanding.
+- Changes are being prepared on branch `docs/hybrid-execution-model-c`; not merged to `main`. Documentation writes are committed individually by the GitHub contents API. No tests were run because this change is documentation-only; no CI result is claimed.
+
+
 ## Current position at a glance
 
 - **Repository:** `saturnarians/Jobpilot` on GitHub; `main` and feature branches are pushed and GitHub Actions CI runs on push/PR. Working branch `docs/instant-apply-blueprint` (PR #4).

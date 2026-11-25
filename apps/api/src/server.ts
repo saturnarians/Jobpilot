@@ -8,11 +8,13 @@ import { CvStorageError, CvStorageService } from '../../../packages/storage/src/
 import { isApplicationStatus } from '../../../packages/contracts/src/application.ts';
 import { draftApplicationMaterials, scoreJob } from '../../../packages/matching/src/matching.ts';
 import { createHash, timingSafeEqual } from 'node:crypto';
+import { ExecutionSettingsError, ExecutionSettingsService } from '../../../packages/execution/src/execution-settings.ts';
 
 const store = new SqliteStore();
 const service = new ApplicationService(store);
 const auth = new AuthService(store);
 const cvStorage = new CvStorageService(store);
+const executionSettings = new ExecutionSettingsService(store);
 const port = Number(process.env.PORT ?? 3000);
 const isProduction = process.env.NODE_ENV === 'production';
 // Containers need a non-loopback bind; local development remains loopback-only.
@@ -127,6 +129,33 @@ const server = createServer(async (request, response) => {
     const userId = session?.userId ?? (typeof devUserId === 'string' && devUserId.trim() ? devUserId.trim() : undefined);
     const tenantId = session?.tenantId;
     if (!userId) return send(response, 401, { error: { code: 'AUTH_REQUIRED', message: 'Sign in to continue.' } });
+
+    if (url.pathname.startsWith('/api/v1/execution-preference') || url.pathname.startsWith('/api/v1/execution-consents')) {
+      if (!tenantId) return send(response, 403, { error: { code: 'AUTH_REQUIRED', message: 'Execution settings require an authenticated account.' } });
+      if (!rateLimit(response, `execution-settings:${tenantId}:${userId}`, 60, 60_000)) return;
+      if (url.pathname === '/api/v1/execution-preference' && method === 'GET') {
+        return send(response, 200, { data: executionSettings.getPreference(userId, tenantId) });
+      }
+      if (url.pathname === '/api/v1/execution-preference' && method === 'PATCH') {
+        const body = await readJson(request);
+        return send(response, 200, { data: executionSettings.updatePreference(userId, tenantId, body.mode) });
+      }
+      if (url.pathname === '/api/v1/execution-consents' && method === 'GET') {
+        return send(response, 200, { data: executionSettings.listConsents(userId, tenantId) });
+      }
+      if (url.pathname === '/api/v1/execution-consents' && method === 'POST') {
+        const body = await readJson(request);
+        const consent = executionSettings.grantConsent(userId, tenantId, { scope: body.scope, target: body.target, expiresAt: body.expiresAt, policyVersion: body.policyVersion });
+        return send(response, 201, { data: consent });
+      }
+      const consentRevokePrefix = '/api/v1/execution-consents/';
+      const consentRevokeSuffix = '/revoke';
+      if (url.pathname.startsWith(consentRevokePrefix) && url.pathname.endsWith(consentRevokeSuffix) && method === 'POST') {
+        const consentId = url.pathname.slice(consentRevokePrefix.length, -consentRevokeSuffix.length);
+        if (!consentId || consentId.includes('/')) return send(response, 404, { error: { code: 'NOT_FOUND', message: 'Consent not found.' } });
+        return send(response, 200, { data: executionSettings.revokeConsent(userId, tenantId, decodeURIComponent(consentId)) });
+      }
+    }
 
     if (method === 'GET' && url.pathname === '/api/v1/profile/facts') {
       if (!tenantId) return send(response, 403, { error: { code: 'AUTH_REQUIRED', message: 'Profile facts require an authenticated account.' } });
@@ -341,6 +370,9 @@ const server = createServer(async (request, response) => {
 
     return send(response, 404, { error: { code: 'NOT_FOUND', message: 'Route not found.' } });
   } catch (error) {
+    if (error instanceof ExecutionSettingsError) {
+      return send(response, error.code === 'NOT_FOUND' ? 404 : 400, { error: { code: error.code, message: error.message } });
+    }
     if (error instanceof ApplicationError) {
       const status = error.code === 'NOT_FOUND' ? 404 : error.code === 'VALIDATION' ? 400 : 409;
       return send(response, status, { error: { code: error.code, message: error.message } });

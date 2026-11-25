@@ -154,7 +154,48 @@ Every new endpoint must define and test:
 - Logging that is useful but redacts secrets and sensitive personal data.
 - Tests for success, invalid input, unauthenticated access, unauthorized ownership, not-found cases, and provider failures where relevant.
 
-## 6. How to change the contract
+## 6. Proposed hybrid execution contract (not implemented)
+
+The accepted product/architecture decision is recorded in `docs/adr/0001-hybrid-human-supervised-execution.md`. User-facing modes and proposed domain records are defined in `docs/product/execution-modes.md` and `docs/product/execution-schema.md`.
+
+**This section is a design constraint, not an endpoint inventory. No new execution-mode, consent-management, adapter-execution, or autonomous-submission endpoint is claimed to exist.** The current `POST /api/v1/jobs/:id/prepare` behavior remains user-guided and returns an employer application URL; the current `manual-web` adapter does not fill or submit forms.
+
+Before adding endpoints, inspect current route handlers, consent utilities, application tables/events, idempotency implementation and adapter registry. Extend existing concepts rather than creating duplicate state. Any future API must:
+
+- Persist preferences per authenticated user and tenant; never trust a client-supplied tenant/user ID.
+- Keep mode preference separate from scoped, expiring, revocable consent. Draft, autofill and submit are distinct consent scopes.
+- Evaluate mode, consent, adapter support/capability, integration authorization, verified facts, platform confirmation requirements, challenges and budgets on the server.
+- Represent execution lifecycle and append-only events; require trusted adapter confirmation before `SUBMITTED`.
+- Use idempotency for internal execution requests and never blindly retry `SUBMISSION_UNKNOWN`.
+- Provide pause/cancel/revoke behavior and enforce per-user/per-tenant/per-adapter limits.
+- Include cross-tenant, expired/revoked consent, unsupported adapter, sensitive-field, challenge, duplicate-request, cancellation and ambiguous-outcome tests.
+
+### Proposed endpoint families (not implemented)
+
+| Proposed purpose | Candidate route | Status |
+|---|---|---|
+| Create and inspect execution runs | `/api/v1/execution-runs` | Proposed |
+| Pause/cancel an execution run | `/api/v1/execution-runs/:id/...` | Proposed |
+
+Exact routes, payloads and error codes must be reconciled with existing implementation and API conventions before coding. Preference and consent endpoints are implemented below.
+
+## 7. Execution preferences and consent (implemented in current branch)
+
+These endpoints require an authenticated account session and derive user/tenant ownership from the session. Client-supplied user or tenant IDs are ignored. Requests are rate-limited per authenticated user/tenant.
+
+| Method and path | Request | Success |
+|---|---|---|
+| GET /api/v1/execution-preference | — | 200 { data: { mode, updatedAt } } |
+| PATCH /api/v1/execution-preference | { mode: MANUAL | APPROVAL_REQUIRED | AUTONOMOUS } | 200 { data: { mode, updatedAt } } |
+| GET /api/v1/execution-consents | — | 200 { data: ExecutionConsent[] } |
+| POST /api/v1/execution-consents | { scope: DRAFT | AUTOFILL | SUBMIT, target?, expiresAt?, policyVersion? } | 201 { data: ExecutionConsent } |
+| POST /api/v1/execution-consents/:id/revoke | — | 200 { data: revoked ExecutionConsent } |
+
+Consent defaults to a 30-day expiry and may not exceed one year. Scopes are action-specific; target is optional. Revocation is recorded with a timestamp. Repeated or out-of-scope revocation returns NOT_FOUND. Invalid mode, scope, target, policy version or expiry returns VALIDATION.
+
+**Critical limitation:** These APIs persist candidate preference and consent only. They are not yet consumed by an execution policy/orchestrator and do not enable form filling or ATS submission. The manual-web adapter remains USER_GUIDED_ONLY and supportsSubmit=false. AUTONOMOUS is currently a stored preference, not an operational permission.
+
+## 8. How to change the contract
 
 1. Read `docs/index.md` and the relevant domain/architecture documents first.
 2. Inspect the route and domain implementation; do not infer behavior from a planned design.
