@@ -813,3 +813,60 @@ Avoid alerting on percentages alone when the sample size is small. Runtime telem
 - Pause at CAPTCHA, MFA, login, access restriction, or other challenge boundaries and hand control to the user.
 
 - Keep execution credentials isolated from the web client and avoid shared browser sessions on multi-user servers.
+
+
+## 15. Instant Apply intake and extension architecture (proposed)
+
+Instant Apply is a new capability inside the existing modular monolith. It is not a separate service and must reuse the current application, matching, material, consent and execution boundaries.
+
+### 15.1 Entry points converge
+
+- URL launcher accepts a percent-encoded HTTPS job URL through a dedicated launch route.
+- Browser extension uses Chrome Manifest V3 and user-gesture `activeTab` access to capture bounded visible job content.
+- Dashboard accepts a pasted URL.
+- All three call the same authenticated intake application service and API contract.
+
+The extension is a client adapter only. It does not own matching, generation, consent policy or application lifecycle.
+
+### 15.2 Processing boundary
+
+The API authenticates, validates the request, persists intake/idempotency and durable queue intent, then returns an acknowledgement. Extraction and generation run in worker processes with separate concurrency pools.
+
+The extraction worker has restricted egress and no privileged access to internal databases, admin APIs, metadata endpoints or candidate storage. It fetches only URLs allowed by source policy and SSRF controls. Browser extraction is deferred until a demonstrated need and must run in an isolated environment.
+
+### 15.3 Reuse existing modules
+
+- Existing identity/tenancy derives owner context from the authenticated server session.
+- Existing jobs/source policy handles discovery and attribution; user-provided URL intake is a separate workflow and does not authorize republishing.
+- Existing matching remains deterministic and explainable.
+- Existing generated-material and review workflow stores tailored documents and provenance.
+- Existing applications and execution-attempt/event model records application lifecycle.
+- Existing automation safety policy controls adapter capabilities and consent.
+
+Add a focused Instant Apply orchestration module only where no existing application service owns the workflow. Do not duplicate existing services or state machines.
+
+### 15.4 Proposed repository additions
+
+```text
+apps/
+  extension/                 # Manifest V3 client adapter (proposed)
+packages/
+  instant-apply/
+    src/domain/
+    src/application/
+    src/ports/
+    src/infrastructure/
+  extraction/
+    src/domain/
+    src/application/
+    src/ports/
+    src/adapters/
+```
+
+Confirm workspace conventions before creating packages. Keep route handlers thin and inject persistence, queue, extractor, clock and idempotency ports.
+
+### 15.5 Capacity and failure isolation
+
+Keep the API stateless and scale it independently from workers. Apply tenant/user quotas, fair scheduling, bounded concurrency, provider timeouts, circuit breakers and dead-letter handling. The 10,000 requests/minute goal is a target requiring representative load and soak tests; it is not an existing capacity guarantee.
+
+See `docs/instant-apply.md` and `docs/instant-apply-security.md` for detailed contracts.

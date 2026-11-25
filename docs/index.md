@@ -20,8 +20,9 @@ Every agent must follow this sequence:
    - `docs/api_contract.md` for implemented HTTP endpoints, request/response shapes, and API change rules.
    - `docs/schema.md` for domain types, enums, and validation conventions.
    - `docs/DB.md` for database entities, constraints, and migration expectations.
-6. **Relevant policy/operational documents:** `docs/automation-safety.md`, `docs/job-collection-engine.md`, and the appropriate documents under `docs/operations/` or security review documents.
-7. **Actual implementation and tests:** inspect source files and test scripts before concluding that a documented or planned capability exists.
+6. **Feature-specific design:** for Instant Apply, read `docs/instant-apply.md`, `docs/instant-apply-security.md`, and `docs/phases/instant-apply.md` before changing intake, extraction, extension, materials or execution behavior.
+7. **Relevant policy/operational documents:** `docs/automation-safety.md`, `docs/job-collection-engine.md`, and the appropriate documents under `docs/operations/` or security review documents.
+8. **Actual implementation and tests:** inspect source files and test scripts before concluding that a documented or planned capability exists.
 
 If a referenced file is missing or a path has moved, search the repository and report the discrepancy. Do not silently create a second source of truth.
 
@@ -45,6 +46,9 @@ If a referenced file is missing or a path has moved, search the repository and r
 | [`docs/api_contract.md`](api_contract.md) | HTTP routes, auth expectations, request/response behavior, error envelopes, API change process |
 | [`docs/schema.md`](schema.md) | Domain/API types, enums, validation and naming conventions |
 | [`docs/DB.md`](DB.md) | Data model, relationships, integrity constraints, persistence design |
+| [`docs/instant-apply.md`](instant-apply.md) | Instant Apply workflow, launcher/extension, extraction, matching, materials and proposed APIs |
+| [`docs/instant-apply-security.md`](instant-apply-security.md) | Instant Apply threat model, SSRF, extension, tenancy, consent and security verification |
+| [`docs/phases/instant-apply.md`](phases/instant-apply.md) | Instant Apply phases, acceptance matrix and evidence-based exit criteria |
 
 ### Safety, collection, security, and operations
 
