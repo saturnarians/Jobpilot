@@ -88,7 +88,7 @@ test('hermetic HTTPS adapter acceptance', async (t) => {
       ca: certificate,
       connectAddress: '127.0.0.1' as const,
       requestTimeoutMs: 80,
-      maxResponseBytes: 256,
+      maxResponseBytes: 2_048,
     };
     const fetch = (path: string, overrides: Partial<typeof transport> = {}) =>
       fetchPublicJobPage(`https://jobs.example.org${path}`, {
@@ -126,7 +126,7 @@ test('hermetic HTTPS adapter acceptance', async (t) => {
     });
 
     await t.test('enforces the streamed response byte limit', async () => {
-      await assert.rejects(fetch('/large'), /maximum response size/i);
+      await assert.rejects(fetch('/large', { maxResponseBytes: 128 }), /maximum response size/i);
     });
 
     await t.test('enforces the request timeout', async () => {
