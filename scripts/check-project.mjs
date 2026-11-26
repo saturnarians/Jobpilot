@@ -3,6 +3,9 @@ import { join } from 'node:path';
 
 const required = [
   'README.md', 'PHASES.md', 'memory.md', 'package.json', 'pnpm-workspace.yaml',
+  'apps/extension/manifest.json', 'apps/extension/popup.html', 'apps/extension/popup.js', 'apps/extension/README.md',
+  'packages/identity/src/extension-auth-service.ts', 'packages/persistence/migrations/006_extension_authorization.sql',
+  'packages/persistence/migrations/007_instant_apply_snapshots.sql', 'tests/extension-auth-and-snapshot.test.ts', 'tests/extension-api.integration.test.ts',
   'apps/api/src/server.ts', 'apps/api/src/instant-apply-pages.ts', 'packages/contracts/src/application.ts',
   'packages/extraction/src/public-job-fetch.ts', 'packages/extraction/src/job-posting-extractor.ts',
   'packages/instant-apply/src/instant-apply-service.ts', 'packages/persistence/migrations/005_instant_apply_intake.sql', 'tests/instant-apply.test.ts',
@@ -23,6 +26,17 @@ if (missing.length) {
   console.error(`Missing required project files:\n${missing.map((path) => `- ${path}`).join('\n')}`);
   process.exitCode = 1;
 } else {
+  const manifest = JSON.parse(await readFile(join(root, 'apps/extension/manifest.json'), 'utf8'));
+  const popupSource = await readFile(join(root, 'apps/extension/popup.js'), 'utf8');
+  const requiredPermissions = ['activeTab', 'scripting', 'storage', 'identity'];
+  if (manifest.manifest_version !== 3 || requiredPermissions.some((permission) => !manifest.permissions.includes(permission))) {
+    console.error('The JobPilot extension must use Manifest V3 and the reviewed minimum permissions.');
+    process.exitCode = 1;
+  }
+  if (!popupSource.includes('chrome.storage.session') || /chrome\\.storage\\.(local|sync)/.test(popupSource)) {
+    console.error('The extension access token must use chrome.storage.session, never local or synced storage.');
+    process.exitCode = 1;
+  }
   const pkg = JSON.parse(await readFile(join(root, 'package.json'), 'utf8'));
   if (!pkg.packageManager?.startsWith('pnpm@')) {
     console.error('package.json must declare pnpm as the package manager');
