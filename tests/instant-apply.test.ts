@@ -65,8 +65,16 @@ test('intake persists a durable job, enforces idempotency and isolates owners', 
       service.createIntake(first.userId, first.tenantId, 'https://jobs.example.test/other-role', 'intake-1', '1'),
       (error: unknown) => error instanceof InstantApplyError && error.code === 'CONFLICT',
     );
-    await service.processPending();
-    const extracted = service.getSession(firstIntake.session.id, first.userId, first.tenantId);
+    // Simulate a process crash after claiming work; a fresh service instance reclaims the expired lease.
+    const expiredLease = new Date(Date.now() - 1_000).toISOString();
+    store.db.prepare("UPDATE instant_apply_outbox SET status='PROCESSING',attempts=1,lease_until=? WHERE session_id=?").run(expiredLease, firstIntake.session.id);
+    store.db.prepare("UPDATE instant_apply_sessions SET status='PROCESSING' WHERE id=?").run(firstIntake.session.id);
+    const restartedWorker = new InstantApplyService(store, {
+      validateUrl: async (value) => new URL(value),
+      extract: extractor,
+    });
+    await restartedWorker.processPending();
+    const extracted = restartedWorker.getSession(firstIntake.session.id, first.userId, first.tenantId);
     assert.equal(extracted?.status, 'EXTRACTED');
     assert.equal(extracted?.job?.title, 'API Engineer');
     assert.equal(extracted?.contentHash, 'fixture-sha256');
