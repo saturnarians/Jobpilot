@@ -18,7 +18,7 @@ For production, configure `JOBPILOT_EXTENSION_ID` to the published Chrome extens
 
 - Uses `activeTab` and `scripting` only after the user opens the popup and chooses capture.
 - Requests optional host access for the exact JobPilot server origin; it does not ask for access to job-site origins.
-- Reads bounded visible page text and at most three bounded JSON-LD blocks. It does not read cookies, passwords, browser history or unrelated tabs.
+- Reads bounded visible page text and at most two bounded JSON-LD blocks. It removes common credential-like query parameters and URL fragments before persisting the source URL. It does not read cookies, passwords, browser history or unrelated tabs.
 - Requires a review and explicit confirmation before sending the snapshot.
 - Uses Chrome Identity's extension redirect URI and a 60-second single-use authorization code bound to PKCE, nonce, user, tenant and extension ID.
 - Stores the opaque short-lived access token only in `chrome.storage.session`; no token is written to local or synced storage.
