@@ -85,6 +85,8 @@ See [`docs/instant-apply-network-acceptance.md`](../instant-apply-network-accept
 
 **IA-3b (implemented on `feat/instant-apply-ia3b-evidence`):** requirements are extracted from the posting and shown as a per-job checklist. Each one is `VERIFIED_MATCH`, `NOT_EVIDENCED` or `CONFIRMED_GAP` from the user's own answer; word overlap only suggests a fact. "Verified" means user-confirmed (`POST /profile/facts/:id/confirm`), and editing a fact un-confirms it. Session drafts claim only facts linked to a requirement.
 
+**IA-3c (implemented on `feat/instant-apply-ia3c-materials`, deterministic):** tailored CV highlights and screening-answer drafts from linked facts only. Screening questions are pasted by the user; sensitive or unsupported questions return `NEEDS_USER_INPUT`. An optional LLM rewrite stays behind the planned provider-neutral port in `docs/llm-strategy.md`. The execution approval gate remains IA-3d.
+
 **Deliverables**
 - Reuse existing profile/CV and deterministic matching services.
 - Add evidence states: verified match, not evidenced, confirmed gap.

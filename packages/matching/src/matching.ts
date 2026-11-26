@@ -58,7 +58,8 @@ export interface RequirementAssessment {
 // Words too common in job ads to suggest a fact on their own.
 const GENERIC_TERMS = new Set(['ability', 'able', 'experience', 'strong', 'good', 'skills', 'skill', 'knowledge', 'work', 'working', 'must', 'have',
   'with', 'your', 'will', 'required', 'preferred', 'years', 'months', 'least', 'relevant', 'understanding', 'using', 'well', 'including', 'other',
-  'where', 'whether', 'someone', 'follow', 'education', 'excellent', 'proven', 'demonstrated', 'familiarity', 'comfortable', 'available']);
+  'where', 'whether', 'someone', 'follow', 'education', 'excellent', 'proven', 'demonstrated', 'familiarity', 'comfortable', 'available',
+  'many', 'what', 'does', 'would', 'describe', 'tell', 'about', 'please', 'which', 'there']);
 const terms = (value: string) => normalize(value).split(' ').filter((term) => term.length >= 4 && !GENERIC_TERMS.has(term));
 
 /**
@@ -82,4 +83,67 @@ export function assessRequirements(requirements: string[], facts: Array<ProfileF
     }
     return { ...base, state: 'NOT_EVIDENCED', reason: suggestedFactIds.length ? 'One of your facts may cover this. Link it to use it as evidence.' : 'No profile fact covers this yet.' };
   });
+}
+
+type IdentifiedFact = ProfileFact & { id: string };
+const mentions = (fact: ProfileFact, queryTerms: string[]) => { const factText = ` ${normalize(`${fact.key} ${fact.value}`)} `; return queryTerms.some((term) => factText.includes(` ${term} `)); };
+const claimOf = (fact: ProfileFact) => ({ key: fact.key, value: fact.value, source: fact.source ?? 'user_provided', verified: Boolean(fact.verified) });
+
+/** Facts linked with "I have this": the only facts a session draft may claim. */
+export function linkedEvidence(assessments: RequirementAssessment[], facts: IdentifiedFact[]) {
+  return assessments.flatMap((item) => {
+    const fact = item.status === 'HAVE' ? facts.find((candidate) => candidate.id === item.factId) : undefined;
+    return fact ? [{ requirement: item.text, fact }] : [];
+  });
+}
+const linkedFacts = (assessments: RequirementAssessment[], facts: IdentifiedFact[]) =>
+  [...new Map(linkedEvidence(assessments, facts).map((entry) => [entry.fact.id, entry.fact])).values()];
+
+/** CV highlights for one job: each linked fact with the requirement it supports. Gaps and unanswered requirements are left out. */
+export function draftTailoredCv(job: MatchJob, assessments: RequirementAssessment[], facts: IdentifiedFact[]) {
+  const evidence = linkedEvidence(assessments, facts);
+  const lines = [`Tailored CV highlights — ${job.title} at ${job.company}`, '', 'Relevant to this role:'];
+  for (const { requirement, fact } of evidence) lines.push(`• ${fact.key}: ${fact.value}`, `  Supports: ${requirement}`);
+  if (!evidence.length) lines.push('• Nothing yet. Link your profile facts to this job\'s requirements first.');
+  const claimed = linkedFacts(assessments, facts);
+  const unanswered = assessments.filter((item) => !item.status).length;
+  const gaps = assessments.filter((item) => item.state === 'CONFIRMED_GAP').length;
+  const warnings = [
+    'Draft only: review and edit before use.',
+    ...(claimed.some((fact) => !fact.verified) ? ['Some linked facts are not confirmed yet; confirm them or remove them before sending.'] : []),
+    ...(unanswered ? [`${unanswered} requirement(s) have no answer yet and are left out.`] : []),
+    ...(gaps ? [`${gaps} confirmed gap(s) are deliberately not mentioned.`] : []),
+  ];
+  return { content: lines.join('\n'), claims: claimed.map(claimOf), warnings };
+}
+
+// Personal, legal or negotiable topics: the user must always answer these, even when a fact seems to match.
+const SENSITIVE_QUESTION = /salary|compensation|\bpay\b|\brate\b|visa|sponsor|right to work|work permit|citizen|nationality|disab|gender|\bsex\b|race|ethnic|religio|\bage\b|date of birth|criminal|convict|health|medical|pregnan|marital|\bunion\b|veteran/i;
+export interface ScreeningAnswer { question: string; status: 'DRAFTED' | 'NEEDS_USER_INPUT'; answer: string | null; reason: string; factIds: string[] }
+
+/** Answers only from facts linked to this job; anything sensitive or unsupported asks the user instead of guessing. */
+export function draftScreeningAnswers(questions: string[], assessments: RequirementAssessment[], facts: IdentifiedFact[]) {
+  const available = linkedFacts(assessments, facts);
+  const answers = questions.map((question): ScreeningAnswer => {
+    if (SENSITIVE_QUESTION.test(question)) return { question, status: 'NEEDS_USER_INPUT', answer: null, reason: 'Sensitive or personal: answer this yourself.', factIds: [] };
+    const supporting = available.filter((fact) => mentions(fact, terms(question)));
+    if (!supporting.length) return { question, status: 'NEEDS_USER_INPUT', answer: null, reason: 'None of the facts you linked to this job supports an answer.', factIds: [] };
+    return {
+      question, status: 'DRAFTED', answer: `Based on my profile: ${supporting.map((fact) => fact.value).join('; ')}.`,
+      reason: `From your fact(s): ${supporting.map((fact) => fact.key).join(', ')}.`, factIds: supporting.map((fact) => fact.id),
+    };
+  });
+  const used = new Set(answers.flatMap((answer) => answer.factIds));
+  const claimed = available.filter((fact) => used.has(fact.id));
+  const needsInput = answers.filter((answer) => answer.status === 'NEEDS_USER_INPUT').length;
+  return {
+    answers,
+    content: answers.map((answer) => `Q: ${answer.question}\nA: ${answer.answer ?? `[Needs your input: ${answer.reason}]`}`).join('\n\n'),
+    claims: claimed.map(claimOf),
+    warnings: [
+      'Draft only: review and edit before use.',
+      ...(needsInput ? [`${needsInput} question(s) need your own answer.`] : []),
+      ...(claimed.some((fact) => !fact.verified) ? ['Some answers use facts you have not confirmed yet.'] : []),
+    ],
+  };
 }

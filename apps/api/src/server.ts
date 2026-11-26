@@ -6,7 +6,7 @@ import { AuthService, IdentityError, type IssuedAccountToken } from '../../../pa
 import { SqliteStore } from '../../../packages/persistence/src/sqlite-store.ts';
 import { CvStorageError, CvStorageService } from '../../../packages/storage/src/cv-storage.ts';
 import { isApplicationStatus } from '../../../packages/contracts/src/application.ts';
-import { assessRequirements, draftApplicationMaterials, scoreJob, type RequirementAnswer } from '../../../packages/matching/src/matching.ts';
+import { assessRequirements, draftApplicationMaterials, draftScreeningAnswers, draftTailoredCv, scoreJob, type RequirementAnswer } from '../../../packages/matching/src/matching.ts';
 import { OutcomeError, OutcomeService } from '../../../packages/outcomes/src/outcome-service.ts';
 import { isApplicationOutcomeType } from '../../../packages/contracts/src/outcomes.ts';
 import { createHash, timingSafeEqual } from 'node:crypto';
@@ -329,7 +329,7 @@ const server = createServer(async (request, response) => {
     }
 
     // IA-3a: match and draft an Instant Apply job with the same deterministic services as feed jobs.
-    const instantSessionPrep = url.pathname.match(/^\/api\/v1\/instant-apply\/sessions\/([0-9a-f-]{36})\/(match|draft-materials)$/i);
+    const instantSessionPrep = url.pathname.match(/^\/api\/v1\/instant-apply\/sessions\/([0-9a-f-]{36})\/(match|draft-materials|tailored-cv|screening-answers)$/i);
     if (instantSessionPrep && method === 'POST') {
       if (!tenantId) return send(response, 403, { error: { code: 'AUTH_REQUIRED', message: 'Instant Apply requires an authenticated tenant session.' } });
       const session = instantApply.getSession(instantSessionPrep[1], userId, tenantId);
@@ -343,9 +343,25 @@ const server = createServer(async (request, response) => {
       const facts = loadProfileFacts(userId, tenantId);
       if (instantSessionPrep[2] === 'match') return send(response, 200, { data: { ...scoreJob(job, facts, readMatchPreferences(await readJson(request))), jobId: null, instantApplySessionId: session.id } });
       if (!rateLimit(response, `instant-apply-draft:${tenantId}:${userId}`, 10, 60_000)) return;
-      // IA-3b: a session draft may claim only facts the user linked to one of this job's requirements.
-      const linked = new Set(assessSessionRequirements(session, facts, userId, tenantId).filter((item) => item.status === 'HAVE' && item.factId).map((item) => item.factId));
-      return send(response, 201, { data: saveCoverLetterDraft(userId, tenantId, { instantApplySessionId: session.id }, draftApplicationMaterials(job, facts.filter((fact) => linked.has(fact.id)))) });
+      // IA-3b/c: session drafts may claim only facts the user linked to one of this job's requirements.
+      const assessments = assessSessionRequirements(session, facts, userId, tenantId);
+      const link = { instantApplySessionId: session.id };
+      if (instantSessionPrep[2] === 'tailored-cv') {
+        const cv = draftTailoredCv(job, assessments, facts);
+        return send(response, 201, { data: saveMaterial(userId, tenantId, link, 'TAILORED_CV', cv.content, cv) });
+      }
+      if (instantSessionPrep[2] === 'screening-answers') {
+        const body = await readJson(request);
+        const questions = Array.isArray(body.questions) ? body.questions.filter((item): item is string => typeof item === 'string').map((item) => item.trim()).filter(Boolean) : [];
+        if (!questions.length || questions.length > 15 || questions.some((question) => question.length > 500)) {
+          return send(response, 400, { error: { code: 'VALIDATION', message: 'Provide 1 to 15 questions, each up to 500 characters.' } });
+        }
+        const screening = draftScreeningAnswers(questions, assessments, facts);
+        return send(response, 201, { data: saveMaterial(userId, tenantId, link, 'SCREENING_ANSWERS', screening.content, screening) });
+      }
+      const linked = new Set(assessments.filter((item) => item.status === 'HAVE' && item.factId).map((item) => item.factId));
+      const draft = draftApplicationMaterials(job, facts.filter((fact) => linked.has(fact.id)));
+      return send(response, 201, { data: saveMaterial(userId, tenantId, link, 'COVER_LETTER', draft.coverLetter, draft) });
     }
 
     const requirementRoute = url.pathname.match(/^\/api\/v1\/instant-apply\/sessions\/([0-9a-f-]{36})\/requirements(?:\/(\d{1,2}))?$/i);
@@ -567,7 +583,8 @@ const server = createServer(async (request, response) => {
       const job = store.db.prepare(`SELECT id,title,company,location,work_mode AS workMode,description FROM jobs WHERE id=? AND active=1`).get(decodeURIComponent(draftJob[1])) as any;
       if (!job) return send(response, 404, { error: { code: 'NOT_FOUND', message: 'Job not found.' } });
       const facts = loadProfileFacts(userId, tenantId);
-      return send(response, 201, { data: saveCoverLetterDraft(userId, tenantId, { jobId: job.id }, draftApplicationMaterials(job, facts)) });
+      const draft = draftApplicationMaterials(job, facts);
+      return send(response, 201, { data: saveMaterial(userId, tenantId, { jobId: job.id }, 'COVER_LETTER', draft.coverLetter, draft) });
     }
 
     if (url.pathname === '/api/v1/materials' && method === 'GET') {
@@ -720,11 +737,12 @@ function readMatchPreferences(body: Record<string, unknown>) {
   const strings = (value: unknown, max: number) => Array.isArray(value) ? value.filter((item): item is string => typeof item === 'string').slice(0, max) : [];
   return { keywords: strings(body.keywords, 30), preferredLocations: strings(body.preferredLocations, 10), preferredWorkModes: strings(body.preferredWorkModes, 4) };
 }
-function saveCoverLetterDraft(userId: string, tenantId: string, link: { jobId?: string; instantApplySessionId?: string }, draft: ReturnType<typeof draftApplicationMaterials>) {
+function saveMaterial<T extends { claims: unknown[]; warnings: string[] }>(userId: string, tenantId: string, link: { jobId?: string; instantApplySessionId?: string },
+  type: 'COVER_LETTER' | 'TAILORED_CV' | 'SCREENING_ANSWERS', content: string, draft: T) {
   const id = cryptoRandomId(); const now = new Date().toISOString();
   store.db.prepare(`INSERT INTO generated_materials(id,user_id,tenant_id,job_id,instant_apply_session_id,material_type,content,claims_json,warnings_json,review_status,created_at,updated_at)
-    VALUES(?,?,?,?,?,?,?,?,?,?,?,?)`).run(id,userId,tenantId,link.jobId ?? null,link.instantApplySessionId ?? null,'COVER_LETTER',draft.coverLetter,JSON.stringify(draft.claims),JSON.stringify(draft.warnings),'NEEDS_USER_REVIEW',now,now);
-  return { id, ...draft, jobId: link.jobId ?? null, instantApplySessionId: link.instantApplySessionId ?? null };
+    VALUES(?,?,?,?,?,?,?,?,?,?,?,?)`).run(id,userId,tenantId,link.jobId ?? null,link.instantApplySessionId ?? null,type,content,JSON.stringify(draft.claims),JSON.stringify(draft.warnings),'NEEDS_USER_REVIEW',now,now);
+  return { id, type, status: 'NEEDS_USER_REVIEW' as const, ...draft, jobId: link.jobId ?? null, instantApplySessionId: link.instantApplySessionId ?? null };
 }
 function boundedInteger(value: string | null, fallback: number, min: number, max: number): number {
   if (value === null || value.trim() === '') return fallback;
