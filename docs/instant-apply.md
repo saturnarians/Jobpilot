@@ -350,7 +350,7 @@ The extension uses Chrome Identity's `getRedirectURL()` and a server-rendered `/
 7. The server issues an opaque bearer token with a 15-minute lifetime. The token hash is stored server-side; there is no refresh token.
 8. The extension stores the raw token only in `chrome.storage.session`. Logout and password reset revoke outstanding extension credentials.
 
-The server requires `JOBPILOT_EXTENSION_ID` and restricts CORS to `chrome-extension://<configured-id>`. CORS is not authorization; every bearer request is independently checked for token validity, extension origin, user/tenant ownership and scope.
+The server requires `JOBPILOT_EXTENSION_ID` and restricts CORS to `chrome-extension://<configured-id>`. The extension client is pinned to an explicit API-origin allowlist; this branch allows local development origins only. Add the reviewed production HTTPS origin and its exact optional host pattern before distribution. CORS is not authorization; every bearer request is independently checked for token validity, extension origin, user/tenant ownership and scope.
 
 ### Scopes
 
