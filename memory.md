@@ -284,3 +284,13 @@ This work is being continued in `/mnt/data/jobpilot-git-work`, cloned from the e
 - Both jobs passed the dedicated hermetic HTTPS acceptance suite, the staging-runner no-network smoke step, full Node/Python tests, TypeScript checks and project checks.
 - This confirms the local HTTPS harness and staging runner's no-configuration path are CI-verified. It does **not** mean public staging probes have run: `JOBPILOT_STAGING_PROBE_URLS` remains unconfigured and no real public page has been probed by the workflow.
 - PR #5 remains open/draft/unmerged. IA-1 still needs browser end-to-end verification, HTTP-level positive-path/ownership coverage, privacy/operations review and final review.
+
+
+## 2026-11-26 — Initial Instant Apply staging probe source review
+
+- Added `scripts/staging-job-probes.json` with the three initial candidate URLs: OpenAI/Ashby, PolicyMe/Lever and Entefy/Lever.
+- OpenAI/Ashby is explicitly disabled: the retrieved Ashby robots file does not disallow the job-page path, but OpenAI's Terms of Use prohibit automatic/programmatic extraction from OpenAI services.
+- PolicyMe/Lever is enabled for a narrow metadata/schema compatibility probe. Lever's official Postings API documentation states that published postings are public and may be scraped by third parties; this is not treated as a blanket licence to republish or commercially reuse job content.
+- Entefy/Lever is enabled with limits. Its reviewed Terms of Use assert rights in site material and restrict reproduction but did not expressly prohibit automated access. The probe stores neither raw HTML nor job descriptions and does not republish extracted content.
+- Updated the staging workflow to use the committed probe configuration by default while preserving the repository variable override. Updated the probe runner to emit an explicit skipped result for disabled entries.
+- **Not verified yet:** no live staging probe run was executed from this environment. The GitHub Actions workflow must be run and its output reviewed before claiming live schema compatibility. This review is a technical risk assessment, not legal advice.
