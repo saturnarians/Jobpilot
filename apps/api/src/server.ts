@@ -54,6 +54,8 @@ const instantApply = new InstantApplyService(store, useInstantApplyTestFixture ?
 } : {});
 const port = Number(process.env.PORT ?? 3000);
 const isProduction = process.env.NODE_ENV === 'production';
+const disableTestInstantApplyWorker = process.env.NODE_ENV === 'test'
+  && process.env.JOBPILOT_DISABLE_INSTANT_APPLY_WORKER === '1';
 // Containers need a non-loopback bind; local development remains loopback-only.
 const host = process.env.HOST ?? (isProduction ? '0.0.0.0' : '127.0.0.1');
 const COOKIE_NAME = 'jobpilot_session';
@@ -196,7 +198,7 @@ const server = createServer(async (request, response) => {
         return send(response, 400, { error: { code: 'CONSENT_REQUIRED', message: 'Confirm that JobPilot may retrieve and extract this public job page.' } });
       }
       const intake = await instantApply.createIntake(userId, tenantId, sourceUrl, idempotencyKey, '1');
-      if (intake.created) setImmediate(() => { void instantApply.processPending().catch(() => console.error('Instant Apply worker failed to claim work.')); });
+      if (intake.created && !disableTestInstantApplyWorker) setImmediate(() => { void instantApply.processPending().catch(() => console.error('Instant Apply worker failed to claim work.')); });
       return send(response, 202, { data: { sessionId: intake.session.id, status: intake.session.status, created: intake.created } });
     }
 
@@ -214,7 +216,7 @@ const server = createServer(async (request, response) => {
       const session = instantSessionAction[2] === 'cancel'
         ? instantApply.cancelSession(instantSessionAction[1], userId, tenantId)
         : instantApply.retrySession(instantSessionAction[1], userId, tenantId);
-      if (instantSessionAction[2] === 'retry') setImmediate(() => { void instantApply.processPending().catch(() => console.error('Instant Apply worker failed to claim work.')); });
+      if (instantSessionAction[2] === 'retry' && !disableTestInstantApplyWorker) setImmediate(() => { void instantApply.processPending().catch(() => console.error('Instant Apply worker failed to claim work.')); });
       return send(response, 200, { data: session });
     }
 
@@ -600,9 +602,7 @@ async function readRaw(request: IncomingMessage, maxBytes: number): Promise<Buff
 server.listen(port, host, () => {
   console.log(`JobPilot API listening on ${host}:${port}`);
   // A test-only switch lets recovery tests prove that committed outbox work survives process restart.
-  const disableTestWorker = process.env.NODE_ENV === 'test'
-    && process.env.JOBPILOT_DISABLE_INSTANT_APPLY_WORKER === '1';
-  if (!disableTestWorker) {
+  if (!disableTestInstantApplyWorker) {
     // Resume durable intake work left pending by a previous process.
     void instantApply.processPending().catch(() => console.error('Instant Apply worker failed to claim work.'));
     const workerPoll = setInterval(() => {
