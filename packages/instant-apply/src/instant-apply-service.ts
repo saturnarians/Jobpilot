@@ -157,13 +157,13 @@ export class InstantApplyService {
           this.store.db.prepare(`UPDATE instant_apply_sessions SET status='EXTRACTED',job_json=?,content_hash=?,extraction_method=?,
             error_code=NULL,error_message=NULL,updated_at=?,completed_at=? WHERE id=? AND status='PROCESSING'`)
             .run(JSON.stringify(result.job), result.contentHash, result.method, now, now, task.sessionId);
-          this.store.db.prepare(`UPDATE instant_apply_outbox SET status='COMPLETED',lease_until=NULL,updated_at=? WHERE id=?`).run(now, task.outboxId);
+          this.store.db.prepare(`UPDATE instant_apply_outbox SET status='COMPLETED',lease_until=NULL,updated_at=? WHERE id=? AND status='PROCESSING'`).run(now, task.outboxId);
         } catch {
           const now = new Date().toISOString();
           this.store.db.prepare(`UPDATE instant_apply_sessions SET status='FAILED',error_code='EXTRACTION_FAILED',
             error_message='We could not extract a usable job description from this page.',updated_at=?,completed_at=?
             WHERE id=? AND status='PROCESSING'`).run(now, now, task.sessionId);
-          this.store.db.prepare(`UPDATE instant_apply_outbox SET status='FAILED',lease_until=NULL,updated_at=? WHERE id=?`).run(now, task.outboxId);
+          this.store.db.prepare(`UPDATE instant_apply_outbox SET status='FAILED',lease_until=NULL,updated_at=? WHERE id=? AND status='PROCESSING'`).run(now, task.outboxId);
         }
       }
     } finally { this.processing = false; }
