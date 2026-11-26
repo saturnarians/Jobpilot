@@ -1,6 +1,6 @@
 # JobPilot Project Memory
 
-Last updated: 2026-11-26 (Node.js 24/26 compatibility verified in GitHub Actions CI run #199)
+Last updated: 2026-11-26 (IA-1 merged; IA-2 extension implementation underway; CI verification pending)
 
 ## 2026-11-26 — Node.js runtime support policy
 
@@ -336,3 +336,24 @@ This work is being continued in `/mnt/data/jobpilot-git-work`, cloned from the e
 
 
 - **PR state update (2026-11-26):** PR #5 is ready for review (not draft), mergeable, open and unmerged. CI run #328 (45864010636) passed on latest head 80fb7e53d5f227e57d1f41b0fb65fe6566cf249c. Review feedback remains pending.
+
+
+## 2026-11-26 — IA-1 merged; IA-2 browser extension implementation
+
+- **Supersedes earlier PR-state notes above:** PR #5 was merged to `main` on 2026-11-26. Merge commit: `5f51b6304fc5541ae1f08614262af90bf5649b01`.
+- **Post-merge CI:** run #332 (`45870143557`) failed in the Chromium browser E2E job while waiting for an initial DevTools page target. Node 24 and Node 26 test matrices, TypeScript and project checks passed. The browser process exposed its DevTools endpoint; the test harness did not find a page target. A bounded explicit `/json/new?about:blank` fallback is now on the IA-2 branch. Do not describe main CI as green until the branch run verifies this fix.
+- **Active branch:** `feat/instant-apply-extension-ia2`. This branch contains the browser harness fix plus IA-2 implementation; CI and manual Chrome verification are pending.
+- **Accepted authentication choice:** one-time authorization code with PKCE S256, not a full OAuth authorization server.
+  - 32-byte random code; only SHA-256 hash stored server-side.
+  - 60-second expiry; atomic one-time consumption.
+  - Bound to authenticated user, tenant, exact configured extension ID, Chrome Identity redirect URI, nonce, PKCE challenge and server-approved scopes.
+  - Exchange issues a 32-byte opaque bearer token with 15-minute lifetime; token hash stored server-side; no refresh token.
+  - Raw token stored only in `chrome.storage.session`.
+  - User logout and password reset revoke extension credentials; explicit extension revoke is supported.
+  - `JOBPILOT_EXTENSION_ID` configures the only allowed extension ID and CORS origin.
+- **Scopes:** `instant_apply:intake:create` and `instant_apply:sessions:read` only. Extension tokens cannot read profiles/CVs/applications, retry/cancel, generate materials, autofill or submit.
+- **Implementation:** added migrations 006/007, `ExtensionAuthService`, authorization/approval/exchange/revoke routes, Manifest V3 popup, Chrome Identity PKCE flow, active-tab capture, user preview/consent and bounded snapshot intake through the existing Instant Apply service/outbox.
+- **Snapshot policy:** extension captures bounded visible text, metadata and up to two JSON-LD blocks. The API revalidates schema and size and includes snapshot content in idempotency. Temporary snapshot is deleted after successful extraction or cancellation; a failed snapshot is retained to permit retry.
+- **Tests added:** unit coverage for hashed codes, PKCE, nonce/client/verifier mismatch, replay, expiry, scope escalation, password-reset revocation, snapshot size/idempotency and shared outbox parsing; HTTP integration coverage for authorization, exchange, CORS, intake, owner/tenant isolation, scope restrictions, replay and revocation.
+- **Verification remaining:** CI on the latest IA-2 branch head; manual Chrome unpacked-extension smoke test using the configured extension ID; production extension ID/privacy/permission review before store distribution. No production readiness or 10k requests/minute capacity claim.
+- **Architecture:** keep the extension as a browser adapter only. JobPilot remains the source of truth for identity, tenancy, authorization, consent, intake, extraction, persistence and session lifecycle. No separate extension backend or microservice.
