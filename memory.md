@@ -1,6 +1,52 @@
 # JobPilot Project Memory
 
-Last updated: 2026-11-25 (CI repair: lockfile, frozen installs, native SQLite verified)
+Last updated: 2026-11-26 (Node.js 24/26 compatibility verified in GitHub Actions CI run #199)
+
+## 2026-11-26 — Node.js runtime support policy
+
+- Adopted Node.js 24 and 26 as supported runtime lines; Node.js 22 is no longer supported by the package engine policy.
+- Updated `package.json` engine requirement to `node >=24.0.0`.
+- Updated GitHub Actions CI to run the test, typecheck and project-check jobs on both Node.js 24 and 26 (matrix; fail-fast disabled).
+- Updated README requirements and `docs/index.md` agent runtime baseline.
+- **Verified:** GitHub Actions CI run #199 (`45809702196`) passed on both Node 24 and Node 26. Both matrix legs completed frozen dependency installation (including `better-sqlite3`), all Node/Python tests, TypeScript checks and project structure checks successfully.
+
+
+## 2026-11-26 — Instant Apply IA-1 URL launcher implementation
+
+- **Branch:** `feat/instant-apply-url-launcher`; changes are not merged to `main`.
+- Added `/login`, `/launch` (supports `?url=` prefill), and `/instant-apply/sessions/:sessionId` review page shells served by the existing API. The login page signs in existing verified accounts; account registration UI is not part of this slice.
+- Added authenticated tenant-scoped `POST /api/v1/instant-apply/intakes`, `GET /api/v1/instant-apply/sessions/:sessionId`, and owner-scoped retry/cancel routes. Intake requires `Idempotency-Key` and explicit `processJobPage: true` consent with policy version `1`; consent timestamp/version are persisted.
+- Added migration `005_instant_apply_intake.sql` for session, idempotency and durable outbox tables. The SQLite outbox is single-node and executed by the API process; pending work is resumed at startup. It is not a horizontally scalable production queue.
+- Added URL policy and HTTPS retrieval: HTTPS/443 only, no embedded credentials or IP-literal/local hostnames, public IPv4 DNS checks, connection-time address pinning, redirect revalidation, 1 MB response bound, 8-second timeout and three-redirect limit.
+- Added schema.org `JobPosting` JSON-LD extraction with HTML metadata fallback; raw HTML is not persisted. Added a review page that renders extracted fields as text.
+- Added `tests/instant-apply.test.ts` for rejected URL classes, JSON-LD extraction, persisted queue processing, idempotency and owner/tenant isolation. Added these files to the project structure check.
+- **Verification pending:** no local test/typecheck run was possible through the GitHub connector. Trigger and inspect GitHub Actions before treating this slice as verified. DNS rebinding/redirect behavior against the real network adapter, API HTTP integration, process-restart recovery and UI browser testing still require evidence.
+- **Not included:** Chrome extension (IA-2), extension snapshot intake, PostgreSQL, a separate worker/queue, browser-rendered extraction, matching/material orchestration or ATS execution. Do not mark IA-1 phase exit complete until all acceptance criteria pass.
+
+## Prior project history
+
+
+## 2026-11-20 — Platform PRD and execution preference/consent implementation
+
+- Replaced the misleading platform-level `docs/PRD.md` with the canonical JobPilot product requirements document.
+- Preserved the former Launch Readiness Registry PRD at `docs/internal/readiness/PRD.md`; readiness-specific architecture/schema/database docs remain explicitly scoped.
+- Added migration `004_execution_preferences_and_consents.sql` for tenant/user-scoped execution preferences and consent records.
+- Added `packages/execution/src/execution-settings.ts` with default APPROVAL_REQUIRED preference, validated mode updates, scoped DRAFT/AUTOFILL/SUBMIT consent, bounded expiry, listing and revocation.
+- Added authenticated API routes for preference GET/PATCH and consent GET/POST/revoke. Ownership derives from the authenticated session; routes are rate-limited.
+- Added `tests/execution-settings.test.ts` for default/persistence, tenant isolation, revocation and invalid/expired consent.
+- Updated API contract and execution schema to distinguish implemented preference/consent persistence from unimplemented execution orchestration.
+- **Verification (GitHub Actions run 44753918291): PASS** — 36 Node tests, 24 Python collector tests, strict TypeScript check, and project structure check (40 required files). CI used the explicit node:sqlite development/test fallback; this does not verify the native better-sqlite3 production driver. API integration coverage specifically exercising the new execution-preference/consent HTTP routes, cookie auth, CSRF and tenant isolation remains outstanding.
+- **Safety limitation:** persisted AUTONOMOUS is only a user preference. No execution policy consumes it; no ATS adapter, form fill or submission capability is enabled.
+
+## 2026-11-20 — Hybrid execution decision and documentation update
+
+- **Accepted decision:** Model C — Hybrid, human-supervised autonomy. Intended modes: `MANUAL`, `APPROVAL_REQUIRED` (intended product default), and bounded `AUTONOMOUS`.
+- Added `docs/adr/0001-hybrid-human-supervised-execution.md` (ADR-0001), `docs/product/execution-modes.md`, `docs/product/execution-schema.md`, and `docs/architecture/system-architecture.md`.
+- Updated `docs/index.md`, `docs/api_contract.md`, and `docs/automation-safety.md` to route agents to the new decision and distinguish proposed contracts from implemented behavior.
+- **No runtime code, database migration, API endpoint, settings UI, or ATS adapter was changed.** Existing `manual-web` remains `USER_GUIDED_ONLY` and `supportsSubmit: false`; automatic submission is not enabled.
+- Documentation review found a source-of-truth mismatch: `docs/PRD.md`, `docs/architecture.md`, `docs/schema.md`, and `docs/DB.md` describe the internal Launch Readiness Registry rather than the overall JobPilot platform. `docs/index.md` now explicitly warns agents and points to the new platform architecture overview. A canonical overall JobPilot PRD and platform-wide schema/database documentation remain outstanding.
+- Changes are being prepared on branch `docs/hybrid-execution-model-c`; not merged to `main`. Documentation writes are committed individually by the GitHub contents API. No tests were run because this change is documentation-only; no CI result is claimed.
+
 
 ## Continuation update — Docker demo environment
 
@@ -178,3 +224,121 @@ This work is being continued in `/mnt/data/jobpilot-git-work`, cloned from the e
 - **Evidence (local, clean copy without `node_modules`, Node 22.16.0, pnpm 10.18.3):** `pnpm install --frozen-lockfile` OK, native `build/Release/better_sqlite3.node` present; `pnpm test:all` PASS — Node 33/33, Python collector 24/24; `pnpm typecheck` PASS; `pnpm check` PASS (40 required files). Also passed on Node 24.21.0.
 - **GitHub Actions:** PASS — push run 45592161201 and PR #4 run 45592171077 both succeeded on 2026-11-25.
 - **Local environment note:** this machine's default shell Node is v20 via fnm; use `fnm use 22` (or 24) before running scripts.
+
+
+## 2026-11-26 — Consolidated project status documentation
+
+- Added `docs/PROJECT_STATUS.md` as the authoritative current status snapshot covering platform phases, Instant Apply IA-0–IA-6, verified CI evidence, blockers, dependencies, release gates and document ownership.
+- Linked the status snapshot from `README.md`, `docs/index.md`, `PHASES.md`, `docs/api_contract.md`, `docs/instant-apply.md` and `docs/phases/instant-apply.md`.
+- Reconciled stale documentation that still described CI as pending/failing: run #199 passed on Node 24 and Node 26 for commit `eff8e872f2977c7bc5b76a8bdefb9d037073cbe8`. The subsequent memory-only branch head is `fa575e6c6f565a572d5c545cb62ffd2df4deab01`; do not claim run #199 tested that later commit.
+- Clarified that structured JobPosting/HTTP extraction is part of IA-1 implementation; IA-2's outstanding scope is the Chrome Manifest V3 extension and browser snapshot intake.
+- Preserved the distinction between CI success and IA-1 phase acceptance: PR #5 remains open/draft and unmerged; browser end-to-end review and full acceptance evidence are not yet approved.
+- Documentation-only changes; no application code or runtime behavior changed. No new tests were run for this documentation update.
+- **Next action:** inspect current PR head and CI, complete IA-1 acceptance evidence, then proceed to IA-2 extension implementation.
+
+
+## 2026-11-26 — IA-1 current-head CI verification and acceptance review
+
+- **PR:** #5, branch `feat/instant-apply-url-launcher`, base `main`; still open, draft and unmerged at the time of review.
+- **Current PR head:** `3e0e0580e8253198d9c7f0dc0f0f00cb5b1d4dc6`.
+- **CI evidence:** GitHub Actions run #215 (run ID `45855817822`) completed successfully on that exact head. Both `test (24)` and `test (26)` jobs passed dependency installation, all Node/Python tests, TypeScript checks and project checks.
+- **PR review state:** no submitted reviews or inline review threads were returned; GitHub reports mergeable, but that does not establish IA-1 acceptance.
+- **Acceptance review:** implementation includes authenticated tenant-scoped intake, consent, idempotency, SQLite transactional outbox, bounded public HTTPS fetch, JSON-LD/metadata extraction, retry/cancel, session review and startup/poll recovery. Existing tests cover URL rejection, fixture-level DNS pinning/rebinding, unsafe redirects, extraction, service idempotency, owner/tenant isolation and expired-lease recovery.
+- **Open evidence:** browser end-to-end flow has not been executed/recorded; successful intake/session/retry/cancel and cross-tenant denial need explicit HTTP-level integration coverage; actual HTTPS adapter behavior still needs acceptance testing beyond injected requester fixtures. Therefore IA-1 is implemented but its exit criteria remain unapproved.
+- **Documentation corrections prepared:** update README's malformed literal-\\n Instant Apply section and stale sandbox/testing instructions; reconcile current CI evidence and remaining acceptance gaps in the status and IA phase documents.
+- **Decision:** keep PR #5 draft; do not begin Chrome extension work until IA-1 acceptance evidence is complete and the PR is reviewed/ready.
+
+
+## 2026-11-26 — IA-1 documentation cleanup CI verification
+
+- Corrected the README Instant Apply section so Markdown renders as normal paragraphs/lists rather than literal escaped newline sequences; removed stale sandbox statements that contradicted the committed frozen install/native SQLite CI setup.
+- Reconciled the PR description with actual verification and explicitly documented the still-open IA-1 acceptance evidence. PR #5 remains draft, open and unmerged.
+- GitHub Actions run #222 (run ID `45856497984`) passed on both Node 24 and Node 26 for commit `545eb48997b90a12dfb8ee020112481775880d6e`. Both jobs passed dependency installation, Node/Python tests, TypeScript checks and project checks.
+- These follow-up changes were documentation and PR metadata only; they did not change application runtime behavior.
+- IA-1 remains unaccepted: browser end-to-end checks, explicit HTTP-level positive-path/owner-isolation evidence, and real HTTPS adapter acceptance beyond injected fixtures are still required. Keep PR #5 draft and do not start IA-2 until those gates are satisfied.
+
+
+## 2026-11-26 — IA-1 hermetic HTTPS acceptance strategy
+
+- **User decision:** the hermetic local HTTPS integration harness is the mandatory, blocking CI acceptance gate. Real public job-page probes are a separate, small, controlled, non-blocking staging suite to detect schema/markup drift, anti-bot responses, availability and extraction changes.
+- Added `TestHttpsTransport` seam to `packages/extraction/src/public-job-fetch.ts`. It only permits loopback `127.0.0.1`, requires `NODE_ENV=test`, and injects local port/CA/short test bounds while retaining the production Node HTTPS client, TLS verification, redirect handling, response streaming and timeout code path. Production defaults remain port 443, the existing byte bound and timeout.
+- Added `tests/public-job-fetch.integration.test.ts`: creates an ephemeral local HTTPS server and one-day self-signed test certificate with OpenSSL; tests trusted/untrusted TLS, same-host redirect, unsafe/private redirect, redirect loop, content type, streamed size bound, timeout and JSON-LD extraction. No external DNS or public internet is required.
+- Added `pnpm test:network` and a distinct blocking CI step before the full suite on both Node 24 and 26.
+- Added `scripts/staging-job-probes.mjs` and `.github/workflows/staging-job-probes.yml`: weekday/manual workflow, sequential one-to-five URL limit, metadata-only reporting, schema/metadata fallback checks, missing title/company and possible anti-bot warning detection. It uses repository variable `JOBPILOT_STAGING_PROBE_URLS`, does not persist page content, does not bypass anti-bot controls, and is marked non-blocking.
+- Added `docs/instant-apply-network-acceptance.md` and linked the policy from the agent index, IA phase plan and README.
+- **Not yet verified:** these source/workflow changes have not yet run in GitHub Actions or on a local checkout. Do not claim the harness passes until the new CI run completes on Node 24 and 26. The public staging suite has no configured URLs until reviewed probe URLs are added as a repository variable.
+- **Still open for IA-1:** browser end-to-end review, HTTP-level success-path/ownership coverage, worker restart/recovery acceptance, and full PR review.
+- **Next action:** inspect CI on the latest PR head; fix any TLS harness/type/workflow failures; only then record a passing evidence SHA. Configure a maximum of five reviewed public job-page probes separately.
+
+
+## 2026-11-26 — IA-1 hermetic HTTPS harness CI verification
+
+- **Initial CI finding:** run #250 (both Node 24 and 26) failed in the hermetic test because Node invoked the injected DNS `lookup` callback in multi-address (`all: true`) mode; the test seam returned the single-address callback shape, causing `ERR_INVALID_IP_ADDRESS`.
+- **Fix:** the adapter's loopback-only test transport now supports both Node DNS lookup callback modes. The production path still pins the validated IPv4 address; the test seam remains restricted to `127.0.0.1` and `NODE_ENV=test`.
+- **Run #254** (run ID `45858509674`) passed on Node 24 and 26 after the callback fix. This run included the dedicated hermetic HTTPS test, all Node/Python tests, TypeScript and project checks.
+- Added an additional hermetic DNS-rebinding test: first resolution is public, second is private, and the test asserts no HTTPS request is made after the private answer.
+- **Run #256** (run ID `45858669032`) passed on Node 24 and 26 for exact commit `73785688a27122bd2a94473e53c794d577f522e7`. Both matrix jobs passed `pnpm test:network`, `pnpm test:all`, `pnpm typecheck` and `pnpm check`.
+- The blocking CI gate now exercises trusted/untrusted TLS, same-host redirect, unsafe/private redirect, redirect loop, DNS rebinding rejection, content type, streamed byte limit, request timeout and JSON-LD extraction against the real Node HTTPS client and a local ephemeral HTTPS server.
+- The non-blocking public-page staging workflow is committed but not yet run with real URLs. Repository variable `JOBPILOT_STAGING_PROBE_URLS` is not configured; no public probes are active yet. Configure one to five reviewed public HTTPS job pages only after confirming the low-frequency probe is permitted.
+- **IA-1 remains open:** browser end-to-end verification, HTTP-level successful intake/session/retry/cancel and cross-tenant denial, privacy/operations review, and PR review are not yet signed off. Keep PR #5 draft.
+
+
+## 2026-11-26 — Final CI verification for IA-1 network acceptance
+
+- Added a blocking CI step that runs `node --check scripts/staging-job-probes.mjs` and executes the staging runner with an empty `JOBPILOT_STAGING_PROBE_URLS` value. This validates script syntax and the safe skip path without public network access.
+- **GitHub Actions run #262** (run ID `45859100750`) passed on Node 24 and Node 26 for exact commit `f333e5aa198d08a3f135dfa05ea745c3ef0de0bc`.
+- Both jobs passed the dedicated hermetic HTTPS acceptance suite, the staging-runner no-network smoke step, full Node/Python tests, TypeScript checks and project checks.
+- This confirms the local HTTPS harness and staging runner's no-configuration path are CI-verified. It does **not** mean public staging probes have run: `JOBPILOT_STAGING_PROBE_URLS` remains unconfigured and no real public page has been probed by the workflow.
+- PR #5 remains open/draft/unmerged. IA-1 still needs browser end-to-end verification, HTTP-level positive-path/ownership coverage, privacy/operations review and final review.
+
+
+## 2026-11-26 — Initial Instant Apply staging probe source review
+
+- Added `scripts/staging-job-probes.json` with the three initial candidate URLs: OpenAI/Ashby, PolicyMe/Lever and Entefy/Lever.
+- OpenAI/Ashby is explicitly disabled: the retrieved Ashby robots file does not disallow the job-page path, but OpenAI's Terms of Use prohibit automatic/programmatic extraction from OpenAI services.
+- PolicyMe/Lever is enabled for a narrow metadata/schema compatibility probe. Lever's official Postings API documentation states that published postings are public and may be scraped by third parties; this is not treated as a blanket licence to republish or commercially reuse job content.
+- Entefy/Lever is enabled with limits. Its reviewed Terms of Use assert rights in site material and restrict reproduction but did not expressly prohibit automated access. The probe stores neither raw HTML nor job descriptions and does not republish extracted content.
+- Updated the staging workflow to use the committed probe configuration by default while preserving the repository variable override. Updated the probe runner to emit an explicit skipped result for disabled entries.
+- **Not verified yet:** no live staging probe run was executed from this environment. The GitHub Actions workflow must be run and its output reviewed before claiming live schema compatibility. This review is a technical risk assessment, not legal advice.
+
+
+## 2026-11-26 — IA-1 expanded acceptance coverage and live staging verification
+
+- Added a test-only Instant Apply fixture adapter in `apps/api/src/server.ts`, enabled only when both `NODE_ENV=test` and `JOBPILOT_TEST_INSTANT_APPLY_FIXTURE=1` are set. It accepts only HTTPS `example.com` URLs and returns deterministic fixture extraction; production URL validation/fetching is unchanged.
+- Added a test-only worker-disable switch, also gated by `NODE_ENV=test`, so restart tests can prove that a committed pending outbox item survives API process shutdown and is resumed by a new API process using the same SQLite database.
+- Expanded `tests/api.integration.test.ts` to cover successful HTTP intake and session retrieval, duplicate idempotency, conflicting idempotency payload, retry after a deterministic first-attempt failure, cancellation during processing, and cross-user session read/retry/cancel denial.
+- Added `tests/instant-apply-recovery.integration.test.ts` for actual API process restart and durable pending-outbox recovery.
+- Added `scripts/instant-apply-browser-e2e.mjs`, a dependency-light Chromium DevTools Protocol browser test, and a dedicated Node 24 CI job that installs Chromium via pinned Playwright browser tooling. It covers verified-account login, required consent, launcher submission, extraction failure, progress polling and successful session review.
+- Reduced diagnostic leakage: URL validation now returns a generic user-facing rejection rather than propagating resolver internals; unhandled API logs contain only a request ID and error class, and every API response exposes `x-request-id`.
+- Updated API contract, IA phase plan, project status and network acceptance docs. PR #5 remains draft and unmerged.
+- **Live staging verified:** run `45861327851` on commit `2f7dce6aaacc7a0b546166375e0116b061b0cab8` passed. PolicyMe/Lever and Entefy/Lever both extracted JobPosting JSON-LD with title and company present and no warnings. OpenAI/Ashby was skipped as intended because its probe is disabled.
+- **CI verification pending:** the expanded HTTP/recovery/browser acceptance tests and latest privacy/logging changes must pass on the latest PR head before IA-1 can be accepted. Do not infer success from earlier runs; inspect exact head SHA and all CI jobs.
+- **Remaining IA-1 gates:** latest-head CI success; manual operational/privacy review (including API/worker shutdown/restart behavior and log redaction); PR review feedback; confirm browser workflow stability. Keep PR #5 draft until all gates are satisfied.
+- **Not started:** IA-2 Chrome extension. It remains a second entry point into the same intake pipeline, not a separate backend or application lifecycle.
+
+## 2026-11-26 — IA-1 acceptance evidence and IA-2 handoff
+
+- Verified exact commit a04cfd8383f3d4e27cc5e49882d0210448299173 in GitHub Actions CI run #305 (45862588654). Node 24 and Node 26 each passed the hermetic HTTPS gate, full Node/Python tests, TypeScript and project checks. The dedicated Chromium browser job also passed login, required consent, launcher, extraction failure, progress and session review.
+- Live staging: Public Job Page Staging Probes run #1 (45861327851) passed PolicyMe/Lever and Entefy/Lever with JSON-LD title/company extraction and no warnings. OpenAI/Ashby was skipped because it is disabled after source terms review.
+- Operational/privacy code review: pending work survives API restart from the durable SQLite outbox; the existing service test also simulates expired-lease recovery. No raw page HTML is persisted. Unhandled API logs include request ID and error class only; URL validation returns a generic message rather than DNS internals. Staging reports metadata only. SQLite outbox remains single-node and is not production horizontally scalable.
+- Address-family decision: IA-1 intentionally uses public IPv4-only connections, resolves all A records, rejects any restricted A record and pins the chosen IPv4 address. It does not attempt IPv6 connections; any future IPv6 support must validate and pin AAAA results before being enabled.
+- Security hardening after run #305: added a three-per-minute per-user/tenant extraction retry limit and an HTTP test for invalid-state retries followed by 429 RATE_LIMITED. This post-#305 change is awaiting latest-head CI; do not mark the branch fully accepted until it passes.
+- Ashby candidate research: official Ashby public posting API docs describe use by an organization to populate its own careers page, not an explicit third-party extraction licence. No replacement Ashby page was enabled. Keep the OpenAI/Ashby candidate disabled pending clearer permission.
+- PR #5 was marked ready for review at head 80fb7e53d5f227e57d1f41b0fb65fe6566cf249c after CI run #328 passed. It is open and unmerged; there were zero submitted reviews and zero inline review threads at the time it was marked ready. Do not merge without human review approval.
+- IA-2 architecture direction: Chrome MV3 extension is another entry point into the same intake application service/API and session/outbox lifecycle. It must not create another backend or duplicate application records. Recommended auth is a short-lived one-time handoff bound to user/client/nonce/PKCE, exchanged for a scoped short-lived extension token kept only in chrome.storage.session; confirm this auth preference before implementation.
+
+## 2026-11-26 — IA-1 acceptance complete
+
+- Latest verified application/test head before status-only documentation commits: c27204db673787e8f56ead2ddc4d487e24575ea7.
+- **GitHub Actions CI run #320 (45863424935): PASS** on Node 24 and Node 26. Both matrix jobs passed hermetic HTTPS acceptance, all Node/Python tests, TypeScript checks and project checks. The dedicated Chromium browser E2E job also passed.
+- The HTTP API integration suite passed successful intake/session retrieval, idempotency replay and payload conflict, retry after extraction failure, cancellation during processing, cross-user read/retry/cancel denial, and the three-per-minute retry rate limit with 429 response.
+- The API process restart integration test passed: an accepted PENDING outbox item remained durable while the API worker was disabled, then was extracted and marked COMPLETED after a new API process started against the same SQLite database.
+- Browser E2E passed verified-account login, required consent enforcement, URL launcher submission, extraction failure UI, progress polling and successful session review.
+- Hermetic HTTPS acceptance passed trusted/untrusted TLS, redirect handling/rejection, DNS rebinding rejection before connection, response type/size limits, timeout and JSON-LD extraction through the real Node HTTPS client.
+- Live staging run #1 (45861327851) passed PolicyMe/Lever and Entefy/Lever JSON-LD extraction with title/company present and no warnings. OpenAI/Ashby was skipped because disabled after terms review. No replacement Ashby page was enabled because the official API docs do not expressly authorize third-party extraction.
+- Privacy/operations code review recorded: no raw page HTML persistence; unhandled API logs carry request ID and error class only; URL validation errors do not expose DNS internals; staging reports metadata only; retry calls are bounded. The SQLite outbox remains single-node and not horizontally scalable.
+- PR #5 remains open and unmerged; acceptance is complete on the feature branch. PR metadata/docs are being updated and the change is ready for human review. Do not merge without review approval.
+- IA-2 is the next engineering phase. The extension must remain a second entry point into the shared intake application service/API and lifecycle. Recommended authentication is a short-lived one-time handoff bound to user/client/nonce/PKCE and exchanged for a scoped short-lived token held only in chrome.storage.session. Await the auth design preference before implementing the extension authentication flow.
+
+
+- **PR state update (2026-11-26):** PR #5 is ready for review (not draft), mergeable, open and unmerged. CI run #328 (45864010636) passed on latest head 80fb7e53d5f227e57d1f41b0fb65fe6566cf249c. Review feedback remains pending.

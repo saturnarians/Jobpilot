@@ -2,7 +2,7 @@ import { mkdirSync, readFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 
-// better-sqlite3 is the supported production driver. The built-in driver is a dependency-free local test fallback only.
+// better-sqlite3 is the supported production driver. node:sqlite is an explicit dev/test fallback.
 const betterSqliteModule: any = await import('better-sqlite3').catch(() => null);
 
 export interface StoredUser {
@@ -27,14 +27,19 @@ export class SqliteStore {
   constructor(filePath = process.env.JOBPILOT_DB_PATH ?? './.data/jobpilot.sqlite') {
     const absolutePath = filePath === ':memory:' ? ':memory:' : resolve(filePath);
     if (absolutePath !== ':memory:') mkdirSync(dirname(absolutePath), { recursive: true, mode: 0o700 });
-    if (process.env.NODE_ENV === 'production' && !betterSqliteModule?.default) {
-      throw new Error('better-sqlite3 must be installed for production. The experimental node:sqlite fallback is development/test only.');
+    const useNodeSqlite = process.env.JOBPILOT_SQLITE_DRIVER === 'node' && process.env.NODE_ENV !== 'production';
+    if (process.env.NODE_ENV === 'production' && (!betterSqliteModule?.default || process.env.JOBPILOT_SQLITE_DRIVER === 'node')) {
+      throw new Error('better-sqlite3 must be installed and selected for production. The experimental node:sqlite fallback is development/test only.');
     }
-    this.db = betterSqliteModule?.default ? new betterSqliteModule.default(absolutePath) : new DatabaseSync(absolutePath);
+    this.db = useNodeSqlite || !betterSqliteModule?.default
+      ? new DatabaseSync(absolutePath)
+      : new betterSqliteModule.default(absolutePath);
     this.db.exec('PRAGMA foreign_keys = ON; PRAGMA journal_mode = WAL; PRAGMA busy_timeout = 5000;');
     this.db.exec(readFileSync(new URL('../migrations/001_initial.sql', import.meta.url), 'utf8'));
     this.db.exec(readFileSync(new URL('../migrations/002_job_discovery.sql', import.meta.url), 'utf8'));
     this.db.exec(readFileSync(new URL('../migrations/003_matching_and_operations.sql', import.meta.url), 'utf8'));
+    this.db.exec(readFileSync(new URL('../migrations/004_execution_preferences_and_consents.sql', import.meta.url), 'utf8'));
+    this.db.exec(readFileSync(new URL('../migrations/005_instant_apply_intake.sql', import.meta.url), 'utf8'));
     // Lightweight forward migration for databases created by earlier JobPilot phase builds.
     this.ensureColumn('users', 'email_verified_at', 'TEXT');
     this.ensureColumn('cv_documents', 'scan_status', "TEXT NOT NULL DEFAULT 'PENDING'");

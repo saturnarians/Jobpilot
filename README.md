@@ -1,6 +1,6 @@
 # JobPilot
 
-JobPilot is a safety-first job discovery and application-preparation platform for Nigeria and global remote roles. It is being built in explicit phases. The local slice includes account identity, tenant isolation, profile facts, private CV storage, persistent application tracking, and feed-first job discovery, explainable matching, provenance-aware draft materials, and user-guided application preparation.
+JobPilot is a safety-first job discovery and application-preparation platform for Nigeria and global remote roles. **Current status and remaining work:** see [`docs/PROJECT_STATUS.md`](./docs/PROJECT_STATUS.md) before planning or contributing. It is being built in explicit phases. The local slice includes account identity, tenant isolation, profile facts, private CV storage, persistent application tracking, and feed-first job discovery, explainable matching, provenance-aware draft materials, and user-guided application preparation.
 
 ## Docker demo (recommended first run)
 
@@ -18,7 +18,7 @@ See [`docs/local-development.md`](./docs/local-development.md) for account verif
 
 ## Requirements
 
-- Node.js 22.6+ (the current test fallback uses Node's built-in TypeScript stripping and experimental `node:sqlite`).
+- Node.js 24 or 26 (both supported LTS lines; CI tests both). The test fallback uses Node's built-in TypeScript stripping and experimental `node:sqlite`.
 - pnpm 10.18.3 as declared in `package.json`.
 - The supported `better-sqlite3` driver is declared as a production dependency. Production startup refuses to use the experimental built-in SQLite fallback.
 
@@ -32,7 +32,20 @@ pnpm dev
 
 The API listens on `http://127.0.0.1:3000`. It binds to loopback by default in development; production defaults to `0.0.0.0` for container networking and must sit behind a correctly configured reverse proxy/firewall. Set `HOST` explicitly if needed. `GET /health` is liveness; `GET /ready` checks database readiness.
 
-For this sandbox, npm registry DNS was unavailable, so the dependency could not be installed. Tests therefore ran against Node's built-in SQLite fallback. Do not treat that as verification of the production driver.
+The supported local setup uses the committed pnpm lockfile and native `better-sqlite3` driver. Run the same frozen install and checks used by CI before submitting changes.
+
+## Instant Apply URL launcher (IA-1 implementation; acceptance pending)
+
+- Open `/login` to sign in with an existing verified JobPilot account.
+- Open `/launch` or `/launch?url=<percent-encoded-job-url>` to start a preview.
+- The launcher requires explicit consent before processing a public HTTPS job page.
+- `POST /api/v1/instant-apply/intakes` accepts a source URL and versioned consent, plus a required `Idempotency-Key` header. It returns `202` only after the tenant-scoped session and durable SQLite outbox row commit.
+- `GET /api/v1/instant-apply/sessions/:sessionId` returns the owner-scoped session and normalized extracted job fields. The review page is `/instant-apply/sessions/:sessionId`.
+- `POST /api/v1/instant-apply/sessions/:sessionId/retry` retries a failed extraction; `/cancel` cancels pending work.
+- Extraction prefers schema.org `JobPosting` JSON-LD, then falls back to page metadata. Retrieval is bounded to 1 MB, 8 seconds and three redirects. Only public HTTPS hostnames on port 443 are allowed; DNS A records are checked and pinned for each connection.
+- The current outbox executor runs in the API process and SQLite is single-node oriented. The Chrome extension, PostgreSQL adapter, independent production workers, browser-rendered extraction and ATS automation are not included.
+- Run `pnpm test:network` for the blocking hermetic HTTPS adapter acceptance suite. The separate public-page staging probes are non-blocking and configured through `JOBPILOT_STAGING_PROBE_URLS`; see [the network acceptance plan](./docs/instant-apply-network-acceptance.md).
+- CI passing does not complete IA-1 acceptance: browser end-to-end checks and HTTP-level success-path coverage remain required.
 
 ## Phase 1 endpoints
 
@@ -85,12 +98,13 @@ Crawl4AI, Scrapling, and CloakBrowser are not installed or integrated; they rema
 
 ```bash
 pnpm test
+pnpm test:network
 pnpm test:collector
 pnpm typecheck
 pnpm check
 ```
 
-`pnpm test:all` combines Node tests, Python collector tests, and TypeScript checking. In this sandbox, the npm registry is unreachable, but Python HTTPX, pytest, and a global TypeScript compiler are available, so those checks can be run directly.
+`pnpm test:all` runs Node and Python collector tests. Run `pnpm typecheck` and `pnpm check` as separate gates; CI runs all three gates on Node 24 and 26.
 
 When pnpm cannot be installed due to sandbox network limits:
 
@@ -101,14 +115,15 @@ PYTHONPATH=services/collector python3 -m unittest discover -s tests/collector -v
 tsc --noEmit --target ES2022 --module NodeNext --moduleResolution NodeNext --strict --skipLibCheck --allowImportingTsExtensions --typeRoots /opt/nvm/versions/node/v22.16.0/lib/node_modules/ts-node/node_modules/@types
 ```
 
-The sandbox uses Node's built-in SQLite fallback because registry DNS prevents installation of `better-sqlite3`. Email webhook contract behavior and ClamAV fail-closed behavior are covered with local mocks; neither a real email provider nor a real ClamAV scanner has been validated. The local SQLite backup/restore check can be run with `pnpm backup:check -- ./.data/jobpilot.sqlite /secure/path/backup.sqlite`; it does not prove production durability. See [`docs/operations/production-runbook.md`](./docs/operations/production-runbook.md) and [`docs/operations/postgres-migration-plan.md`](./docs/operations/postgres-migration-plan.md).
+CI verifies the native `better-sqlite3` install and test matrix. Email webhook contract behavior and ClamAV fail-closed behavior are covered with local mocks; neither a real email provider nor a real ClamAV scanner has been validated. The local SQLite backup/restore check can be run with `pnpm backup:check -- ./.data/jobpilot.sqlite /secure/path/backup.sqlite`; it does not prove production durability. See [`docs/operations/production-runbook.md`](./docs/operations/production-runbook.md) and [`docs/operations/postgres-migration-plan.md`](./docs/operations/postgres-migration-plan.md).
 
 ## Project plan
 
+- [`docs/PROJECT_STATUS.md`](./docs/PROJECT_STATUS.md) — authoritative consolidated status, blockers, release posture and recommended work order.
 - [`PHASES.md`](./PHASES.md) — phase goals and exit criteria.
 - [`SECURITY.md`](./SECURITY.md) — reporting guidance and current deployment constraints.
-- [GitHub Actions CI](./.github/workflows/ci.yml) — automated local gates; uses a temporary non-frozen install until a lockfile is generated.
-- [`memory.md`](./memory.md) — verified work, tests, blockers, and next steps.
+- [GitHub Actions CI](./.github/workflows/ci.yml) — automated gates; uses the committed lockfile and frozen dependency installation.
+- [`memory.md`](./memory.md) — append-only verified work, tests, blockers, and handoff history.
 - [`docs/`](./docs/) — PRD, architecture, schema, database, automation safety, and collection-engine plan.
 
 Do not implement application automation outside documented and authorized workflows. Do not use stealth or fingerprint manipulation to defeat access controls, bypass CAPTCHAs, or reverse-engineer private ATS endpoints.

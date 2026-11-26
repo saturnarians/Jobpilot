@@ -1,8 +1,8 @@
 # JobPilot API Contract
 
 **Status:** Implemented API inventory and change contract  
-**Last reviewed:** 2026-10-19  
-**Source of truth for runtime behavior:** `apps/api/src/server.ts`, domain packages, and tests. This document describes the current implementation; it does not imply that planned integrations or production gates are complete.
+**Last reviewed:** 2026-11-26  
+**Current consolidated status:** [`docs/PROJECT_STATUS.md`](PROJECT_STATUS.md). **Source of truth for runtime behavior:** `apps/api/src/server.ts`, domain packages, and tests. This document describes the current implementation; it does not imply that planned integrations or production gates are complete.
 
 ## 1. Contract rules
 
@@ -28,6 +28,8 @@
 - Admin source-health access additionally requires `x-admin-token` matching the server-side `JOBPILOT_ADMIN_TOKEN`. Never put this token in browser code.
 
 ## 3. Standard error envelope
+
+Every API response includes an `x-request-id` correlation header. Unhandled server errors return a generic `INTERNAL_ERROR`; server logs retain the request ID and error class, not arbitrary exception messages or stacks that may contain candidate or provider data. Instant Apply extraction retries are limited to three attempts per minute per tenant/user; excess requests return `429 RATE_LIMITED` with a `Retry-After` header.
 
 ```json
 {
@@ -154,7 +156,48 @@ Every new endpoint must define and test:
 - Logging that is useful but redacts secrets and sensitive personal data.
 - Tests for success, invalid input, unauthenticated access, unauthorized ownership, not-found cases, and provider failures where relevant.
 
-## 6. How to change the contract
+## 6. Proposed hybrid execution contract (not implemented)
+
+The accepted product/architecture decision is recorded in `docs/adr/0001-hybrid-human-supervised-execution.md`. User-facing modes and proposed domain records are defined in `docs/product/execution-modes.md` and `docs/product/execution-schema.md`.
+
+**This section is a design constraint, not an endpoint inventory. No new execution-mode, consent-management, adapter-execution, or autonomous-submission endpoint is claimed to exist.** The current `POST /api/v1/jobs/:id/prepare` behavior remains user-guided and returns an employer application URL; the current `manual-web` adapter does not fill or submit forms.
+
+Before adding endpoints, inspect current route handlers, consent utilities, application tables/events, idempotency implementation and adapter registry. Extend existing concepts rather than creating duplicate state. Any future API must:
+
+- Persist preferences per authenticated user and tenant; never trust a client-supplied tenant/user ID.
+- Keep mode preference separate from scoped, expiring, revocable consent. Draft, autofill and submit are distinct consent scopes.
+- Evaluate mode, consent, adapter support/capability, integration authorization, verified facts, platform confirmation requirements, challenges and budgets on the server.
+- Represent execution lifecycle and append-only events; require trusted adapter confirmation before `SUBMITTED`.
+- Use idempotency for internal execution requests and never blindly retry `SUBMISSION_UNKNOWN`.
+- Provide pause/cancel/revoke behavior and enforce per-user/per-tenant/per-adapter limits.
+- Include cross-tenant, expired/revoked consent, unsupported adapter, sensitive-field, challenge, duplicate-request, cancellation and ambiguous-outcome tests.
+
+### Proposed endpoint families (not implemented)
+
+| Proposed purpose | Candidate route | Status |
+|---|---|---|
+| Create and inspect execution runs | `/api/v1/execution-runs` | Proposed |
+| Pause/cancel an execution run | `/api/v1/execution-runs/:id/...` | Proposed |
+
+Exact routes, payloads and error codes must be reconciled with existing implementation and API conventions before coding. Preference and consent endpoints are implemented below.
+
+## 7. Execution preferences and consent (implemented in current branch)
+
+These endpoints require an authenticated account session and derive user/tenant ownership from the session. Client-supplied user or tenant IDs are ignored. Requests are rate-limited per authenticated user/tenant.
+
+| Method and path | Request | Success |
+|---|---|---|
+| GET /api/v1/execution-preference | — | 200 { data: { mode, updatedAt } } |
+| PATCH /api/v1/execution-preference | { mode: MANUAL | APPROVAL_REQUIRED | AUTONOMOUS } | 200 { data: { mode, updatedAt } } |
+| GET /api/v1/execution-consents | — | 200 { data: ExecutionConsent[] } |
+| POST /api/v1/execution-consents | { scope: DRAFT | AUTOFILL | SUBMIT, target?, expiresAt?, policyVersion? } | 201 { data: ExecutionConsent } |
+| POST /api/v1/execution-consents/:id/revoke | — | 200 { data: revoked ExecutionConsent } |
+
+Consent defaults to a 30-day expiry and may not exceed one year. Scopes are action-specific; target is optional. Revocation is recorded with a timestamp. Repeated or out-of-scope revocation returns NOT_FOUND. Invalid mode, scope, target, policy version or expiry returns VALIDATION.
+
+**Critical limitation:** These APIs persist candidate preference and consent only. They are not yet consumed by an execution policy/orchestrator and do not enable form filling or ATS submission. The manual-web adapter remains USER_GUIDED_ONLY and supportsSubmit=false. AUTONOMOUS is currently a stored preference, not an operational permission.
+
+## 8. How to change the contract
 
 1. Read `docs/index.md` and the relevant domain/architecture documents first.
 2. Inspect the route and domain implementation; do not infer behavior from a planned design.
@@ -164,92 +207,66 @@ Every new endpoint must define and test:
 6. If behavior is planned but not implemented, label it **Proposed** or **Blocked**; do not list it as a live endpoint.
 
 
-## 7. Instant Apply API proposal (not implemented)
+## 7. Instant Apply API — IA-1 URL launcher
 
-The routes in this section are proposed only. They are not part of the current runtime API inventory until matching route handlers, schemas and tests are merged.
+**Branch status (2026-11-26):** Runtime handlers and contracts are implemented on `feat/instant-apply-url-launcher`. GitHub Actions run #199 passed on Node 24 and 26 for commit `eff8e872f2977c7bc5b76a8bdefb9d037073cbe8`; full IA-1 acceptance is still pending, and PR #5 remains open/draft and unmerged. These routes are not capabilities on `main` or a production deployment until merged and released.
 
-### 7.1 Proposed routes
+### 7.1 Launcher pages
 
-| Method | Route | Purpose |
-|---|---|---|
-| POST | `/api/v1/instant-apply/intakes` | Create a URL or extension-snapshot intake |
-| GET | `/api/v1/instant-apply/sessions/:sessionId` | Read owner-scoped preparation state |
-| POST | `/api/v1/instant-apply/sessions/:sessionId/retry` | Retry eligible extraction |
-| POST | `/api/v1/instant-apply/sessions/:sessionId/cancel` | Cancel pending preparation |
-| GET | `/api/v1/instant-apply/sessions/:sessionId/match` | Read explainable matching |
-| POST | `/api/v1/instant-apply/sessions/:sessionId/materials` | Request generation using existing material workflow |
-| POST | `/api/v1/applications/:applicationId/executions` | Reuse proposed execution API contract from the execution design |
+| Method | Route | Auth | Purpose |
+|---|---|---|---|
+| GET | `/login` | No page-level auth | Sign in with an existing verified account; sets the existing HttpOnly session cookie through the login API |
+| GET | `/launch` | No page-level auth | URL launcher; optional `url` query parameter pre-fills the input |
+| GET | `/instant-apply/sessions/:sessionId` | No page-level auth | Review page shell; session data is fetched through the authenticated API |
 
-Existing material list/review routes should be reused where compatible; do not add duplicate routes without inspecting current handlers.
+The page shell contains no private session data. Its script uses a per-response CSP nonce, and extracted content is rendered as text rather than HTML.
 
-### 7.2 Intake request
+### 7.2 Implemented API routes
+
+| Method | Route | Auth | Success |
+|---|---|---|---|
+| POST | `/api/v1/instant-apply/intakes` | Authenticated user + tenant | `202 { data: { sessionId, status, created } }` |
+| GET | `/api/v1/instant-apply/sessions/:sessionId` | Owner + tenant | `200 { data: InstantApplySession }` |
+| POST | `/api/v1/instant-apply/sessions/:sessionId/retry` | Owner + tenant | `200 { data: InstantApplySession }` |
+| POST | `/api/v1/instant-apply/sessions/:sessionId/cancel` | Owner + tenant | `200 { data: InstantApplySession }` |
+
+Intake request:
 
 ```json
 {
   "sourceUrl": "https://careers.example/jobs/123",
-  "entryPoint": "URL_LAUNCHER",
-  "pageSnapshot": null,
   "consent": {
     "processJobPage": true,
-    "useProfileForTailoring": true,
     "policyVersion": "1"
   }
 }
 ```
 
-Allowed entry points: `URL_LAUNCHER`, `BROWSER_EXTENSION`, `DASHBOARD`.
+A valid `Idempotency-Key` header (1–128 characters) is required. The server derives user and tenant identity from the authenticated session; client-supplied owner IDs are ignored. The key is scoped to user + tenant. The canonical URL and consent policy version form the payload hash: same key/same payload returns the original session; same key/different payload returns `409 CONFLICT`.
 
-The optional extension snapshot must use the versioned, bounded schema in `docs/instant-apply.md`. Do not accept arbitrary unbounded HTML as an intake payload.
+Return `202 Accepted` only after the session, idempotency record and durable outbox row commit in one SQLite transaction. The current outbox executor runs in the API process and resumes pending work on restart; this is a single-node implementation, not a horizontally scalable queue.
 
-Require an `Idempotency-Key` for intake. Bind it to tenant, user, operation and canonical payload hash. Same key/same payload returns the original logical result; same key/different payload returns `409 CONFLICT`.
+### 7.3 Session response and state
 
-Return `202 Accepted` only after the intake and durable queue/outbox record are committed. If durable enqueue is not available, return an explicit failure rather than acknowledging work that can be lost.
+The owner-scoped session includes:
 
-### 7.3 Session response (illustrative)
+- `id`, `sourceUrl`, `sourceHost`
+- `status`: `PENDING`, `PROCESSING`, `EXTRACTED`, `FAILED`, or `CANCELLED`
+- `job`: normalized title, company, location, description, employment type, date posted, source URL and final URL (or null before extraction)
+- `contentHash`, `extractionMethod`
+- safe `errorCode` / `errorMessage` fields
+- `createdAt`, `updatedAt`, and `completedAt`
 
-```json
-{
-  "data": {
-    "id": "opaque-session-id",
-    "status": "READY_FOR_REVIEW",
-    "job": {
-      "title": "Frontend Developer",
-      "company": "Example Company",
-      "location": "Remote"
-    },
-    "match": {
-      "scoreBand": "STRONG",
-      "matchedRequirements": [],
-      "notEvidencedRequirements": [],
-      "confirmedGaps": [],
-      "warnings": []
-    },
-    "materials": {
-      "resume": "GENERATED",
-      "coverLetter": "GENERATED",
-      "screeningAnswers": "NEEDS_USER_INPUT"
-    }
-  }
-}
-```
+Extraction prefers schema.org `JobPosting` JSON-LD and falls back to HTML title/Open Graph metadata. The raw HTML is not persisted. The current worker bounds retrieval to 1 MB, 8 seconds and three redirects.
 
-### 7.4 Proposed state and errors
+### 7.4 Security and current limitations
 
-Preparation states: `RECEIVED`, `EXTRACTING`, `EXTRACTED`, `ANALYZING`, `GENERATING`, `READY_FOR_REVIEW`, `NEEDS_USER_INPUT`, `BLOCKED`, `FAILED`, `CANCELLED`, `EXPIRED`.
+- Require the explicit `processJobPage: true` consent flag and policy version `1`; persist the consent timestamp and policy version with the session.
+- Accept only HTTPS URLs on the standard port, without embedded credentials or IP-literal/local hostnames.
+- Resolve public IPv4 A records, reject restricted/reserved destinations, and pin the validated address into the HTTPS connection to prevent a second DNS lookup between validation and connection.
+- Revalidate each redirect destination; reject unsupported redirects, non-HTML responses, and oversized bodies.
+- Apply an owner/tenant-scoped rate limit and session lookup; do not expose another user's session.
+- The current SQLite outbox is single-node oriented. PostgreSQL, a separately scalable queue/worker, a production load test and a security review remain release requirements.
+- Browser extension snapshot intake, matching/material endpoints under the Instant Apply session, browser-rendered extraction and ATS execution are not implemented by IA-1.
 
-Preparation is separate from the existing application/execution state machine.
-
-Proposed errors: `CONSENT_REQUIRED`, `URL_BLOCKED`, `EXTRACTION_FAILED`, `UNSUPPORTED_PLATFORM`, `CONFLICT`, `RATE_LIMITED`, `NEEDS_USER_INPUT`. Continue using the existing standard error envelope.
-
-### 7.5 Security requirements
-
-- Authentication and CSRF/Origin behavior must match existing API conventions.
-- Derive tenant/user from authenticated identity; ignore client-supplied owner IDs.
-- Validate URL and snapshot server-side, including SSRF and redirect/DNS controls.
-- Enforce owner and tenant scope on session, job snapshot, material and application access.
-- Scope consent separately for page processing, profile use, generation, employer handoff, prefill and submission.
-- Apply payload bounds, rate limits, idempotency and safe audit logging.
-- Do not expose provider secrets, browser cookies, raw CV content or complete form payloads.
-- Add unauthenticated, cross-user, cross-tenant, replay, duplicate and failure-path tests.
-
-See `docs/instant-apply.md` and `docs/instant-apply-security.md` for the complete proposal.
+See `docs/instant-apply.md`, `docs/instant-apply-security.md` and `docs/phases/instant-apply.md` for the feature design and phase gates.

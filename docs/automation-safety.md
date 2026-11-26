@@ -108,7 +108,17 @@ When an adapter exhibits a sharp increase in failures, unexpected account restri
 6. Re-run required readiness checks and record new evidence before restoring support.
 7. Communicate affected applications and any unknown submission outcomes to users.
 
-## 12. Candidate confirmation preference
+## 12. Hybrid execution modes (accepted direction; implementation pending)
+
+JobPilot adopts **Model C: Hybrid, human-supervised autonomy**. The intended modes are:
+
+- `MANUAL`: prepare and guide; the candidate performs external form actions.
+- `APPROVAL_REQUIRED`: supported adapters may prepare/populate fields, but the candidate reviews and explicitly approves submission.
+- `AUTONOMOUS`: a bounded workflow may execute only under explicit scoped consent and every server-side policy gate.
+
+The intended product default is `APPROVAL_REQUIRED`. This does not change the current runtime default or behavior until authenticated per-user preference persistence, UI and backend policy enforcement are implemented. The existing `manual-web` adapter remains `USER_GUIDED_ONLY` with `supportsSubmit: false`.
+
+A mode preference is not consent. Consent must be explicit, scoped, expiring and revocable; submission consent is distinct from drafting or autofill consent. Adapter authorization, platform requirements, verified candidate facts, challenge handling and server-enforced budgets take precedence over the selected mode. See `docs/product/execution-modes.md` and ADR-0001.
 
 - `requireApplicationConfirmation` defaults to `true`.
 - A candidate/developer may opt into `auto-submit` as a preference, but this preference alone never enables an adapter or authorizes an external action.

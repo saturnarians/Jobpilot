@@ -1,0 +1,39 @@
+name: Public Job Page Staging Probes
+
+on:
+  push:
+    branches:
+      - feat/instant-apply-url-launcher
+    paths:
+      - '.github/workflows/staging-job-probes.yml'
+      - 'scripts/staging-job-probes.mjs'
+      - 'scripts/staging-job-probes.json'
+      - 'packages/extraction/**'
+  schedule:
+    - cron: '17 7 * * 1-5'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  public-page-probes:
+    # Third-party pages are inherently unstable; this suite must never block product CI or merges.
+    continue-on-error: true
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+
+      - name: Probe configured public job pages
+        env:
+          JOBPILOT_STAGING_PROBE_URLS: ${{ vars.JOBPILOT_STAGING_PROBE_URLS }}
+        run: |
+          JOBPILOT_STAGING_PROBE_URLS="${JOBPILOT_STAGING_PROBE_URLS:-$(cat scripts/staging-job-probes.json)}" \
+            node --experimental-strip-types scripts/staging-job-probes.mjs

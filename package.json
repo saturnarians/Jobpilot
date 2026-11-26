@@ -6,7 +6,7 @@
   "description": "A safety-first job discovery and application preparation platform.",
   "packageManager": "pnpm@10.18.3",
   "engines": {
-    "node": ">=22.6.0"
+    "node": ">=24.0.0"
   },
   "scripts": {
     "dev": "node --experimental-strip-types apps/api/src/server.ts",
@@ -27,7 +27,8 @@
     "docker:up": "docker compose up --build -d",
     "docker:demo": "docker compose --profile demo run --rm seed-demo",
     "docker:down": "docker compose down",
-    "test:demo": "python3 -m unittest tests/collector/test_demo_seed.py -v"
+    "test:demo": "python3 -m unittest tests/collector/test_demo_seed.py -v",
+    "test:network": "node --experimental-strip-types --test tests/public-job-fetch.integration.test.ts"
   },
   "dependencies": {
     "better-sqlite3": "^12.2.0"

@@ -1,0 +1,17 @@
+[
+  {
+    "label": "openai-ashby-disabled-terms-review",
+    "url": "https://jobs.ashbyhq.com/openai/9909555b-3dc4-4ba2-859e-43eae7c97a34",
+    "enabled": false
+  },
+  {
+    "label": "policyme-lever",
+    "url": "https://jobs.lever.co/policyme/8c468329-6b33-46d9-832d-1fb41ea8a5d1",
+    "enabled": true
+  },
+  {
+    "label": "entefy-lever",
+    "url": "https://jobs.lever.co/entefy/ebc5c49e-5454-4c23-b1d0-10c525fcd605",
+    "enabled": true
+  }
+]
