@@ -318,7 +318,7 @@ This work is being continued in `/mnt/data/jobpilot-git-work`, cloned from the e
 - Address-family decision: IA-1 intentionally uses public IPv4-only connections, resolves all A records, rejects any restricted A record and pins the chosen IPv4 address. It does not attempt IPv6 connections; any future IPv6 support must validate and pin AAAA results before being enabled.
 - Security hardening after run #305: added a three-per-minute per-user/tenant extraction retry limit and an HTTP test for invalid-state retries followed by 429 RATE_LIMITED. This post-#305 change is awaiting latest-head CI; do not mark the branch fully accepted until it passes.
 - Ashby candidate research: official Ashby public posting API docs describe use by an organization to populate its own careers page, not an explicit third-party extraction licence. No replacement Ashby page was enabled. Keep the OpenAI/Ashby candidate disabled pending clearer permission.
-- PR #5 remains draft/open/unmerged pending final latest-head CI for the retry-rate-limit change and review. No extension code has been started.
+- PR #5 was marked ready for review at head 80fb7e53d5f227e57d1f41b0fb65fe6566cf249c after CI run #328 passed. It is open and unmerged; there were zero submitted reviews and zero inline review threads at the time it was marked ready. Do not merge without human review approval.
 - IA-2 architecture direction: Chrome MV3 extension is another entry point into the same intake application service/API and session/outbox lifecycle. It must not create another backend or duplicate application records. Recommended auth is a short-lived one-time handoff bound to user/client/nonce/PKCE, exchanged for a scoped short-lived extension token kept only in chrome.storage.session; confirm this auth preference before implementation.
 
 ## 2026-11-26 — IA-1 acceptance complete
@@ -333,3 +333,6 @@ This work is being continued in `/mnt/data/jobpilot-git-work`, cloned from the e
 - Privacy/operations code review recorded: no raw page HTML persistence; unhandled API logs carry request ID and error class only; URL validation errors do not expose DNS internals; staging reports metadata only; retry calls are bounded. The SQLite outbox remains single-node and not horizontally scalable.
 - PR #5 remains open and unmerged; acceptance is complete on the feature branch. PR metadata/docs are being updated and the change is ready for human review. Do not merge without review approval.
 - IA-2 is the next engineering phase. The extension must remain a second entry point into the shared intake application service/API and lifecycle. Recommended authentication is a short-lived one-time handoff bound to user/client/nonce/PKCE and exchanged for a scoped short-lived token held only in chrome.storage.session. Await the auth design preference before implementing the extension authentication flow.
+
+
+- **PR state update (2026-11-26):** PR #5 is ready for review (not draft), mergeable, open and unmerged. CI run #328 (45864010636) passed on latest head 80fb7e53d5f227e57d1f41b0fb65fe6566cf249c. Review feedback remains pending.
