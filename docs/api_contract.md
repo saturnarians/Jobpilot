@@ -29,6 +29,8 @@
 
 ## 3. Standard error envelope
 
+Every API response includes an `x-request-id` correlation header. Unhandled server errors return a generic `INTERNAL_ERROR`; server logs retain the request ID and error class, not arbitrary exception messages or stacks that may contain candidate or provider data.
+
 ```json
 {
   "error": {
