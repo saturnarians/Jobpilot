@@ -33,7 +33,7 @@ export function extractJobPostingFromHtml(html: string, sourceUrl: string, final
   const title = text(structured?.title) ?? metaContent(html, 'og:title') ?? tagText(html, 'title');
   const description = htmlText(structured?.description) ?? metaContent(html, 'description') ?? metaContent(html, 'og:description');
   const company = text((structured?.hiringOrganization as Record<string, unknown> | undefined)?.name);
-  const location = readLocation(structured?.jobLocation);
+  const location = readLocation(structured?.jobLocation) ?? remoteLocation(structured);
   const employmentType = Array.isArray(structured?.employmentType)
     ? structured?.employmentType.map(text).filter(Boolean).join(', ') || null
     : text(structured?.employmentType);
@@ -50,7 +50,7 @@ function findJobPosting(html: string): Record<string, unknown> | null {
     try {
       const value: unknown = JSON.parse(match[1].replace(/^\uFEFF/, '').trim());
       const found = findPostingNode(value);
-      if (found) return found;
+      if (found) return resolveHiringOrganization(found, value);
     } catch { /* malformed third-party JSON-LD is ignored */ }
   }
   return null;
@@ -67,6 +67,21 @@ function findPostingNode(value: unknown): Record<string, unknown> | null {
   if ((typeof type === 'string' && type.toLowerCase() === 'jobposting') ||
       (Array.isArray(type) && type.some((item) => typeof item === 'string' && item.toLowerCase() === 'jobposting'))) return record;
   return findPostingNode(record['@graph']);
+}
+
+// Yoast-style @graph pages reference the employer by @id instead of embedding it.
+function resolveHiringOrganization(posting: Record<string, unknown>, root: unknown): Record<string, unknown> {
+  const reference = posting.hiringOrganization as Record<string, unknown> | undefined;
+  if (!reference || typeof reference !== 'object' || reference.name || typeof reference['@id'] !== 'string') return posting;
+  const graph = Array.isArray(root) ? root : (root as Record<string, unknown>)?.['@graph'];
+  const node = Array.isArray(graph) ? graph.find((item) => item && typeof item === 'object' && item['@id'] === reference['@id']) : undefined;
+  return node ? { ...posting, hiringOrganization: node } : posting;
+}
+
+function remoteLocation(posting: Record<string, unknown> | null): string | null {
+  if (posting?.jobLocationType !== 'TELECOMMUTE') return null;
+  const where = readLocation(posting.applicantLocationRequirements);
+  return where ? `Remote (${where})` : 'Remote';
 }
 
 function readLocation(value: unknown): string | null {

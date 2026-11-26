@@ -145,10 +145,24 @@ test('extension authorization, PKCE exchange and scoped snapshot intake work ove
 
     const forbidden = await call('/api/v1/applications', { origin: EXTENSION_ORIGIN, token: accessToken });
     assert.equal(forbidden.status, 403, 'extension tokens cannot access unrelated application APIs');
+    const withAmbientCookie = await call('/api/v1/instant-apply/intakes', {
+      method: 'POST', origin: EXTENSION_ORIGIN, token: accessToken, cookie, idempotencyKey: 'extension-api-intake-cookie',
+      body: { sourceUrl: 'https://example.com/jobs/ambient-cookie', consent: { processJobPage: true, policyVersion: '1' }, snapshot },
+    });
+    assert.equal(withAmbientCookie.status, 202, 'a browser session cookie sent alongside the token must not trigger CSRF rejection');
+    const notElevated = await call('/api/v1/applications', { origin: EXTENSION_ORIGIN, token: accessToken, cookie });
+    assert.equal(notElevated.status, 403, 'an ambient cookie must not elevate an extension token to full session access');
     const wrongOrigin = await call(`/api/v1/instant-apply/sessions/${sessionId}`, {
       origin: 'chrome-extension://bcdefghijabcdefghijabcdefghijabc', token: accessToken,
     });
     assert.equal(wrongOrigin.status, 403, 'extension tokens must be used by their bound extension origin');
+    const noOriginRead = await call(`/api/v1/instant-apply/sessions/${sessionId}`, { token: accessToken });
+    assert.equal(noOriginRead.status, 200, 'Chrome omits Origin on extension GETs with host permission');
+    const noOriginPost = await call('/api/v1/instant-apply/intakes', {
+      method: 'POST', token: accessToken, idempotencyKey: 'extension-api-intake-no-origin',
+      body: { sourceUrl: 'https://example.com/jobs/no-origin', consent: { processJobPage: true, policyVersion: '1' }, snapshot },
+    });
+    assert.equal(noOriginPost.status, 403, 'state-changing extension requests still require the bound origin');
 
     const secondCookie = await register('another-owner@example.test');
     const secondIntake = await call('/api/v1/instant-apply/intakes', {

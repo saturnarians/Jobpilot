@@ -141,10 +141,20 @@ async function completeAuthorization() {
 async function captureVisibleJobPage() {
   const main = document.querySelector('main') || document.querySelector('article') || document.body;
   const meta = (selector) => document.querySelector(selector)?.getAttribute('content')?.trim() || null;
-  const structuredData = Array.from(document.querySelectorAll('script[type="application/ld+json"]'))
-    .slice(0, 2)
-    .map((script) => script.textContent || '')
-    .filter((value) => value.length > 0 && value.length <= 3000);
+  // Send only JobPosting nodes (employer @id resolved): whole @graph blocks routinely exceed the server's 8,000-char bound.
+  const isPosting = (node) => [].concat(node?.['@type']).some((type) => String(type).toLowerCase() === 'jobposting');
+  const structuredData = [];
+  for (const script of document.querySelectorAll('script[type="application/ld+json"]')) {
+    let root;
+    try { root = JSON.parse(script.textContent || ''); } catch { continue; }
+    const nodes = [].concat(root, ...[].concat(root).map((item) => item?.['@graph'] || []));
+    for (const node of nodes.filter(isPosting)) {
+      const org = node.hiringOrganization;
+      const resolved = org?.['@id'] && !org.name ? nodes.find((item) => item?.['@id'] === org['@id']) : null;
+      const value = JSON.stringify(resolved ? { ...node, hiringOrganization: resolved } : node);
+      if (value.length <= 8000 && structuredData.length < 2) structuredData.push(value);
+    }
+  }
   return {
     title: (document.title || '').slice(0, 300),
     description: (meta('meta[name="description"]') || '').slice(0, 1000) || null,
