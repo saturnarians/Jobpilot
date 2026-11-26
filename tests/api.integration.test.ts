@@ -133,6 +133,11 @@ test('HTTP API completes Phase 1 identity, tenant isolation, profile, CV and per
     assert.equal(retriedSession.data.data.status, 'PENDING');
     const recoveredRetry = await waitForInstantStatus(retrySessionId, 'EXTRACTED');
     assert.equal(recoveredRetry.data.data.job.title, 'Fixture Platform Engineer');
+    assert.equal((await request(`/api/v1/instant-apply/sessions/${retrySessionId}/retry`, { method: 'POST', cookie })).status, 409);
+    assert.equal((await request(`/api/v1/instant-apply/sessions/${retrySessionId}/retry`, { method: 'POST', cookie })).status, 409);
+    const retryRateLimited = await request(`/api/v1/instant-apply/sessions/${retrySessionId}/retry`, { method: 'POST', cookie });
+    assert.equal(retryRateLimited.status, 429);
+    assert.equal(retryRateLimited.data.error.code, 'RATE_LIMITED');
 
     const cancelIntake = await request('/api/v1/instant-apply/intakes', {
       method: 'POST', cookie, headers: { 'idempotency-key': 'instant-cancel' },
