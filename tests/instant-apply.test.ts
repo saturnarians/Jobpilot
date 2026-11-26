@@ -22,6 +22,47 @@ test('URL policy rejects non-HTTPS, credentials, non-standard ports and local de
   ]) await assert.rejects(validateJobUrl(value));
 });
 
+test('public page fetch pins the validated IPv4 address into the HTTPS adapter', async () => {
+  const { fetchPublicJobPage } = await import('../packages/extraction/src/public-job-fetch.ts');
+  let connectedAddress = '';
+  const page = await fetchPublicJobPage('https://jobs.example.org/platform', {
+    resolvePublicIpv4: async () => '93.184.216.34',
+    requestHtml: async (_url, address) => {
+      connectedAddress = address;
+      return { status: 200, html: '<html><head><title>Platform Engineer</title></head></html>' };
+    },
+  });
+  assert.equal(connectedAddress, '93.184.216.34');
+  assert.match(page.html, /Platform Engineer/);
+});
+
+test('public page fetch rejects a DNS rebinding result before opening a connection', async () => {
+  const { fetchPublicJobPage } = await import('../packages/extraction/src/public-job-fetch.ts');
+  let resolution = 0;
+  let connected = false;
+  await assert.rejects(fetchPublicJobPage('https://jobs.example.org/platform', {
+    resolvePublicIpv4: async () => ++resolution === 1 ? '93.184.216.34' : '10.0.0.8',
+    requestHtml: async () => {
+      connected = true;
+      return { status: 200, html: '<html></html>' };
+    },
+  }));
+  assert.equal(connected, false);
+});
+
+test('public page fetch rejects an unsafe redirect before following it', async () => {
+  const { fetchPublicJobPage } = await import('../packages/extraction/src/public-job-fetch.ts');
+  let requests = 0;
+  await assert.rejects(fetchPublicJobPage('https://jobs.example.org/platform', {
+    resolvePublicIpv4: async () => '93.184.216.34',
+    requestHtml: async () => {
+      requests++;
+      return { status: 302, location: 'http://127.0.0.1/private', html: '' };
+    },
+  }));
+  assert.equal(requests, 1);
+});
+
 test('extractor prefers schema.org JobPosting JSON-LD and normalizes its fields', () => {
   const html = `<!doctype html><html><head><title>Fallback title</title>
   <script type="application/ld+json">{"@context":"https://schema.org","@type":"JobPosting","title":"Platform Engineer","description":"<p>Build <strong>reliable</strong> systems.</p>","employmentType":"FULL_TIME","datePosted":"2026-11-20","hiringOrganization":{"@type":"Organization","name":"Example Labs"},"jobLocation":{"address":{"addressLocality":"Lagos","addressCountry":"Nigeria"}}}</script>
