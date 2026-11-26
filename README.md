@@ -4,7 +4,7 @@ JobPilot is a safety-first job discovery and application-preparation platform fo
 
 ## Requirements
 
-- Node.js 22.6+ (the current test fallback uses Node's built-in TypeScript stripping and experimental `node:sqlite`).
+- Node.js 24 or 26 (both supported LTS lines; CI tests both). The test fallback uses Node's built-in TypeScript stripping and experimental `node:sqlite`.
 - pnpm 10.18.3 as declared in `package.json`.
 - The supported `better-sqlite3` driver is declared as a production dependency. Production startup refuses to use the experimental built-in SQLite fallback.
 
