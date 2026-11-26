@@ -48,7 +48,7 @@ const server = createServer(async (request, response) => {
     const page = renderLauncherPage(url.searchParams.get('url') ?? '');
     return sendHtml(response, page.html, page.nonce);
   }
-  const reviewPageMatch = url.pathname.match(/^\\/instant-apply\\/sessions\\/([0-9a-f-]{36})$/i);
+  const reviewPageMatch = url.pathname.match(/^\/instant-apply\/sessions\/([0-9a-f-]{36})$/i);
   if (method === 'GET' && reviewPageMatch) {
     const page = renderSessionPage(reviewPageMatch[1]);
     return sendHtml(response, page.html, page.nonce);
@@ -164,7 +164,7 @@ const server = createServer(async (request, response) => {
       return send(response, 202, { data: { sessionId: intake.session.id, status: intake.session.status, created: intake.created } });
     }
 
-    const instantSessionMatch = url.pathname.match(/^\\/api\\/v1\\/instant-apply\\/sessions\\/([0-9a-f-]{36})$/i);
+    const instantSessionMatch = url.pathname.match(/^\/api\/v1\/instant-apply\/sessions\/([0-9a-f-]{36})$/i);
     if (instantSessionMatch && method === 'GET') {
       if (!tenantId) return send(response, 403, { error: { code: 'AUTH_REQUIRED', message: 'Instant Apply requires an authenticated tenant session.' } });
       const session = instantApply.getSession(instantSessionMatch[1], userId, tenantId);
@@ -172,7 +172,7 @@ const server = createServer(async (request, response) => {
       return send(response, 200, { data: session });
     }
 
-    const instantSessionAction = url.pathname.match(/^\\/api\\/v1\\/instant-apply\\/sessions\\/([0-9a-f-]{36})\\/(cancel|retry)$/i);
+    const instantSessionAction = url.pathname.match(/^\/api\/v1\/instant-apply\/sessions\/([0-9a-f-]{36})\/(cancel|retry)$/i);
     if (instantSessionAction && method === 'POST') {
       if (!tenantId) return send(response, 403, { error: { code: 'AUTH_REQUIRED', message: 'Instant Apply requires an authenticated tenant session.' } });
       const session = instantSessionAction[2] === 'cancel'
