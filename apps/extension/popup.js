@@ -43,7 +43,10 @@ function getApiOrigin() {
 }
 
 async function grantHostPermission(origin) {
-  const granted = await chrome.permissions.request({ origins: [`${origin}/*`] });
+  const parsed = new URL(origin);
+  // Chrome match patterns do not scope permissions by port; the API still validates the exact origin.
+  const hostPattern = `${parsed.protocol}//${parsed.hostname}/*`;
+  const granted = await chrome.permissions.request({ origins: [hostPattern] });
   if (!granted) throw new Error('JobPilot server permission was not granted.');
 }
 
