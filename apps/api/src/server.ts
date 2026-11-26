@@ -138,6 +138,7 @@ const server = createServer(async (request, response) => {
     return sendHtml(response, page.html, page.nonce);
   }
 
+  try {
   if (method === 'POST' && url.pathname === '/api/v1/extension/auth/exchange') {
     if (requestOrigin !== allowedExtensionOrigin || !allowedExtensionOrigin) {
       return send(response, 403, { error: { code: 'CORS_REJECTED', message: 'Request origin is not allowed.' } });
@@ -179,7 +180,6 @@ const server = createServer(async (request, response) => {
     }
   }
 
-  try {
     if (method === 'POST' && url.pathname === '/api/v1/auth/register') {
       if (!rateLimit(response, `register:${ip}`, 5, 60 * 60_000)) return;
       const body = await readJson(request);
