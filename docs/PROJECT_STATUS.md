@@ -3,9 +3,9 @@
 **Last reconciled:** 2026-11-26  
 **Status owner:** Engineering  
 **Release posture:** Not approved for public production  
-**Active feature branch:** `feat/instant-apply-extension-ia2`  
-**Merged foundation PR:** [#5 — Instant Apply URL Launcher](https://github.com/saturnarians/Jobpilot/pull/5) (merged 2026-11-26; merge commit `5f51b6304fc5541ae1f08614262af90bf5649b01`)  
-**Active implementation PR:** [#6 — IA-2 Chrome extension](https://github.com/saturnarians/Jobpilot/pull/6) (draft; latest CI pending; mergeable with no base-branch conflict)
+**Active branch:** `main`  
+**Merged IA-1 PR:** [#5 — Instant Apply URL Launcher](https://github.com/saturnarians/Jobpilot/pull/5) (merge commit `5f51b6304fc5541ae1f08614262af90bf5649b01`)  
+**Merged IA-2 PR:** [#6 — Chrome extension](https://github.com/saturnarians/Jobpilot/pull/6) (merged 2026-11-26; merge commit `e196c15c72ded649cf1caf3de578a2120fd6dbfe`)
 
 > This file is the authoritative **current-status snapshot**. It does not replace detailed product requirements, architecture decisions, API contracts, phase exit criteria, security policy, or the historical progress journal. When this snapshot conflicts with an older status sentence elsewhere, use the evidence and authority rules below, then reconcile the stale document.
 
@@ -24,19 +24,19 @@ A feature or phase may be marked complete only when its own exit criteria are sa
 
 ## 2. Executive status
 
-JobPilot has a working foundation for identity and tenancy, profile/CV data, job APIs and collection infrastructure, explainable matching, draft materials, application tracking, and user-guided application preparation. Instant Apply IA-1 is merged to `main`; IA-2 extension authorization, capture and snapshot intake are being implemented on the active feature branch.
+JobPilot has a working foundation for identity and tenancy, profile/CV data, job APIs and collection infrastructure, explainable matching, draft materials, application tracking, and user-guided application preparation. Instant Apply IA-1 and IA-2 are merged to `main`. IA-2 still requires a real Chrome unpacked-extension smoke test; production distribution and platform readiness are separate release gates.
 
 The project is **not production-ready**. The largest remaining gates are an approved live job source, real email and malware-scanner verification, complete Instant Apply acceptance and extension work, production persistence/storage/workers, and release security/performance testing.
 
 | Workstream | Current status | What remains |
 |---|---|---|
-| Foundation and CI | **Partially verified; current main CI is red** | Post-merge run #332 (`45870143557`) passed Node 24/26 test matrices, TypeScript and project checks, but the Chromium browser job timed out waiting for its initial DevTools page target. The IA-2 branch now passes CI run #410 on Node 24/26 and Chromium E2E using a dynamic DevToolsActivePort plus browser-level CDP target creation. Main remains red until this fix is merged. |
+| Foundation and CI | **Verified on latest main head** | Post-merge CI run #433 (`45895779783`) passed on main commit `18636ec0ef3ba4565930a1a9b2a88ad56dded5cf`. Node 24, Node 26 and Chromium checks are green. |
 | Identity and tenancy | **Implemented; production verification partial** | Real email delivery, real ClamAV, production-mode auth/cookie/CSRF verification. |
 | Job discovery | **Implemented; source activation blocked** | Obtain approval for a source and verify the live feed end-to-end. |
 | Matching and materials | **Baseline implemented** | Quality evaluation and Instant Apply workflow integration. |
 | Application preparation | **User-guided workflow implemented** | Execution policy/orchestration, pause/cancel and assisted prefill remain incomplete. |
 | Instant Apply IA-1 | **Merged; pre-merge acceptance evidence passed** | PR #5 merged to `main` at `5f51b6304fc5541ae1f08614262af90bf5649b01`. CI #320 passed the acceptance suite before merge; post-merge CI #332 exposed the Chromium page-target harness issue described above. |
-| Instant Apply IA-2 | **Implemented on feature branch; verification pending** | PKCE handoff, scoped token APIs, Manifest V3 popup, user-confirmed bounded snapshot and shared intake are implemented on `feat/instant-apply-extension-ia2`. Await CI and manual Chrome smoke test. |
+| Instant Apply IA-2 | **Merged; automated verification passed** | PR #6 merged at `e196c15c72ded649cf1caf3de578a2120fd6dbfe`. Main CI run #433 passed. Remaining: manual Chrome unpacked-extension smoke test; production origin, extension ID, privacy and store review before distribution. |
 | Production infrastructure | **Not production-ready** | PostgreSQL, scalable workers, private object storage, backups, monitoring and deployment. |
 | Release certification | **Not started / incomplete** | Security, privacy, accessibility, load/soak, failure-recovery and rollback evidence. |
 
@@ -236,3 +236,12 @@ The next contributor/agent must:
 - The staging workflow loads `scripts/staging-job-probes.json` by default; `JOBPILOT_STAGING_PROBE_URLS` remains an override.
 - The OpenAI probe is not requested because OpenAI's Terms of Use prohibit automatic/programmatic extraction from OpenAI services.
 - No live staging workflow run has yet been performed after seeding. Treat the active probes as configured, not as live-verified.
+
+
+## 2026-11-26 — IA-2 merged
+
+- PR #6 merged at `2026-11-26T21:02:31Z`; merge commit `e196c15c72ded649cf1caf3de578a2120fd6dbfe`.
+- Current main head observed: `18636ec0ef3ba4565930a1a9b2a88ad56dded5cf`.
+- Post-merge CI run #433 (`45895779783`) passed on main.
+- Remaining IA-2 validation: manual unpacked Chrome test. Extension currently trusts only `http://127.0.0.1:3000` and `http://localhost:3000`; production distribution requires a reviewed HTTPS origin added to `TRUSTED_API_ORIGINS`, exact optional host permission in the manifest, production extension ID, privacy/permission review and store review.
+- Do not claim public production readiness or 10k requests/minute capacity. Production gates remain PostgreSQL, independent durable workers, private object storage, real email and ClamAV, backups/restore, monitoring, security/accessibility review, load/soak/failure tests.
