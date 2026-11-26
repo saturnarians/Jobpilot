@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { spawn, execFileSync } from 'node:child_process';
-import { existsSync, mkdtempSync, readdirSync, rmSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createServer } from 'node:net';
@@ -11,7 +11,6 @@ const userData = join(directory, 'chrome-profile');
 const databasePath = join(directory, 'jobpilot.sqlite');
 const storagePath = join(directory, 'private-cvs');
 const port = await findFreePort();
-const browserPort = await findFreePort();
 const baseUrl = `http://127.0.0.1:${port}`;
 const chromePath = findChromium();
 let api;
@@ -121,15 +120,24 @@ try {
     '--disable-gpu',
     '--no-first-run',
     '--no-default-browser-check',
-    `--remote-debugging-port=${browserPort}`,
+    '--remote-debugging-port=0',
+    '--remote-debugging-address=127.0.0.1',
     '--remote-allow-origins=*',
     `--user-data-dir=${userData}`,
     'about:blank',
   ], { stdio: ['ignore', 'ignore', 'inherit'] });
 
+  // Let Chromium allocate its own debugging port to avoid a free-port race,
+  // then read the authoritative port from the profile's DevToolsActivePort file.
+  const activePortFile = join(userData, 'DevToolsActivePort');
+  const activePortContents = await waitFor(() => {
+    if (browser.exitCode !== null) throw new Error('Chromium exited before exposing its DevTools endpoint.');
+    return existsSync(activePortFile) ? readFileSync(activePortFile, 'utf8') : false;
+  }, 'Chromium DevToolsActivePort file');
+  const browserPort = Number(activePortContents.trim().split(/\\r?\\n/)[0]);
+  if (!Number.isInteger(browserPort) || browserPort < 1) throw new Error('Chromium wrote an invalid DevTools port.');
   const endpoint = `http://127.0.0.1:${browserPort}`;
   const version = await waitFor(async () => {
-    if (browser.exitCode !== null) throw new Error('Chromium exited before exposing its DevTools endpoint.');
     const response = await fetch(`${endpoint}/json/version`);
     return response.ok ? response.json() : false;
   }, 'Chromium DevTools endpoint');
