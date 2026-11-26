@@ -33,9 +33,9 @@ const instantApply = new InstantApplyService(store, useInstantApplyTestFixture ?
   },
   extract: async (sourceUrl) => {
     const url = new URL(sourceUrl);
-    if (url.pathname === '/always-fail') throw new Error('TEST_FIXTURE_EXTRACTION_FAILURE');
-    if (url.pathname === '/fail-once' && failOnceAttempts++ === 0) throw new Error('TEST_FIXTURE_TRANSIENT_FAILURE');
-    if (url.pathname === '/slow') await new Promise((resolve) => setTimeout(resolve, 1_000));
+    if (url.pathname.endsWith('/always-fail')) throw new Error('TEST_FIXTURE_EXTRACTION_FAILURE');
+    if (url.pathname.endsWith('/fail-once') && failOnceAttempts++ === 0) throw new Error('TEST_FIXTURE_TRANSIENT_FAILURE');
+    if (url.pathname.endsWith('/slow')) await new Promise((resolve) => setTimeout(resolve, 1_000));
     return {
       method: 'JSON_LD',
       contentHash: createHash('sha256').update(sourceUrl).digest('hex'),
