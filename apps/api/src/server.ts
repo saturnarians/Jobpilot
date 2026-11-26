@@ -559,6 +559,14 @@ const server = createServer(async (request, response) => {
 
     return send(response, 404, { error: { code: 'NOT_FOUND', message: 'Route not found.' } });
   } catch (error) {
+    if (error instanceof ExtensionAuthError) {
+      const status = error.code === 'VALIDATION' ? 400 : error.code === 'SCOPE_INVALID' ? 403 : 401;
+      const code = error.code === 'SCOPE_INVALID' ? 'SCOPE_INVALID' : error.code === 'VALIDATION' ? 'VALIDATION' : 'AUTH_INVALID';
+      const message = code === 'VALIDATION' ? 'The extension authorization request is invalid.'
+        : code === 'SCOPE_INVALID' ? 'The requested extension permissions are not allowed.'
+        : 'The extension authorization code or token is invalid or expired.';
+      return send(response, status, { error: { code, message } });
+    }
     if (error instanceof InstantApplyError) {
       const status = error.code === 'NOT_FOUND' ? 404 : error.code === 'CONFLICT' ? 409 : 400;
       return send(response, status, { error: { code: error.code, message: error.message } });
@@ -588,6 +596,11 @@ const server = createServer(async (request, response) => {
   }
 });
 
+function readBearerToken(value: string | string[] | undefined): string | undefined {
+  if (typeof value !== 'string') return undefined;
+  const match = value.match(/^Bearer ([A-Za-z0-9_-]{43})$/);
+  return match?.[1];
+}
 function cryptoRandomId(): string { return randomUUID(); }
 function boundedInteger(value: string | null, fallback: number, min: number, max: number): number {
   if (value === null || value.trim() === '') return fallback;
