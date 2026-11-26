@@ -1,6 +1,6 @@
 # Instant Apply Security and Privacy Requirements
 
-**Status (2026-11-26):** IA-1 is merged to `main`. IA-2 PKCE handoff, scoped token enforcement and bounded snapshot controls are implemented on `feat/instant-apply-extension-ia2`; CI and manual Chrome verification are pending. Production security review remains a release gate.
+**Status (2026-11-26):** IA-1 is merged to `main`. IA-2 PKCE handoff, scoped token enforcement and bounded snapshot controls are implemented on `feat/instant-apply-extension-ia2`; CI #410 passed on Node 24/26 and Chromium browser E2E. Manual Chrome verification and production security review remain release gates.
 **Applies to:** URL launcher, browser extension, extraction workers, generated materials and application execution.
 
 ## 1. Threat model
