@@ -1,6 +1,6 @@
 # Instant Apply Security and Privacy Requirements
 
-**Status:** IA-1 URL intake controls are implemented on the feature branch but not yet independently verified; extension and later execution controls remain proposed.
+**Status (2026-11-26):** IA-1 is merged to `main`. IA-2 PKCE handoff, scoped token enforcement and bounded snapshot controls are implemented on `feat/instant-apply-extension-ia2`; CI #410 passed on Node 24/26 and Chromium browser E2E. Manual Chrome verification and production security review remain release gates.
 **Applies to:** URL launcher, browser extension, extraction workers, generated materials and application execution.
 
 ## 1. Threat model
@@ -48,10 +48,21 @@ Primary threats:
 - Extract only visible job-relevant content and bounded metadata. Do not collect cookies, passwords, browser history or unrelated page content.
 - Display the captured job details and require user confirmation before sending.
 - Validate schema, URL, size and content again on the server; extension data is untrusted.
-- Use OAuth Authorization Code with PKCE or a short-lived one-time handoff code. Bind the flow to a user, client, nonce and short expiry; store only a hash of one-time codes; reject replay.
-- Never embed API keys, admin tokens, provider secrets or long-lived bearer credentials in extension code/storage.
+- **Accepted IA-2 design:** use a one-time authorization code with PKCE S256. Bind it to authenticated user, tenant, exact extension ID, redirect URI, nonce, challenge and server-approved scopes. Store only the code hash, expire it after 60 seconds, and atomically consume it during exchange. Reject replay, mismatched bindings and scope escalation.
+- Issue a random opaque extension bearer token with a 15-minute lifetime and no refresh token. Store only its hash server-side; keep the raw token in `chrome.storage.session` only. Revoke it on user logout/password reset and support explicit extension revocation.
+- The current scopes are limited to `instant_apply:intake:create` and `instant_apply:sessions:read`; extension tokens cannot access profile/CV/application APIs, retry/cancel, autofill or submission.
+- Configure one published extension ID with `JOBPILOT_EXTENSION_ID`; allow CORS only from its exact `chrome-extension://` origin. CORS is not an authorization substitute.
+- Pin the extension to reviewed JobPilot API origins. The current branch intentionally allows local development origins only; before distribution, add the production HTTPS origin to the extension allowlist and its exact host pattern to `optional_host_permissions`. Never accept an arbitrary user-entered API origin.
 - Apply a strict Content Security Policy and avoid remote executable code.
 - Document privacy practices and permission rationale before distribution.
+
+### IA-2 snapshot retention and payload limits
+
+- The popup captures only after a user gesture, previews the content and requires an explicit confirmation before sending.
+- The capture is bounded to visible text, page metadata and a small number of JSON-LD blocks. The server enforces a strict allowlisted schema and total byte limit; extension content remains untrusted.
+- Bind snapshot content into the idempotency payload hash so the same key cannot be replayed with altered content.
+- Store the snapshot only while the outbox item is pending/processing. Delete it after successful extraction or cancellation; retain it on failure only to support a bounded, user-authorized retry.
+- Do not persist cookies, passwords, browser history, unrelated tabs or arbitrary page HTML.
 
 ## 5. Prompt injection and AI safety
 

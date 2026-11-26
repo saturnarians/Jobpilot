@@ -3,8 +3,9 @@
 **Last reconciled:** 2026-11-26  
 **Status owner:** Engineering  
 **Release posture:** Not approved for public production  
-**Active feature branch:** `feat/instant-apply-url-launcher`  
-**Related pull request:** [#5 — Instant Apply URL Launcher](https://github.com/saturnarians/Jobpilot/pull/5) (open, draft, not merged)
+**Active feature branch:** `feat/instant-apply-extension-ia2`  
+**Merged foundation PR:** [#5 — Instant Apply URL Launcher](https://github.com/saturnarians/Jobpilot/pull/5) (merged 2026-11-26; merge commit `5f51b6304fc5541ae1f08614262af90bf5649b01`)  
+**Active implementation PR:** [#6 — IA-2 Chrome extension](https://github.com/saturnarians/Jobpilot/pull/6) (draft; latest CI pending; mergeable with no base-branch conflict)
 
 > This file is the authoritative **current-status snapshot**. It does not replace detailed product requirements, architecture decisions, API contracts, phase exit criteria, security policy, or the historical progress journal. When this snapshot conflicts with an older status sentence elsewhere, use the evidence and authority rules below, then reconcile the stale document.
 
@@ -23,19 +24,19 @@ A feature or phase may be marked complete only when its own exit criteria are sa
 
 ## 2. Executive status
 
-JobPilot has a working foundation for identity and tenancy, profile/CV data, job APIs and collection infrastructure, explainable matching, draft materials, application tracking, and user-guided application preparation. Instant Apply's URL-launcher vertical slice is implemented on the feature branch.
+JobPilot has a working foundation for identity and tenancy, profile/CV data, job APIs and collection infrastructure, explainable matching, draft materials, application tracking, and user-guided application preparation. Instant Apply IA-1 is merged to `main`; IA-2 extension authorization, capture and snapshot intake are being implemented on the active feature branch.
 
 The project is **not production-ready**. The largest remaining gates are an approved live job source, real email and malware-scanner verification, complete Instant Apply acceptance and extension work, production persistence/storage/workers, and release security/performance testing.
 
 | Workstream | Current status | What remains |
 |---|---|---|
-| Foundation and CI | **Verified** for current runtime matrix | Latest successful evidence is run #262 (run ID `45859100750`) on commit `f333e5aa198d08a3f135dfa05ea745c3ef0de0bc`: Node 24 and 26 both passed the hermetic HTTPS gate, staging-runner no-network smoke check, full Node/Python tests, TypeScript checks and project checks. |
+| Foundation and CI | **Partially verified; current main CI is red** | Post-merge run #332 (`45870143557`) passed Node 24/26 test matrices, TypeScript and project checks, but the Chromium browser job timed out waiting for its initial DevTools page target. The IA-2 branch now passes CI run #410 on Node 24/26 and Chromium E2E using a dynamic DevToolsActivePort plus browser-level CDP target creation. Main remains red until this fix is merged. |
 | Identity and tenancy | **Implemented; production verification partial** | Real email delivery, real ClamAV, production-mode auth/cookie/CSRF verification. |
 | Job discovery | **Implemented; source activation blocked** | Obtain approval for a source and verify the live feed end-to-end. |
 | Matching and materials | **Baseline implemented** | Quality evaluation and Instant Apply workflow integration. |
 | Application preparation | **User-guided workflow implemented** | Execution policy/orchestration, pause/cancel and assisted prefill remain incomplete. |
-| Instant Apply IA-1 | **Acceptance complete on feature branch; review/merge pending** | Latest head `c27204db673787e8f56ead2ddc4d487e24575ea7` passed CI run #320 on Node 24/26, including hermetic HTTPS, all tests, TypeScript, project checks, browser E2E and retry rate-limit coverage. Live staging run #1 passed both enabled Lever probes. PR #5 is ready for review, open and unmerged. |
-| Instant Apply IA-2 | **Partially implemented** | Structured extraction exists in IA-1; Chrome extension and snapshot intake are not started. |
+| Instant Apply IA-1 | **Merged; pre-merge acceptance evidence passed** | PR #5 merged to `main` at `5f51b6304fc5541ae1f08614262af90bf5649b01`. CI #320 passed the acceptance suite before merge; post-merge CI #332 exposed the Chromium page-target harness issue described above. |
+| Instant Apply IA-2 | **Implemented on feature branch; verification pending** | PKCE handoff, scoped token APIs, Manifest V3 popup, user-confirmed bounded snapshot and shared intake are implemented on `feat/instant-apply-extension-ia2`. Await CI and manual Chrome smoke test. |
 | Production infrastructure | **Not production-ready** | PostgreSQL, scalable workers, private object storage, backups, monitoring and deployment. |
 | Release certification | **Not started / incomplete** | Security, privacy, accessibility, load/soak, failure-recovery and rollback evidence. |
 
@@ -52,8 +53,8 @@ The project is **not production-ready**. The largest remaining gates are an appr
 - Run **#250** initially failed on both Node versions because the test transport's injected DNS lookup callback did not honor Node's multi-address `all` callback contract. The callback was corrected rather than weakening the tests.
 - Run **#254** passed the first hermetic HTTPS suite on Node 24 and 26. After adding an explicit DNS-rebinding/no-connection assertion, run **#256** passed on both Node 24 and 26 for exact commit `73785688a27122bd2a94473e53c794d577f522e7`.
 - Added a network-free CI smoke step for the staging probe runner. Latest run **#262** (run ID `45859100750`) passed on Node 24 and 26 for exact commit `f333e5aa198d08a3f135dfa05ea745c3ef0de0bc`: hermetic HTTPS acceptance, staging runner syntax/skip path, all Node/Python tests, TypeScript and project checks.
-- PR #5 has no submitted reviews or inline review threads as of 2026-11-26. GitHub reports it mergeable; it remains draft and IA-1 acceptance is not fully approved.
-- PR #5 remains open and draft; it has not been merged to `main`.
+- PR #5 was merged to `main` on 2026-11-26. Merge commit: `5f51b6304fc5541ae1f08614262af90bf5649b01`.
+- Post-merge CI run #332 failed only in `instant-apply-browser`: Chromium exposed its DevTools endpoint but the harness did not find an initial page target. Both Node matrix jobs passed. A fallback creates an explicit page target; verification is pending on the IA-2 branch.
 
 ### 3.2 Existing platform capabilities
 
@@ -80,14 +81,14 @@ The detailed feature design and acceptance matrix live in `docs/instant-apply.md
 | Phase | Status | Remaining work |
 |---|---|---|
 | IA-0 — Foundation/contracts | **Partially complete** | CI, lockfile, native SQLite and Node 24/26 matrix are resolved. Finish contract reconciliation and keep docs aligned with actual source. |
-| IA-1 — Secure URL intake/launcher | **Acceptance complete on feature branch; review/merge pending** | CI run #320 passed on latest code/test head `c27204db673787e8f56ead2ddc4d487e24575ea7`; resolve PR #5 review feedback and merge after approval. |
-| IA-2 — Extraction/extension | **Partially implemented** | JSON-LD and bounded HTTP extraction landed as part of IA-1. Chrome MV3 extension, bounded page snapshot, user confirmation and secure extension handoff remain unimplemented. |
+| IA-1 — Secure URL intake/launcher | **Merged to main** | Pre-merge acceptance passed in run #320. Fix and reverify the post-merge Chromium harness failure from run #332. |
+| IA-2 — Extraction/extension | **Implemented on feature branch; verification pending** | Backend one-time PKCE code exchange, 15-minute scoped token, MV3 popup, active-tab capture, explicit confirmation and bounded snapshot intake are added. Draft PR #6 is open and GitHub reports it mergeable with no base-branch conflict. CI #410 is green; manual Chrome smoke test and review remain. |
 | IA-3 — Matching/materials | **Existing baseline; IA workflow not implemented** | Orchestrate existing matching/profile/CV/material services; add evidence states, provenance and reviewed output within the Instant Apply session. |
 | IA-4 — Guided/assisted execution | **Partially implemented** | Existing user-guided preparation and preference/consent persistence exist. Backend policy evaluation, execution orchestrator, durable lifecycle/audit events, pause/cancel/revocation and safe assisted prefill remain. |
 | IA-5 — Authorized ATS | **Not started** | Select one provider only after permission and interface review; implement and verify a narrowly scoped adapter. |
 | IA-6 — Production/capacity | **Not started as a complete release slice** | PostgreSQL, durable independent workers, private object storage, distributed limits, security/operational review and measured capacity. |
 
-### IA-1 implementation recorded on the feature branch
+### IA-1 implementation merged to main
 
 - `/login`, `/launch` (including `?url=` prefill) and an owner-scoped session review page.
 - Authenticated, tenant-scoped intake/session/retry/cancel API routes.
@@ -96,6 +97,16 @@ The detailed feature design and acceptance matrix live in `docs/instant-apply.md
 - Bounded public HTTPS retrieval, URL checks, public IPv4 validation/pinning, redirect revalidation, response size and timeout bounds.
 - schema.org `JobPosting` JSON-LD extraction with metadata fallback; raw HTML is not persisted.
 - Tests for URL rejection, extraction, idempotency, owner/tenant isolation, DNS rebinding/pinned connection, unsafe redirects and outbox lease recovery.
+
+### IA-2 implementation recorded on `feat/instant-apply-extension-ia2`
+
+- Added migration 006 for hashed extension authorization codes/access tokens and migration 007 for temporary intake snapshots.
+- Added `ExtensionAuthService`: 32-byte one-time code, SHA-256 hash at rest, 60-second expiry, user/tenant/extension/redirect/nonce/PKCE/scope binding, atomic consume, 15-minute opaque token, hash at rest, revocation and password-reset invalidation.
+- Added API routes for authorization page, code issuance, exchange and revoke. Extension tokens are restricted to `instant_apply:intake:create` and `instant_apply:sessions:read`; requests are bound to the configured extension ID/origin and owner/tenant.
+- Added Manifest V3 popup with activeTab/scripting, optional exact JobPilot server host permission, Chrome Identity handoff, capture preview, explicit consent and `chrome.storage.session` token storage.
+- Added bounded extension snapshot validation and normalization through the existing JobPosting parser and intake/outbox lifecycle. Successful extraction and cancellation delete the temporary snapshot.
+- Added unit and HTTP integration tests for code hashing, PKCE, wrong client/nonce/verifier, expiry, replay, scope escalation, password reset, snapshot limits, cross-tenant session denial, wrong extension origin and token revocation.
+- **Verification pending:** branch CI and a manual unpacked-extension Chrome smoke test. Do not claim IA-2 acceptance until both pass.
 
 ### IA-1 operational limitations and evidence
 

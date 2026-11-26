@@ -2,6 +2,20 @@
 
 JobPilot is a safety-first job discovery and application platform for Nigeria-first candidates and eligible global remote roles. Its product strategy is trusted automation on specifically supported portals, with explicit pre-authorization and strict safety gates. Its north-star metric is **interviews earned per 100 applications**, not application volume. **Current status and remaining work:** see [`docs/PROJECT_STATUS.md`](./docs/PROJECT_STATUS.md) before planning or contributing. See [Product Strategy](docs/product-strategy.md) and [Marketing Strategy](docs/marketing-strategy.md). These are strategic decisions, not a claim that automated submission is already available. The current implementation includes account identity, tenant isolation, profile facts, private CV storage, persistent application tracking, feed-first job discovery, explainable matching, provenance-aware draft materials, and user-guided application preparation.
 
+## Docker demo (recommended first run)
+
+The repository includes a local Docker Compose stack, a contract-only email webhook mock, and clearly labeled synthetic job fixtures. It requires no real job-board credentials, email provider, or LLM. It never submits applications.
+
+```bash
+docker compose up --build -d
+docker compose --profile demo run --rm seed-demo
+curl http://127.0.0.1:3000/health
+curl http://127.0.0.1:3000/ready
+curl 'http://127.0.0.1:3000/api/v1/jobs?limit=10'
+```
+
+See [`docs/local-development.md`](./docs/local-development.md) for account verification, mock boundaries, reset commands, and production limitations. Demo application links are placeholders; do not submit personal information to them.
+
 ## Requirements
 
 - Node.js 24 or 26 (both supported LTS lines; CI tests both). The test fallback uses Node's built-in TypeScript stripping and experimental `node:sqlite`.

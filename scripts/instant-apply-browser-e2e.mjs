@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { spawn, execFileSync } from 'node:child_process';
-import { existsSync, mkdtempSync, readdirSync, rmSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createServer } from 'node:net';
@@ -11,7 +11,6 @@ const userData = join(directory, 'chrome-profile');
 const databasePath = join(directory, 'jobpilot.sqlite');
 const storagePath = join(directory, 'private-cvs');
 const port = await findFreePort();
-const browserPort = await findFreePort();
 const baseUrl = `http://127.0.0.1:${port}`;
 const chromePath = findChromium();
 let api;
@@ -65,6 +64,35 @@ async function waitFor(predicate, description, timeoutMs = 10_000) {
   throw new Error(`Timed out waiting for ${description}. Last value: ${String(last)}`);
 }
 
+async function createPageTarget(browserWebSocketUrl) {
+  const browserSocket = new WebSocket(browserWebSocketUrl);
+  await new Promise((resolve, reject) => {
+    browserSocket.addEventListener('open', resolve, { once: true });
+    browserSocket.addEventListener('error', reject, { once: true });
+  });
+  try {
+    return await new Promise((resolve, reject) => {
+      const timeout = setTimeout(() => reject(new Error('Timed out creating the initial Chromium page target through CDP.')), 5_000);
+      const onMessage = (event) => {
+        const message = JSON.parse(event.data);
+        if (message.id !== 1) return;
+        clearTimeout(timeout);
+        browserSocket.removeEventListener('message', onMessage);
+        if (message.error) reject(new Error(message.error.message));
+        else resolve(message.result.targetId);
+      };
+      browserSocket.addEventListener('message', onMessage);
+      browserSocket.send(JSON.stringify({
+        id: 1,
+        method: 'Target.createTarget',
+        params: { url: 'about:blank' },
+      }));
+    });
+  } finally {
+    browserSocket.close();
+  }
+}
+
 try {
   api = spawn(process.execPath, ['--experimental-strip-types', 'apps/api/src/server.ts'], {
     cwd: process.cwd(),
@@ -92,19 +120,43 @@ try {
     '--disable-gpu',
     '--no-first-run',
     '--no-default-browser-check',
-    `--remote-debugging-port=${browserPort}`,
+    '--remote-debugging-port=0',
+    '--remote-debugging-address=127.0.0.1',
     '--remote-allow-origins=*',
     `--user-data-dir=${userData}`,
     'about:blank',
   ], { stdio: ['ignore', 'ignore', 'inherit'] });
 
-  const targets = await waitFor(async () => {
+  // Let Chromium allocate its own debugging port to avoid a free-port race,
+  // then read the authoritative port from the profile's DevToolsActivePort file.
+  const activePortFile = join(userData, 'DevToolsActivePort');
+  const activePortContents = await waitFor(() => {
     if (browser.exitCode !== null) throw new Error('Chromium exited before exposing its DevTools endpoint.');
-    const response = await fetch(`http://127.0.0.1:${browserPort}/json/list`);
-    if (!response.ok) return false;
-    const pages = await response.json();
-    return pages.find((target) => target.type === 'page' && target.webSocketDebuggerUrl);
-  }, 'Chromium page target');
+    return existsSync(activePortFile) ? readFileSync(activePortFile, 'utf8') : false;
+  }, 'Chromium DevToolsActivePort file', 20_000);
+  const browserPort = Number(activePortContents.trim().split(/\r?\n/)[0]);
+  if (!Number.isInteger(browserPort) || browserPort < 1) throw new Error('Chromium wrote an invalid DevTools port.');
+  const endpoint = `http://127.0.0.1:${browserPort}`;
+  const version = await waitFor(async () => {
+    const response = await fetch(`${endpoint}/json/version`);
+    return response.ok ? response.json() : false;
+  }, 'Chromium DevTools endpoint');
+  let pages = await waitFor(async () => {
+    const response = await fetch(`${endpoint}/json/list`);
+    return response.ok ? response.json() : false;
+  }, 'Chromium target list');
+  let targets = pages.find((target) => target.type === 'page' && target.webSocketDebuggerUrl);
+  if (!targets) {
+    // Use the browser-level CDP command instead of /json/new, which is disabled
+    // or inconsistently exposed by some recent headless Chromium builds.
+    const targetId = await createPageTarget(version.webSocketDebuggerUrl);
+    targets = await waitFor(async () => {
+      const response = await fetch(`${endpoint}/json/list`);
+      if (!response.ok) return false;
+      pages = await response.json();
+      return pages.find((target) => target.id === targetId && target.type === 'page' && target.webSocketDebuggerUrl);
+    }, 'Chromium page target created through CDP');
+  }
 
   socket = new WebSocket(targets.webSocketDebuggerUrl);
   await new Promise((resolve, reject) => {
