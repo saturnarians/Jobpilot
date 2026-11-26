@@ -47,8 +47,8 @@ The project is **not production-ready**. The largest remaining gates are an appr
 - pnpm is pinned to 10.18.3 and `pnpm-lock.yaml` is committed.
 - CI uses frozen dependency installation; `better-sqlite3` install scripts are explicitly permitted by the workspace configuration.
 - GitHub Actions CI run **#199** (run ID `45809702196`) passed on both Node 24 and Node 26. Both matrix legs completed dependency installation, Node/Python tests, TypeScript checks and project structure checks.
-- The run was against commit `eff8e872f2977c7bc5b76a8bdefb9d037073cbe8`. The project-memory-only follow-up commit is `fa575e6c6f565a572d5c545cb62ffd2df4deab01`; do not imply that run #199 tested that later commit.
-- PR #5 remains open and draft. Its current head is `fa575e6c6f565a572d5c545cb62ffd2df4deab01`; it has not been merged to `main`.
+- The run was against commit `eff8e872f2977c7bc5b76a8bdefb9d037073cbe8`. The project-memory-only follow-up commit was `fa575e6c6f565a572d5c545cb62ffd2df4deab01`; do not imply that run #199 tested that later commit. Subsequent commits in this documentation reconciliation update the branch head; inspect PR #5 for the live SHA.
+- PR #5 remains open and draft; it has not been merged to `main`.
 
 ### 3.2 Existing platform capabilities
 
