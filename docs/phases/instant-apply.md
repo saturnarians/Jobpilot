@@ -31,7 +31,7 @@
 
 **Implementation added on feature branch; exit criteria not yet approved.**
 
-Implemented code includes authenticated tenant-scoped intake, required page-processing consent, URL validation with pinned public IPv4 connections, redirect and response bounds, JSON-LD/metadata extraction, a persisted SQLite outbox, session polling, retry/cancel routes, and launcher/review pages. Existing automated tests cover URL rejection, JSON-LD normalization, idempotency, persisted processing, tenant isolation, DNS rebinding/pinned connection and unsafe redirects. A dedicated hermetic local HTTPS acceptance harness now exercises the real Node HTTPS request path with a local TLS server; it passed as an explicit blocking CI step on Node 24 and 26 in run #256. A separate scheduled public-page probe suite is non-blocking and requires one to five reviewed URLs in the repository variable `JOBPILOT_STAGING_PROBE_URLS`. Browser end-to-end review and HTTP-level success-path coverage remain outstanding.
+Implemented code includes authenticated tenant-scoped intake, required page-processing consent, URL validation with pinned public IPv4 connections, redirect and response bounds, JSON-LD/metadata extraction, a persisted SQLite outbox, session polling, retry/cancel routes, and launcher/review pages. Existing automated tests cover URL rejection, JSON-LD normalization, idempotency, persisted processing, tenant isolation, DNS rebinding/pinned connection and unsafe redirects. A dedicated hermetic local HTTPS acceptance harness now exercises the real Node HTTPS request path with a local TLS server; it passed as an explicit blocking CI step on Node 24 and 26 in run #256. The separate non-blocking staging suite now loads the committed reviewed probe list by default (with `JOBPILOT_STAGING_PROBE_URLS` as an override); its first live run passed both enabled Lever pages using JSON-LD. New tests now cover the HTTP success/idempotency/retry/cancel/owner-isolation paths, real API-process restart recovery, and browser login/consent/launcher/failure/progress/session review. These newly added acceptance tests are awaiting CI verification on the latest branch head.
 
 **Deliverables**
 - Add versioned intake/session contracts and authenticated API route.
@@ -45,11 +45,11 @@ Implemented code includes authenticated tenant-scoped intake, required page-proc
 - Valid public HTTPS fixture creates one intake; duplicate request is idempotent.
 - Invalid/private/loopback/link-local/reserved and unsafe redirect targets are blocked.
 - DNS rebinding/TOCTOU test passes against the actual network adapter.
-- Accepted work survives API and worker restart.
-- Cross-user/tenant access tests pass.
+- Accepted work survives API and worker restart; a dedicated API-process restart integration test now exercises pending-outbox recovery.
+- Cross-user/tenant access tests pass at HTTP level for session read, retry and cancel.
 - `pnpm test:network` passes on Node 24 and Node 26 in CI using the hermetic local HTTPS server; no public network is required.
 - Public-page staging probes are separate, sequential, capped at five URLs, and non-blocking; anti-bot or markup drift is reported as a warning, never bypassed.
-- Existing CI and checks remain green.
+- Existing CI and checks remain green, including the browser acceptance job.
 
 See [`docs/instant-apply-network-acceptance.md`](../instant-apply-network-acceptance.md) for the mandatory hermetic HTTPS gate and separate non-blocking public-page probe policy.
 
