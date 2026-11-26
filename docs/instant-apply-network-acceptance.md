@@ -36,9 +36,9 @@ The staging probe workflow is separate from blocking CI:
 - Workflow: `.github/workflows/staging-job-probes.yml`
 - Script: `scripts/staging-job-probes.mjs`
 - Schedule: weekdays at 07:17 UTC, plus manual `workflow_dispatch`.
-- Configuration: repository Actions variable `JOBPILOT_STAGING_PROBE_URLS`, containing JSON array of one to five public HTTPS URLs or objects with `label` and `url`.
+- Default configuration: committed `scripts/staging-job-probes.json` (one to five public HTTPS URL entries with `label`, `url` and optional `enabled`). The repository Actions variable `JOBPILOT_STAGING_PROBE_URLS` can override it.
 
-Example variable value (use real, reviewed job-page URLs when configuring the repository):
+Example configuration shape:
 
 ```json
 [
@@ -47,7 +47,7 @@ Example variable value (use real, reviewed job-page URLs when configuring the re
 ]
 ```
 
-The example URLs are illustrative only and are not active probes. Configure actual public job URLs only after reviewing the source's terms and ensuring the page can be checked with low-frequency, ordinary HTTPS requests.
+The checked-in configuration contains the reviewed initial candidates. Disabled entries are reported as skipped and are never fetched. Do not add or enable a source until its terms and intended use have been reviewed.
 
 The script processes probes sequentially and reports only metadata, not full HTML or job descriptions. It checks:
 
@@ -59,7 +59,7 @@ The script processes probes sequentially and reports only metadata, not full HTM
 
 Probe warnings never fail the main CI workflow or block a merge. The staging workflow itself is marked `continue-on-error`; its output is an operational signal for investigation, not a release gate. No stealth, fingerprint manipulation, CAPTCHA bypass, proxy rotation or retry storm is permitted.
 
-If no repository variable is configured, the workflow reports `skipped` rather than treating an empty probe list as success.
+If the staging workflow has no repository variable override, it loads the committed JSON configuration. The mandatory CI smoke path explicitly passes an empty variable and therefore remains network-free.
 
 ## 3. What staging can and cannot prove
 
