@@ -1,0 +1,72 @@
+# Instant Apply — Network Acceptance Strategy
+
+**Decision:** The hermetic local HTTPS integration harness is the mandatory, blocking CI acceptance test for the IA-1 public-page network adapter. Real public job-page probes are a separate, non-blocking staging suite.
+
+## 1. Blocking CI suite: hermetic local HTTPS
+
+Run:
+
+```bash
+pnpm test:network
+```
+
+The suite starts a local HTTPS server on an ephemeral loopback port and creates a short-lived self-signed test certificate with OpenSSL. It does not require public internet, external DNS, live job boards, or third-party services.
+
+The test resolves the synthetic public hostname to a documentation-range public IPv4 address for policy validation, then routes only the test socket to `127.0.0.1`. The production request path still uses Node's HTTPS client, TLS certificate verification, the real response reader, and the real redirect/timeout/size handling. The loopback override is available only when `NODE_ENV=test` and is never used by production API calls.
+
+The suite must cover:
+
+- Trusted local certificate succeeds; untrusted certificate fails.
+- HTTPS request sends to the expected hostname and verifies TLS.
+- Same-host redirects are followed and revalidated.
+- Redirect loops and redirects to private/non-HTTPS targets are rejected.
+- Non-HTML content is rejected.
+- Declared and streamed response-size limits are enforced.
+- Request timeout is enforced.
+- Extracted JSON-LD JobPosting fields are normalized from the real HTTPS response.
+
+The test is explicitly invoked as a separate CI step on both supported Node lines (24 and 26), before the full Node/Python suite. It remains part of the general Node test discovery as well.
+
+**Acceptance rule:** IA-1 cannot pass its network-adapter acceptance gate unless `pnpm test:network` passes on Node 24 and Node 26 in GitHub Actions.
+
+## 2. Non-blocking staging suite: real public job pages
+
+The staging probe workflow is separate from blocking CI:
+
+- Workflow: `.github/workflows/staging-job-probes.yml`
+- Script: `scripts/staging-job-probes.mjs`
+- Schedule: weekdays at 07:17 UTC, plus manual `workflow_dispatch`.
+- Configuration: repository Actions variable `JOBPILOT_STAGING_PROBE_URLS`, containing JSON array of one to five public HTTPS URLs or objects with `label` and `url`.
+
+Example variable value (use real, reviewed job-page URLs when configuring the repository):
+
+```json
+[
+  { "label": "greenhouse-example", "url": "https://boards.greenhouse.io/example/jobs/123" },
+  { "label": "lever-example", "url": "https://jobs.lever.co/example/123" }
+]
+```
+
+The example URLs are illustrative only and are not active probes. Configure actual public job URLs only after reviewing the source's terms and ensuring the page can be checked with low-frequency, ordinary HTTPS requests.
+
+The script processes probes sequentially and reports only metadata, not full HTML or job descriptions. It checks:
+
+- Fetch and extraction success.
+- JSON-LD `JobPosting` presence versus metadata fallback.
+- Presence of job title and hiring organization.
+- Possible anti-bot/challenge responses.
+- Fetch/extraction failures that may indicate markup, TLS, availability or policy drift.
+
+Probe warnings never fail the main CI workflow or block a merge. The staging workflow itself is marked `continue-on-error`; its output is an operational signal for investigation, not a release gate. No stealth, fingerprint manipulation, CAPTCHA bypass, proxy rotation or retry storm is permitted.
+
+If no repository variable is configured, the workflow reports `skipped` rather than treating an empty probe list as success.
+
+## 3. What staging can and cannot prove
+
+Staging can reveal that a previously supported public page changed schema, switched to metadata-only markup, became unavailable, or began returning an anti-bot/challenge response. It cannot prove that all job sources are authorized, that all sites are supported, or that a source permits redistribution or automated collection.
+
+Do not turn a staging probe into a production source adapter without a separate source-terms and permission review. Keep the list small (one to five pages), review it periodically, and replace expired listings with new reviewed examples.
+
+## 4. IA-1 evidence record
+
+Record exact CI run IDs and commit SHAs for the blocking local HTTPS suite in `memory.md`. Record staging results separately as non-blocking observations. A green staging workflow must never substitute for a failed hermetic test; a failed staging probe must never be reported as a failed blocking CI gate.
