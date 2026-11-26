@@ -9,12 +9,15 @@ import { isApplicationStatus } from '../../../packages/contracts/src/application
 import { draftApplicationMaterials, scoreJob } from '../../../packages/matching/src/matching.ts';
 import { createHash, timingSafeEqual } from 'node:crypto';
 import { ExecutionSettingsError, ExecutionSettingsService } from '../../../packages/execution/src/execution-settings.ts';
+import { InstantApplyError, InstantApplyService } from '../../../packages/instant-apply/src/instant-apply-service.ts';
+import { renderLauncherPage, renderSessionPage } from './instant-apply-pages.ts';
 
 const store = new SqliteStore();
 const service = new ApplicationService(store);
 const auth = new AuthService(store);
 const cvStorage = new CvStorageService(store);
 const executionSettings = new ExecutionSettingsService(store);
+const instantApply = new InstantApplyService(store);
 const port = Number(process.env.PORT ?? 3000);
 const isProduction = process.env.NODE_ENV === 'production';
 // Containers need a non-loopback bind; local development remains loopback-only.
@@ -35,6 +38,17 @@ const server = createServer(async (request, response) => {
   const sessionToken = readCookie(request.headers.cookie, COOKIE_NAME);
   const method = request.method ?? 'GET';
   const ip = request.socket.remoteAddress ?? 'unknown';
+
+  // The launcher pages contain no private data; all session data is loaded through authenticated APIs.
+  if (method === 'GET' && url.pathname === '/launch') {
+    const page = renderLauncherPage(url.searchParams.get('url') ?? '');
+    return sendHtml(response, page.html, page.nonce);
+  }
+  const reviewPageMatch = url.pathname.match(/^\\/instant-apply\\/sessions\\/([0-9a-f-]{36})$/i);
+  if (method === 'GET' && reviewPageMatch) {
+    const page = renderSessionPage(reviewPageMatch[1]);
+    return sendHtml(response, page.html, page.nonce);
+  }
 
   if (sessionToken && ['POST', 'PUT', 'PATCH', 'DELETE'].includes(method) && !isValidOrigin(request.headers.origin, request.headers.host)) {
     return send(response, 403, { error: { code: 'CSRF_REJECTED', message: 'Request origin is not allowed.' } });
@@ -129,6 +143,36 @@ const server = createServer(async (request, response) => {
     const userId = session?.userId ?? (typeof devUserId === 'string' && devUserId.trim() ? devUserId.trim() : undefined);
     const tenantId = session?.tenantId;
     if (!userId) return send(response, 401, { error: { code: 'AUTH_REQUIRED', message: 'Sign in to continue.' } });
+
+    if (url.pathname === '/api/v1/instant-apply/intakes' && method === 'POST') {
+      if (!tenantId) return send(response, 403, { error: { code: 'AUTH_REQUIRED', message: 'Instant Apply requires an authenticated tenant session.' } });
+      if (!rateLimit(response, `instant-apply:${tenantId}:${userId}`, 10, 60_000)) return;
+      const idempotencyKey = request.headers['idempotency-key'];
+      if (typeof idempotencyKey !== 'string') return send(response, 400, { error: { code: 'VALIDATION', message: 'Provide an Idempotency-Key header.' } });
+      const body = await readJson(request);
+      const sourceUrl = cleanText(body.sourceUrl, 'sourceUrl', 2_048);
+      const intake = await instantApply.createIntake(userId, tenantId, sourceUrl, idempotencyKey);
+      if (intake.created) setImmediate(() => { void instantApply.processPending(); });
+      return send(response, 202, { data: { sessionId: intake.session.id, status: intake.session.status, created: intake.created } });
+    }
+
+    const instantSessionMatch = url.pathname.match(/^\\/api\\/v1\\/instant-apply\\/sessions\\/([0-9a-f-]{36})$/i);
+    if (instantSessionMatch && method === 'GET') {
+      if (!tenantId) return send(response, 403, { error: { code: 'AUTH_REQUIRED', message: 'Instant Apply requires an authenticated tenant session.' } });
+      const session = instantApply.getSession(instantSessionMatch[1], userId, tenantId);
+      if (!session) return send(response, 404, { error: { code: 'NOT_FOUND', message: 'Intake session not found.' } });
+      return send(response, 200, { data: session });
+    }
+
+    const instantSessionAction = url.pathname.match(/^\\/api\\/v1\\/instant-apply\\/sessions\\/([0-9a-f-]{36})\\/(cancel|retry)$/i);
+    if (instantSessionAction && method === 'POST') {
+      if (!tenantId) return send(response, 403, { error: { code: 'AUTH_REQUIRED', message: 'Instant Apply requires an authenticated tenant session.' } });
+      const session = instantSessionAction[2] === 'cancel'
+        ? instantApply.cancelSession(instantSessionAction[1], userId, tenantId)
+        : instantApply.retrySession(instantSessionAction[1], userId, tenantId);
+      if (instantSessionAction[2] === 'retry') setImmediate(() => { void instantApply.processPending(); });
+      return send(response, 200, { data: session });
+    }
 
     if (url.pathname.startsWith('/api/v1/execution-preference') || url.pathname.startsWith('/api/v1/execution-consents')) {
       if (!tenantId) return send(response, 403, { error: { code: 'AUTH_REQUIRED', message: 'Execution settings require an authenticated account.' } });
@@ -370,6 +414,10 @@ const server = createServer(async (request, response) => {
 
     return send(response, 404, { error: { code: 'NOT_FOUND', message: 'Route not found.' } });
   } catch (error) {
+    if (error instanceof InstantApplyError) {
+      const status = error.code === 'NOT_FOUND' ? 404 : error.code === 'CONFLICT' ? 409 : 400;
+      return send(response, status, { error: { code: error.code, message: error.message } });
+    }
     if (error instanceof ExecutionSettingsError) {
       return send(response, error.code === 'NOT_FOUND' ? 404 : 400, { error: { code: error.code, message: error.message } });
     }
@@ -450,6 +498,16 @@ function cleanText(value: unknown, field: string, max: number): string {
   if (typeof value !== 'string' || !value.trim() || value.trim().length > max) throw new TypeError(`Invalid ${field}: expected 1-${max} characters.`);
   return value.trim();
 }
+function sendHtml(response: ServerResponse, html: string, nonce: string): void {
+  response.statusCode = 200;
+  response.setHeader('content-type', 'text/html; charset=utf-8');
+  response.setHeader('cache-control', 'no-store');
+  response.setHeader('x-content-type-options', 'nosniff');
+  response.setHeader('referrer-policy', 'no-referrer');
+  response.setHeader('x-frame-options', 'DENY');
+  response.setHeader('content-security-policy', `default-src 'none'; style-src 'unsafe-inline'; script-src 'nonce-${nonce}'; connect-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'`);
+  response.end(html);
+}
 function setJsonHeaders(response: ServerResponse): void {
   response.setHeader('content-type', 'application/json; charset=utf-8');
   response.setHeader('cache-control', 'no-store');
@@ -496,6 +554,8 @@ async function readRaw(request: IncomingMessage, maxBytes: number): Promise<Buff
 
 server.listen(port, host, () => {
   console.log(`JobPilot API listening on ${host}:${port}`);
+  // Resume durable intake work left pending by a previous process.
+  void instantApply.processPending();
   if (!isProduction) console.log('Local SQLite development persistence enabled. Do not expose this adapter publicly.');
 });
 function shutdown(): void { server.close(() => { store.close(); process.exit(0); }); }
