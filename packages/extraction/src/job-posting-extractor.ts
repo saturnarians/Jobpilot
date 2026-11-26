@@ -135,7 +135,7 @@ export interface JobPageSnapshot {
 /** Normalize a bounded, user-confirmed extension snapshot through the same JobPosting parser. */
 export function extractJobPostingFromSnapshot(snapshot: JobPageSnapshot, sourceUrl: string): JobExtractionResult {
   const scripts = snapshot.structuredData
-    .map((value) => `<script type="application/ld+json">${value.replace(/<\\/script/gi, '<\\\\/script')}</script>`)
+    .map((value) => `<script type="application/ld+json">${value.replace(/<\/script/gi, '<\\/script')}</script>`)
     .join('');
   const syntheticHtml = `${scripts}<title>${escapeMarkup(snapshot.title)}</title>
     <meta name="description" content="${escapeAttribute(snapshot.description ?? '')}">
