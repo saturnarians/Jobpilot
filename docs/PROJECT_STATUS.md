@@ -29,7 +29,7 @@ The project is **not production-ready**. The largest remaining gates are an appr
 
 | Workstream | Current status | What remains |
 |---|---|---|
-| Foundation and CI | **Verified** for current runtime matrix | Keep CI green as changes land; latest runtime evidence is run #215 on the current PR head, Node 24 and 26. |
+| Foundation and CI | **Verified** for current runtime matrix | Keep CI green as changes land; latest successful evidence is run #222 on Node 24 and 26 (commit `545eb48997b90a12dfb8ee020112481775880d6e`); the subsequent branch head change is a memory-only commit. |
 | Identity and tenancy | **Implemented; production verification partial** | Real email delivery, real ClamAV, production-mode auth/cookie/CSRF verification. |
 | Job discovery | **Implemented; source activation blocked** | Obtain approval for a source and verify the live feed end-to-end. |
 | Matching and materials | **Baseline implemented** | Quality evaluation and Instant Apply workflow integration. |
@@ -50,6 +50,7 @@ The project is **not production-ready**. The largest remaining gates are an appr
 - Historical run #199 passed against commit `eff8e872f2977c7bc5b76a8bdefb9d037073cbe8`; it did not test later commits.
 - Latest PR CI run **#215** (run ID `45855817822`) passed both Node 24 and Node 26 jobs on the exact current PR head `3e0e0580e8253198d9c7f0dc0f0f00cb5b1d4dc6`. Both jobs completed frozen dependency installation, Node/Python tests, TypeScript checks and project checks.
 - PR #5 has no submitted reviews or inline review threads as of 2026-11-26. GitHub currently reports the PR as mergeable, but it remains draft and acceptance is not approved.
+- A later memory-only commit `6eec1bf9770d12c59ce4264561b5f8c2bfde703a` records run #222; no new workflow run or status check was reported for that metadata-only commit. No application runtime code changed after the commit tested by run #222.
 - PR #5 remains open and draft; it has not been merged to `main`.
 
 ### 3.2 Existing platform capabilities
@@ -97,7 +98,7 @@ The detailed feature design and acceptance matrix live in `docs/instant-apply.md
 ### IA-1 limitations and acceptance evidence still required
 
 - The current outbox executor runs inside the API process and SQLite is single-node oriented; it is not a horizontally scalable production queue.
-- Automated CI run #215 passed on Node 24/26 for the exact current PR head, but it is not a substitute for reviewing every IA-1 acceptance criterion.
+- Automated CI run #222 passed on Node 24/26 for commit `545eb48997b90a12dfb8ee020112481775880d6`; it is not a substitute for reviewing every IA-1 acceptance criterion. The only subsequent commit is memory-only.
 - Complete a browser-based review of login, launcher, consent, progress, failure and session review behavior; no browser end-to-end evidence is recorded here.
 - Review the real network adapter behavior and restart/recovery semantics against the acceptance matrix, not only injectable unit fixtures.
 - Verify API integration, tenant isolation, cancellation/retry, logging/privacy and operational behavior on the current branch.
