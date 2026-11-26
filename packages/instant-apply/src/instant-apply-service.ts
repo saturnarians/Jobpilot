@@ -21,8 +21,11 @@ export interface InstantApplySession {
 }
 
 export class InstantApplyError extends Error {
-  constructor(message: string, readonly code: 'VALIDATION' | 'NOT_FOUND' | 'CONFLICT') {
+  readonly code: 'VALIDATION' | 'NOT_FOUND' | 'CONFLICT';
+
+  constructor(message: string, code: 'VALIDATION' | 'NOT_FOUND' | 'CONFLICT') {
     super(message);
+    this.code = code;
     this.name = 'InstantApplyError';
   }
 }
@@ -33,11 +36,13 @@ type Dependencies = {
 };
 
 export class InstantApplyService {
+  private readonly store: SqliteStore;
   private readonly validateUrl: (value: string) => Promise<URL>;
   private readonly extract: (value: string) => Promise<JobExtractionResult>;
   private processing = false;
 
-  constructor(private readonly store: SqliteStore, dependencies: Dependencies = {}) {
+  constructor(store: SqliteStore, dependencies: Dependencies = {}) {
+    this.store = store;
     this.validateUrl = dependencies.validateUrl ?? validateJobUrl;
     this.extract = dependencies.extract ?? extractJobPosting;
   }
