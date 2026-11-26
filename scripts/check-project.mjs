@@ -3,7 +3,7 @@ import { join } from 'node:path';
 
 const required = [
   'README.md', 'PHASES.md', 'memory.md', 'package.json', 'pnpm-workspace.yaml',
-  'apps/extension/manifest.json', 'apps/extension/popup.html', 'apps/extension/popup.js', 'apps/extension/README.md',
+  'apps/extension/manifest.json', 'apps/extension/popup.html', 'apps/extension/popup.css', 'apps/extension/popup.js', 'apps/extension/README.md',
   'packages/identity/src/extension-auth-service.ts', 'packages/persistence/migrations/006_extension_authorization.sql',
   'packages/persistence/migrations/007_instant_apply_snapshots.sql', 'tests/extension-auth-and-snapshot.test.ts', 'tests/extension-api.integration.test.ts',
   'apps/api/src/server.ts', 'apps/api/src/instant-apply-pages.ts', 'packages/contracts/src/application.ts',
