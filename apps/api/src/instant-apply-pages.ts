@@ -24,9 +24,11 @@ a{color:#c6a8ff}#job{margin-top:20px;padding-top:12px;border-top:1px solid #ffff
   };
 }
 
+import { randomBytes } from 'node:crypto';
+
 function cryptoNonce(): string {
   // Nonce is only a CSP allowance for this one generated page response.
-  return Array.from(crypto.getRandomValues(new Uint8Array(18)), (value) => value.toString(16).padStart(2, '0')).join('');
+  return randomBytes(18).toString('hex');
 }
 
 export function renderLauncherPage(initialUrl = ''): { html: string; nonce: string } {
