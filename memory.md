@@ -367,10 +367,17 @@ This work is being continued in `/mnt/data/jobpilot-git-work`, cloned from the e
 
 ## 2026-11-26 — IA-2 CI green on latest head
 
-- Latest branch head: `210d26a22ccdafe04ae85d22c6def300c525ad5f`.
+- Latest code head: `210d26a22ccdafe04ae85d22c6def300c525ad5f`; the subsequent documentation/memory head is `d73e17977d9aa1d48377990d864058723e4c1253`.
 - **CI run #410** (`45874509834`) passed all three jobs: Node 24, Node 26 and Chromium browser E2E. The Node jobs passed the full tests, hermetic HTTPS acceptance, TypeScript and project checks. Chromium reported: "Instant Apply browser E2E passed: login, consent, launcher, failure, progress and session review."
 - The browser harness now launches Chromium with `--remote-debugging-port=0`, reads the profile's `DevToolsActivePort` file, then uses browser-level CDP `Target.createTarget` if no page target exists. This avoids both fixed-port allocation races and inconsistent `/json/new` behavior.
 - Chrome Identity authorization is a two-click popup flow: first grant the exact local JobPilot host permission; second click launches the interactive identity flow directly from a user gesture. PKCE verifier remains only in popup memory until exchange.
 - Draft PR #6 remains open and unmerged. GitHub reports `mergeable: true` and `mergeable_state: clean`; no merge conflict. Keep it draft until a real Chrome unpacked-extension smoke test and human review are complete.
 - **Remaining manual check:** load `apps/extension` unpacked in Chrome, set `JOBPILOT_EXTENSION_ID` to the generated extension ID, sign in, approve, capture a public HTTPS job page, confirm, verify the session review page, disconnect, and verify the token is not in local/synced storage.
 - The extension build is local-development-only until the real production HTTPS JobPilot origin is added to `TRUSTED_API_ORIGINS` and the exact optional host permission is added to the manifest. No store publication or production readiness claim.
+
+
+## 2026-11-26 — Final IA-2 documentation-head verification
+
+- CI run #419 (`45874775705`) passed all three jobs on documentation/memory head `d73e17977d9aa1d48377990d864058723e4c1253`: Node 24, Node 26 and Chromium browser E2E. This confirms the full branch state, not only the earlier code head.
+- Chromium browser E2E passed login, consent, launcher, failure, progress and session review. The dynamic DevToolsActivePort/CDP target initialization is stable in this run.
+- PR #6 remains draft and unmerged for manual Chrome extension smoke test and human review. GitHub reports mergeable with a clean base comparison; no merge conflict.
