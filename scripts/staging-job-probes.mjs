@@ -32,6 +32,10 @@ if (!raw) {
   // Run sequentially to avoid creating unnecessary load on third-party job sites.
   for (const [index, entry] of probes.entries()) {
     const url = typeof entry === 'string' ? entry : entry?.url;
+    if (typeof entry === 'object' && entry?.enabled === false) {
+      report({ suite: 'public-job-staging-probes', label: entry?.label ?? `probe-${index + 1}`, target: safeTarget(url), status: 'skipped', reason: 'Disabled after source terms review.' });
+      continue;
+    }
     const label = typeof entry === 'object' && entry?.label ? String(entry.label).slice(0, 80) : `probe-${index + 1}`;
     const target = safeTarget(url);
     try {
