@@ -213,6 +213,7 @@ const server = createServer(async (request, response) => {
     const instantSessionAction = url.pathname.match(/^\/api\/v1\/instant-apply\/sessions\/([0-9a-f-]{36})\/(cancel|retry)$/i);
     if (instantSessionAction && method === 'POST') {
       if (!tenantId) return send(response, 403, { error: { code: 'AUTH_REQUIRED', message: 'Instant Apply requires an authenticated tenant session.' } });
+      if (instantSessionAction[2] === 'retry' && !rateLimit(response, `instant-apply-retry:${tenantId}:${userId}`, 3, 60_000)) return;
       const session = instantSessionAction[2] === 'cancel'
         ? instantApply.cancelSession(instantSessionAction[1], userId, tenantId)
         : instantApply.retrySession(instantSessionAction[1], userId, tenantId);
