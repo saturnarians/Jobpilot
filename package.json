@@ -6,7 +6,7 @@
   "description": "A safety-first job discovery and application preparation platform.",
   "packageManager": "pnpm@10.18.3",
   "engines": {
-    "node": ">=22.6.0"
+    "node": ">=24.0.0"
   },
   "scripts": {
     "dev": "node --experimental-strip-types apps/api/src/server.ts",
