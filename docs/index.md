@@ -23,7 +23,7 @@ Every agent must follow this sequence:
    - `docs/api_contract.md` for implemented HTTP endpoints and explicitly proposed execution API behavior.
    - `docs/automation-safety.md` for application automation safety policy.
    - `docs/job-collection-engine.md` for job-source policy and collector behavior.
-9. **Feature-specific design:** for Instant Apply, read `docs/instant-apply.md`, `docs/instant-apply-security.md`, and `docs/phases/instant-apply.md` before changing intake, extraction, extension, materials or execution behavior.
+9. **Feature-specific design:** for Instant Apply, read `docs/instant-apply.md`, `docs/instant-apply-security.md`, and `docs/phases/instant-apply.md` before changing intake, extraction, extension, materials or execution behavior. For the Chrome client, also read `apps/extension/README.md` and verify the configured `JOBPILOT_EXTENSION_ID`.
 10. **Relevant operational documents:** the appropriate documents under `docs/operations/` or security review documents.
 11. **Actual implementation and tests:** inspect source files and test scripts before concluding that a documented or planned capability exists.
 

@@ -10,11 +10,13 @@ import { draftApplicationMaterials, scoreJob } from '../../../packages/matching/
 import { createHash, timingSafeEqual } from 'node:crypto';
 import { ExecutionSettingsError, ExecutionSettingsService } from '../../../packages/execution/src/execution-settings.ts';
 import { InstantApplyError, InstantApplyService } from '../../../packages/instant-apply/src/instant-apply-service.ts';
-import { renderLauncherPage, renderLoginPage, renderSessionPage } from './instant-apply-pages.ts';
+import { ExtensionAuthError, ExtensionAuthService, EXTENSION_SCOPES } from '../../../packages/identity/src/extension-auth-service.ts';
+import { renderExtensionAuthorizePage, renderLauncherPage, renderLoginPage, renderSessionPage } from './instant-apply-pages.ts';
 
 const store = new SqliteStore();
 const service = new ApplicationService(store);
 const auth = new AuthService(store);
+const extensionAuth = new ExtensionAuthService(store);
 const cvStorage = new CvStorageService(store);
 const executionSettings = new ExecutionSettingsService(store);
 
@@ -76,10 +78,54 @@ const server = createServer(async (request, response) => {
   const sessionToken = readCookie(request.headers.cookie, COOKIE_NAME);
   const method = request.method ?? 'GET';
   const ip = request.socket.remoteAddress ?? 'unknown';
+  const configuredExtensionId = process.env.JOBPILOT_EXTENSION_ID ?? '';
+  const allowedExtensionOrigin = configuredExtensionId ? `chrome-extension://${configuredExtensionId}` : '';
+  const requestOrigin = request.headers.origin;
+
+  // CORS is restricted to the single configured extension ID; it is not an authorization mechanism.
+  if (requestOrigin && requestOrigin === allowedExtensionOrigin) {
+    response.setHeader('access-control-allow-origin', allowedExtensionOrigin);
+    response.setHeader('access-control-allow-methods', 'GET, POST, OPTIONS');
+    response.setHeader('access-control-allow-headers', 'Authorization, Content-Type, Idempotency-Key');
+    response.setHeader('access-control-max-age', '600');
+    response.setHeader('vary', 'Origin');
+  }
+  if (method === 'OPTIONS') {
+    if (requestOrigin !== allowedExtensionOrigin || !allowedExtensionOrigin) {
+      return send(response, 403, { error: { code: 'CORS_REJECTED', message: 'Request origin is not allowed.' } });
+    }
+    response.statusCode = 204;
+    return response.end();
+  }
 
   // The launcher pages contain no private data; all session data is loaded through authenticated APIs.
   if (method === 'GET' && url.pathname === '/login') {
-    const page = renderLoginPage();
+    const requestedReturnTo = url.searchParams.get('returnTo') ?? '/launch';
+    const page = renderLoginPage(requestedReturnTo);
+    return sendHtml(response, page.html, page.nonce);
+  }
+  if (method === 'GET' && url.pathname === '/extension/authorize') {
+    const extensionId = url.searchParams.get('client_id') ?? '';
+    const redirectUri = url.searchParams.get('redirect_uri') ?? '';
+    const state = url.searchParams.get('state') ?? '';
+    const codeChallenge = url.searchParams.get('code_challenge') ?? '';
+    const nonce = url.searchParams.get('nonce') ?? '';
+    const scopes = (url.searchParams.get('scope') ?? '').split(/\s+/).filter(Boolean);
+    const valid = extensionId === configuredExtensionId && /^[a-p]{32}$/.test(extensionId)
+      && redirectUri === `https://${extensionId}.chromiumapp.org/`
+      && /^[A-Za-z0-9_-]{16,128}$/.test(state)
+      && /^[A-Za-z0-9_-]{43}$/.test(codeChallenge)
+      && /^[A-Za-z0-9_-]{16,128}$/.test(nonce)
+      && scopes.length > 0 && scopes.length <= EXTENSION_SCOPES.length
+      && scopes.every((scope) => EXTENSION_SCOPES.includes(scope as typeof EXTENSION_SCOPES[number]))
+      && new Set(scopes).size === scopes.length;
+    if (!valid) return send(response, 400, { error: { code: 'VALIDATION', message: 'Extension authorization request is invalid.' } });
+    if (!auth.resolveSession(sessionToken)) {
+      response.statusCode = 302;
+      response.setHeader('location', `/login?returnTo=${encodeURIComponent(url.pathname + url.search)}`);
+      return response.end();
+    }
+    const page = renderExtensionAuthorizePage({ extensionId, redirectUri, state, codeChallenge, nonce, scopes });
     return sendHtml(response, page.html, page.nonce);
   }
   if (method === 'GET' && url.pathname === '/launch') {
@@ -90,6 +136,31 @@ const server = createServer(async (request, response) => {
   if (method === 'GET' && reviewPageMatch) {
     const page = renderSessionPage(reviewPageMatch[1]);
     return sendHtml(response, page.html, page.nonce);
+  }
+
+  try {
+  if (method === 'POST' && url.pathname === '/api/v1/extension/auth/exchange') {
+    if (requestOrigin !== allowedExtensionOrigin || !allowedExtensionOrigin) {
+      return send(response, 403, { error: { code: 'CORS_REJECTED', message: 'Request origin is not allowed.' } });
+    }
+    if (!rateLimit(response, `extension-exchange:${ip}`, 10, 60_000)) return;
+    const body = await readJson(request);
+    const issued = extensionAuth.exchange({
+      code: body.code, codeVerifier: body.codeVerifier, extensionId: body.extensionId,
+      redirectUri: body.redirectUri, nonce: body.nonce,
+    });
+    return send(response, 200, { data: issued });
+  }
+
+  if (method === 'POST' && url.pathname === '/api/v1/extension/auth/revoke') {
+    const token = readBearerToken(request.headers.authorization);
+    const principal = extensionAuth.resolveAccessToken(token);
+    if (!token || !principal) return send(response, 401, { error: { code: 'AUTH_REQUIRED', message: 'Extension session is invalid.' } });
+    if (requestOrigin !== `chrome-extension://${principal.extensionId}`) {
+      return send(response, 403, { error: { code: 'CORS_REJECTED', message: 'Request origin is not allowed.' } });
+    }
+    extensionAuth.revokeAccessToken(token);
+    return send(response, 200, { data: { revoked: true } });
   }
 
   if (sessionToken && ['POST', 'PUT', 'PATCH', 'DELETE'].includes(method) && !isValidOrigin(request.headers.origin, request.headers.host)) {
@@ -109,7 +180,6 @@ const server = createServer(async (request, response) => {
     }
   }
 
-  try {
     if (method === 'POST' && url.pathname === '/api/v1/auth/register') {
       if (!rateLimit(response, `register:${ip}`, 5, 60 * 60_000)) return;
       const body = await readJson(request);
@@ -160,6 +230,8 @@ const server = createServer(async (request, response) => {
     }
 
     if (method === 'POST' && url.pathname === '/api/v1/auth/logout') {
+      const currentSession = auth.resolveSession(sessionToken);
+      if (currentSession) extensionAuth.revokeUserCredentials(currentSession.userId, currentSession.tenantId);
       auth.logout(sessionToken);
       clearSessionCookie(response);
       return send(response, 200, { data: { loggedOut: true } });
@@ -175,16 +247,43 @@ const server = createServer(async (request, response) => {
     }
 
     const session = auth.resolveSession(sessionToken);
+    if (method === 'POST' && url.pathname === '/api/v1/extension/authorization-codes') {
+      if (!session) return send(response, 401, { error: { code: 'AUTH_REQUIRED', message: 'Sign in to authorize the browser extension.' } });
+      if (!rateLimit(response, `extension-authorize:${session.tenantId}:${session.userId}`, 5, 60_000)) return;
+      const body = await readJson(request);
+      const issued = extensionAuth.issueAuthorizationCode(session.userId, session.tenantId, {
+        extensionId: body.extensionId, redirectUri: body.redirectUri, nonce: body.nonce,
+        codeChallenge: body.codeChallenge, scopes: body.scopes,
+      });
+      return send(response, 201, { data: issued });
+    }
     if (method === 'GET' && url.pathname === '/api/v1/auth/me') {
       if (!session) return send(response, 401, { error: { code: 'AUTH_REQUIRED', message: 'Sign in to continue.' } });
       return send(response, 200, { data: { userId: session.userId, tenantId: session.tenantId, expiresAt: session.expiresAt } });
     }
 
     // Development-only identity shim; never available in production.
+    const extensionToken = readBearerToken(request.headers.authorization);
+    const extensionPrincipal = extensionAuth.resolveAccessToken(extensionToken);
     const devUserId = !isProduction && process.env.ENABLE_DEV_AUTH !== 'false' ? request.headers['x-dev-user-id'] : undefined;
-    const userId = session?.userId ?? (typeof devUserId === 'string' && devUserId.trim() ? devUserId.trim() : undefined);
-    const tenantId = session?.tenantId;
+    const userId = session?.userId ?? extensionPrincipal?.userId
+      ?? (typeof devUserId === 'string' && devUserId.trim() ? devUserId.trim() : undefined);
+    const tenantId = session?.tenantId ?? extensionPrincipal?.tenantId;
     if (!userId) return send(response, 401, { error: { code: 'AUTH_REQUIRED', message: 'Sign in to continue.' } });
+    const usingExtensionToken = !session && !!extensionPrincipal;
+    if (usingExtensionToken) {
+      if (requestOrigin !== `chrome-extension://${extensionPrincipal.extensionId}`) {
+        return send(response, 403, { error: { code: 'CORS_REJECTED', message: 'Request origin is not allowed.' } });
+      }
+      const canCreateIntake = method === 'POST' && url.pathname === '/api/v1/instant-apply/intakes'
+        && extensionPrincipal.scopes.includes('instant_apply:intake:create');
+      const canReadSession = method === 'GET' && /^\/api\/v1\/instant-apply\/sessions\/[0-9a-f-]{36}$/i.test(url.pathname)
+        && extensionPrincipal.scopes.includes('instant_apply:sessions:read');
+      if (!canCreateIntake && !canReadSession) {
+        return send(response, 403, { error: { code: 'SCOPE_INVALID', message: 'The extension token does not grant this operation.' } });
+      }
+      if (canReadSession && !rateLimit(response, `extension-session-read:${tenantId}:${userId}`, 60, 60_000)) return;
+    }
 
     if (url.pathname === '/api/v1/instant-apply/intakes' && method === 'POST') {
       if (!tenantId) return send(response, 403, { error: { code: 'AUTH_REQUIRED', message: 'Instant Apply requires an authenticated tenant session.' } });
@@ -197,7 +296,7 @@ const server = createServer(async (request, response) => {
       if (!consent || typeof consent !== 'object' || (consent as Record<string, unknown>).processJobPage !== true || (consent as Record<string, unknown>).policyVersion !== '1') {
         return send(response, 400, { error: { code: 'CONSENT_REQUIRED', message: 'Confirm that JobPilot may retrieve and extract this public job page.' } });
       }
-      const intake = await instantApply.createIntake(userId, tenantId, sourceUrl, idempotencyKey, '1');
+      const intake = await instantApply.createIntake(userId, tenantId, sourceUrl, idempotencyKey, '1', body.snapshot);
       if (intake.created && !disableTestInstantApplyWorker) setImmediate(() => { void instantApply.processPending().catch(() => console.error('Instant Apply worker failed to claim work.')); });
       return send(response, 202, { data: { sessionId: intake.session.id, status: intake.session.status, created: intake.created } });
     }
@@ -461,6 +560,14 @@ const server = createServer(async (request, response) => {
 
     return send(response, 404, { error: { code: 'NOT_FOUND', message: 'Route not found.' } });
   } catch (error) {
+    if (error instanceof ExtensionAuthError) {
+      const status = error.code === 'VALIDATION' ? 400 : error.code === 'SCOPE_INVALID' ? 403 : 401;
+      const code = error.code === 'SCOPE_INVALID' ? 'SCOPE_INVALID' : error.code === 'VALIDATION' ? 'VALIDATION' : 'AUTH_INVALID';
+      const message = code === 'VALIDATION' ? 'The extension authorization request is invalid.'
+        : code === 'SCOPE_INVALID' ? 'The requested extension permissions are not allowed.'
+        : 'The extension authorization code or token is invalid or expired.';
+      return send(response, status, { error: { code, message } });
+    }
     if (error instanceof InstantApplyError) {
       const status = error.code === 'NOT_FOUND' ? 404 : error.code === 'CONFLICT' ? 409 : 400;
       return send(response, status, { error: { code: error.code, message: error.message } });
@@ -490,6 +597,11 @@ const server = createServer(async (request, response) => {
   }
 });
 
+function readBearerToken(value: string | string[] | undefined): string | undefined {
+  if (typeof value !== 'string') return undefined;
+  const match = value.match(/^Bearer ([A-Za-z0-9_-]{43})$/);
+  return match?.[1];
+}
 function cryptoRandomId(): string { return randomUUID(); }
 function boundedInteger(value: string | null, fallback: number, min: number, max: number): number {
   if (value === null || value.trim() === '') return fallback;

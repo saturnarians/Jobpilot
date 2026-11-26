@@ -85,6 +85,9 @@ export class AuthService {
       const row = this.findAccountToken(token, 'PASSWORD_RESET');
       this.store.db.prepare('UPDATE users SET password_hash = ? WHERE id = ?').run(hashPassword(passwordInput as string), row.userId);
       this.store.db.prepare('DELETE FROM sessions WHERE user_id = ?').run(row.userId);
+      const revokedAt = new Date().toISOString();
+      this.store.db.prepare('UPDATE extension_access_tokens SET revoked_at = ? WHERE user_id = ? AND revoked_at IS NULL').run(revokedAt, row.userId);
+      this.store.db.prepare('UPDATE extension_authorization_codes SET consumed_at = ? WHERE user_id = ? AND consumed_at IS NULL').run(revokedAt, row.userId);
       this.store.db.prepare('DELETE FROM account_tokens WHERE user_id = ?').run(row.userId);
       this.store.db.exec('COMMIT');
     } catch (error) { try { this.store.db.exec('ROLLBACK'); } catch {} throw error; }

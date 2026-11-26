@@ -1,6 +1,6 @@
 # JobPilot Project Memory
 
-Last updated: 2026-11-26 (Node.js 24/26 compatibility verified in GitHub Actions CI run #199)
+Last updated: 2026-11-26 (IA-1 merged; IA-2 extension implementation underway; CI verification pending)
 
 ## 2026-11-26 — Node.js runtime support policy
 
@@ -336,3 +336,48 @@ This work is being continued in `/mnt/data/jobpilot-git-work`, cloned from the e
 
 
 - **PR state update (2026-11-26):** PR #5 is ready for review (not draft), mergeable, open and unmerged. CI run #328 (45864010636) passed on latest head 80fb7e53d5f227e57d1f41b0fb65fe6566cf249c. Review feedback remains pending.
+
+
+## 2026-11-26 — IA-1 merged; IA-2 browser extension implementation
+
+- **Supersedes earlier PR-state notes above:** PR #5 was merged to `main` on 2026-11-26. Merge commit: `5f51b6304fc5541ae1f08614262af90bf5649b01`.
+- **Post-merge CI:** run #332 (`45870143557`) failed in the Chromium browser E2E job while waiting for an initial DevTools page target. Node 24 and Node 26 test matrices, TypeScript and project checks passed. The browser process exposed its DevTools endpoint; the test harness did not find a page target. The final fix reads Chromium's dynamically allocated `DevToolsActivePort` file and creates an initial page through browser-level CDP `Target.createTarget`; CI run #410 verified it. Do not describe main CI as green until the branch run verifies this fix.
+- **Active branch:** `feat/instant-apply-extension-ia2`. This branch contains the browser harness fix plus IA-2 implementation; CI and manual Chrome verification are pending.
+- **Accepted authentication choice:** one-time authorization code with PKCE S256, not a full OAuth authorization server.
+  - 32-byte random code; only SHA-256 hash stored server-side.
+  - 60-second expiry; atomic one-time consumption.
+  - Bound to authenticated user, tenant, exact configured extension ID, Chrome Identity redirect URI, nonce, PKCE challenge and server-approved scopes.
+  - Exchange issues a 32-byte opaque bearer token with 15-minute lifetime; token hash stored server-side; no refresh token.
+  - Raw token stored only in `chrome.storage.session`.
+  - User logout and password reset revoke extension credentials; explicit extension revoke is supported.
+  - `JOBPILOT_EXTENSION_ID` configures the only allowed extension ID and CORS origin.
+- **Scopes:** `instant_apply:intake:create` and `instant_apply:sessions:read` only. Extension tokens cannot read profiles/CVs/applications, retry/cancel, generate materials, autofill or submit.
+- **Implementation:** added migrations 006/007, `ExtensionAuthService`, authorization/approval/exchange/revoke routes, Manifest V3 popup, Chrome Identity PKCE flow, active-tab capture, user preview/consent and bounded snapshot intake through the existing Instant Apply service/outbox.
+- **Snapshot policy:** extension captures bounded visible text, metadata and up to two JSON-LD blocks. The API revalidates schema and size and includes snapshot content in idempotency. Temporary snapshot is deleted after successful extraction or cancellation; a failed snapshot is retained to permit retry.
+- **Tests added:** unit coverage for hashed codes, PKCE, nonce/client/verifier mismatch, replay, expiry, scope escalation, password-reset revocation, snapshot size/idempotency and shared outbox parsing; HTTP integration coverage for authorization, exchange, CORS, intake, owner/tenant isolation, scope restrictions, replay and revocation.
+- **Verification remaining:** CI on the latest IA-2 branch head; manual Chrome unpacked-extension smoke test using the configured extension ID; production extension ID/privacy/permission review before store distribution. No production readiness or 10k requests/minute capacity claim.
+- **Architecture:** keep the extension as a browser adapter only. JobPilot remains the source of truth for identity, tenancy, authorization, consent, intake, extraction, persistence and session lifecycle. No separate extension backend or microservice.
+
+- **Additional IA-2 hardening:** the extension API origin is pinned to an explicit allowlist; this branch permits only local development origins. Production must add the reviewed HTTPS JobPilot origin to `TRUSTED_API_ORIGINS` and its exact optional host permission before distribution. The extension strips common credential-like query parameters and URL fragments before intake, and keeps a stable idempotency key across request retries.
+
+
+- **IA-2 pull request:** opened draft [PR #6](https://github.com/saturnarians/Jobpilot/pull/6), head `143d7cd50e6181efc987f0c51a40c08f959e6960`, base `main` at merged IA-1 commit. GitHub reports `mergeable: true` / `mergeable_state: unstable` while latest CI is running; no merge conflict is present. Keep draft until latest CI passes and manual Chrome smoke test is completed. Prefer squash merge after approval to avoid carrying the many incremental API file-update commits into main.
+- **CI run #396** (`45873599390`) passed Node 24, Node 26 and Chromium browser E2E on commit `644a0febbba77c89f1beaacdbb41a8bc18a3abf6`. The subsequent Chrome Identity user-gesture adjustment and docs updates are being checked by run #398 on current head.
+
+
+## 2026-11-26 — IA-2 CI green on latest head
+
+- Latest code head: `210d26a22ccdafe04ae85d22c6def300c525ad5f`; the subsequent documentation/memory head is `d73e17977d9aa1d48377990d864058723e4c1253`.
+- **CI run #410** (`45874509834`) passed all three jobs: Node 24, Node 26 and Chromium browser E2E. The Node jobs passed the full tests, hermetic HTTPS acceptance, TypeScript and project checks. Chromium reported: "Instant Apply browser E2E passed: login, consent, launcher, failure, progress and session review."
+- The browser harness now launches Chromium with `--remote-debugging-port=0`, reads the profile's `DevToolsActivePort` file, then uses browser-level CDP `Target.createTarget` if no page target exists. This avoids both fixed-port allocation races and inconsistent `/json/new` behavior.
+- Chrome Identity authorization is a two-click popup flow: first grant the exact local JobPilot host permission; second click launches the interactive identity flow directly from a user gesture. PKCE verifier remains only in popup memory until exchange.
+- Draft PR #6 remains open and unmerged. GitHub reports `mergeable: true` and `mergeable_state: clean`; no merge conflict. Keep it draft until a real Chrome unpacked-extension smoke test and human review are complete.
+- **Remaining manual check:** load `apps/extension` unpacked in Chrome, set `JOBPILOT_EXTENSION_ID` to the generated extension ID, sign in, approve, capture a public HTTPS job page, confirm, verify the session review page, disconnect, and verify the token is not in local/synced storage.
+- The extension build is local-development-only until the real production HTTPS JobPilot origin is added to `TRUSTED_API_ORIGINS` and the exact optional host permission is added to the manifest. No store publication or production readiness claim.
+
+
+## 2026-11-26 — Final IA-2 documentation-head verification
+
+- CI run #419 (`45874775705`) passed all three jobs on documentation/memory head `d73e17977d9aa1d48377990d864058723e4c1253`: Node 24, Node 26 and Chromium browser E2E. This confirms the full branch state, not only the earlier code head.
+- Chromium browser E2E passed login, consent, launcher, failure, progress and session review. The dynamic DevToolsActivePort/CDP target initialization is stable in this run.
+- PR #6 remains draft and unmerged for manual Chrome extension smoke test and human review. GitHub reports mergeable with a clean base comparison; no merge conflict.

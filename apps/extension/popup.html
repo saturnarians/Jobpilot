@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>JobPilot Instant Apply</title>
+  <link rel="stylesheet" href="popup.css">
+</head>
+<body>
+  <main>
+    <header>
+      <p class="eyebrow">JobPilot</p>
+      <h1>Instant Apply</h1>
+      <p class="muted">Capture a job page. Review it. Send it to your JobPilot workspace.</p>
+    </header>
+
+    <label for="api-origin">JobPilot server</label>
+    <input id="api-origin" type="url" value="http://127.0.0.1:3000" autocomplete="url">
+
+    <section class="actions">
+      <button id="connect" type="button">Connect account</button>
+      <button id="disconnect" class="secondary" type="button" hidden>Disconnect</button>
+    </section>
+
+    <div id="connection" class="status" role="status" aria-live="polite">Not connected</div>
+
+    <button id="capture" type="button" disabled>Capture this job page</button>
+
+    <section id="review" hidden>
+      <h2>Review captured content</h2>
+      <pre id="preview"></pre>
+      <label class="consent">
+        <input id="consent" type="checkbox">
+        I confirm this is the job page I want JobPilot to process and store as a normalized job preview.
+      </label>
+      <button id="send" type="button" disabled>Send to JobPilot</button>
+    </section>
+
+    <div id="status" class="status" role="status" aria-live="polite"></div>
+    <footer>JobPilot never submits an application. You review and decide what happens next.</footer>
+  </main>
+  <script type="module" src="popup.js"></script>
+</body>
+</html>
