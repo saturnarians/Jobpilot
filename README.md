@@ -18,9 +18,21 @@ pnpm dev
 
 The API listens on `http://127.0.0.1:3000`. It binds to loopback by default in development; production defaults to `0.0.0.0` for container networking and must sit behind a correctly configured reverse proxy/firewall. Set `HOST` explicitly if needed. `GET /health` is liveness; `GET /ready` checks database readiness.
 
-For this sandbox, npm registry DNS was unavailable, so the dependency could not be installed. Tests therefore ran against Node's built-in SQLite fallback. Do not treat that as verification of the production driver.
+The supported local setup uses the committed pnpm lockfile and native `better-sqlite3` driver. Run the same frozen install and checks used by CI before submitting changes.
 
-## Instant Apply URL launcher (IA-1 implementation; verification pending)\n\n- Open `/login` to sign in with an existing verified JobPilot account.\n- Open `/launch` or `/launch?url=<percent-encoded-job-url>` to start a preview.\n- The launcher requires explicit consent before processing a public HTTPS job page.\n- `POST /api/v1/instant-apply/intakes` accepts `{ "sourceUrl": "https://careers.example/jobs/123", "consent": { "processJobPage": true, "policyVersion": "1" } }` and a required `Idempotency-Key` header. It returns `202` only after the tenant-scoped session and durable SQLite outbox row commit.\n- `GET /api/v1/instant-apply/sessions/:sessionId` returns the owner-scoped session and normalized extracted job fields. The review page is `/instant-apply/sessions/:sessionId`.\n- `POST /api/v1/instant-apply/sessions/:sessionId/retry` retries a failed extraction; `/cancel` cancels pending work.\n- Extraction prefers schema.org `JobPosting` JSON-LD, then falls back to page metadata. It is bounded to 1 MB, 8 seconds and three redirects. Only public HTTPS hostnames on port 443 are allowed; DNS A records are checked and pinned for each connection.\n- This is a single-node SQLite worker slice, not the final horizontally scaled queue. The Chrome extension, PostgreSQL adapter, production queue, browser-rendered extraction and ATS automation are not included.\n\n## Phase 1 endpoints
+## Instant Apply URL launcher (IA-1 implementation; acceptance pending)
+
+- Open `/login` to sign in with an existing verified JobPilot account.
+- Open `/launch` or `/launch?url=<percent-encoded-job-url>` to start a preview.
+- The launcher requires explicit consent before processing a public HTTPS job page.
+- `POST /api/v1/instant-apply/intakes` accepts a source URL and versioned consent, plus a required `Idempotency-Key` header. It returns `202` only after the tenant-scoped session and durable SQLite outbox row commit.
+- `GET /api/v1/instant-apply/sessions/:sessionId` returns the owner-scoped session and normalized extracted job fields. The review page is `/instant-apply/sessions/:sessionId`.
+- `POST /api/v1/instant-apply/sessions/:sessionId/retry` retries a failed extraction; `/cancel` cancels pending work.
+- Extraction prefers schema.org `JobPosting` JSON-LD, then falls back to page metadata. Retrieval is bounded to 1 MB, 8 seconds and three redirects. Only public HTTPS hostnames on port 443 are allowed; DNS A records are checked and pinned for each connection.
+- The current outbox executor runs in the API process and SQLite is single-node oriented. The Chrome extension, PostgreSQL adapter, independent production workers, browser-rendered extraction and ATS automation are not included.
+- CI passing does not complete IA-1 acceptance: browser end-to-end checks and full network-adapter acceptance evidence remain required.
+
+## Phase 1 endpoints
 
 - `POST /api/v1/auth/register` — creates a user and tenant; sends a verification token through the configured email webhook. In development, the one-time token is returned in the response.
 - `POST /api/v1/auth/verify-email` — consumes the one-time verification token.
@@ -76,7 +88,7 @@ pnpm typecheck
 pnpm check
 ```
 
-`pnpm test:all` combines Node tests, Python collector tests, and TypeScript checking. In this sandbox, the npm registry is unreachable, but Python HTTPX, pytest, and a global TypeScript compiler are available, so those checks can be run directly.
+`pnpm test:all` runs Node and Python collector tests. Run `pnpm typecheck` and `pnpm check` as separate gates; CI runs all three gates on Node 24 and 26.
 
 When pnpm cannot be installed due to sandbox network limits:
 
@@ -87,7 +99,7 @@ PYTHONPATH=services/collector python3 -m unittest discover -s tests/collector -v
 tsc --noEmit --target ES2022 --module NodeNext --moduleResolution NodeNext --strict --skipLibCheck --allowImportingTsExtensions --typeRoots /opt/nvm/versions/node/v22.16.0/lib/node_modules/ts-node/node_modules/@types
 ```
 
-The sandbox uses Node's built-in SQLite fallback because registry DNS prevents installation of `better-sqlite3`. Email webhook contract behavior and ClamAV fail-closed behavior are covered with local mocks; neither a real email provider nor a real ClamAV scanner has been validated. The local SQLite backup/restore check can be run with `pnpm backup:check -- ./.data/jobpilot.sqlite /secure/path/backup.sqlite`; it does not prove production durability. See [`docs/operations/production-runbook.md`](./docs/operations/production-runbook.md) and [`docs/operations/postgres-migration-plan.md`](./docs/operations/postgres-migration-plan.md).
+CI verifies the native `better-sqlite3` install and test matrix. Email webhook contract behavior and ClamAV fail-closed behavior are covered with local mocks; neither a real email provider nor a real ClamAV scanner has been validated. The local SQLite backup/restore check can be run with `pnpm backup:check -- ./.data/jobpilot.sqlite /secure/path/backup.sqlite`; it does not prove production durability. See [`docs/operations/production-runbook.md`](./docs/operations/production-runbook.md) and [`docs/operations/postgres-migration-plan.md`](./docs/operations/postgres-migration-plan.md).
 
 ## Project plan
 
