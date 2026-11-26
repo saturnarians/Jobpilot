@@ -20,6 +20,7 @@ const TRUSTED_API_ORIGINS = new Set([
 let captured = null;
 let activeTabUrl = null;
 let idempotencyKey = null;
+let pendingAuthorization = null;
 
 function randomBase64Url(byteLength = 32) {
   const bytes = crypto.getRandomValues(new Uint8Array(byteLength));
@@ -67,7 +68,7 @@ async function loadCredential() {
   return stored;
 }
 
-async function connect() {
+async function prepareAuthorization() {
   status.textContent = 'Requesting permission for the JobPilot server…';
   const apiOrigin = getApiOrigin();
   await grantHostPermission(apiOrigin);
@@ -87,22 +88,38 @@ async function connect() {
   authorizationUrl.searchParams.set('nonce', nonce);
   authorizationUrl.searchParams.set('scope', scopes.join(' '));
 
+  // Keep the verifier only in popup memory until the one-time exchange completes.
+  pendingAuthorization = { apiOrigin, verifier, nonce, state, extensionId, redirectUri, authorizationUrl: authorizationUrl.toString() };
+  connectButton.textContent = 'Continue to JobPilot';
+  status.textContent = 'Server permission granted. Click Continue to sign in and approve the extension.';
+}
+
+async function completeAuthorization() {
+  if (!pendingAuthorization) throw new Error('Start the connection flow again.');
+  if (getApiOrigin() !== pendingAuthorization.apiOrigin) {
+    pendingAuthorization = null;
+    await prepareAuthorization();
+    return;
+  }
+  const auth = pendingAuthorization;
   status.textContent = 'Waiting for you to authorize JobPilot in the browser…';
-  const callbackUrl = await chrome.identity.launchWebAuthFlow({
-    url: authorizationUrl.toString(),
-    interactive: true,
-  });
+  // Invoke the interactive Chrome flow directly from this click before awaiting other work.
+  const flow = chrome.identity.launchWebAuthFlow({ url: auth.authorizationUrl, interactive: true });
+  const callbackUrl = await flow;
   if (!callbackUrl) throw new Error('Authorization was cancelled.');
   const callback = new URL(callbackUrl);
-  if (callback.searchParams.get('state') !== state) throw new Error('Authorization state did not match.');
+  if (callback.searchParams.get('state') !== auth.state) throw new Error('Authorization state did not match.');
   const code = callback.searchParams.get('code');
   if (!code) throw new Error('JobPilot did not return an authorization code.');
 
   status.textContent = 'Exchanging the one-time code…';
-  const response = await fetch(`${apiOrigin}/api/v1/extension/auth/exchange`, {
+  const response = await fetch(`${auth.apiOrigin}/api/v1/extension/auth/exchange`, {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({ code, codeVerifier: verifier, extensionId, redirectUri, nonce }),
+    body: JSON.stringify({
+      code, codeVerifier: auth.verifier, extensionId: auth.extensionId,
+      redirectUri: auth.redirectUri, nonce: auth.nonce,
+    }),
   });
   const result = await response.json();
   if (!response.ok) throw new Error(result.error?.message || 'Could not connect to JobPilot.');
@@ -111,8 +128,10 @@ async function connect() {
     accessToken: result.data.accessToken,
     expiresAt: result.data.expiresAt,
     scopes: result.data.scopes,
-    apiOrigin,
+    apiOrigin: auth.apiOrigin,
   });
+  pendingAuthorization = null;
+  connectButton.textContent = 'Connect account';
   connection.textContent = 'Connected for this browser session';
   status.textContent = 'Connected. Your extension token is stored for this browser session only.';
   captureButton.disabled = false;
@@ -234,9 +253,14 @@ async function disconnect() {
 
 connectButton.addEventListener('click', async () => {
   connectButton.disabled = true;
-  try { await connect(); }
-  catch (error) { status.textContent = error instanceof Error ? error.message : 'Could not connect.'; }
-  finally { connectButton.disabled = false; }
+  try {
+    if (pendingAuthorization) await completeAuthorization();
+    else await prepareAuthorization();
+  } catch (error) {
+    pendingAuthorization = null;
+    connectButton.textContent = 'Connect account';
+    status.textContent = error instanceof Error ? error.message : 'Could not connect.';
+  } finally { connectButton.disabled = false; }
 });
 captureButton.addEventListener('click', async () => {
   captureButton.disabled = true;
