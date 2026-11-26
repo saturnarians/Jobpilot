@@ -26,7 +26,7 @@ if (!raw) {
     }
   } catch (error) {
     report({ suite: 'public-job-staging-probes', status: 'warning', reason: error.message });
-    process.exit(0);
+    probes = [];
   }
 
   // Run sequentially to avoid creating unnecessary load on third-party job sites.
