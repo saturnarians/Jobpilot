@@ -10,11 +10,13 @@ import { draftApplicationMaterials, scoreJob } from '../../../packages/matching/
 import { createHash, timingSafeEqual } from 'node:crypto';
 import { ExecutionSettingsError, ExecutionSettingsService } from '../../../packages/execution/src/execution-settings.ts';
 import { InstantApplyError, InstantApplyService } from '../../../packages/instant-apply/src/instant-apply-service.ts';
-import { renderLauncherPage, renderLoginPage, renderSessionPage } from './instant-apply-pages.ts';
+import { ExtensionAuthError, ExtensionAuthService, EXTENSION_SCOPES } from '../../../packages/identity/src/extension-auth-service.ts';
+import { renderExtensionAuthorizePage, renderLauncherPage, renderLoginPage, renderSessionPage } from './instant-apply-pages.ts';
 
 const store = new SqliteStore();
 const service = new ApplicationService(store);
 const auth = new AuthService(store);
+const extensionAuth = new ExtensionAuthService(store);
 const cvStorage = new CvStorageService(store);
 const executionSettings = new ExecutionSettingsService(store);
 
@@ -76,10 +78,30 @@ const server = createServer(async (request, response) => {
   const sessionToken = readCookie(request.headers.cookie, COOKIE_NAME);
   const method = request.method ?? 'GET';
   const ip = request.socket.remoteAddress ?? 'unknown';
+  const configuredExtensionId = process.env.JOBPILOT_EXTENSION_ID ?? '';
+  const allowedExtensionOrigin = configuredExtensionId ? `chrome-extension://${configuredExtensionId}` : '';
+  const requestOrigin = request.headers.origin;
+
+  // CORS is restricted to the single configured extension ID; it is not an authorization mechanism.
+  if (requestOrigin && requestOrigin === allowedExtensionOrigin) {
+    response.setHeader('access-control-allow-origin', allowedExtensionOrigin);
+    response.setHeader('access-control-allow-methods', 'GET, POST, OPTIONS');
+    response.setHeader('access-control-allow-headers', 'Authorization, Content-Type, Idempotency-Key');
+    response.setHeader('access-control-max-age', '600');
+    response.setHeader('vary', 'Origin');
+  }
+  if (method === 'OPTIONS') {
+    if (requestOrigin !== allowedExtensionOrigin || !allowedExtensionOrigin) {
+      return send(response, 403, { error: { code: 'CORS_REJECTED', message: 'Request origin is not allowed.' } });
+    }
+    response.statusCode = 204;
+    return response.end();
+  }
 
   // The launcher pages contain no private data; all session data is loaded through authenticated APIs.
   if (method === 'GET' && url.pathname === '/login') {
-    const page = renderLoginPage();
+    const requestedReturnTo = url.searchParams.get('returnTo') ?? '/launch';
+    const page = renderLoginPage(requestedReturnTo);
     return sendHtml(response, page.html, page.nonce);
   }
   if (method === 'GET' && url.pathname === '/launch') {
