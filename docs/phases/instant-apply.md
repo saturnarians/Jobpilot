@@ -1,6 +1,6 @@
 # Instant Apply — Phase Plan
 
-**Status (2026-11-26):** IA-1 acceptance is complete on feature branch head `c27204db673787e8f56ead2ddc4d487e24575ea7`. GitHub Actions CI run #320 (run ID `45863424935`) passed on Node 24 and 26, including hermetic HTTPS, full Node/Python tests, TypeScript, project checks and Chromium browser E2E. The HTTP retry rate limit also passed. Live staging run #1 (`45861327851`) passed PolicyMe/Lever and Entefy/Lever; OpenAI/Ashby was skipped as disabled. PR #5 is ready for review, open and unmerged. See [`docs/PROJECT_STATUS.md`](../PROJECT_STATUS.md) for the consolidated snapshot.
+**Status (2026-11-26):** IA-1 is merged to `main` by PR #5 at merge commit `5f51b6304fc5541ae1f08614262af90bf5649b01`. Pre-merge acceptance run #320 passed Node 24/26 and browser E2E. Post-merge CI run #332 passed both Node test matrices but its Chromium browser job failed waiting for an initial DevTools page target; a bounded target-creation fallback is being verified on `feat/instant-apply-extension-ia2`. IA-2 implementation is in progress on that branch; CI verification is pending. See [`docs/PROJECT_STATUS.md`](../PROJECT_STATUS.md) and the latest `memory.md` entry.
 **Architecture:** Modular monolith; URL launcher and browser extension; hybrid execution with guided mode by default.
 **Capacity goal:** 10,000 API requests/minute, to be validated with a representative workload rather than assumed.
 
@@ -29,50 +29,55 @@
 
 ## Phase IA-1 — Secure intake and URL launcher
 
-**Acceptance complete on feature branch; PR #5 awaits review and merge.**
+**Status:** Merged to `main` through PR #5. Acceptance evidence passed on the feature branch; post-merge CI run #332 exposed a browser-test harness issue, not a Node/Python test or TypeScript failure.
 
-Implemented code includes authenticated tenant-scoped intake, required page-processing consent, URL validation with pinned public IPv4 connections, redirect and response bounds, JSON-LD/metadata extraction, a persisted SQLite outbox, session polling, retry/cancel routes, and launcher/review pages. Existing automated tests cover URL rejection, JSON-LD normalization, idempotency, persisted processing, tenant isolation, DNS rebinding/pinned connection and unsafe redirects. A dedicated hermetic local HTTPS acceptance harness now exercises the real Node HTTPS request path with a local TLS server; it passed as an explicit blocking CI step on Node 24 and 26 in run #256. The separate non-blocking staging suite now loads the committed reviewed probe list by default (with `JOBPILOT_STAGING_PROBE_URLS` as an override); its first live run passed both enabled Lever pages using JSON-LD. New tests now cover the HTTP success/idempotency/retry/cancel/owner-isolation paths, real API-process restart recovery, and browser login/consent/launcher/failure/progress/session review. These newly added acceptance tests are awaiting CI verification on the latest branch head.
+Implemented code includes authenticated tenant-scoped intake, explicit page-processing consent, URL validation with pinned public IPv4 connections, redirect and response bounds, JSON-LD/metadata extraction, a persisted SQLite outbox, session polling, retry/cancel routes, and launcher/review pages. CI run #320 passed the hermetic HTTPS gate, full Node/Python tests, TypeScript, project checks and Chromium browser E2E on the pre-merge acceptance head. Live staging run #1 passed the two enabled Lever probes; OpenAI/Ashby remained disabled after terms review.
+
+**Post-merge verification:** CI run #332 on merge commit `5f51b6304fc5541ae1f08614262af90bf5649b01` passed both Node 24 and Node 26 test matrices, including tests, typecheck and project checks. The separate Chromium job timed out waiting for a page target after Chromium exposed its DevTools endpoint. A bounded fallback now creates an `about:blank` target when Chromium does not publish one automatically; the fix is awaiting CI verification on the IA-2 branch.
 
 **Deliverables**
-- Add versioned intake/session contracts and authenticated API route.
-- Implement URL parser, allow/deny policy, DNS and connection-time destination enforcement, redirect validation and response bounds.
-- Persist tenant/user-scoped intake with idempotency.
-- Add durable queue/outbox acceptance semantics before returning `202`.
-- Build launcher page with authentication handoff and progress/status view.
-- Add session retrieval, cancellation and safe retry rules.
+- Versioned intake/session contracts and authenticated API route.
+- URL parser, allow/deny policy, DNS and connection-time destination enforcement, redirect validation and response bounds.
+- Tenant/user-scoped intake with idempotency and durable outbox acceptance semantics.
+- Launcher page, session retrieval, cancellation and bounded retry.
 
-**Exit criteria**
+**Exit criteria evidence**
 - Valid public HTTPS fixture creates one intake; duplicate request is idempotent.
 - Invalid/private/loopback/link-local/reserved and unsafe redirect targets are blocked.
-- DNS rebinding/TOCTOU test passes against the actual network adapter.
-- Accepted work survives API and worker restart; a dedicated API-process restart integration test now exercises pending-outbox recovery.
-- Cross-user/tenant access tests pass at HTTP level for session read, retry and cancel.
-- `pnpm test:network` passes on Node 24 and Node 26 in CI using the hermetic local HTTPS server; no public network is required.
-- Public-page staging probes are separate, sequential, capped at five URLs, and non-blocking; anti-bot or markup drift is reported as a warning, never bypassed.
-- Existing CI and checks remain green, including the browser acceptance job.
+- DNS rebinding/TOCTOU tests exercise the actual network adapter.
+- Accepted work survives API process restart through the durable outbox.
+- HTTP-level owner isolation, retry/cancel and retry-rate-limit tests pass.
+- `pnpm test:network` passed on Node 24 and Node 26 using a hermetic local HTTPS server.
+- Public-page staging probes are separate, sequential, capped and non-blocking; anti-bot or markup drift is not bypassed.
 
 See [`docs/instant-apply-network-acceptance.md`](../instant-apply-network-acceptance.md) for the mandatory hermetic HTTPS gate and separate non-blocking public-page probe policy.
 
 ## Phase IA-2 — Extraction and browser extension
 
-**Architecture rule:** the extension is a second client/entry point into the same modular-monolith intake application service and API. It must not introduce a second backend, duplicate session/application lifecycle, separate job persistence, or an alternate consent model. Both web launcher and extension must create the same tenant/user-owned intake session and outbox work item.
+**Architecture rule:** the extension is a second client/entry point into the same modular-monolith intake application service and API. It does not introduce a second backend, duplicate session/application lifecycle, separate job persistence, or an alternate consent model. Both web launcher and extension create the same tenant/user-owned intake session and outbox work item.
 
-**Recommended authentication design:** a short-lived, single-use handoff code bound to the authenticated JobPilot user, extension client ID, nonce and PKCE challenge; hash the code server-side, expire it quickly, reject replay, and exchange it for a narrowly scoped short-lived extension token. Keep the token in `chrome.storage.session`, never sync/local storage. This is a recommendation, not an approved implementation decision yet.
+**Accepted authentication decision:** one-time authorization code with PKCE S256. The code is generated with cryptographic randomness, stored only as a SHA-256 hash, expires after 60 seconds, and is bound to user, tenant, extension ID, redirect URI, nonce, PKCE challenge and server-approved scopes. Exchange consumes the code atomically and issues a random opaque bearer token valid for 15 minutes. No refresh token is issued. The extension stores the access token only in `chrome.storage.session`; logout and password reset revoke extension credentials. The server allows only the configured `JOBPILOT_EXTENSION_ID`.
 
-**Deliverables**
-- Reuse the structured-data JobPosting parser, bounded HTTP adapter, normalized extraction contract and existing intake/session/outbox lifecycle implemented in IA-1.
-- Treat the extension as an entry-point adapter: capture a bounded page snapshot after a user gesture, validate it at the server boundary, then pass it through the same intake application service. The extension must not persist or create its own application/session records.
-- Chrome Manifest V3 extension using user-gesture active-tab access.
-- Versioned, bounded page snapshot schema and user confirmation.
-- Secure one-time handoff with PKCE binding (recommended) or full OAuth Authorization Code + PKCE, subject to the auth design decision.
-- Same server intake pipeline for launcher and extension.
+**Implemented on `feat/instant-apply-extension-ia2` (verification pending):**
+- Manifest V3 popup with `activeTab`, `scripting`, `storage` and `identity`; server host permission is optional and requested for the exact configured origin.
+- Browser Identity authorization flow with state verification, one-time code exchange and PKCE verifier held in extension memory.
+- Server authorization-code issuance, atomic exchange, hashed code/token persistence, token expiry/revocation and scope enforcement.
+- Extension token scopes are limited to `instant_apply:intake:create` and `instant_apply:sessions:read`; retries, cancellation, CV/profile access, application APIs, autofill and submission are not granted.
+- Extension capture reads bounded visible page text, title/metadata and at most two bounded JSON-LD blocks after a user gesture. A preview and explicit confirmation are required before sending.
+- The server validates the snapshot again and sends it through the existing `InstantApplyService`, persistence and outbox. The same `POST /api/v1/instant-apply/intakes` and owner-scoped session-read route are used.
+- The snapshot is stored only while extraction is pending; successful extraction or cancellation deletes it. Failed extraction retains it for a user-authorized retry.
 
-**Exit criteria**
-- Both entry points create equivalent normalized sessions.
-- Unsupported pages fail with an actionable state.
-- Extension permission, auth replay, malformed payload and size-limit tests pass.
-- No cookies, passwords or unrelated page data are collected.
-- Source terms and retention policy are recorded for each extraction adapter.
+**Verification added; awaiting CI:**
+- Unit tests cover hashed code storage, PKCE, wrong nonce/client/verifier, replay, expiry, scope escalation, password-reset revocation, bounded snapshot validation and shared outbox extraction.
+- HTTP integration covers authorization page/login redirect, code issuance/exchange, preflight, extension intake, session read, tenant isolation, forbidden API scopes, wrong extension origin, replay and revocation.
+- The browser extension still requires a real Chrome unpacked-extension smoke test using the configured extension ID and a JobPilot browser session. Store publication and production-domain review are not part of this phase.
+
+**Remaining IA-2 exit criteria**
+- CI passes on Node 24/26 and the Chromium browser acceptance harness is green.
+- Manual Chrome smoke test verifies connect, capture, consent, send, status and review-page handoff.
+- Unsupported pages fail with an actionable state; malformed and oversized snapshots are rejected.
+- No cookies, passwords, browser history or unrelated tabs are collected.
+- Production extension ID, source terms, privacy notice, permission rationale and retention policy are reviewed before distribution.
 
 ## Phase IA-3 — Matching and application materials
 
