@@ -160,7 +160,7 @@ const server = createServer(async (request, response) => {
         return send(response, 400, { error: { code: 'CONSENT_REQUIRED', message: 'Confirm that JobPilot may retrieve and extract this public job page.' } });
       }
       const intake = await instantApply.createIntake(userId, tenantId, sourceUrl, idempotencyKey, '1');
-      if (intake.created) setImmediate(() => { void instantApply.processPending(); });
+      if (intake.created) setImmediate(() => { void instantApply.processPending().catch(() => console.error('Instant Apply worker failed to claim work.')); });
       return send(response, 202, { data: { sessionId: intake.session.id, status: intake.session.status, created: intake.created } });
     }
 
@@ -178,7 +178,7 @@ const server = createServer(async (request, response) => {
       const session = instantSessionAction[2] === 'cancel'
         ? instantApply.cancelSession(instantSessionAction[1], userId, tenantId)
         : instantApply.retrySession(instantSessionAction[1], userId, tenantId);
-      if (instantSessionAction[2] === 'retry') setImmediate(() => { void instantApply.processPending(); });
+      if (instantSessionAction[2] === 'retry') setImmediate(() => { void instantApply.processPending().catch(() => console.error('Instant Apply worker failed to claim work.')); });
       return send(response, 200, { data: session });
     }
 
@@ -563,7 +563,11 @@ async function readRaw(request: IncomingMessage, maxBytes: number): Promise<Buff
 server.listen(port, host, () => {
   console.log(`JobPilot API listening on ${host}:${port}`);
   // Resume durable intake work left pending by a previous process.
-  void instantApply.processPending();
+  void instantApply.processPending().catch(() => console.error('Instant Apply worker failed to claim work.'));
+  const workerPoll = setInterval(() => {
+    void instantApply.processPending().catch(() => console.error('Instant Apply worker failed to claim work.'));
+  }, 5_000);
+  workerPoll.unref();
   if (!isProduction) console.log('Local SQLite development persistence enabled. Do not expose this adapter publicly.');
 });
 function shutdown(): void { server.close(() => { store.close(); process.exit(0); }); }
