@@ -1,6 +1,6 @@
 # Instant Apply — Phase Plan
 
-**Status (2026-11-26):** IA-1 implementation and hermetic HTTPS harness are on `feat/instant-apply-url-launcher`. GitHub Actions run #262 (run ID `45859100750`) passed Node 24 and 26 on commit `f333e5aa198d08a3f135dfa05ea745c3ef0de0bc`, including the hermetic HTTPS gate, staging-runner no-network smoke check, all tests, TypeScript and project checks. IA-1 acceptance exit is still pending. PR #5 remains open/draft and unmerged. No Instant Apply phase exit is approved. See [`docs/PROJECT_STATUS.md`](../PROJECT_STATUS.md) for the consolidated snapshot.
+**Status (2026-11-26):** IA-1 browser, HTTP, recovery and hermetic HTTPS acceptance passed on commit `a04cfd8383f3d4e27cc5e49882d0210448299173` in CI run #305 (run ID `45862588654`), on Node 24 and 26 plus Chromium browser E2E. Live staging run #1 (run ID `45861327851`) passed PolicyMe/Lever and Entefy/Lever; OpenAI/Ashby was skipped as disabled. A separate retry-rate-limit control and its test were added afterward; latest-head CI is pending before IA-1 is declared accepted. PR #5 remains open/draft/unmerged. See [`docs/PROJECT_STATUS.md`](../PROJECT_STATUS.md) for the consolidated snapshot.
 **Architecture:** Modular monolith; URL launcher and browser extension; hybrid execution with guided mode by default.
 **Capacity goal:** 10,000 API requests/minute, to be validated with a representative workload rather than assumed.
 
@@ -55,11 +55,16 @@ See [`docs/instant-apply-network-acceptance.md`](../instant-apply-network-accept
 
 ## Phase IA-2 — Extraction and browser extension
 
+**Architecture rule:** the extension is a second client/entry point into the same modular-monolith intake application service and API. It must not introduce a second backend, duplicate session/application lifecycle, separate job persistence, or an alternate consent model. Both web launcher and extension must create the same tenant/user-owned intake session and outbox work item.
+
+**Recommended authentication design:** a short-lived, single-use handoff code bound to the authenticated JobPilot user, extension client ID, nonce and PKCE challenge; hash the code server-side, expire it quickly, reject replay, and exchange it for a narrowly scoped short-lived extension token. Keep the token in `chrome.storage.session`, never sync/local storage. This is a recommendation, not an approved implementation decision yet.
+
 **Deliverables**
-- Reuse the structured-data JobPosting parser, bounded HTTP adapter and normalized extraction contract implemented in IA-1.
+- Reuse the structured-data JobPosting parser, bounded HTTP adapter, normalized extraction contract and existing intake/session/outbox lifecycle implemented in IA-1.
+- Treat the extension as an entry-point adapter: capture a bounded page snapshot after a user gesture, validate it at the server boundary, then pass it through the same intake application service. The extension must not persist or create its own application/session records.
 - Chrome Manifest V3 extension using user-gesture active-tab access.
 - Versioned, bounded page snapshot schema and user confirmation.
-- Secure OAuth PKCE or one-time extension handoff.
+- Secure one-time handoff with PKCE binding (recommended) or full OAuth Authorization Code + PKCE, subject to the auth design decision.
 - Same server intake pipeline for launcher and extension.
 
 **Exit criteria**
