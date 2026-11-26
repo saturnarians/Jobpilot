@@ -219,7 +219,7 @@ function validateSnapshot(value: unknown): JobPageSnapshot {
   }
   const bounded = (field: string, max: number, required = false): string | null => {
     const item = input[field];
-    if (item === null && !required) return null;
+    if ((item === null || item === undefined) && !required) return null;
     if (typeof item !== 'string' || (required && !item.trim()) || item.length > max) {
       throw new InstantApplyError('The captured page snapshot exceeds the allowed shape or size.', 'VALIDATION');
     }
