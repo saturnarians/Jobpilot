@@ -250,3 +250,16 @@ This work is being continued in `/mnt/data/jobpilot-git-work`, cloned from the e
 - GitHub Actions run #222 (run ID `45856497984`) passed on both Node 24 and Node 26 for commit `545eb48997b90a12dfb8ee020112481775880d6e`. Both jobs passed dependency installation, Node/Python tests, TypeScript checks and project checks.
 - These follow-up changes were documentation and PR metadata only; they did not change application runtime behavior.
 - IA-1 remains unaccepted: browser end-to-end checks, explicit HTTP-level positive-path/owner-isolation evidence, and real HTTPS adapter acceptance beyond injected fixtures are still required. Keep PR #5 draft and do not start IA-2 until those gates are satisfied.
+
+
+## 2026-11-26 — IA-1 hermetic HTTPS acceptance strategy
+
+- **User decision:** the hermetic local HTTPS integration harness is the mandatory, blocking CI acceptance gate. Real public job-page probes are a separate, small, controlled, non-blocking staging suite to detect schema/markup drift, anti-bot responses, availability and extraction changes.
+- Added `TestHttpsTransport` seam to `packages/extraction/src/public-job-fetch.ts`. It only permits loopback `127.0.0.1`, requires `NODE_ENV=test`, and injects local port/CA/short test bounds while retaining the production Node HTTPS client, TLS verification, redirect handling, response streaming and timeout code path. Production defaults remain port 443, the existing byte bound and timeout.
+- Added `tests/public-job-fetch.integration.test.ts`: creates an ephemeral local HTTPS server and one-day self-signed test certificate with OpenSSL; tests trusted/untrusted TLS, same-host redirect, unsafe/private redirect, redirect loop, content type, streamed size bound, timeout and JSON-LD extraction. No external DNS or public internet is required.
+- Added `pnpm test:network` and a distinct blocking CI step before the full suite on both Node 24 and 26.
+- Added `scripts/staging-job-probes.mjs` and `.github/workflows/staging-job-probes.yml`: weekday/manual workflow, sequential one-to-five URL limit, metadata-only reporting, schema/metadata fallback checks, missing title/company and possible anti-bot warning detection. It uses repository variable `JOBPILOT_STAGING_PROBE_URLS`, does not persist page content, does not bypass anti-bot controls, and is marked non-blocking.
+- Added `docs/instant-apply-network-acceptance.md` and linked the policy from the agent index, IA phase plan and README.
+- **Not yet verified:** these source/workflow changes have not yet run in GitHub Actions or on a local checkout. Do not claim the harness passes until the new CI run completes on Node 24 and 26. The public staging suite has no configured URLs until reviewed probe URLs are added as a repository variable.
+- **Still open for IA-1:** browser end-to-end review, HTTP-level success-path/ownership coverage, worker restart/recovery acceptance, and full PR review.
+- **Next action:** inspect CI on the latest PR head; fix any TLS harness/type/workflow failures; only then record a passing evidence SHA. Configure a maximum of five reviewed public job-page probes separately.
