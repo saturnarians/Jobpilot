@@ -150,6 +150,7 @@ async function capture() {
   preview.textContent = JSON.stringify(captured, null, 2);
   review.hidden = false;
   consent.checked = false;
+  consent.disabled = false;
   sendButton.disabled = true;
   status.textContent = 'Review the captured fields and confirm before sending.';
 }
@@ -213,6 +214,10 @@ async function disconnect() {
   await chrome.storage.session.remove(['accessToken', 'expiresAt', 'scopes', 'apiOrigin']);
   captureButton.disabled = true;
   disconnectButton.hidden = true;
+  review.hidden = true;
+  captured = null;
+  activeTabUrl = null;
+  idempotencyKey = null;
   connection.textContent = 'Not connected';
   status.textContent = 'Disconnected.';
 }
