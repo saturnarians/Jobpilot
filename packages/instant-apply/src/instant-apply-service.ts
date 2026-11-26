@@ -57,7 +57,7 @@ export class InstantApplyService {
     try { url = await this.validateUrl(sourceUrl); }
     catch (error) {
       if (error instanceof InstantApplyError) throw error;
-      throw new InstantApplyError(error instanceof Error ? error.message : 'Job URL is not allowed.', 'VALIDATION');
+      throw new InstantApplyError('The job URL is invalid, unavailable, or points to a restricted network address.', 'VALIDATION');
     }
     const canonicalUrl = url.toString();
     const payloadHash = createHash('sha256').update(JSON.stringify({ sourceUrl: canonicalUrl, processJobPage: true, policyVersion })).digest('hex');
