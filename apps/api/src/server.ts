@@ -104,6 +104,30 @@ const server = createServer(async (request, response) => {
     const page = renderLoginPage(requestedReturnTo);
     return sendHtml(response, page.html, page.nonce);
   }
+  if (method === 'GET' && url.pathname === '/extension/authorize') {
+    const extensionId = url.searchParams.get('client_id') ?? '';
+    const redirectUri = url.searchParams.get('redirect_uri') ?? '';
+    const state = url.searchParams.get('state') ?? '';
+    const codeChallenge = url.searchParams.get('code_challenge') ?? '';
+    const nonce = url.searchParams.get('nonce') ?? '';
+    const scopes = (url.searchParams.get('scope') ?? '').split(/\\s+/).filter(Boolean);
+    const valid = extensionId === configuredExtensionId && /^[a-p]{32}$/.test(extensionId)
+      && redirectUri === `https://${extensionId}.chromiumapp.org/`
+      && /^[A-Za-z0-9_-]{16,128}$/.test(state)
+      && /^[A-Za-z0-9_-]{43}$/.test(codeChallenge)
+      && /^[A-Za-z0-9_-]{16,128}$/.test(nonce)
+      && scopes.length > 0 && scopes.length <= EXTENSION_SCOPES.length
+      && scopes.every((scope) => EXTENSION_SCOPES.includes(scope as typeof EXTENSION_SCOPES[number]))
+      && new Set(scopes).size === scopes.length;
+    if (!valid) return send(response, 400, { error: { code: 'VALIDATION', message: 'Extension authorization request is invalid.' } });
+    if (!auth.resolveSession(sessionToken)) {
+      response.statusCode = 302;
+      response.setHeader('location', `/login?returnTo=${encodeURIComponent(url.pathname + url.search)}`);
+      return response.end();
+    }
+    const page = renderExtensionAuthorizePage({ extensionId, redirectUri, state, codeChallenge, nonce, scopes });
+    return sendHtml(response, page.html, page.nonce);
+  }
   if (method === 'GET' && url.pathname === '/launch') {
     const page = renderLauncherPage(url.searchParams.get('url') ?? '');
     return sendHtml(response, page.html, page.nonce);
@@ -112,6 +136,30 @@ const server = createServer(async (request, response) => {
   if (method === 'GET' && reviewPageMatch) {
     const page = renderSessionPage(reviewPageMatch[1]);
     return sendHtml(response, page.html, page.nonce);
+  }
+
+  if (method === 'POST' && url.pathname === '/api/v1/extension/auth/exchange') {
+    if (requestOrigin !== allowedExtensionOrigin || !allowedExtensionOrigin) {
+      return send(response, 403, { error: { code: 'CORS_REJECTED', message: 'Request origin is not allowed.' } });
+    }
+    if (!rateLimit(response, `extension-exchange:${ip}`, 10, 60_000)) return;
+    const body = await readJson(request);
+    const issued = extensionAuth.exchange({
+      code: body.code, codeVerifier: body.codeVerifier, extensionId: body.extensionId,
+      redirectUri: body.redirectUri, nonce: body.nonce,
+    });
+    return send(response, 200, { data: issued });
+  }
+
+  if (method === 'POST' && url.pathname === '/api/v1/extension/auth/revoke') {
+    const token = readBearerToken(request.headers.authorization);
+    const principal = extensionAuth.resolveAccessToken(token);
+    if (!token || !principal) return send(response, 401, { error: { code: 'AUTH_REQUIRED', message: 'Extension session is invalid.' } });
+    if (requestOrigin !== `chrome-extension://${principal.extensionId}`) {
+      return send(response, 403, { error: { code: 'CORS_REJECTED', message: 'Request origin is not allowed.' } });
+    }
+    extensionAuth.revokeAccessToken(token);
+    return send(response, 200, { data: { revoked: true } });
   }
 
   if (sessionToken && ['POST', 'PUT', 'PATCH', 'DELETE'].includes(method) && !isValidOrigin(request.headers.origin, request.headers.host)) {
