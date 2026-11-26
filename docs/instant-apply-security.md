@@ -1,6 +1,6 @@
 # Instant Apply Security and Privacy Requirements
 
-**Status:** Proposed security design; controls are not yet implemented or independently verified.
+**Status:** IA-1 URL intake controls are implemented on the feature branch but not yet independently verified; extension and later execution controls remain proposed.
 **Applies to:** URL launcher, browser extension, extraction workers, generated materials and application execution.
 
 ## 1. Threat model
