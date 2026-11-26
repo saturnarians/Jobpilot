@@ -29,7 +29,7 @@
 
 ## 3. Standard error envelope
 
-Every API response includes an `x-request-id` correlation header. Unhandled server errors return a generic `INTERNAL_ERROR`; server logs retain the request ID and error class, not arbitrary exception messages or stacks that may contain candidate or provider data.
+Every API response includes an `x-request-id` correlation header. Unhandled server errors return a generic `INTERNAL_ERROR`; server logs retain the request ID and error class, not arbitrary exception messages or stacks that may contain candidate or provider data. Instant Apply extraction retries are limited to three attempts per minute per tenant/user; excess requests return `429 RATE_LIMITED` with a `Retry-After` header.
 
 ```json
 {
