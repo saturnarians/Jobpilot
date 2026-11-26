@@ -7,6 +7,8 @@ import { SqliteStore } from '../../../packages/persistence/src/sqlite-store.ts';
 import { CvStorageError, CvStorageService } from '../../../packages/storage/src/cv-storage.ts';
 import { isApplicationStatus } from '../../../packages/contracts/src/application.ts';
 import { draftApplicationMaterials, scoreJob } from '../../../packages/matching/src/matching.ts';
+import { OutcomeError, OutcomeService } from '../../../packages/outcomes/src/outcome-service.ts';
+import { isApplicationOutcomeType } from '../../../packages/contracts/src/outcomes.ts';
 import { createHash, timingSafeEqual } from 'node:crypto';
 import { ExecutionSettingsError, ExecutionSettingsService } from '../../../packages/execution/src/execution-settings.ts';
 import { InstantApplyError, InstantApplyService } from '../../../packages/instant-apply/src/instant-apply-service.ts';
@@ -18,6 +20,7 @@ const service = new ApplicationService(store);
 const auth = new AuthService(store);
 const extensionAuth = new ExtensionAuthService(store);
 const cvStorage = new CvStorageService(store);
+const outcomeService = new OutcomeService(store);
 const executionSettings = new ExecutionSettingsService(store);
 
 // The fixture adapter is available only to explicit NODE_ENV=test integration runs.
@@ -539,6 +542,47 @@ const server = createServer(async (request, response) => {
       return send(response, 200, { data: rows });
     }
 
+
+    // Outcome-event routes manage user review/corrections only. Provider ingestion
+    // must call OutcomeService from a trusted server-side adapter, never a browser.
+    if (url.pathname === '/api/v1/outcomes' && method === 'GET') {
+      if (!tenantId) return send(response, 403, { error: { code: 'AUTH_REQUIRED', message: 'Outcome events require an authenticated account.' } });
+      return send(response, 200, { data: outcomeService.listForUser(userId, tenantId) });
+    }
+
+    const outcomeMatch = url.pathname.match(/^\/api\/v1\/outcomes\/([^/]+)$/);
+    if (outcomeMatch && method === 'PATCH') {
+      if (!tenantId) return send(response, 403, { error: { code: 'AUTH_REQUIRED', message: 'Outcome corrections require an authenticated account.' } });
+      const body = await readJson(request);
+      if (!isApplicationOutcomeType(body.outcomeType) || body.outcomeType === 'AMBIGUOUS') {
+        return send(response, 400, { error: { code: 'VALIDATION', message: 'Choose a specific, supported outcome type.' } });
+      }
+      if (body.applicationId !== undefined && typeof body.applicationId !== 'string') {
+        return send(response, 400, { error: { code: 'VALIDATION', message: 'applicationId must be a string when supplied.' } });
+      }
+      const event = outcomeService.correct(decodeURIComponent(outcomeMatch[1]), userId, tenantId, {
+        outcomeType: body.outcomeType,
+        ...(typeof body.applicationId === 'string' ? { applicationId: body.applicationId } : {}),
+        reason: typeof body.reason === 'string' ? body.reason : '',
+      });
+      return send(response, 200, { data: event });
+    }
+
+    const outcomeDismissMatch = url.pathname.match(/^\/api\/v1\/outcomes\/([^/]+)\/dismiss$/);
+    if (outcomeDismissMatch && method === 'POST') {
+      if (!tenantId) return send(response, 403, { error: { code: 'AUTH_REQUIRED', message: 'Outcome updates require an authenticated account.' } });
+      const body = await readJson(request);
+      outcomeService.dismiss(decodeURIComponent(outcomeDismissMatch[1]), userId, tenantId, typeof body.reason === 'string' ? body.reason : '');
+      return send(response, 200, { data: { dismissed: true } });
+    }
+
+    if (outcomeMatch && method === 'DELETE') {
+      if (!tenantId) return send(response, 403, { error: { code: 'AUTH_REQUIRED', message: 'Outcome deletion requires an authenticated account.' } });
+      const body = await readJson(request);
+      outcomeService.delete(decodeURIComponent(outcomeMatch[1]), userId, tenantId, typeof body.reason === 'string' ? body.reason : '');
+      return send(response, 200, { data: { deleted: true } });
+    }
+
     if (url.pathname === '/api/v1/applications' && method === 'GET') return send(response, 200, { data: service.listForUser(userId, tenantId) });
 
     if (url.pathname === '/api/v1/applications' && method === 'POST') {
@@ -560,6 +604,10 @@ const server = createServer(async (request, response) => {
 
     return send(response, 404, { error: { code: 'NOT_FOUND', message: 'Route not found.' } });
   } catch (error) {
+    if (error instanceof OutcomeError) {
+      const status = error.code === 'NOT_FOUND' ? 404 : error.code === 'VALIDATION' ? 400 : 409;
+      return send(response, status, { error: { code: error.code, message: error.message } });
+    }
     if (error instanceof ExtensionAuthError) {
       const status = error.code === 'VALIDATION' ? 400 : error.code === 'SCOPE_INVALID' ? 403 : 401;
       const code = error.code === 'SCOPE_INVALID' ? 'SCOPE_INVALID' : error.code === 'VALIDATION' ? 'VALIDATION' : 'AUTH_INVALID';

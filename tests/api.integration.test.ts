@@ -199,12 +199,40 @@ test('HTTP API completes Phase 1 identity, tenant isolation, profile, CV and per
     assert.equal(duplicate.status, 201);
     assert.equal(duplicate.data.data.id, application.data.data.id);
 
+    // Seed a provider-detected outcome as a trusted worker would, then test user-facing controls.
+    const outcomeDb = new DatabaseSync(join(directory, 'jobpilot.sqlite'));
+    const outcomeNow = new Date().toISOString();
+    const outcomeId = 'outcome-integration-1';
+    outcomeDb.prepare(`INSERT INTO application_outcomes(
+      id,user_id,tenant_id,application_id,provider,provider_message_id,classifier_version,
+      outcome_type,confidence,status,evidence_received_at,detected_at,created_at,updated_at
+    ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)`).run(
+      outcomeId, registration.data.data.userId, registration.data.data.tenantId, application.data.data.id,
+      'GMAIL', 'fixture-message-1', 'rules-v1', 'INTERVIEW_INVITATION', 0.98, 'RECORDED',
+      outcomeNow, outcomeNow, outcomeNow, outcomeNow
+    );
+    outcomeDb.close();
+    const outcomes = await request('/api/v1/outcomes', { cookie });
+    assert.equal(outcomes.status, 200);
+    assert.equal(outcomes.data.data.length, 1);
+    assert.equal(outcomes.data.data[0].id, outcomeId);
+
     const secondRegistration = await request('/api/v1/auth/register', { method: 'POST', body: { email: 'second@example.com', password: 'correct-horse-battery-43' } });
     assert.equal(secondRegistration.status, 201);
     assert.equal((await request('/api/v1/auth/verify-email', { method: 'POST', body: { token: secondRegistration.data.data.developmentVerificationToken } })).status, 200);
     const secondLogin = await request('/api/v1/auth/login', { method: 'POST', body: { email: 'second@example.com', password: 'correct-horse-battery-43' } });
     assert.equal(secondLogin.status, 200);
     assert.equal((await request(`/api/v1/applications/${application.data.data.id}`, { cookie: secondLogin.cookie! })).status, 404);
+    assert.equal((await request('/api/v1/outcomes', { cookie: secondLogin.cookie! })).data.data.length, 0);
+    assert.equal((await request(`/api/v1/outcomes/${outcomeId}`, { method: 'PATCH', cookie: secondLogin.cookie!, body: { outcomeType: 'REJECTION', reason: 'wrong user' } })).status, 404);
+    const correctedOutcome = await request(`/api/v1/outcomes/${outcomeId}`, { method: 'PATCH', cookie, body: { outcomeType: 'RECRUITER_SCREEN', reason: 'Confirmed the message is a recruiter screen' } });
+    assert.equal(correctedOutcome.status, 200);
+    assert.equal(correctedOutcome.data.data.status, 'CORRECTED');
+    assert.equal(correctedOutcome.data.data.outcomeType, 'RECRUITER_SCREEN');
+    assert.equal((await request(`/api/v1/outcomes/${outcomeId}/dismiss`, { method: 'POST', cookie, body: { reason: 'False positive after review' } })).status, 200);
+    const afterDismiss = await request('/api/v1/outcomes', { cookie });
+    assert.equal(afterDismiss.data.data.length, 1);
+    assert.equal(afterDismiss.data.data[0].status, 'DISMISSED');
     assert.equal((await request(`/api/v1/instant-apply/sessions/${instantSessionId}`, { cookie: secondLogin.cookie! })).status, 404);
     assert.equal((await request(`/api/v1/instant-apply/sessions/${instantSessionId}/retry`, { method: 'POST', cookie: secondLogin.cookie! })).status, 404);
     assert.equal((await request(`/api/v1/instant-apply/sessions/${instantSessionId}/cancel`, { method: 'POST', cookie: secondLogin.cookie! })).status, 404);

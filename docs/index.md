@@ -2,7 +2,7 @@
 
 **Purpose:** This is the mandatory entry point for human contributors and AI coding agents working in JobPilot. Read it before changing code, architecture, schemas, API behavior, automation, or project status.
 
-**Product:** JobPilot — safety-first job discovery, matching, application preparation, and tracking for Nigeria and global remote roles.  
+**Product:** JobPilot — trusted job-search automation for Nigeria-first candidates and eligible global remote roles; north-star metric: interviews earned per 100 applications.  
 **Package manager:** pnpm 10.18.3.  
 **Runtime baseline:** Node.js 24+; supported CI matrix: Node.js 24 and 26.  
 **Current release posture:** Not approved for public production. Read [`docs/PROJECT_STATUS.md`](PROJECT_STATUS.md) for the consolidated current snapshot, then use the detailed phase plans and `memory.md` evidence. Never infer completion from the presence of files.
@@ -15,17 +15,20 @@ Every agent must follow this sequence:
 2. **`docs/PROJECT_STATUS.md`:** consolidated current status, blockers, release posture and recommended order.
 3. **`memory.md`:** append-only progress history, completed work, blockers and verification evidence. Check the latest entry.
 4. **`PHASES.md`:** platform phase deliverables, dependencies and exit criteria. A phase is complete only when exit criteria are evidenced.
-5. **Platform product requirements:** `docs/PRD.md` is the canonical JobPilot platform PRD.
-6. **Internal readiness registry:** `docs/internal/readiness/PRD.md`, `docs/architecture.md`, `docs/schema.md`, and `docs/DB.md` describe the internal Launch Readiness Registry only. Do not treat them as platform-wide product or data contracts.
-7. **Hybrid execution decision:** read `docs/adr/0001-hybrid-human-supervised-execution.md`, `docs/product/execution-modes.md`, and `docs/product/execution-schema.md` before changing application automation.
-8. **Relevant platform contracts before implementation:**
+5. **`docs/product-strategy.md`:** canonical product decisions, north-star metric, trusted-automation gates, architecture implications, and strategic roadmap.
+6. **`docs/marketing-strategy.md`:** positioning, target audience, acquisition experiments, launch sequencing, and marketing claims policy.
+7. **Platform product requirements:** `docs/PRD.md` is the canonical JobPilot platform PRD.
+8. **Internal readiness registry:** `docs/internal/readiness/PRD.md`, `docs/architecture.md`, `docs/schema.md`, and `docs/DB.md` describe the internal Launch Readiness Registry only. Do not treat them as platform-wide product or data contracts.
+9. **Hybrid execution decision:** read `docs/adr/0001-hybrid-human-supervised-execution.md`, `docs/product/execution-modes.md`, and `docs/product/execution-schema.md` before changing application automation.
+10. **Relevant platform contracts before implementation:**
    - `docs/architecture/system-architecture.md` for the overall platform architecture direction.
    - `docs/api_contract.md` for implemented HTTP endpoints and explicitly proposed execution API behavior.
    - `docs/automation-safety.md` for application automation safety policy.
    - `docs/job-collection-engine.md` for job-source policy and collector behavior.
-9. **Feature-specific design:** for Instant Apply, read `docs/instant-apply.md`, `docs/instant-apply-security.md`, and `docs/phases/instant-apply.md` before changing intake, extraction, extension, materials or execution behavior. For the Chrome client, also read `apps/extension/README.md` and verify the configured `JOBPILOT_EXTENSION_ID`.
-10. **Relevant operational documents:** the appropriate documents under `docs/operations/` or security review documents.
-11. **Actual implementation and tests:** inspect source files and test scripts before concluding that a documented or planned capability exists.
+   - `docs/llm-strategy.md` for optional LLM usage boundaries and cost controls.
+11. **Feature-specific design:** for Instant Apply, read `docs/instant-apply.md`, `docs/instant-apply-security.md`, and `docs/phases/instant-apply.md` before changing intake, extraction, extension, materials or execution behavior. For the Chrome client, also read `apps/extension/README.md` and verify the configured `JOBPILOT_EXTENSION_ID`.
+12. **Relevant operational documents:** the appropriate documents under `docs/operations/` or security review documents.
+13. **Actual implementation and tests:** inspect source files and test scripts before concluding that a documented or planned capability exists.
 
 ## 2. Document map and authority
 
@@ -34,6 +37,9 @@ Every agent must follow this sequence:
 | File | Owns |
 |---|---|
 | [`README.md`](../README.md) | Setup, requirements, local run instructions, high-level capability overview |
+| [`docs/product-strategy.md`](product-strategy.md) | Adopted product decisions, metric definition, market, trusted-automation gates, architecture and roadmap |
+| [`docs/marketing-strategy.md`](marketing-strategy.md) | Positioning, messaging, audience, distribution experiments, launch sequence and claim rules |
+| [`docs/competitor-evaluation.md`](competitor-evaluation.md) | Internal competitor comparison, reliability lessons, adapter controls, and evidence caveats |
 | [`docs/local-development.md`](local-development.md) | Docker Compose, synthetic fixtures, mock services, and local verification |
 | [`docs/PRD.md`](PRD.md) | Canonical JobPilot platform product requirements |
 | [`docs/internal/readiness/PRD.md`](internal/readiness/PRD.md) | Internal Launch Readiness Registry PRD |
@@ -51,6 +57,7 @@ Every agent must follow this sequence:
 | [`docs/adr/0001-hybrid-human-supervised-execution.md`](adr/0001-hybrid-human-supervised-execution.md) | Accepted hybrid execution architecture decision |
 | [`docs/architecture.md`](architecture.md) | Internal Launch Readiness Registry architecture only |
 | [`docs/api_contract.md`](api_contract.md) | HTTP routes, auth expectations, request/response behavior, error envelopes, API change process |
+| [`docs/llm-strategy.md`](llm-strategy.md) | Optional LLM usage boundaries, provider selection, cost controls, and privacy requirements |
 | [`docs/schema.md`](schema.md) | **Internal Launch Readiness Registry schema only** |
 | [`docs/DB.md`](DB.md) | **Internal Launch Readiness Registry database design only** |
 | [`docs/product/execution-schema.md`](product/execution-schema.md) | Proposed application execution domain schema; inspect existing tables before implementation |

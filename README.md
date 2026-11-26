@@ -1,6 +1,6 @@
 # JobPilot
 
-JobPilot is a safety-first job discovery and application-preparation platform for Nigeria and global remote roles. **Current status and remaining work:** see [`docs/PROJECT_STATUS.md`](./docs/PROJECT_STATUS.md) before planning or contributing. It is being built in explicit phases. The local slice includes account identity, tenant isolation, profile facts, private CV storage, persistent application tracking, and feed-first job discovery, explainable matching, provenance-aware draft materials, and user-guided application preparation.
+JobPilot is a safety-first job discovery and application platform for Nigeria-first candidates and eligible global remote roles. Its product strategy is trusted automation on specifically supported portals, with explicit pre-authorization and strict safety gates. Its north-star metric is **interviews earned per 100 applications**, not application volume. **Current status and remaining work:** see [`docs/PROJECT_STATUS.md`](./docs/PROJECT_STATUS.md) before planning or contributing. See [Product Strategy](docs/product-strategy.md) and [Marketing Strategy](docs/marketing-strategy.md). These are strategic decisions, not a claim that automated submission is already available. The current implementation includes account identity, tenant isolation, profile facts, private CV storage, persistent application tracking, feed-first job discovery, explainable matching, provenance-aware draft materials, and user-guided application preparation.
 
 ## Docker demo (recommended first run)
 

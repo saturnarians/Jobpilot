@@ -307,3 +307,45 @@ The extension calls the existing `POST /api/v1/instant-apply/intakes` route with
 The server allowlists snapshot fields, bounds field lengths and total serialized size, binds snapshot content into idempotency, and normalizes it through the same JobPosting parser. The temporary snapshot is deleted after successful extraction or cancellation. Extension tokens may read only owner/tenant-scoped Instant Apply sessions.
 
 See `docs/instant-apply.md`, `docs/instant-apply-security.md` and `docs/phases/instant-apply.md` for the feature design and phase gates.
+
+## 9. Proposed interview-outcome integration contract (Not implemented)
+
+This section records planned API behavior only. These endpoints are **not live** and must not be added to the endpoint inventory above until routes, schemas, authorization, and tests exist.
+
+Proposed route families:
+- Provider connection lifecycle and status for Gmail and Outlook/Microsoft Graph.
+- Explicit or scheduled mailbox sync status and safe sync errors.
+- User-scoped detected outcome events and review suggestions.
+- Correction operations: confirm, change outcome, relink to an application, dismiss as false positive, or delete.
+- Optional sync trigger with bounded work and idempotent behavior.
+
+Contract requirements:
+1. Use separate Gmail and Outlook adapters behind a provider-neutral domain interface.
+2. Require explicit OAuth consent with least-privilege scopes. Keep provider tokens server-side, encrypted at rest, revocable, and absent from logs/client responses.
+3. Scope every connection, message reference, application, and outcome event to the authenticated user and tenant; add cross-tenant negative tests.
+4. Automatically record only events that pass a versioned high-confidence policy. Lower-confidence or ambiguous detections become suggestions for review.
+5. Store minimal provenance (provider, stable provider message/thread reference or privacy-preserving identifier, timestamps, classifier/policy version, confidence, and matched application); do not store full email bodies by default.
+6. Enforce idempotency for repeated syncs and message reprocessing. Keep application submission confirmation separate from recruiter/interview outcomes.
+7. Corrections must be authorized, auditable, and reflected in interview-yield metrics. Provide safe manual fallback if sync is unavailable.
+8. Define retention/deletion, disconnect/revocation, rate/size limits, error codes, and observability before production.
+9. Test with fixtures/mock provider servers first. Real-provider rollout requires OAuth/provider verification, privacy/security review, and controlled end-to-end evidence.
+
+Do not report the proposed integration as implemented until the route inventory, source schemas, tests, and verified provider flows support that claim.
+
+## 10. Implemented outcome-event management endpoints
+
+These routes manage already-detected outcome events. They do **not** connect to Gmail/Outlook or expose a public detection-ingestion endpoint.
+
+| Method and path | Auth | Request | Success |
+|---|---|---|---|
+| `GET /api/v1/outcomes` | Signed-in user | — | `200 { data: ApplicationOutcomeEvent[] }` |
+| `PATCH /api/v1/outcomes/:id` | Signed-in owner | `{ outcomeType, applicationId?, reason }` | `200 { data: ApplicationOutcomeEvent }` |
+| `POST /api/v1/outcomes/:id/dismiss` | Signed-in owner | `{ reason }` | `200 { data: { dismissed: true } }` |
+| `DELETE /api/v1/outcomes/:id` | Signed-in owner | `{ reason }` | `200 { data: { deleted: true } }` |
+
+- Outcomes are scoped to authenticated user and tenant. A user cannot relink an event to another user's application.
+- Corrections reject `AMBIGUOUS` as a final outcome. Dismissal/deletion/correction require a reason and write an audit record.
+- Deletion is a soft delete (`status: DELETED`) so auditability and duplicate suppression remain intact.
+- Trusted server-side adapters may call the internal `OutcomeService.detect` function. The browser cannot submit its own confidence score or claim an outcome was detected by a provider.
+- `GMAIL` and `OUTLOOK` event ingestion is not yet connected to real OAuth/mailbox adapters. The outcome routes are management endpoints, not proof of mailbox integration.
+

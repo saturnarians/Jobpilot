@@ -154,6 +154,73 @@ Blocked before production:
 - [x] CI runs on GitHub. Earlier runs failed on the missing native binding and a TS2769 typecheck error; both fixed 2026-11-25; run 45592161201 passed.
 
 
+## Product strategy alignment — required for all remaining phases
+
+The adopted product decision is recorded in `docs/product-strategy.md` and `docs/marketing-strategy.md`. All phase planning and implementation must align with:
+- Trusted automation only for explicitly pre-authorized, supported portals after all safety and provider-permission gates pass.
+- Nigeria-first candidates plus global remote roles only when candidate eligibility is established.
+- North-star metric: interviews earned per 100 confirmed/eligible submitted applications, with raw numerator, denominator, cohort maturity, and outcome-capture rate visible.
+
+### Strategy-aligned delivery sequence
+1. **Evidence-backed foundation:** clean install/CI, tenant-safe data, verified profile facts, provenance-aware materials, lifecycle/idempotency, audit records, and outcome-event contracts.
+2. **Authorized discovery and baseline:** enable one real source only after policy review; establish freshness, eligibility quality, and interview-outcome capture.
+3. **Review-first portal adapter:** start with a documented permitted integration; build adapter capabilities, scoped authorization, pause/cancel, sensitive-field review, submission reconciliation, and tests for unknown outcomes.
+4. **Trusted automation pilot:** permit auto-submit only for a single adapter/action that passes every gate in `docs/automation-safety.md`; opt-in cohort, bounded budgets, kill switch, monitoring, and incident procedure required.
+5. **Optimize interview yield:** evaluate mature cohorts and improve matching/personalization without weakening factuality, eligibility, consent, or safety gates.
+6. **Production and scale:** managed PostgreSQL, private object storage, real email, malware scanning, secrets, backups, observability, load/security tests, privacy/retention and deployment gates.
+
+This strategy sequence does not replace the detailed phase exit criteria above. No phase is complete without recorded evidence. The current product does not yet have an enabled automatic-submission adapter, and the repository is not approved for public production.
+
+## Interview-outcome integration: Gmail + Outlook (Proposed)
+
+**Status: Planned, not implemented.** This work must not be marked complete based on design or mock tests alone.
+
+### Phase A — Domain contract and persistence
+- Define provider-neutral outcome/event types, supported outcome categories, evidence provenance, confidence-policy version, sync state, and correction/deletion semantics.
+- Reuse existing application records and persistence abstractions. Add migrations/repository support only after inspecting the current schema and adapter. Do not assume PostgreSQL is already wired into production.
+- Keep application submission status separate from interview/rejection/offer outcome events.
+- Define idempotency keys and unique constraints so a message cannot produce duplicate outcome events.
+- Exit criteria: contract tests, migration/repository tests, tenant-isolation tests, duplicate-processing tests, and documented retention rules pass.
+
+### Phase B — Provider adapters
+- Implement Gmail and Outlook/Microsoft Graph as separate adapters behind one interface; provider-specific OAuth, scopes, pagination/delta sync, rate limits, errors, and revocation remain adapter-owned.
+- Begin with mock servers and sanitized fixtures. Do not use real mailboxes in tests.
+- Request least-privilege scopes, keep tokens server-side and encrypted at rest, and implement disconnect/revoke and deletion paths.
+- Exit criteria: both adapters pass contract tests for pagination, incremental sync, expiry/revocation, throttling, retries, malformed messages, and partial failure. Real-provider rollout remains blocked until OAuth/provider verification and privacy review are complete.
+
+### Phase C — Outcome detection and confidence policy
+- Match messages only to applications owned by the connected user/tenant.
+- Use a versioned, testable confidence policy. High-confidence events may be recorded automatically; medium/low-confidence cases become review suggestions.
+- Use conservative evidence features and do not store full message bodies by default.
+- Exit criteria: labeled fixture set, precision/false-positive evaluation, threshold documented, idempotent reprocessing, and explicit tests for ambiguous messages and prompt-injection-like content.
+
+### Phase D — Corrections, audit, and metrics
+- Add controls to correct the outcome, relink the application, dismiss a false positive, or delete the event.
+- Preserve a minimal correction audit trail; recalculate interview-yield metrics after corrections.
+- Exit criteria: correction authorization tests, audit tests, and metric regression tests pass; user-visible state clearly distinguishes detected, corrected, dismissed, and manually entered outcomes.
+
+### Phase E — Controlled rollout
+- Add connection/sync status, safe error handling, manual fallback, rate limits, observability, retention/deletion behavior, and provider disconnect.
+- Start with an opt-in pilot and bounded sync volume. Measure precision, false-positive rate, sync success, token/provider failures, correction rate, and outcome-capture rate.
+- Exit criteria: real OAuth flows and end-to-end tests pass in a controlled environment; security/privacy review is signed off; rollback and disconnect procedures are tested.
+
+### Dependencies and non-goals
+- This plan does not require a new microservice, queue, database, or calendar integration at the outset.
+- Existing CI/dependency failures must be fixed before using CI as trustworthy verification.
+- Calendar integration remains out of scope until evidence shows it materially improves interview-outcome capture.
+
+## LLM integration and cost controls (Proposed)
+
+**Current status:** Core matching and draft generation are deterministic; no live LLM provider/model has been verified in the code. Do not describe JobPilot as LLM-powered until a configured adapter and tests exist.
+
+1. Add a provider-neutral text-generation interface and one optional provider adapter selected by server-side configuration. Keep provider credentials out of the browser.
+2. Use LLMs only for tasks that benefit from language understanding: rewriting user-approved facts into tailored application materials, extracting structured outcome candidates from minimized email metadata/snippets, and explaining ambiguous job descriptions. Do not use an LLM as the source of truth for eligibility, authorization, submission status, or high-confidence outcome recording.
+3. Keep deterministic rules as the fallback when the provider is absent, rate-limited, or over budget. LLM output must be schema-validated and claim-grounded; never invent profile facts.
+4. Add per-user quotas, input/output token limits, request timeouts, bounded retries, cost telemetry, and a hard monthly spend cap. Do not send full CVs or full email bodies by default. Use only provider plans/settings suitable for the data classification and privacy commitments.
+5. Exit criteria: mocked provider contract tests, prompt-injection tests, schema-validation tests, no-secret/log-redaction checks, spend-limit tests, and measured quality/cost against deterministic baseline. Live provider testing remains opt-in until credentials and privacy terms are reviewed.
+
+
+
 ## Instant Apply — proposed feature phases
 
 Instant Apply has a separate evidence-gated plan so it does not silently change the status of the existing job-discovery and production-readiness phases. The detailed deliverables, acceptance matrix and exit criteria are in [`docs/phases/instant-apply.md`](docs/phases/instant-apply.md). **No Instant Apply phase is complete or implemented by this documentation change.**

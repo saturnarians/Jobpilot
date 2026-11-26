@@ -188,6 +188,44 @@ This work is being continued in `/mnt/data/jobpilot-git-work`, cloned from the e
 - Remaining publication step: use a network-enabled environment with GitHub credentials/connector file-upload support to publish the actual source tree (not only a ZIP), then verify `main` contains the expected files and CI results.
 
 
+## Adopted product strategy (2026-10-25)
+
+- **Automation:** Trusted automation for pre-authorized supported portals, only when strict safety/provider-permission gates pass. User preference alone does not authorize execution.
+- **Initial market:** Nigeria-first plus global remote roles when candidate eligibility is established.
+- **North-star metric:** Interviews earned per 100 applications; report numerator/denominator, cohort maturity, and outcome-capture rate. Supporting guardrails include fit, confirmed-submission integrity, unknown outcomes, duplicate/unauthorized actions, account restrictions, and privacy incidents.
+- **Strategy documents drafted on branch `docs/trusted-automation-product-strategy`:** `docs/product-strategy.md`, `docs/marketing-strategy.md`, with README, `docs/index.md`, `docs/automation-safety.md`, and `PHASES.md` alignment. Not merged at time of this note; verify CI and review the PR before treating these changes as merged/current main.
+- **Implementation truth remains unchanged:** current `manual-web` is `USER_GUIDED_ONLY` and `supportsSubmit: false`; no automatic-submission adapter is enabled. Current source activation is opt-in and no third-party source should be enabled without a documented permission review. Product strategy must not be marketed as already shipped functionality.
+- **Next engineering priorities:** verify CI and clean dependency install; instrument application/interview outcome events; review and enable one permitted real source; choose one portal with a documented authorized integration; implement scoped authorization and adapter gates; only then consider a limited opt-in auto-submit pilot. Production remains blocked on provider verification, managed database/storage, real email and malware scanning, security review, and deployment evidence.
+
+## 2026-10-25 interview-outcome integration decision
+
+- User selected **both Gmail and Outlook** with separate provider adapters behind a provider-neutral interface.
+- User selected **automatic recording for high-confidence outcomes**, with correction controls. Medium/low-confidence or ambiguous messages must remain review suggestions.
+- Architecture plan: keep this inside the modular monolith; reuse current application tracking and persistence abstractions; do not add a new service, database, queue, or calendar integration without measured need.
+- Planned phases: (A) domain contract/persistence/idempotency; (B) Gmail + Microsoft Graph adapters with least-privilege OAuth; (C) versioned confidence policy and matching; (D) corrections/audit/metric recalculation; (E) controlled opt-in rollout.
+- Privacy/safety constraints: no full email body retention by default; tokens server-side and encrypted at rest; provider disconnect/revocation and data deletion; strict user/tenant isolation; manual fallback; application submission remains distinct from interview outcomes.
+- Documentation plan recorded in docs/architecture.md, docs/api_contract.md, and PHASES.md on branch docs/trusted-automation-product-strategy.
+- **Implementation status:** design/docs only. Gmail/Outlook OAuth, provider adapters, outcome classifier, persistence changes, correction UI, and real-provider end-to-end tests have not been implemented or verified.
+
+## 2026-10-26 outcome tracking foundation
+
+- Added outcome domain contracts for provider, event types/statuses, confidence threshold, detection inputs, and correction inputs.
+- Added SQLite migration `004_application_outcomes.sql` for outcome events and append-only audit records, with owner/application indexes and uniqueness for provider message + classifier version per user/tenant.
+- Added `OutcomeService` with high-confidence automatic recording (threshold 0.90), suggestions for lower-confidence or ambiguous detections, idempotent processing, user/tenant ownership checks, correction/relink, dismissal, soft deletion, and audit writes.
+- Applied the new migration from `SqliteStore`.
+- Added authenticated API routes to list, correct, dismiss, and soft-delete outcome events. Detection ingestion is deliberately not exposed as a public route; future trusted provider adapters must call the service server-side.
+- Added service tests for confidence handling, idempotency, owner/tenant isolation, corrections/relinking, audit events, and invalid input. These tests have been committed but have **not yet been executed in this GitHub-only workflow**.
+- **Still not implemented:** Gmail/Outlook OAuth, mailbox provider adapters, synchronization, message classifier, LLM provider, production PostgreSQL adapter, frontend correction UI, and live-provider verification.
+- **LLM finding:** current `packages/matching/src/matching.ts` uses deterministic matching and template-based draft generation; no active LLM provider/model was found in the inspected package or environment template. See `docs/llm-strategy.md` for proposed optional integration and cost/privacy guardrails.
+
+## 2026-10-26 follow-up: CI findings and LLM cost plan
+
+- GitHub Actions exposed two blockers after the outcome-service changes: Node 22's built-in TypeScript stripping rejects TypeScript constructor parameter properties, and the native `better-sqlite3` binding was missing in CI.
+- Fixed the outcome service constructor to use an explicit class field and allowlisted `better-sqlite3` in `pnpm-workspace.yaml` so pnpm can run its native build script. A new workflow run was queued; these fixes are **not verified green yet**.
+- Added `docs/llm-strategy.md`: no provider/model is currently active; recommends deterministic-first behavior and describes Gemini 3.1 Flash-Lite as a candidate, not an adopted/live integration. Cost estimates use the official paid Standard rates and exclude infrastructure/taxes/retries. Do not send sensitive CV/mailbox data to a free tier until data-use terms are reviewed.
+- Outcome integration API tests were added to the integration suite, including owner/tenant isolation, correction, and dismissal visibility. Wait for CI to finish before treating them as passing.
+
+
 ## 2026-11-21 Instant Apply design handoff
 
 - **Status:** Documentation/design only. No Instant Apply runtime code, route, extension, extraction worker, migration or ATS integration was implemented by this change.

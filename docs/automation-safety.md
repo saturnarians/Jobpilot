@@ -1,6 +1,7 @@
 # JobPilot Automation Safety Policy
 
-**Status:** Proposed MVP policy
+**Status:** Policy baseline for trusted-automation strategy; implementation and release readiness must be evidenced separately.
+**Strategy:** See [`product-strategy.md`](product-strategy.md) for the adopted Nigeria-first market, north-star metric, roadmap, and product decision hierarchy.
 **Applies to:** Job discovery, AI answer drafting, browser autofill, supported API integrations, and application submission
 
 ## 1. Purpose
@@ -126,3 +127,10 @@ A mode preference is not consent. Consent must be explicit, scoped, expiring and
 - If any gate fails, JobPilot must pause for review or hand off to the user. A platform-specific confirmation requirement always wins over the global preference.
 - The current `manual-web` adapter is `USER_GUIDED_ONLY` and `supportsSubmit: false`; therefore automatic submission remains unavailable regardless of the preference.
 - The CLI stores local developer settings in `.jobpilot/settings.json` with restrictive file permissions. The environment variable `JOBPILOT_REQUIRE_APPLICATION_CONFIRMATION` overrides the local file. The future UI must use the same settings contract but persist user preferences in the authenticated user's database record, not this local developer file.
+
+
+## 13. Trusted automation product decision
+
+JobPilot's chosen product model is **trusted automation for pre-authorized supported portals**, starting with Nigeria-first candidates and eligible global remote roles. The north-star metric is interviews earned per 100 applications. This does not mean automatic submission is currently available: the current `manual-web` adapter remains `USER_GUIDED_ONLY` with `supportsSubmit: false` until a specific adapter passes its documented permission, security, reliability, and release gates.
+
+Before enabling any trusted auto-submit pilot, require all gates in Section 12 plus: a tested adapter-specific authorization record; scoped and revocable user grant; verified profile/material version; durable execution state and audit evidence; per-user/per-portal budgets; monitoring and a kill switch; tested incident/rollback procedure; and explicit release approval. A product-wide preference never overrides a portal's rules or required confirmation. If a gate cannot be evaluated, fail closed.
