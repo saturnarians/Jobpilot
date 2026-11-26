@@ -4,7 +4,7 @@
 
 **Product:** JobPilot — safety-first job discovery, matching, application preparation, and tracking for Nigeria and global remote roles.  
 **Package manager:** pnpm 10.18.3.  
-**Runtime baseline:** Node.js 22.6+ (CI currently targets Node.js 22.16.0).  
+**Runtime baseline:** Node.js 24+; supported CI matrix: Node.js 24 and 26.  
 **Current release posture:** Not approved for public production. Follow `memory.md` and `PHASES.md`; never infer completion from the presence of files.
 
 ## 1. Start here: required reading order
