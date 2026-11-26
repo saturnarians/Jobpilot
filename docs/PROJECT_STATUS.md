@@ -217,3 +217,11 @@ The next contributor/agent must:
 4. Complete the browser and network-adapter acceptance checks; record exact evidence.
 5. Update this status snapshot and append to `memory.md` only after verification.
 6. Keep PR #5 draft until the acceptance criteria are met and reviewed.
+
+
+## 2026-11-26 — Staging probe source review
+
+- The committed staging configuration contains three candidate pages: OpenAI/Ashby (disabled after terms review), PolicyMe/Lever (enabled for a narrow public-posting metadata probe), and Entefy/Lever (enabled with metadata-only/no-retention limits).
+- The staging workflow loads `scripts/staging-job-probes.json` by default; `JOBPILOT_STAGING_PROBE_URLS` remains an override.
+- The OpenAI probe is not requested because OpenAI's Terms of Use prohibit automatic/programmatic extraction from OpenAI services.
+- No live staging workflow run has yet been performed after seeding. Treat the active probes as configured, not as live-verified.
