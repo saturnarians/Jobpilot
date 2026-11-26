@@ -42,11 +42,12 @@ export class InstantApplyService {
     this.extract = dependencies.extract ?? extractJobPosting;
   }
 
-  async createIntake(userId: string, tenantId: string, sourceUrl: string, idempotencyKey: string): Promise<{ session: InstantApplySession; created: boolean }> {
+  async createIntake(userId: string, tenantId: string, sourceUrl: string, idempotencyKey: string, policyVersion: string): Promise<{ session: InstantApplySession; created: boolean }> {
     if (!userId || !tenantId) throw new InstantApplyError('An authenticated tenant is required.', 'VALIDATION');
     if (typeof idempotencyKey !== 'string' || !idempotencyKey.trim() || idempotencyKey.length > 128 || /[\r\n]/.test(idempotencyKey)) {
       throw new InstantApplyError('A valid Idempotency-Key header is required.', 'VALIDATION');
     }
+    if (policyVersion !== '1') throw new InstantApplyError('A current job-page processing consent is required.', 'VALIDATION');
     let url: URL;
     try { url = await this.validateUrl(sourceUrl); }
     catch (error) {
@@ -54,7 +55,7 @@ export class InstantApplyService {
       throw new InstantApplyError(error instanceof Error ? error.message : 'Job URL is not allowed.', 'VALIDATION');
     }
     const canonicalUrl = url.toString();
-    const payloadHash = createHash('sha256').update(canonicalUrl).digest('hex');
+    const payloadHash = createHash('sha256').update(JSON.stringify({ sourceUrl: canonicalUrl, processJobPage: true, policyVersion })).digest('hex');
     const existing = this.store.db.prepare(`SELECT s.id, i.payload_hash AS payloadHash
       FROM instant_apply_idempotency i JOIN instant_apply_sessions s ON s.id=i.session_id
       WHERE i.user_id=? AND i.tenant_id=? AND i.idempotency_key=?`).get(userId, tenantId, idempotencyKey) as { id: string; payloadHash: string } | undefined;
@@ -82,8 +83,8 @@ export class InstantApplyService {
         return { session, created: false };
       }
       this.store.db.prepare(`INSERT INTO instant_apply_sessions
-        (id,user_id,tenant_id,source_url,source_host,status,created_at,updated_at)
-        VALUES(?,?,?,?,?,'PENDING',?,?)`).run(id, userId, tenantId, canonicalUrl, url.hostname, now, now);
+        (id,user_id,tenant_id,source_url,source_host,consent_policy_version,process_consent_at,status,created_at,updated_at)
+        VALUES(?,?,?,?,?,?,?,'PENDING',?,?)`).run(id, userId, tenantId, canonicalUrl, url.hostname, policyVersion, now, now, now);
       this.store.db.prepare(`INSERT INTO instant_apply_idempotency
         (user_id,tenant_id,idempotency_key,payload_hash,session_id,created_at)
         VALUES(?,?,?,?,?,?)`).run(userId, tenantId, idempotencyKey, payloadHash, id, now);
