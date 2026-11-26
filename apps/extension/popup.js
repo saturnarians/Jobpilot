@@ -10,6 +10,13 @@ const sendButton = $('send');
 const connection = $('connection');
 const status = $('status');
 
+// Production/staging origins must be reviewed and added here before distribution.
+// This branch intentionally allows only local development origins.
+const TRUSTED_API_ORIGINS = new Set([
+  'http://127.0.0.1:3000',
+  'http://localhost:3000',
+]);
+
 let captured = null;
 let activeTabUrl = null;
 let idempotencyKey = null;
@@ -36,8 +43,8 @@ function getApiOrigin() {
   if (parsed.username || parsed.password || parsed.search || parsed.hash || parsed.pathname !== '/') {
     throw new Error('Enter only the JobPilot server origin, without a path or credentials.');
   }
-  if (parsed.protocol !== 'https:' && !(parsed.protocol === 'http:' && ['127.0.0.1', 'localhost'].includes(parsed.hostname))) {
-    throw new Error('Use HTTPS, or localhost for local development.');
+  if (!TRUSTED_API_ORIGINS.has(parsed.origin)) {
+    throw new Error('This extension build is not configured for that server. Add the reviewed JobPilot origin to TRUSTED_API_ORIGINS before use.');
   }
   return parsed.origin;
 }
@@ -52,7 +59,7 @@ async function grantHostPermission(origin) {
 
 async function loadCredential() {
   const stored = await chrome.storage.session.get(['accessToken', 'expiresAt', 'scopes', 'apiOrigin']);
-  if (!stored.accessToken || !stored.expiresAt || Date.parse(stored.expiresAt) <= Date.now()) {
+  if (!stored.accessToken || !stored.expiresAt || !TRUSTED_API_ORIGINS.has(stored.apiOrigin) || Date.parse(stored.expiresAt) <= Date.now()) {
     await chrome.storage.session.remove(['accessToken', 'expiresAt', 'scopes']);
     return null;
   }
