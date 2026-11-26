@@ -229,3 +229,15 @@ This work is being continued in `/mnt/data/jobpilot-git-work`, cloned from the e
 - Preserved the distinction between CI success and IA-1 phase acceptance: PR #5 remains open/draft and unmerged; browser end-to-end review and full acceptance evidence are not yet approved.
 - Documentation-only changes; no application code or runtime behavior changed. No new tests were run for this documentation update.
 - **Next action:** inspect current PR head and CI, complete IA-1 acceptance evidence, then proceed to IA-2 extension implementation.
+
+
+## 2026-11-26 — IA-1 current-head CI verification and acceptance review
+
+- **PR:** #5, branch `feat/instant-apply-url-launcher`, base `main`; still open, draft and unmerged at the time of review.
+- **Current PR head:** `3e0e0580e8253198d9c7f0dc0f0f00cb5b1d4dc6`.
+- **CI evidence:** GitHub Actions run #215 (run ID `45855817822`) completed successfully on that exact head. Both `test (24)` and `test (26)` jobs passed dependency installation, all Node/Python tests, TypeScript checks and project checks.
+- **PR review state:** no submitted reviews or inline review threads were returned; GitHub reports mergeable, but that does not establish IA-1 acceptance.
+- **Acceptance review:** implementation includes authenticated tenant-scoped intake, consent, idempotency, SQLite transactional outbox, bounded public HTTPS fetch, JSON-LD/metadata extraction, retry/cancel, session review and startup/poll recovery. Existing tests cover URL rejection, fixture-level DNS pinning/rebinding, unsafe redirects, extraction, service idempotency, owner/tenant isolation and expired-lease recovery.
+- **Open evidence:** browser end-to-end flow has not been executed/recorded; successful intake/session/retry/cancel and cross-tenant denial need explicit HTTP-level integration coverage; actual HTTPS adapter behavior still needs acceptance testing beyond injected requester fixtures. Therefore IA-1 is implemented but its exit criteria remain unapproved.
+- **Documentation corrections prepared:** update README's malformed literal-\\n Instant Apply section and stale sandbox/testing instructions; reconcile current CI evidence and remaining acceptance gaps in the status and IA phase documents.
+- **Decision:** keep PR #5 draft; do not begin Chrome extension work until IA-1 acceptance evidence is complete and the PR is reviewed/ready.
