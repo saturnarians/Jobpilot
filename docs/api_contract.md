@@ -207,9 +207,9 @@ Consent defaults to a 30-day expiry and may not exceed one year. Scopes are acti
 6. If behavior is planned but not implemented, label it **Proposed** or **Blocked**; do not list it as a live endpoint.
 
 
-## 7. Instant Apply API — IA-1 URL launcher
+## 7. Instant Apply API — IA-1 launcher and IA-2 extension
 
-**Branch status (2026-11-26):** Runtime handlers and contracts are implemented on `feat/instant-apply-url-launcher`. GitHub Actions run #199 passed on Node 24 and 26 for commit `eff8e872f2977c7bc5b76a8bdefb9d037073cbe8`; full IA-1 acceptance is still pending, and PR #5 remains open/draft and unmerged. These routes are not capabilities on `main` or a production deployment until merged and released.
+**Repository status (2026-11-26):** IA-1 is merged to `main` through PR #5. Pre-merge CI run #320 passed the acceptance suite. Post-merge CI #332 passed both Node matrices but failed the Chromium browser job while waiting for a page target; the harness fix is under verification on `feat/instant-apply-extension-ia2`. IA-2 authorization, extension client and snapshot intake are implemented on that branch; verification is pending.
 
 ### 7.1 Launcher pages
 
@@ -242,7 +242,7 @@ Intake request:
 }
 ```
 
-A valid `Idempotency-Key` header (1–128 characters) is required. The server derives user and tenant identity from the authenticated session; client-supplied owner IDs are ignored. The key is scoped to user + tenant. The canonical URL and consent policy version form the payload hash: same key/same payload returns the original session; same key/different payload returns `409 CONFLICT`.
+A valid `Idempotency-Key` header (1–128 characters) is required. The server derives user and tenant identity from the authenticated session or the narrowly scoped extension token; client-supplied owner IDs are ignored. The key is scoped to user + tenant. The canonical URL, consent policy version and optional validated snapshot form the payload hash: same key/same payload returns the original session; same key/different payload returns `409 CONFLICT`.
 
 Return `202 Accepted` only after the session, idempotency record and durable outbox row commit in one SQLite transaction. The current outbox executor runs in the API process and resumes pending work on restart; this is a single-node implementation, not a horizontally scalable queue.
 
@@ -267,6 +267,43 @@ Extraction prefers schema.org `JobPosting` JSON-LD and falls back to HTML title/
 - Revalidate each redirect destination; reject unsupported redirects, non-HTML responses, and oversized bodies.
 - Apply an owner/tenant-scoped rate limit and session lookup; do not expose another user's session.
 - The current SQLite outbox is single-node oriented. PostgreSQL, a separately scalable queue/worker, a production load test and a security review remain release requirements.
-- Browser extension snapshot intake, matching/material endpoints under the Instant Apply session, browser-rendered extraction and ATS execution are not implemented by IA-1.
+- Matching/material orchestration, browser-rendered extraction and ATS execution remain later phases. The extension snapshot intake is implemented on the IA-2 branch and awaits CI/manual Chrome verification.
+
+### 7.5 Browser extension authorization and snapshot intake (IA-2)
+
+| Method | Route | Auth | Success |
+|---|---|---|---|
+| GET | `/extension/authorize` | Existing JobPilot browser session; redirects to login if absent | Explicit user approval page; redirects to the Chrome Identity callback after code issuance |
+| POST | `/api/v1/extension/authorization-codes` | JobPilot HttpOnly session cookie + same-origin check | `201 { data: { code, expiresAt, scopes } }`; raw code is returned once |
+| POST | `/api/v1/extension/auth/exchange` | One-time code + PKCE verifier + bound client/nonce/redirect | `200 { data: { accessToken, tokenType, expiresAt, scopes } }` |
+| POST | `/api/v1/extension/auth/revoke` | Extension bearer token | `200 { data: { revoked: true } }` |
+
+Authorization-code request fields: `extensionId`, `redirectUri`, `nonce`, `codeChallenge`, and `scopes`. The server requires the configured `JOBPILOT_EXTENSION_ID`, the exact `https://<extension-id>.chromiumapp.org/` redirect URI, PKCE S256 challenge, valid nonce and scopes from the fixed allowlist.
+
+- Code entropy: 32 random bytes; only SHA-256 hash is persisted.
+- Code lifetime: 60 seconds; exchange atomically marks it consumed before issuing a token.
+- Binding: authenticated user, tenant, extension ID, redirect URI, nonce, PKCE challenge and server-approved scopes.
+- Access token: 32 random bytes, SHA-256 hash persisted, 15-minute expiry, no refresh token.
+- Scopes: `instant_apply:intake:create` and `instant_apply:sessions:read` only. No profile/CV/application access, retry/cancel, autofill or submission.
+- Revocation: explicit extension revoke plus user logout and password reset.
+- CORS: only the configured `chrome-extension://<extension-id>` origin is allowed; CORS is not an authorization substitute.
+
+The extension calls the existing `POST /api/v1/instant-apply/intakes` route with an optional `snapshot` object:
+
+```json
+{
+  "sourceUrl": "https://careers.example/jobs/123",
+  "consent": { "processJobPage": true, "policyVersion": "1" },
+  "snapshot": {
+    "title": "Platform Engineer",
+    "description": "Build reliable systems.",
+    "siteName": "Example Ltd",
+    "visibleText": "Visible, user-reviewed job-page text",
+    "structuredData": ["{\"@type\":\"JobPosting\"}"]
+  }
+}
+```
+
+The server allowlists snapshot fields, bounds field lengths and total serialized size, binds snapshot content into idempotency, and normalizes it through the same JobPosting parser. The temporary snapshot is deleted after successful extraction or cancellation. Extension tokens may read only owner/tenant-scoped Instant Apply sessions.
 
 See `docs/instant-apply.md`, `docs/instant-apply-security.md` and `docs/phases/instant-apply.md` for the feature design and phase gates.
