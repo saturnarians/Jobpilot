@@ -30,7 +30,8 @@ The supported local setup uses the committed pnpm lockfile and native `better-sq
 - `POST /api/v1/instant-apply/sessions/:sessionId/retry` retries a failed extraction; `/cancel` cancels pending work.
 - Extraction prefers schema.org `JobPosting` JSON-LD, then falls back to page metadata. Retrieval is bounded to 1 MB, 8 seconds and three redirects. Only public HTTPS hostnames on port 443 are allowed; DNS A records are checked and pinned for each connection.
 - The current outbox executor runs in the API process and SQLite is single-node oriented. The Chrome extension, PostgreSQL adapter, independent production workers, browser-rendered extraction and ATS automation are not included.
-- CI passing does not complete IA-1 acceptance: browser end-to-end checks and full network-adapter acceptance evidence remain required.
+- Run `pnpm test:network` for the blocking hermetic HTTPS adapter acceptance suite. The separate public-page staging probes are non-blocking and configured through `JOBPILOT_STAGING_PROBE_URLS`; see [the network acceptance plan](./docs/instant-apply-network-acceptance.md).
+- CI passing does not complete IA-1 acceptance: browser end-to-end checks and HTTP-level success-path coverage remain required.
 
 ## Phase 1 endpoints
 
@@ -83,6 +84,7 @@ Crawl4AI, Scrapling, and CloakBrowser are not installed or integrated; they rema
 
 ```bash
 pnpm test
+pnpm test:network
 pnpm test:collector
 pnpm typecheck
 pnpm check
