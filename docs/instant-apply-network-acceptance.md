@@ -96,3 +96,8 @@ GitHub Actions staging run `45861327851` completed on commit `2f7dce6aaacc7a0b54
 - `entefy-lever`: `ok`, extraction method `JSON_LD`, title present, hiring organization present, no warnings.
 
 This is a point-in-time compatibility observation for these two pages only. It does not authorize redistribution or establish ongoing availability. The workflow is non-blocking and runs on reviewed feature-branch updates, weekdays, and manual dispatch.
+
+
+### Ashby replacement review
+
+No replacement Ashby-hosted page was enabled. Ashby's official public Job Postings API documentation describes retrieving an organization's published postings so that the organization can populate its own careers page; it does not expressly grant third-party aggregators permission to extract or reuse those postings. Until clearer permission is established, keep the OpenAI/Ashby candidate disabled and do not substitute another Ashby customer page based only on public visibility.
