@@ -1,6 +1,21 @@
 # JobPilot Project Memory
 
-Last updated: 2026-11-25 (CI repair: lockfile, frozen installs, native SQLite verified)
+Last updated: 2026-11-26 (Instant Apply IA-1 URL launcher implementation branch; verification pending)
+
+## 2026-11-26 — Instant Apply IA-1 URL launcher implementation
+
+- **Branch:** `feat/instant-apply-url-launcher`; changes are not merged to `main`.
+- Added `/login`, `/launch` (supports `?url=` prefill), and `/instant-apply/sessions/:sessionId` review page shells served by the existing API. The login page signs in existing verified accounts; account registration UI is not part of this slice.
+- Added authenticated tenant-scoped `POST /api/v1/instant-apply/intakes`, `GET /api/v1/instant-apply/sessions/:sessionId`, and owner-scoped retry/cancel routes. Intake requires `Idempotency-Key` and explicit `processJobPage: true` consent with policy version `1`; consent timestamp/version are persisted.
+- Added migration `005_instant_apply_intake.sql` for session, idempotency and durable outbox tables. The SQLite outbox is single-node and executed by the API process; pending work is resumed at startup. It is not a horizontally scalable production queue.
+- Added URL policy and HTTPS retrieval: HTTPS/443 only, no embedded credentials or IP-literal/local hostnames, public IPv4 DNS checks, connection-time address pinning, redirect revalidation, 1 MB response bound, 8-second timeout and three-redirect limit.
+- Added schema.org `JobPosting` JSON-LD extraction with HTML metadata fallback; raw HTML is not persisted. Added a review page that renders extracted fields as text.
+- Added `tests/instant-apply.test.ts` for rejected URL classes, JSON-LD extraction, persisted queue processing, idempotency and owner/tenant isolation. Added these files to the project structure check.
+- **Verification pending:** no local test/typecheck run was possible through the GitHub connector. Trigger and inspect GitHub Actions before treating this slice as verified. DNS rebinding/redirect behavior against the real network adapter, API HTTP integration, process-restart recovery and UI browser testing still require evidence.
+- **Not included:** Chrome extension (IA-2), extension snapshot intake, PostgreSQL, a separate worker/queue, browser-rendered extraction, matching/material orchestration or ATS execution. Do not mark IA-1 phase exit complete until all acceptance criteria pass.
+
+## Prior project history
+
 
 ## 2026-11-20 — Platform PRD and execution preference/consent implementation
 
