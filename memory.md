@@ -359,3 +359,7 @@ This work is being continued in `/mnt/data/jobpilot-git-work`, cloned from the e
 - **Architecture:** keep the extension as a browser adapter only. JobPilot remains the source of truth for identity, tenancy, authorization, consent, intake, extraction, persistence and session lifecycle. No separate extension backend or microservice.
 
 - **Additional IA-2 hardening:** the extension API origin is pinned to an explicit allowlist; this branch permits only local development origins. Production must add the reviewed HTTPS JobPilot origin to `TRUSTED_API_ORIGINS` and its exact optional host permission before distribution. The extension strips common credential-like query parameters and URL fragments before intake, and keeps a stable idempotency key across request retries.
+
+
+- **IA-2 pull request:** opened draft [PR #6](https://github.com/saturnarians/Jobpilot/pull/6), head `143d7cd50e6181efc987f0c51a40c08f959e6960`, base `main` at merged IA-1 commit. GitHub reports `mergeable: true` / `mergeable_state: unstable` while latest CI is running; no merge conflict is present. Keep draft until latest CI passes and manual Chrome smoke test is completed. Prefer squash merge after approval to avoid carrying the many incremental API file-update commits into main.
+- **CI run #396** (`45873599390`) passed Node 24, Node 26 and Chromium browser E2E on commit `644a0febbba77c89f1beaacdbb41a8bc18a3abf6`. The subsequent Chrome Identity user-gesture adjustment and docs updates are being checked by run #398 on current head.
