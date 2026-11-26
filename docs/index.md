@@ -56,6 +56,7 @@ Every agent must follow this sequence:
 | [`docs/instant-apply.md`](instant-apply.md) | Instant Apply workflow, launcher/extension, extraction, matching, materials and proposed APIs |
 | [`docs/instant-apply-security.md`](instant-apply-security.md) | Instant Apply threat model, SSRF, extension, tenancy, consent and security verification |
 | [`docs/phases/instant-apply.md`](phases/instant-apply.md) | Instant Apply phases, acceptance matrix and evidence-based exit criteria |
+| [`docs/instant-apply-network-acceptance.md`](instant-apply-network-acceptance.md) | Blocking hermetic HTTPS CI harness and non-blocking public-page staging probes |
 
 ### Safety, collection, security, and operations
 
