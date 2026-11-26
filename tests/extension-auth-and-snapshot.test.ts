@@ -71,7 +71,7 @@ test('extension code rejects wrong nonce, client and PKCE verifier without consu
     });
     const exchange = { code: issued.code, codeVerifier: verifier, extensionId: EXTENSION_ID, redirectUri: REDIRECT_URI, nonce };
     assert.throws(() => ctx.extension.exchange({ ...exchange, nonce: randomBytes(24).toString('base64url') }), ExtensionAuthError);
-    assert.throws(() => ctx.extension.exchange({ ...exchange, extensionId: 'bcdefghijabcdefghijabcdefghijab' }), ExtensionAuthError);
+    assert.throws(() => ctx.extension.exchange({ ...exchange, extensionId: 'bcdefghijabcdefghijabcdefghijabc' }), ExtensionAuthError);
     assert.throws(() => ctx.extension.exchange({ ...exchange, codeVerifier: randomBytes(32).toString('base64url') }), ExtensionAuthError);
     const credential = ctx.extension.exchange(exchange);
     assert.deepEqual(credential.scopes, ['instant_apply:intake:create']);
