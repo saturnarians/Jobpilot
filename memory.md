@@ -218,3 +218,14 @@ This work is being continued in `/mnt/data/jobpilot-git-work`, cloned from the e
 - **Evidence (local, clean copy without `node_modules`, Node 22.16.0, pnpm 10.18.3):** `pnpm install --frozen-lockfile` OK, native `build/Release/better_sqlite3.node` present; `pnpm test:all` PASS — Node 33/33, Python collector 24/24; `pnpm typecheck` PASS; `pnpm check` PASS (40 required files). Also passed on Node 24.21.0.
 - **GitHub Actions:** PASS — push run 45592161201 and PR #4 run 45592171077 both succeeded on 2026-11-25.
 - **Local environment note:** this machine's default shell Node is v20 via fnm; use `fnm use 22` (or 24) before running scripts.
+
+
+## 2026-11-26 — Consolidated project status documentation
+
+- Added `docs/PROJECT_STATUS.md` as the authoritative current status snapshot covering platform phases, Instant Apply IA-0–IA-6, verified CI evidence, blockers, dependencies, release gates and document ownership.
+- Linked the status snapshot from `README.md`, `docs/index.md`, `PHASES.md`, `docs/api_contract.md`, `docs/instant-apply.md` and `docs/phases/instant-apply.md`.
+- Reconciled stale documentation that still described CI as pending/failing: run #199 passed on Node 24 and Node 26 for commit `eff8e872f2977c7bc5b76a8bdefb9d037073cbe8`. The subsequent memory-only branch head is `fa575e6c6f565a572d5c545cb62ffd2df4deab01`; do not claim run #199 tested that later commit.
+- Clarified that structured JobPosting/HTTP extraction is part of IA-1 implementation; IA-2's outstanding scope is the Chrome Manifest V3 extension and browser snapshot intake.
+- Preserved the distinction between CI success and IA-1 phase acceptance: PR #5 remains open/draft and unmerged; browser end-to-end review and full acceptance evidence are not yet approved.
+- Documentation-only changes; no application code or runtime behavior changed. No new tests were run for this documentation update.
+- **Next action:** inspect current PR head and CI, complete IA-1 acceptance evidence, then proceed to IA-2 extension implementation.
