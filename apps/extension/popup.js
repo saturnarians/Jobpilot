@@ -12,6 +12,7 @@ const status = $('status');
 
 let captured = null;
 let activeTabUrl = null;
+let idempotencyKey = null;
 
 function randomBase64Url(byteLength = 32) {
   const bytes = crypto.getRandomValues(new Uint8Array(byteLength));
@@ -145,6 +146,7 @@ async function capture() {
   if (!result?.result?.visibleText) throw new Error('No visible page text was available to capture.');
   captured = result.result;
   activeTabUrl = pageUrl.toString();
+  idempotencyKey = crypto.randomUUID();
   preview.textContent = JSON.stringify(captured, null, 2);
   review.hidden = false;
   consent.checked = false;
@@ -174,7 +176,7 @@ async function sendSnapshot() {
     headers: {
       authorization: `Bearer ${credential.accessToken}`,
       'content-type': 'application/json',
-      'idempotency-key': crypto.randomUUID(),
+      'idempotency-key': idempotencyKey || (idempotencyKey = crypto.randomUUID()),
     },
     body: JSON.stringify({
       sourceUrl: activeTabUrl,
@@ -184,6 +186,9 @@ async function sendSnapshot() {
   });
   const result = await response.json();
   if (!response.ok) throw new Error(result.error?.message || 'JobPilot could not accept this page.');
+  // Keep the same idempotency key if the request is retried after a network failure.
+  sendButton.disabled = true;
+  consent.disabled = true;
   status.textContent = 'Job accepted. Checking extraction status…';
   const session = await waitForSession(credential.apiOrigin, credential.accessToken, result.data.sessionId);
   if (session?.status === 'EXTRACTED') {
@@ -208,6 +213,7 @@ async function disconnect() {
   await chrome.storage.session.remove(['accessToken', 'expiresAt', 'scopes', 'apiOrigin']);
   captureButton.disabled = true;
   disconnectButton.hidden = true;
+  connection.textContent = 'Not connected';
   status.textContent = 'Disconnected.';
 }
 
@@ -227,8 +233,10 @@ consent.addEventListener('change', () => { sendButton.disabled = !consent.checke
 sendButton.addEventListener('click', async () => {
   sendButton.disabled = true;
   try { await sendSnapshot(); }
-  catch (error) { status.textContent = error instanceof Error ? error.message : 'Could not send the job page.'; }
-  finally { sendButton.disabled = !consent.checked; }
+  catch (error) {
+    status.textContent = error instanceof Error ? error.message : 'Could not send the job page.';
+    sendButton.disabled = !consent.checked;
+  }
 });
 disconnectButton.addEventListener('click', async () => {
   disconnectButton.disabled = true;
