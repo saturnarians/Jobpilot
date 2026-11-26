@@ -230,6 +230,8 @@ const server = createServer(async (request, response) => {
     }
 
     if (method === 'POST' && url.pathname === '/api/v1/auth/logout') {
+      const currentSession = auth.resolveSession(sessionToken);
+      if (currentSession) extensionAuth.revokeUserCredentials(currentSession.userId, currentSession.tenantId);
       auth.logout(sessionToken);
       clearSessionCookie(response);
       return send(response, 200, { data: { loggedOut: true } });
@@ -245,16 +247,42 @@ const server = createServer(async (request, response) => {
     }
 
     const session = auth.resolveSession(sessionToken);
+    if (method === 'POST' && url.pathname === '/api/v1/extension/authorization-codes') {
+      if (!session) return send(response, 401, { error: { code: 'AUTH_REQUIRED', message: 'Sign in to authorize the browser extension.' } });
+      if (!rateLimit(response, `extension-authorize:${session.tenantId}:${session.userId}`, 5, 60_000)) return;
+      const body = await readJson(request);
+      const issued = extensionAuth.issueAuthorizationCode(session.userId, session.tenantId, {
+        extensionId: body.extensionId, redirectUri: body.redirectUri, nonce: body.nonce,
+        codeChallenge: body.codeChallenge, scopes: body.scopes,
+      });
+      return send(response, 201, { data: issued });
+    }
     if (method === 'GET' && url.pathname === '/api/v1/auth/me') {
       if (!session) return send(response, 401, { error: { code: 'AUTH_REQUIRED', message: 'Sign in to continue.' } });
       return send(response, 200, { data: { userId: session.userId, tenantId: session.tenantId, expiresAt: session.expiresAt } });
     }
 
     // Development-only identity shim; never available in production.
+    const extensionToken = readBearerToken(request.headers.authorization);
+    const extensionPrincipal = extensionAuth.resolveAccessToken(extensionToken);
     const devUserId = !isProduction && process.env.ENABLE_DEV_AUTH !== 'false' ? request.headers['x-dev-user-id'] : undefined;
-    const userId = session?.userId ?? (typeof devUserId === 'string' && devUserId.trim() ? devUserId.trim() : undefined);
-    const tenantId = session?.tenantId;
+    const userId = session?.userId ?? extensionPrincipal?.userId
+      ?? (typeof devUserId === 'string' && devUserId.trim() ? devUserId.trim() : undefined);
+    const tenantId = session?.tenantId ?? extensionPrincipal?.tenantId;
     if (!userId) return send(response, 401, { error: { code: 'AUTH_REQUIRED', message: 'Sign in to continue.' } });
+    const usingExtensionToken = !session && !!extensionPrincipal;
+    if (usingExtensionToken) {
+      if (requestOrigin !== `chrome-extension://${extensionPrincipal.extensionId}`) {
+        return send(response, 403, { error: { code: 'CORS_REJECTED', message: 'Request origin is not allowed.' } });
+      }
+      const canCreateIntake = method === 'POST' && url.pathname === '/api/v1/instant-apply/intakes'
+        && extensionPrincipal.scopes.includes('instant_apply:intake:create');
+      const canReadSession = method === 'GET' && /^\\/api\\/v1\\/instant-apply\\/sessions\\/[0-9a-f-]{36}$/i.test(url.pathname)
+        && extensionPrincipal.scopes.includes('instant_apply:sessions:read');
+      if (!canCreateIntake && !canReadSession) {
+        return send(response, 403, { error: { code: 'SCOPE_INVALID', message: 'The extension token does not grant this operation.' } });
+      }
+    }
 
     if (url.pathname === '/api/v1/instant-apply/intakes' && method === 'POST') {
       if (!tenantId) return send(response, 403, { error: { code: 'AUTH_REQUIRED', message: 'Instant Apply requires an authenticated tenant session.' } });
@@ -267,7 +295,7 @@ const server = createServer(async (request, response) => {
       if (!consent || typeof consent !== 'object' || (consent as Record<string, unknown>).processJobPage !== true || (consent as Record<string, unknown>).policyVersion !== '1') {
         return send(response, 400, { error: { code: 'CONSENT_REQUIRED', message: 'Confirm that JobPilot may retrieve and extract this public job page.' } });
       }
-      const intake = await instantApply.createIntake(userId, tenantId, sourceUrl, idempotencyKey, '1');
+      const intake = await instantApply.createIntake(userId, tenantId, sourceUrl, idempotencyKey, '1', body.snapshot);
       if (intake.created && !disableTestInstantApplyWorker) setImmediate(() => { void instantApply.processPending().catch(() => console.error('Instant Apply worker failed to claim work.')); });
       return send(response, 202, { data: { sessionId: intake.session.id, status: intake.session.status, created: intake.created } });
     }
