@@ -130,8 +130,11 @@ export class InstantApplyService {
     try {
       const result = this.store.db.prepare(`UPDATE instant_apply_sessions SET status='CANCELLED',updated_at=?,completed_at=?
         WHERE id=? AND user_id=? AND tenant_id=? AND status IN ('PENDING','PROCESSING')`).run(now, now, id, userId, tenantId);
-      if (result.changes) this.store.db.prepare(`UPDATE instant_apply_outbox SET status='CANCELLED',lease_until=NULL,updated_at=?
-        WHERE session_id=? AND status IN ('PENDING','PROCESSING')`).run(now, id);
+      if (result.changes) {
+        this.store.db.prepare(`UPDATE instant_apply_outbox SET status='CANCELLED',lease_until=NULL,updated_at=?
+          WHERE session_id=? AND status IN ('PENDING','PROCESSING')`).run(now, id);
+        this.store.db.prepare('DELETE FROM instant_apply_snapshots WHERE session_id=?').run(id);
+      }
       this.store.db.exec('COMMIT');
     } catch (error) { try { this.store.db.exec('ROLLBACK'); } catch {} throw error; }
     const session = this.getSession(id, userId, tenantId);
@@ -170,10 +173,16 @@ export class InstantApplyService {
             : await this.extract(task.sourceUrl);
           if (!result.job.title && !result.job.description) throw new Error('NO_JOB_CONTENT');
           const now = new Date().toISOString();
-          this.store.db.prepare(`UPDATE instant_apply_sessions SET status='EXTRACTED',job_json=?,content_hash=?,extraction_method=?,
-            error_code=NULL,error_message=NULL,updated_at=?,completed_at=? WHERE id=? AND status='PROCESSING'`)
-            .run(JSON.stringify(result.job), result.contentHash, result.method, now, now, task.sessionId);
-          this.store.db.prepare(`UPDATE instant_apply_outbox SET status='COMPLETED',lease_until=NULL,updated_at=? WHERE id=? AND status='PROCESSING'`).run(now, task.outboxId);
+          this.store.db.exec('BEGIN IMMEDIATE');
+          try {
+            this.store.db.prepare(`UPDATE instant_apply_sessions SET status='EXTRACTED',job_json=?,content_hash=?,extraction_method=?,
+              error_code=NULL,error_message=NULL,updated_at=?,completed_at=? WHERE id=? AND status='PROCESSING'`)
+              .run(JSON.stringify(result.job), result.contentHash, result.method, now, now, task.sessionId);
+            this.store.db.prepare(`UPDATE instant_apply_outbox SET status='COMPLETED',lease_until=NULL,updated_at=? WHERE id=? AND status='PROCESSING'`).run(now, task.outboxId);
+            // The bounded snapshot is retained only until extraction has completed.
+            this.store.db.prepare('DELETE FROM instant_apply_snapshots WHERE session_id=?').run(task.sessionId);
+            this.store.db.exec('COMMIT');
+          } catch (error) { try { this.store.db.exec('ROLLBACK'); } catch {} throw error; }
         } catch {
           const now = new Date().toISOString();
           this.store.db.prepare(`UPDATE instant_apply_sessions SET status='FAILED',error_code='EXTRACTION_FAILED',
