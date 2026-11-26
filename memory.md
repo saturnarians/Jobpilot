@@ -448,3 +448,13 @@ This work is being continued in `/mnt/data/jobpilot-git-work`, cloned from the e
   - Popup dropped JSON-LD blocks over 3,000 chars (Jobberman's `@graph` is 12.5 KB) and the extractor ignored `@id` employer references, so company became the site name. Popup now sends only `JobPosting` nodes with employer resolved; the extractor resolves `@graph` references and maps `TELECOMMUTE` to `Remote (<location>)`.
 - **Still to confirm:** after Disconnect, `chrome.storage.session/local/sync` are all empty. The token is only ever written to `chrome.storage.session` (observed while connected).
 - Other job boards' JSON-LD layouts are untested. No production readiness claim.
+
+## 2026-11-26 — IA-3a session matching and drafts
+
+- Branch `feat/instant-apply-ia3a-matching` (from `main`, independent of PR #7).
+- Added `POST /api/v1/instant-apply/sessions/:id/match` and `/draft-materials`. They reuse `scoreJob`/`draftApplicationMaterials`, owner + tenant scoped, `409` until `EXTRACTED`, drafts rate-limited 10/min. Extension tokens cannot call them (scope allowlist unchanged).
+- Decision (user, option b): link drafts to sessions with a nullable `generated_materials.instant_apply_session_id` rather than inserting captured jobs into the public `jobs` feed. Because `job_id` was `NOT NULL REFERENCES jobs(id)`, migration `009_materials_instant_apply_link.sql` rebuilds the table once (guarded on the new column, foreign keys off, `foreign_key_check` before commit) with `CHECK (exactly one of job_id / instant_apply_session_id)`.
+- Shared helpers in `server.ts`: `loadProfileFacts`, `readMatchPreferences`, `saveCoverLetterDraft` now serve both feed-job and session routes.
+- Review page: **Check match** (user-entered keywords) and **Draft cover letter**; results are rendered as text only.
+- Verified locally on Node 26: `pnpm test` 66 pass (new upgrade test `tests/materials-migration.test.ts`, extended `tests/api.integration.test.ts`), `test:network` 10 pass, typecheck, check, and browser E2E (now also clicks match and draft) with Google Chrome.
+- Limits: matching is still keyword-based and needs user-entered keywords; no requirement extraction (IA-3b). Draft quality depends entirely on profile facts.

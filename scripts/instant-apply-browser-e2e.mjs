@@ -275,7 +275,19 @@ try {
   assert.match(reviewed.details, /Fixture Systems Ltd/);
   assert.equal(reviewed.source, 'https://example.com/jobs/success');
 
-  process.stdout.write('Instant Apply browser E2E passed: login, consent, launcher, failure, progress and session review.\n');
+  // IA-3a: match and draft from the review page.
+  await evaluate(`(() => { document.getElementById('keywords').value = 'systems'; document.getElementById('match').click(); })()`);
+  const matched = await waitFor(async () => {
+    const value = await evaluate(`document.getElementById('match-result').hidden ? '' : document.getElementById('match-result').innerText`);
+    return value || null;
+  }, 'match result');
+  assert.match(matched, /Not in your profile\s+systems/);
+  await evaluate(`document.getElementById('draft').click()`);
+  const drafted = await waitFor(async () => (await evaluate(`document.getElementById('draft-result').textContent`)) || null, 'cover letter draft');
+  assert.match(drafted, /Fixture Platform Engineer opportunity at Fixture Systems Ltd/);
+  assert.match(await evaluate(`document.getElementById('prep-status').textContent`), /Draft saved for your review/);
+
+  process.stdout.write('Instant Apply browser E2E passed: login, consent, launcher, failure, progress, session review, match and draft.\n');
 } finally {
   try { socket?.close(); } catch { /* already closed */ }
   for (const child of [browser, api]) {
