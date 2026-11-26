@@ -10,7 +10,7 @@ import { draftApplicationMaterials, scoreJob } from '../../../packages/matching/
 import { createHash, timingSafeEqual } from 'node:crypto';
 import { ExecutionSettingsError, ExecutionSettingsService } from '../../../packages/execution/src/execution-settings.ts';
 import { InstantApplyError, InstantApplyService } from '../../../packages/instant-apply/src/instant-apply-service.ts';
-import { renderLauncherPage, renderSessionPage } from './instant-apply-pages.ts';
+import { renderLauncherPage, renderLoginPage, renderSessionPage } from './instant-apply-pages.ts';
 
 const store = new SqliteStore();
 const service = new ApplicationService(store);
@@ -40,6 +40,10 @@ const server = createServer(async (request, response) => {
   const ip = request.socket.remoteAddress ?? 'unknown';
 
   // The launcher pages contain no private data; all session data is loaded through authenticated APIs.
+  if (method === 'GET' && url.pathname === '/login') {
+    const page = renderLoginPage();
+    return sendHtml(response, page.html, page.nonce);
+  }
   if (method === 'GET' && url.pathname === '/launch') {
     const page = renderLauncherPage(url.searchParams.get('url') ?? '');
     return sendHtml(response, page.html, page.nonce);
