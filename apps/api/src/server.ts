@@ -68,6 +68,8 @@ if (isProduction) {
 
 const server = createServer(async (request, response) => {
   setJsonHeaders(response);
+  const requestId = randomUUID();
+  response.setHeader('x-request-id', requestId);
   const url = new URL(request.url ?? '/', `http://${request.headers.host ?? 'localhost'}`);
   const sessionToken = readCookie(request.headers.cookie, COOKIE_NAME);
   const method = request.method ?? 'GET';
@@ -479,7 +481,8 @@ const server = createServer(async (request, response) => {
     if (error instanceof SyntaxError) return send(response, 400, { error: { code: 'INVALID_JSON', message: 'Request body must be valid JSON.' } });
     if (error instanceof TypeError && error.message.startsWith('Invalid')) return send(response, 400, { error: { code: 'VALIDATION', message: error.message } });
     if (error instanceof Error && error.message === 'BODY_TOO_LARGE') return send(response, 413, { error: { code: 'BODY_TOO_LARGE', message: 'Request body exceeds the allowed size.' } });
-    console.error('Unhandled API error', error);
+    // Log correlation metadata only; exception messages/stacks may contain user or provider data.
+    console.error('Unhandled API error', { requestId, errorName: error instanceof Error ? error.name : 'UnknownError' });
     return send(response, 500, { error: { code: 'INTERNAL_ERROR', message: 'Unexpected server error.' } });
   }
 });
