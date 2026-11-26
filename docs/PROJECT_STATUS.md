@@ -34,7 +34,7 @@ The project is **not production-ready**. The largest remaining gates are an appr
 | Job discovery | **Implemented; source activation blocked** | Obtain approval for a source and verify the live feed end-to-end. |
 | Matching and materials | **Baseline implemented** | Quality evaluation and Instant Apply workflow integration. |
 | Application preparation | **User-guided workflow implemented** | Execution policy/orchestration, pause/cancel and assisted prefill remain incomplete. |
-| Instant Apply IA-1 | **Implemented on feature branch; exit pending** | Complete acceptance evidence and merge review. |
+| Instant Apply IA-1 | **Implemented on feature branch; exit pending** | Run the new hermetic HTTPS CI acceptance gate, complete browser and HTTP-level acceptance, then review and merge. |
 | Instant Apply IA-2 | **Partially implemented** | Structured extraction exists in IA-1; Chrome extension and snapshot intake are not started. |
 | Production infrastructure | **Not production-ready** | PostgreSQL, scalable workers, private object storage, backups, monitoring and deployment. |
 | Release certification | **Not started / incomplete** | Security, privacy, accessibility, load/soak, failure-recovery and rollback evidence. |
@@ -73,7 +73,7 @@ Important limits:
 
 ## 4. Instant Apply status
 
-The detailed feature design and acceptance matrix live in `docs/instant-apply.md`, `docs/instant-apply-security.md`, and `docs/phases/instant-apply.md`.
+The detailed feature design and acceptance matrix live in `docs/instant-apply.md`, `docs/instant-apply-security.md`, `docs/phases/instant-apply.md`, and [`docs/instant-apply-network-acceptance.md`](instant-apply-network-acceptance.md).
 
 | Phase | Status | Remaining work |
 |---|---|---|
@@ -98,9 +98,11 @@ The detailed feature design and acceptance matrix live in `docs/instant-apply.md
 ### IA-1 limitations and acceptance evidence still required
 
 - The current outbox executor runs inside the API process and SQLite is single-node oriented; it is not a horizontally scalable production queue.
-- Automated CI run #222 passed on Node 24/26 for commit `545eb48997b90a12dfb8ee020112481775880d6`; it is not a substitute for reviewing every IA-1 acceptance criterion. The only subsequent commit is memory-only.
+- Historical automated CI run #222 passed on Node 24/26 for commit `545eb48997b90a12dfb8ee020112481775880d6`; it predates the new HTTPS harness and must not be used as evidence that the harness passes.
 - Complete a browser-based review of login, launcher, consent, progress, failure and session review behavior; no browser end-to-end evidence is recorded here.
-- Review the real network adapter behavior and restart/recovery semantics against the acceptance matrix, not only injectable unit fixtures.
+- The hermetic HTTPS acceptance harness is now implemented and explicitly wired into blocking CI; its first result is pending. It exercises TLS verification, redirects, unsafe redirect rejection, response type/size limits, timeouts and JSON-LD extraction through the real Node HTTPS client.
+- The public-page staging probe workflow is separate and non-blocking; configure one to five reviewed public URLs in `JOBPILOT_STAGING_PROBE_URLS` before it can detect live schema/anti-bot drift.
+- Review restart/recovery semantics against the acceptance matrix.
 - Verify API integration, tenant isolation, cancellation/retry, logging/privacy and operational behavior on the current branch.
 - Resolve all PR review feedback. Merge only after the acceptance gate is satisfied.
 
