@@ -209,7 +209,7 @@ Consent defaults to a 30-day expiry and may not exceed one year. Scopes are acti
 
 ## 7. Instant Apply API — IA-1 launcher and IA-2 extension
 
-**Repository status (2026-11-26):** IA-1 is merged to `main` through PR #5. Pre-merge CI run #320 passed the acceptance suite. Post-merge CI #332 passed both Node matrices but failed the Chromium browser job while waiting for a page target; the harness fix is under verification on `feat/instant-apply-extension-ia2`. IA-2 authorization, extension client and snapshot intake are implemented on that branch; verification is pending.
+**Repository status (2026-11-26):** IA-1 is merged to `main` through PR #5. Pre-merge CI run #320 passed the acceptance suite. Post-merge CI #332 passed both Node matrices but failed the Chromium browser job while waiting for a page target; the harness fix is under verification on `feat/instant-apply-extension-ia2`. IA-2 authorization, extension client and snapshot intake are implemented on that branch. CI #410 passed Node 24/26 and Chromium browser E2E; manual Chrome smoke test remains.
 
 ### 7.1 Launcher pages
 
