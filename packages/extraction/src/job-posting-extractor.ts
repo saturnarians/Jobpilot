@@ -122,3 +122,42 @@ function text(value: unknown): string | null {
   const result = String(value).replace(/\s+/g, ' ').trim();
   return result ? result.slice(0, 500) : null;
 }
+
+
+export interface JobPageSnapshot {
+  title: string;
+  description: string | null;
+  siteName: string | null;
+  visibleText: string;
+  structuredData: string[];
+}
+
+/** Normalize a bounded, user-confirmed extension snapshot through the same JobPosting parser. */
+export function extractJobPostingFromSnapshot(snapshot: JobPageSnapshot, sourceUrl: string): JobExtractionResult {
+  const scripts = snapshot.structuredData
+    .map((value) => `<script type="application/ld+json">${value.replace(/<\\/script/gi, '<\\\\/script')}</script>`)
+    .join('');
+  const syntheticHtml = `${scripts}<title>${escapeMarkup(snapshot.title)}</title>
+    <meta name="description" content="${escapeAttribute(snapshot.description ?? '')}">
+    <meta property="og:site_name" content="${escapeAttribute(snapshot.siteName ?? '')}">`;
+  const parsed = extractJobPostingFromHtml(syntheticHtml, sourceUrl, sourceUrl);
+  const job: NormalizedJobPosting = {
+    ...parsed.job,
+    title: parsed.job.title ?? text(snapshot.title),
+    company: parsed.job.company ?? text(snapshot.siteName),
+    description: parsed.job.description ?? htmlText(snapshot.description) ?? htmlText(snapshot.visibleText),
+  };
+  return {
+    job,
+    method: parsed.method,
+    contentHash: createHash('sha256').update(JSON.stringify(snapshot)).digest('hex'),
+  };
+}
+
+function escapeMarkup(value: string): string {
+  return value.replace(/[&<>]/g, (character) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' })[character]!);
+}
+
+function escapeAttribute(value: string): string {
+  return escapeMarkup(value).replace(/"/g, '&quot;');
+}
