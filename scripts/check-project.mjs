@@ -3,7 +3,9 @@ import { join } from 'node:path';
 
 const required = [
   'README.md', 'PHASES.md', 'memory.md', 'package.json', 'pnpm-workspace.yaml',
-  'apps/api/src/server.ts', 'packages/contracts/src/application.ts',
+  'apps/api/src/server.ts', 'apps/api/src/instant-apply-pages.ts', 'packages/contracts/src/application.ts',
+  'packages/extraction/src/public-job-fetch.ts', 'packages/extraction/src/job-posting-extractor.ts',
+  'packages/instant-apply/src/instant-apply-service.ts', 'packages/persistence/migrations/005_instant_apply_intake.sql', 'tests/instant-apply.test.ts',
   'packages/applications/src/application-service.ts', 'packages/identity/src/auth-service.ts',
   'packages/persistence/src/sqlite-store.ts', 'packages/persistence/migrations/001_initial.sql',
   'packages/storage/src/cv-storage.ts', 'docs/phase1-security-review.md', 'docs/job-collection-engine.md', '.env.example',

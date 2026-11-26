@@ -1,6 +1,6 @@
 # Instant Apply Security and Privacy Requirements
 
-**Status:** Proposed security design; controls are not yet implemented or independently verified.
+**Status:** IA-1 URL intake controls are implemented on the feature branch but not yet independently verified; extension and later execution controls remain proposed.
 **Applies to:** URL launcher, browser extension, extraction workers, generated materials and application execution.
 
 ## 1. Threat model
@@ -24,8 +24,8 @@ Primary threats:
 
 - Accept absolute HTTPS URLs only for external production extraction. Reject URL user-info, unsupported ports, malformed hostnames, localhost names, IP literals and non-public destinations.
 - Normalize and parse URLs with a standards-compliant URL parser. Do not validate with substring or regex checks alone.
-- Resolve all A and AAAA records and reject loopback, private, link-local, multicast, reserved, unspecified and metadata-service ranges.
-- Enforce destination policy at connection time, not only before DNS resolution. Pin the validated destination for the connection or use an egress proxy that enforces the policy; prevent DNS rebinding and TOCTOU gaps.
+- **IA-1 address-family policy:** the current adapter deliberately supports public IPv4 connections only. It resolves all A records, rejects the hostname if any returned IPv4 is restricted, and pins the selected public IPv4 into the HTTPS connection. IPv6 literals and IPv6-only hostnames are rejected; no IPv6 connection is attempted. If IPv6 support is added later, resolve and validate every AAAA record and pin the chosen IPv6 address before enabling it.
+- Enforce destination policy at connection time, not only before DNS resolution. Pin the validated destination for the connection; the IA-1 adapter re-resolves before each request and redirect and pins the selected IPv4 into the Node HTTPS socket to prevent DNS rebinding and TOCTOU gaps.
 - Revalidate every redirect target and cap redirect count. Prefer refusing redirects initially unless required by an approved adapter.
 - Block access to internal DNS zones and internal service names. Extraction workers must not have routes or credentials to reach databases, admin APIs, queues, metadata services or private storage.
 - Apply connect/read/total timeouts, response-byte and decompressed-byte limits, content-type allowlists, parser limits and bounded concurrency.
@@ -93,7 +93,7 @@ Guided mode is the default. Autofill and submission are independent adapter capa
 - Bind an idempotency key to tenant, user, operation and canonical payload hash. Reject key reuse with a different payload.
 - Use durable queue/outbox semantics, bounded retry budgets, leases and dead-letter handling.
 - Never retry a remote submission when its outcome is unknown.
-- Apply per-user and per-tenant rate/concurrency limits to intake, extraction, generation and execution.
+- Apply per-user and per-tenant rate/concurrency limits to intake, extraction retries, generation and execution. IA-1 limits intake and extraction retries separately.
 - Enforce maximum URL length, snapshot bytes, page bytes, document bytes, redirects, generation size and processing duration.
 - Add cost ceilings and provider quotas before enabling paid generation.
 

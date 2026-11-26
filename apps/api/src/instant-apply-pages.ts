@@ -1,0 +1,63 @@
+function escapeHtml(value: string): string {
+  return value.replace(/[&<>"']/g, (character) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[character]!);
+}
+
+function page(body: string, script: string): { html: string; nonce: string } {
+  const nonce = cryptoNonce();
+  return {
+    nonce,
+    html: `<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>JobPilot · Instant Apply</title>
+<style>
+:root{color-scheme:dark;font-family:Inter,ui-sans-serif,system-ui,sans-serif;background:#100d18;color:#f7f3ff}
+*{box-sizing:border-box}body{margin:0;min-height:100vh;background:radial-gradient(circle at 15% 0%,#35204f 0,transparent 42%),#100d18}
+main{width:min(760px,calc(100% - 32px));margin:8vh auto;padding:clamp(22px,5vw,44px);border:1px solid #ffffff20;border-radius:24px;background:#ffffff0b;box-shadow:0 24px 90px #0008}
+.eyebrow{color:#c6a8ff;text-transform:uppercase;letter-spacing:.13em;font-size:12px;font-weight:700}
+h1{font-size:clamp(30px,6vw,48px);line-height:1.05;margin:12px 0}p{color:#c8c0d4;line-height:1.6}
+label{display:block;margin:28px 0 8px;font-weight:650}input{width:100%;padding:16px;border-radius:12px;border:1px solid #665879;background:#171220;color:white;font-size:16px}
+button{margin-top:14px;padding:14px 20px;border:0;border-radius:12px;background:#b28aff;color:#1a1026;font-weight:800;font-size:15px;cursor:pointer}
+button:disabled{opacity:.6;cursor:wait}.muted{font-size:13px;color:#a79db4}#status{margin-top:22px;padding:16px;border-radius:12px;background:#ffffff0b;white-space:pre-wrap}
+dl{display:grid;grid-template-columns:130px 1fr;gap:12px;margin-top:24px}dt{color:#bda7dc;font-weight:700}dd{margin:0;white-space:pre-wrap;overflow-wrap:anywhere}
+a{color:#c6a8ff}#job{margin-top:20px;padding-top:12px;border-top:1px solid #ffffff20}
+</style></head><body><main>${body}</main><script nonce="${nonce}">${script}</script></body></html>`,
+  };
+}
+
+import { randomBytes } from 'node:crypto';
+
+function cryptoNonce(): string {
+  // Nonce is only a CSP allowance for this one generated page response.
+  return randomBytes(18).toString('hex');
+}
+
+export function renderLoginPage(): { html: string; nonce: string } {
+  const body = `<div class="eyebrow">JobPilot · Account</div><h1>Welcome back.</h1>
+<p>Sign in with your verified JobPilot account to start a job preview.</p>
+<form id="login"><label for="email">Email</label><input id="email" name="email" type="email" autocomplete="username" required>
+<label for="password">Password</label><input id="password" name="password" type="password" autocomplete="current-password" required>
+<button id="submit" type="submit">Sign in</button></form><div id="status" role="status" aria-live="polite"></div>
+<p class="muted">New accounts must be registered and email-verified before sign-in. <a href="/launch">Back to URL launcher</a></p>`;
+  const script = `const form=document.getElementById('login');const button=document.getElementById('submit');const status=document.getElementById('status');form.addEventListener('submit',async(event)=>{event.preventDefault();button.disabled=true;status.textContent='Signing in…';try{const response=await fetch('/api/v1/auth/login',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({email:document.getElementById('email').value,password:document.getElementById('password').value})});const result=await response.json();if(!response.ok)throw new Error(result.error?.message||'Sign in failed.');location.assign('/launch');}catch(error){status.textContent=error instanceof Error?error.message:'Sign in failed.';button.disabled=false;}});`;
+  return page(body, script);
+}
+
+export function renderLauncherPage(initialUrl = ''): { html: string; nonce: string } {
+  const body = `<div class="eyebrow">JobPilot · Instant Apply</div><h1>Start with a job link.</h1>
+<p>Paste a public job-page URL. JobPilot will validate the destination, extract the listing and prepare it for your review. Nothing is submitted to an employer.</p>
+<form id="intake"><label for="job-url">Job page URL</label><input id="job-url" name="url" type="url" inputmode="url" maxlength="2048" placeholder="https://company.com/careers/job" value="${escapeHtml(initialUrl)}" required>
+<label style="display:flex;align-items:flex-start;gap:10px;font-weight:500"><input id="consent" type="checkbox" required style="width:auto;margin-top:4px">I agree that JobPilot may retrieve and extract this public job page for my review.</label><button id="submit" type="submit">Preview this job</button></form><div id="status" role="status" aria-live="polite">Sign in to JobPilot in this browser before starting an intake. <a href="/login">Sign in</a></div>
+<p class="muted">Only public HTTPS pages are supported. We do not access cookies, passwords, private pages or internal network addresses.</p>`;
+  const script = `const form=document.getElementById('intake');const input=document.getElementById('job-url');const button=document.getElementById('submit');const status=document.getElementById('status');let idempotencyKey=null;input.addEventListener('input',()=>{idempotencyKey=null;});form.addEventListener('submit',async(event)=>{event.preventDefault();button.disabled=true;status.textContent='Validating the job page and creating your session…';idempotencyKey=idempotencyKey||crypto.randomUUID();try{const response=await fetch('/api/v1/instant-apply/intakes',{method:'POST',headers:{'content-type':'application/json','idempotency-key':idempotencyKey},body:JSON.stringify({sourceUrl:input.value.trim(),consent:{processJobPage:document.getElementById('consent').checked,policyVersion:'1'}})});const result=await response.json();if(!response.ok)throw new Error(result.error?.message||'Could not start this job preview.');location.assign('/instant-apply/sessions/'+encodeURIComponent(result.data.sessionId));}catch(error){status.textContent=error instanceof Error?error.message:'Something went wrong.';button.disabled=false;}});`;
+  return page(body, script);
+}
+
+export function renderSessionPage(sessionId: string): { html: string; nonce: string } {
+  const safeId = escapeHtml(sessionId);
+  const body = `<div class="eyebrow">JobPilot · Job preview</div><h1>Review the extracted job.</h1>
+<p>Extraction is performed in the background. Check the details before continuing with matching or application preparation.</p>
+<div id="status" role="status" aria-live="polite">Loading your session…</div><section id="job" hidden><dl id="details"></dl><p class="muted">Extracted information is unverified third-party content. Confirm it before using it in an application.</p><a id="source" rel="noopener noreferrer" target="_blank">Open original job page ↗</a></section>
+<p><a href="/launch">← Start another job preview</a> · <a href="/login">Sign in</a></p>`;
+  const script = `const sessionId='${safeId}';const status=document.getElementById('status');const job=document.getElementById('job');const details=document.getElementById('details');const source=document.getElementById('source');let finished=false;async function refresh(){try{const response=await fetch('/api/v1/instant-apply/sessions/'+encodeURIComponent(sessionId),{cache:'no-store'});const result=await response.json();if(!response.ok)throw new Error(result.error?.message||'Session unavailable.');const session=result.data;status.textContent='Status: '+session.status;if(session.status==='EXTRACTED'){finished=true;job.hidden=false;source.href=session.sourceUrl;source.textContent=session.sourceUrl;const fields=[['Job title',session.job?.title],['Company',session.job?.company],['Location',session.job?.location],['Employment type',session.job?.employmentType],['Date posted',session.job?.datePosted],['Description',session.job?.description]];details.replaceChildren();for(const [label,value] of fields){if(!value)continue;const dt=document.createElement('dt');dt.textContent=label;const dd=document.createElement('dd');dd.textContent=value;details.append(dt,dd);}}else if(session.status==='FAILED'||session.status==='CANCELLED'){finished=true;status.textContent=session.errorMessage||('Session '+session.status.toLowerCase()+'.');}}catch(error){finished=true;status.textContent=error instanceof Error?error.message:'Could not load session.';}}refresh();const timer=setInterval(()=>{if(finished){clearInterval(timer);return;}refresh();},1500);`;
+  return page(body, script);
+}

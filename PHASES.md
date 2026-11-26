@@ -1,5 +1,7 @@
 # JobPilot Implementation Phases
 
+> **Current consolidated status:** see [`docs/PROJECT_STATUS.md`](docs/PROJECT_STATUS.md). This phase plan owns delivery goals and exit criteria; `memory.md` owns historical verification evidence. The status snapshot supersedes older status sentences in this file where runtime/CI evidence has since changed.
+
 This file is the implementation source of truth. `memory.md` records the actual progress and evidence. A phase is not complete merely because its files exist: its exit criteria must be met and the test evidence recorded.
 
 ## Phase 0 — Foundation and domain contracts
@@ -156,9 +158,9 @@ Blocked before production:
 
 Instant Apply has a separate evidence-gated plan so it does not silently change the status of the existing job-discovery and production-readiness phases. The detailed deliverables, acceptance matrix and exit criteria are in [`docs/phases/instant-apply.md`](docs/phases/instant-apply.md). **No Instant Apply phase is complete or implemented by this documentation change.**
 
-- [ ] IA-0 — Reconcile foundation and contracts. (CI/lockfile/native SQLite blockers fixed 2026-11-25; contract reconciliation remains.)
-- [ ] IA-1 — Secure URL intake, durable acknowledgement and launcher.
-- [ ] IA-2 — Structured/HTTP extraction and Manifest V3 extension.
+- [ ] IA-0 — Reconcile foundation and contracts. (CI/lockfile/native SQLite blockers fixed; Node 24/26 CI verified in run #199; contract reconciliation remains.)
+- [ ] IA-1 — Secure URL intake, durable acknowledgement and launcher. (Implemented on feature branch; acceptance exit remains pending.)
+- [ ] IA-2 — Manifest V3 extension and bounded browser snapshot intake. (Structured/HTTP extraction was implemented as part of IA-1; extension remains unimplemented.)
 - [ ] IA-3 — Explainable matching and provenance-aware materials using existing services.
 - [ ] IA-4 — Guided and assisted execution using the existing execution model.
 - [ ] IA-5 — One authorized ATS integration, only after permission and verification.

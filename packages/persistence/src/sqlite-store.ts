@@ -39,6 +39,7 @@ export class SqliteStore {
     this.db.exec(readFileSync(new URL('../migrations/002_job_discovery.sql', import.meta.url), 'utf8'));
     this.db.exec(readFileSync(new URL('../migrations/003_matching_and_operations.sql', import.meta.url), 'utf8'));
     this.db.exec(readFileSync(new URL('../migrations/004_execution_preferences_and_consents.sql', import.meta.url), 'utf8'));
+    this.db.exec(readFileSync(new URL('../migrations/005_instant_apply_intake.sql', import.meta.url), 'utf8'));
     // Lightweight forward migration for databases created by earlier JobPilot phase builds.
     this.ensureColumn('users', 'email_verified_at', 'TEXT');
     this.ensureColumn('cv_documents', 'scan_status', "TEXT NOT NULL DEFAULT 'PENDING'");
