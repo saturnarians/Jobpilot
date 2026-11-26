@@ -1,6 +1,6 @@
 # Instant Apply — Phase Plan
 
-**Status (2026-11-26):** IA-1 implementation and hermetic HTTPS harness are on `feat/instant-apply-url-launcher`. GitHub Actions run #256 (run ID `45858669032`) passed Node 24 and 26 on commit `73785688a27122bd2a94473e53c794d577f522e7`, including the dedicated network gate, all tests, TypeScript and project checks. IA-1 acceptance exit is still pending. PR #5 remains open/draft and unmerged. No Instant Apply phase exit is approved. See [`docs/PROJECT_STATUS.md`](../PROJECT_STATUS.md) for the consolidated snapshot.
+**Status (2026-11-26):** IA-1 implementation and hermetic HTTPS harness are on `feat/instant-apply-url-launcher`. GitHub Actions run #262 (run ID `45859100750`) passed Node 24 and 26 on commit `f333e5aa198d08a3f135dfa05ea745c3ef0de0bc`, including the hermetic HTTPS gate, staging-runner no-network smoke check, all tests, TypeScript and project checks. IA-1 acceptance exit is still pending. PR #5 remains open/draft and unmerged. No Instant Apply phase exit is approved. See [`docs/PROJECT_STATUS.md`](../PROJECT_STATUS.md) for the consolidated snapshot.
 **Architecture:** Modular monolith; URL launcher and browser extension; hybrid execution with guided mode by default.
 **Capacity goal:** 10,000 API requests/minute, to be validated with a representative workload rather than assumed.
 
