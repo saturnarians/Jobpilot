@@ -85,3 +85,14 @@ The initial candidate set is stored in `scripts/staging-job-probes.json`. The st
 Operational limits remain unchanged: at most five URLs, sequential requests, weekday schedule, no retries/stealth/CAPTCHA bypass, no raw HTML or job-description persistence, and a non-blocking workflow. A source that returns an access denial, challenge, or rate limit is recorded as a warning and is not worked around.
 
 This is a technical source-risk review, not legal advice or a conclusion that all downstream storage, display, redistribution or commercial use is licensed. Re-review source terms before changing the probe's purpose or retention behavior.
+
+
+## 6. First live staging observation (2026-11-26)
+
+GitHub Actions staging run `45861327851` completed on commit `2f7dce6aaacc7a0b546166375e0116b061b0cab8`.
+
+- `openai-ashby-disabled-terms-review`: `skipped` as configured; no request was made.
+- `policyme-lever`: `ok`, extraction method `JSON_LD`, title present, hiring organization present, no warnings.
+- `entefy-lever`: `ok`, extraction method `JSON_LD`, title present, hiring organization present, no warnings.
+
+This is a point-in-time compatibility observation for these two pages only. It does not authorize redistribution or establish ongoing availability. The workflow is non-blocking and runs on reviewed feature-branch updates, weekdays, and manual dispatch.
