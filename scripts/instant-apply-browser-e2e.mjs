@@ -65,6 +65,35 @@ async function waitFor(predicate, description, timeoutMs = 10_000) {
   throw new Error(`Timed out waiting for ${description}. Last value: ${String(last)}`);
 }
 
+async function createPageTarget(browserWebSocketUrl) {
+  const browserSocket = new WebSocket(browserWebSocketUrl);
+  await new Promise((resolve, reject) => {
+    browserSocket.addEventListener('open', resolve, { once: true });
+    browserSocket.addEventListener('error', reject, { once: true });
+  });
+  try {
+    return await new Promise((resolve, reject) => {
+      const timeout = setTimeout(() => reject(new Error('Timed out creating the initial Chromium page target through CDP.')), 5_000);
+      const onMessage = (event) => {
+        const message = JSON.parse(event.data);
+        if (message.id !== 1) return;
+        clearTimeout(timeout);
+        browserSocket.removeEventListener('message', onMessage);
+        if (message.error) reject(new Error(message.error.message));
+        else resolve(message.result.targetId);
+      };
+      browserSocket.addEventListener('message', onMessage);
+      browserSocket.send(JSON.stringify({
+        id: 1,
+        method: 'Target.createTarget',
+        params: { url: 'about:blank' },
+      }));
+    });
+  } finally {
+    browserSocket.close();
+  }
+}
+
 try {
   api = spawn(process.execPath, ['--experimental-strip-types', 'apps/api/src/server.ts'], {
     cwd: process.cwd(),
@@ -98,28 +127,28 @@ try {
     'about:blank',
   ], { stdio: ['ignore', 'ignore', 'inherit'] });
 
-  // Recent headless Chromium builds can expose the DevTools endpoint before
-  // publishing the initial about:blank target. Create one explicitly as a
-  // bounded fallback rather than failing a healthy browser startup.
-  let requestedInitialTarget = false;
-  const targets = await waitFor(async () => {
+  const endpoint = `http://127.0.0.1:${browserPort}`;
+  const version = await waitFor(async () => {
     if (browser.exitCode !== null) throw new Error('Chromium exited before exposing its DevTools endpoint.');
-    const endpoint = `http://127.0.0.1:${browserPort}`;
+    const response = await fetch(`${endpoint}/json/version`);
+    return response.ok ? response.json() : false;
+  }, 'Chromium DevTools endpoint');
+  let pages = await waitFor(async () => {
     const response = await fetch(`${endpoint}/json/list`);
-    if (!response.ok) return false;
-    const pages = await response.json();
-    const page = pages.find((target) => target.type === 'page' && target.webSocketDebuggerUrl);
-    if (page) return page;
-    if (!requestedInitialTarget) {
-      requestedInitialTarget = true;
-      const created = await fetch(`${endpoint}/json/new?about:blank`, { method: 'PUT' });
-      if (created.ok) {
-        const target = await created.json();
-        if (target.type === 'page' && target.webSocketDebuggerUrl) return target;
-      }
-    }
-    return false;
-  }, 'Chromium page target');
+    return response.ok ? response.json() : false;
+  }, 'Chromium target list');
+  let targets = pages.find((target) => target.type === 'page' && target.webSocketDebuggerUrl);
+  if (!targets) {
+    // Use the browser-level CDP command instead of /json/new, which is disabled
+    // or inconsistently exposed by some recent headless Chromium builds.
+    const targetId = await createPageTarget(version.webSocketDebuggerUrl);
+    targets = await waitFor(async () => {
+      const response = await fetch(`${endpoint}/json/list`);
+      if (!response.ok) return false;
+      pages = await response.json();
+      return pages.find((target) => target.id === targetId && target.type === 'page' && target.webSocketDebuggerUrl);
+    }, 'Chromium page target created through CDP');
+  }
 
   socket = new WebSocket(targets.webSocketDebuggerUrl);
   await new Promise((resolve, reject) => {
