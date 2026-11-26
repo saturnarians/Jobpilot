@@ -323,6 +323,24 @@ const server = createServer(async (request, response) => {
       return send(response, 200, { data: session });
     }
 
+    // IA-3a: match and draft an Instant Apply job with the same deterministic services as feed jobs.
+    const instantSessionPrep = url.pathname.match(/^\/api\/v1\/instant-apply\/sessions\/([0-9a-f-]{36})\/(match|draft-materials)$/i);
+    if (instantSessionPrep && method === 'POST') {
+      if (!tenantId) return send(response, 403, { error: { code: 'AUTH_REQUIRED', message: 'Instant Apply requires an authenticated tenant session.' } });
+      const session = instantApply.getSession(instantSessionPrep[1], userId, tenantId);
+      if (!session) return send(response, 404, { error: { code: 'NOT_FOUND', message: 'Intake session not found.' } });
+      if (session.status !== 'EXTRACTED' || !session.job) return send(response, 409, { error: { code: 'CONFLICT', message: 'Matching and drafting are available after extraction completes.' } });
+      const job = {
+        id: session.id, title: session.job.title ?? 'this role', company: session.job.company ?? 'the employer',
+        location: session.job.location, description: session.job.description,
+        workMode: /\bremote\b/i.test(session.job.location ?? '') ? 'REMOTE' as const : 'UNKNOWN' as const,
+      };
+      const facts = loadProfileFacts(userId, tenantId);
+      if (instantSessionPrep[2] === 'match') return send(response, 200, { data: { ...scoreJob(job, facts, readMatchPreferences(await readJson(request))), jobId: null, instantApplySessionId: session.id } });
+      if (!rateLimit(response, `instant-apply-draft:${tenantId}:${userId}`, 10, 60_000)) return;
+      return send(response, 201, { data: saveCoverLetterDraft(userId, tenantId, { instantApplySessionId: session.id }, draftApplicationMaterials(job, facts)) });
+    }
+
     if (url.pathname.startsWith('/api/v1/execution-preference') || url.pathname.startsWith('/api/v1/execution-consents')) {
       if (!tenantId) return send(response, 403, { error: { code: 'AUTH_REQUIRED', message: 'Execution settings require an authenticated account.' } });
       if (!rateLimit(response, `execution-settings:${tenantId}:${userId}`, 60, 60_000)) return;
@@ -493,12 +511,8 @@ const server = createServer(async (request, response) => {
       if (!tenantId) return send(response, 403, { error: { code: 'AUTH_REQUIRED', message: 'Matching requires an authenticated account.' } });
       const job = store.db.prepare(`SELECT id,title,company,location,work_mode AS workMode,description FROM jobs WHERE id=? AND active=1`).get(decodeURIComponent(matchJob[1])) as any;
       if (!job) return send(response, 404, { error: { code: 'NOT_FOUND', message: 'Job not found.' } });
-      const facts = store.db.prepare('SELECT fact_key AS key,fact_value AS value,source,verified FROM profile_facts WHERE user_id=? AND tenant_id=?').all(userId, tenantId) as any[];
-      const body = await readJson(request);
-      const keywords = Array.isArray(body.keywords) ? body.keywords.filter((value): value is string => typeof value === 'string').slice(0, 30) : [];
-      const preferredLocations = Array.isArray(body.preferredLocations) ? body.preferredLocations.filter((value): value is string => typeof value === 'string').slice(0, 10) : [];
-      const preferredWorkModes = Array.isArray(body.preferredWorkModes) ? body.preferredWorkModes.filter((value): value is string => typeof value === 'string').slice(0, 4) : [];
-      return send(response, 200, { data: scoreJob(job, facts, { keywords, preferredLocations, preferredWorkModes }) });
+      const facts = loadProfileFacts(userId, tenantId);
+      return send(response, 200, { data: scoreJob(job, facts, readMatchPreferences(await readJson(request))) });
     }
 
     const draftJob = url.pathname.match(/^\/api\/v1\/jobs\/([^/]+)\/draft-materials$/);
@@ -506,17 +520,13 @@ const server = createServer(async (request, response) => {
       if (!tenantId) return send(response, 403, { error: { code: 'AUTH_REQUIRED', message: 'Drafting requires an authenticated account.' } });
       const job = store.db.prepare(`SELECT id,title,company,location,work_mode AS workMode,description FROM jobs WHERE id=? AND active=1`).get(decodeURIComponent(draftJob[1])) as any;
       if (!job) return send(response, 404, { error: { code: 'NOT_FOUND', message: 'Job not found.' } });
-      const facts = store.db.prepare('SELECT fact_key AS key,fact_value AS value,source,verified FROM profile_facts WHERE user_id=? AND tenant_id=?').all(userId, tenantId) as any[];
-      const draft = draftApplicationMaterials(job, facts);
-      const id = cryptoRandomId(); const now = new Date().toISOString();
-      store.db.prepare(`INSERT INTO generated_materials(id,user_id,tenant_id,job_id,material_type,content,claims_json,warnings_json,review_status,created_at,updated_at)
-        VALUES(?,?,?,?,?,?,?,?,?,?,?)`).run(id,userId,tenantId,job.id,'COVER_LETTER',draft.coverLetter,JSON.stringify(draft.claims),JSON.stringify(draft.warnings),'NEEDS_USER_REVIEW',now,now);
-      return send(response, 201, { data: { id, ...draft } });
+      const facts = loadProfileFacts(userId, tenantId);
+      return send(response, 201, { data: saveCoverLetterDraft(userId, tenantId, { jobId: job.id }, draftApplicationMaterials(job, facts)) });
     }
 
     if (url.pathname === '/api/v1/materials' && method === 'GET') {
       if (!tenantId) return send(response, 403, { error: { code: 'AUTH_REQUIRED', message: 'Materials require an authenticated account.' } });
-      const rows = store.db.prepare(`SELECT id,job_id AS jobId,material_type AS type,content,claims_json AS claimsJson,warnings_json AS warningsJson,
+      const rows = store.db.prepare(`SELECT id,job_id AS jobId,instant_apply_session_id AS instantApplySessionId,material_type AS type,content,claims_json AS claimsJson,warnings_json AS warningsJson,
         review_status AS reviewStatus,created_at AS createdAt,updated_at AS updatedAt FROM generated_materials WHERE user_id=? AND tenant_id=? ORDER BY updated_at DESC LIMIT 100`).all(userId,tenantId) as any[];
       return send(response, 200, { data: rows.map((row) => ({ ...row, claims: JSON.parse(row.claimsJson), warnings: JSON.parse(row.warningsJson), claimsJson: undefined, warningsJson: undefined })) });
     }
@@ -651,6 +661,19 @@ function readBearerToken(value: string | string[] | undefined): string | undefin
   return match?.[1];
 }
 function cryptoRandomId(): string { return randomUUID(); }
+function loadProfileFacts(userId: string, tenantId: string): any[] {
+  return store.db.prepare('SELECT fact_key AS key,fact_value AS value,source,verified FROM profile_facts WHERE user_id=? AND tenant_id=?').all(userId, tenantId) as any[];
+}
+function readMatchPreferences(body: Record<string, unknown>) {
+  const strings = (value: unknown, max: number) => Array.isArray(value) ? value.filter((item): item is string => typeof item === 'string').slice(0, max) : [];
+  return { keywords: strings(body.keywords, 30), preferredLocations: strings(body.preferredLocations, 10), preferredWorkModes: strings(body.preferredWorkModes, 4) };
+}
+function saveCoverLetterDraft(userId: string, tenantId: string, link: { jobId?: string; instantApplySessionId?: string }, draft: ReturnType<typeof draftApplicationMaterials>) {
+  const id = cryptoRandomId(); const now = new Date().toISOString();
+  store.db.prepare(`INSERT INTO generated_materials(id,user_id,tenant_id,job_id,instant_apply_session_id,material_type,content,claims_json,warnings_json,review_status,created_at,updated_at)
+    VALUES(?,?,?,?,?,?,?,?,?,?,?,?)`).run(id,userId,tenantId,link.jobId ?? null,link.instantApplySessionId ?? null,'COVER_LETTER',draft.coverLetter,JSON.stringify(draft.claims),JSON.stringify(draft.warnings),'NEEDS_USER_REVIEW',now,now);
+  return { id, ...draft, jobId: link.jobId ?? null, instantApplySessionId: link.instantApplySessionId ?? null };
+}
 function boundedInteger(value: string | null, fallback: number, min: number, max: number): number {
   if (value === null || value.trim() === '') return fallback;
   const parsed = Number(value);

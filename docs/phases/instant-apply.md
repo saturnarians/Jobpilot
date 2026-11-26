@@ -81,6 +81,8 @@ See [`docs/instant-apply-network-acceptance.md`](../instant-apply-network-accept
 
 ## Phase IA-3 — Matching and application materials
 
+**IA-3a (implemented on `feat/instant-apply-ia3a-matching`):** session-scoped `match` and `draft-materials` routes reuse the existing deterministic matcher and cover-letter drafter; drafts are stored in `generated_materials` (migration 009 makes `job_id` nullable and adds `instant_apply_session_id`, exactly one required) and use the existing review/approval route. The session review page offers **Check match** and **Draft cover letter**. Evidence states, CV tailoring, screening answers and the execution approval gate remain IA-3b–d.
+
 **Deliverables**
 - Reuse existing profile/CV and deterministic matching services.
 - Add evidence states: verified match, not evidenced, confirmed gap.

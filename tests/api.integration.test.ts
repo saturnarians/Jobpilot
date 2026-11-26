@@ -193,6 +193,26 @@ test('HTTP API completes Phase 1 identity, tenant isolation, profile, CV and per
     assert.equal((await request('/api/v1/materials', { cookie })).data.data.length, 1);
     assert.equal((await request(`/api/v1/materials/${draft.data.data.id}/review`, { method: 'PATCH', cookie, body: { status: 'APPROVED' } })).data.data.reviewStatus, 'APPROVED');
 
+    // IA-3a: Instant Apply sessions reuse matching and the materials review store.
+    const sessionMatch = await request(`/api/v1/instant-apply/sessions/${instantSessionId}/match`, {
+      method: 'POST', cookie, body: { keywords: ['typescript', 'systems'], preferredWorkModes: ['REMOTE'] },
+    });
+    assert.equal(sessionMatch.status, 200);
+    assert.equal(sessionMatch.data.data.instantApplySessionId, instantSessionId);
+    assert.equal(sessionMatch.data.data.jobId, null);
+    assert.deepEqual(sessionMatch.data.data.missingTerms, ['systems']);
+    assert.ok(sessionMatch.data.data.reasons.includes('Work mode matches a stated preference.'));
+    const sessionDraft = await request(`/api/v1/instant-apply/sessions/${instantSessionId}/draft-materials`, { method: 'POST', cookie });
+    assert.equal(sessionDraft.status, 201);
+    assert.equal(sessionDraft.data.data.instantApplySessionId, instantSessionId);
+    assert.equal(sessionDraft.data.data.status, 'NEEDS_USER_REVIEW');
+    assert.match(sessionDraft.data.data.coverLetter, /Fixture Platform Engineer opportunity at Fixture Systems Ltd/);
+    const materialsAfterSessionDraft = (await request('/api/v1/materials', { cookie })).data.data;
+    assert.equal(materialsAfterSessionDraft.length, 2);
+    assert.equal(materialsAfterSessionDraft.find((item: any) => item.id === sessionDraft.data.data.id).instantApplySessionId, instantSessionId);
+    assert.equal((await request(`/api/v1/materials/${sessionDraft.data.data.id}/review`, { method: 'PATCH', cookie, body: { status: 'APPROVED' } })).status, 200);
+    assert.equal((await request(`/api/v1/instant-apply/sessions/${cancelSessionId}/match`, { method: 'POST', cookie, body: {} })).status, 409, 'cancelled sessions have no job to match');
+
     const application = await request('/api/v1/applications', { method: 'POST', cookie, headers: { 'idempotency-key': 'same-application' }, body: { jobTitle: 'Engineer', companyName: 'Acme' } });
     assert.equal(application.status, 201);
     const duplicate = await request('/api/v1/applications', { method: 'POST', cookie, headers: { 'idempotency-key': 'same-application' }, body: { jobTitle: 'Engineer', companyName: 'Acme' } });
@@ -236,6 +256,8 @@ test('HTTP API completes Phase 1 identity, tenant isolation, profile, CV and per
     assert.equal((await request(`/api/v1/instant-apply/sessions/${instantSessionId}`, { cookie: secondLogin.cookie! })).status, 404);
     assert.equal((await request(`/api/v1/instant-apply/sessions/${instantSessionId}/retry`, { method: 'POST', cookie: secondLogin.cookie! })).status, 404);
     assert.equal((await request(`/api/v1/instant-apply/sessions/${instantSessionId}/cancel`, { method: 'POST', cookie: secondLogin.cookie! })).status, 404);
+    assert.equal((await request(`/api/v1/instant-apply/sessions/${instantSessionId}/match`, { method: 'POST', cookie: secondLogin.cookie!, body: {} })).status, 404);
+    assert.equal((await request(`/api/v1/instant-apply/sessions/${instantSessionId}/draft-materials`, { method: 'POST', cookie: secondLogin.cookie! })).status, 404);
 
     assert.equal((await request('/api/v1/jobs/saved', { cookie: secondLogin.cookie! })).data.data.length, 0);
     assert.equal((await request('/api/v1/materials', { cookie: secondLogin.cookie! })).data.data.length, 0);
