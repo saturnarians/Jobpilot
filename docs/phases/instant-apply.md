@@ -1,6 +1,6 @@
 # Instant Apply — Phase Plan
 
-**Status:** IA-1 implementation is on `feat/instant-apply-url-launcher`; CI and acceptance verification are pending. No phase exit is yet approved.
+**Status (2026-11-26):** IA-1 implementation is on `feat/instant-apply-url-launcher`; GitHub Actions run #199 passed on Node 24 and 26, but IA-1 acceptance exit is still pending. PR #5 remains open/draft and unmerged. No Instant Apply phase exit is approved. See [`docs/PROJECT_STATUS.md`](../PROJECT_STATUS.md) for the consolidated snapshot.
 **Architecture:** Modular monolith; URL launcher and browser extension; hybrid execution with guided mode by default.
 **Capacity goal:** 10,000 API requests/minute, to be validated with a representative workload rather than assumed.
 
@@ -29,9 +29,9 @@
 
 ## Phase IA-1 — Secure intake and URL launcher
 
-**Implementation added on feature branch; exit criteria not yet verified.**
+**Implementation added on feature branch; exit criteria not yet approved.**
 
-Implemented code includes authenticated tenant-scoped intake, required page-processing consent, URL validation with pinned public IPv4 connections, redirect and response bounds, JSON-LD/metadata extraction, a persisted SQLite outbox, session polling, retry/cancel routes, and launcher/review pages. Automated tests cover URL rejection, JSON-LD normalization, idempotency, persisted processing and tenant isolation. DNS rebinding against the actual network adapter, restart recovery, API integration and CI remain to be verified.
+Implemented code includes authenticated tenant-scoped intake, required page-processing consent, URL validation with pinned public IPv4 connections, redirect and response bounds, JSON-LD/metadata extraction, a persisted SQLite outbox, session polling, retry/cancel routes, and launcher/review pages. Automated tests cover URL rejection, JSON-LD normalization, idempotency, persisted processing, tenant isolation, DNS rebinding/pinned connection and unsafe redirects. GitHub Actions run #199 passed on Node 24 and 26. Browser end-to-end review and a complete acceptance-evidence review remain outstanding.
 
 **Deliverables**
 - Add versioned intake/session contracts and authenticated API route.
@@ -52,8 +52,7 @@ Implemented code includes authenticated tenant-scoped intake, required page-proc
 ## Phase IA-2 — Extraction and browser extension
 
 **Deliverables**
-- Structured-data JobPosting parser and bounded HTTP adapter.
-- Normalized job contract with content hash and extraction provenance.
+- Reuse the structured-data JobPosting parser, bounded HTTP adapter and normalized extraction contract implemented in IA-1.
 - Chrome Manifest V3 extension using user-gesture active-tab access.
 - Versioned, bounded page snapshot schema and user confirmation.
 - Secure OAuth PKCE or one-time extension handoff.
