@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { spawn, execFileSync } from 'node:child_process';
-import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync } from 'node:fs';
+import { existsSync, mkdtempSync, readdirSync, rmSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createServer } from 'node:net';
@@ -11,6 +11,7 @@ const userData = join(directory, 'chrome-profile');
 const databasePath = join(directory, 'jobpilot.sqlite');
 const storagePath = join(directory, 'private-cvs');
 const port = await findFreePort();
+const browserPort = await findFreePort();
 const baseUrl = `http://127.0.0.1:${port}`;
 const chromePath = findChromium();
 let api;
@@ -91,17 +92,15 @@ try {
     '--disable-gpu',
     '--no-first-run',
     '--no-default-browser-check',
-    '--remote-debugging-port=0',
+    `--remote-debugging-port=${browserPort}`,
     '--remote-allow-origins=*',
     `--user-data-dir=${userData}`,
     'about:blank',
   ], { stdio: ['ignore', 'ignore', 'inherit'] });
 
-  const activePortFile = join(userData, 'DevToolsActivePort');
-  await waitFor(() => existsSync(activePortFile), 'Chromium DevTools port');
-  const [debugPort] = readFileSync(activePortFile, 'utf8').trim().split(/\r?\n/);
   const targets = await waitFor(async () => {
-    const response = await fetch(`http://127.0.0.1:${debugPort}/json/list`);
+    if (browser.exitCode !== null) throw new Error('Chromium exited before exposing its DevTools endpoint.');
+    const response = await fetch(`http://127.0.0.1:${browserPort}/json/list`);
     if (!response.ok) return false;
     const pages = await response.json();
     return pages.find((target) => target.type === 'page' && target.webSocketDebuggerUrl);
