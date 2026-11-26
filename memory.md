@@ -48,6 +48,12 @@ Last updated: 2026-11-26 (IA-1 merged; IA-2 extension implementation underway; C
 - Changes are being prepared on branch `docs/hybrid-execution-model-c`; not merged to `main`. Documentation writes are committed individually by the GitHub contents API. No tests were run because this change is documentation-only; no CI result is claimed.
 
 
+## Continuation update — Docker demo environment
+
+- GitHub branch `feat/docker-demo-workflows` adds a local Docker Compose stack, email webhook contract mock, idempotent synthetic job seeder, and local development instructions. The synthetic source is disabled and no external job source is contacted by the seed script.
+- Added `tests/collector/test_demo_seed.py` and package scripts for Docker startup/demo seeding. These files have been committed to the feature branch; full CI/runtime verification has not yet been performed in this environment.
+- Docker is a local development/test profile, not a production deployment. Production still requires real email delivery, ClamAV, durable production database/storage, authorized source integrations, security review, and deployment verification.
+
 ## Current position at a glance
 
 - **Repository:** `saturnarians/Jobpilot` on GitHub; `main` and feature branches are pushed and GitHub Actions CI runs on push/PR. Working branch `docs/instant-apply-blueprint` (PR #4).

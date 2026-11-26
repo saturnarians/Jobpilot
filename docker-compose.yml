@@ -1,0 +1,66 @@
+name: jobpilot
+services:
+  api:
+    build: .
+    init: true
+    restart: unless-stopped
+    environment:
+      NODE_ENV: development
+      HOST: 0.0.0.0
+      PORT: 3000
+      JOBPILOT_DB_PATH: /app/.data/jobpilot.sqlite
+      CV_STORAGE_DIR: /app/.private/cvs
+      ENABLE_DEV_AUTH: "true"
+      APP_ORIGIN: http://localhost:3000
+      EMAIL_DELIVERY_URL: http://email-mock:8025/email
+      EMAIL_DELIVERY_TOKEN: local-dev-token
+      JOBPILOT_ADMIN_TOKEN: local-dev-admin-token
+    ports:
+      - "127.0.0.1:3000:3000"
+    volumes:
+      - jobpilot_data:/app/.data
+      - jobpilot_cvs:/app/.private/cvs
+    depends_on:
+      email-mock:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/ready').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 10s
+      timeout: 3s
+      retries: 10
+      start_period: 20s
+    security_opt: [no-new-privileges:true]
+
+  email-mock:
+    build:
+      context: .
+      dockerfile: Dockerfile.email-mock
+    init: true
+    environment:
+      MOCK_EMAIL_TOKEN: local-dev-token
+      PORT: 8025
+    expose: ["8025"]
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8025/health', timeout=2)"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+    security_opt: [no-new-privileges:true]
+
+  seed-demo:
+    image: python:3.13-slim
+    profiles: ["demo"]
+    working_dir: /workspace
+    command: ["python", "scripts/seed-demo.py"]
+    environment:
+      JOBPILOT_DB_PATH: /data/jobpilot.sqlite
+    volumes:
+      - ./:/workspace:ro
+      - jobpilot_data:/data
+    depends_on:
+      api:
+        condition: service_healthy
+
+volumes:
+  jobpilot_data:
+  jobpilot_cvs:

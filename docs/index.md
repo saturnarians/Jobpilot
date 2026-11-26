@@ -34,6 +34,7 @@ Every agent must follow this sequence:
 | File | Owns |
 |---|---|
 | [`README.md`](../README.md) | Setup, requirements, local run instructions, high-level capability overview |
+| [`docs/local-development.md`](local-development.md) | Docker Compose, synthetic fixtures, mock services, and local verification |
 | [`docs/PRD.md`](PRD.md) | Canonical JobPilot platform product requirements |
 | [`docs/internal/readiness/PRD.md`](internal/readiness/PRD.md) | Internal Launch Readiness Registry PRD |
 | [`docs/product/execution-modes.md`](product/execution-modes.md) | Accepted user-facing execution modes and their enforcement precedence |
