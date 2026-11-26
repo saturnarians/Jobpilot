@@ -1,13 +1,13 @@
 # Instant Apply — Feature Specification
 
-**Status:** IA-1 URL launcher implementation added on `feat/instant-apply-url-launcher`; CI and acceptance verification pending. Chrome extension (IA-2) remains unimplemented.
+**Status (2026-11-26):** IA-1 URL launcher implementation is on `feat/instant-apply-url-launcher`; CI run #199 passed on Node 24 and 26, but IA-1 acceptance exit is not approved and PR #5 remains open/draft. Chrome extension (IA-2) remains unimplemented. See [`docs/PROJECT_STATUS.md`](PROJECT_STATUS.md) for the consolidated status.
 **Product:** JobPilot
 **Architecture:** Modular monolith with feature modules, DDD boundaries, and ports/adapters.
 **Entry points:** URL launcher and browser extension.
 **Execution policy:** Hybrid; guided by default, assisted autofill or submission only when explicitly authorized and verified.
 **Primary owner:** JobPilot Engineering
 
-**Implementation boundary:** `/launch`, `/login`, the intake/session API, SQLite session/outbox persistence, public HTTPS extraction and the review page are implemented on the feature branch. This does not mean the feature branch has passed CI or been merged. The Chrome extension, ATS automation and later matching/material orchestration remain unimplemented.
+**Implementation boundary:** `/launch`, `/login`, the intake/session API, SQLite session/outbox persistence, public HTTPS extraction and the review page are implemented on the feature branch. CI run #199 passed on Node 24 and 26, but the IA-1 acceptance gate remains open and the branch is not merged. The Chrome extension, ATS automation and Instant Apply matching/material orchestration remain unimplemented.
 
 ## 1. Product outcome
 
