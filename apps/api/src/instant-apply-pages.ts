@@ -31,11 +31,22 @@ function cryptoNonce(): string {
   return randomBytes(18).toString('hex');
 }
 
+export function renderLoginPage(): { html: string; nonce: string } {
+  const body = `<div class="eyebrow">JobPilot · Account</div><h1>Welcome back.</h1>
+<p>Sign in with your verified JobPilot account to start a job preview.</p>
+<form id="login"><label for="email">Email</label><input id="email" name="email" type="email" autocomplete="username" required>
+<label for="password">Password</label><input id="password" name="password" type="password" autocomplete="current-password" required>
+<button id="submit" type="submit">Sign in</button></form><div id="status" role="status" aria-live="polite"></div>
+<p class="muted">New accounts must be registered and email-verified before sign-in. <a href="/launch">Back to URL launcher</a></p>`;
+  const script = `const form=document.getElementById('login');const button=document.getElementById('submit');const status=document.getElementById('status');form.addEventListener('submit',async(event)=>{event.preventDefault();button.disabled=true;status.textContent='Signing in…';try{const response=await fetch('/api/v1/auth/login',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({email:document.getElementById('email').value,password:document.getElementById('password').value})});const result=await response.json();if(!response.ok)throw new Error(result.error?.message||'Sign in failed.');location.assign('/launch');}catch(error){status.textContent=error instanceof Error?error.message:'Sign in failed.';button.disabled=false;}});`;
+  return page(body, script);
+}
+
 export function renderLauncherPage(initialUrl = ''): { html: string; nonce: string } {
   const body = `<div class="eyebrow">JobPilot · Instant Apply</div><h1>Start with a job link.</h1>
 <p>Paste a public job-page URL. JobPilot will validate the destination, extract the listing and prepare it for your review. Nothing is submitted to an employer.</p>
 <form id="intake"><label for="job-url">Job page URL</label><input id="job-url" name="url" type="url" inputmode="url" maxlength="2048" placeholder="https://company.com/careers/job" value="${escapeHtml(initialUrl)}" required>
-<button id="submit" type="submit">Preview this job</button></form><div id="status" role="status" aria-live="polite">Sign in to JobPilot in this browser before starting an intake.</div>
+<button id="submit" type="submit">Preview this job</button></form><div id="status" role="status" aria-live="polite">Sign in to JobPilot in this browser before starting an intake. <a href="/login">Sign in</a></div>
 <p class="muted">Only public HTTPS pages are supported. We do not access cookies, passwords, private pages or internal network addresses.</p>`;
   const script = `const form=document.getElementById('intake');const input=document.getElementById('job-url');const button=document.getElementById('submit');const status=document.getElementById('status');form.addEventListener('submit',async(event)=>{event.preventDefault();button.disabled=true;status.textContent='Validating the job page and creating your session…';try{const response=await fetch('/api/v1/instant-apply/intakes',{method:'POST',headers:{'content-type':'application/json','idempotency-key':crypto.randomUUID()},body:JSON.stringify({sourceUrl:input.value.trim()})});const result=await response.json();if(!response.ok)throw new Error(result.error?.message||'Could not start this job preview.');location.assign('/instant-apply/sessions/'+encodeURIComponent(result.data.sessionId));}catch(error){status.textContent=error instanceof Error?error.message:'Something went wrong.';button.disabled=false;}});`;
   return page(body, script);
@@ -46,7 +57,7 @@ export function renderSessionPage(sessionId: string): { html: string; nonce: str
   const body = `<div class="eyebrow">JobPilot · Job preview</div><h1>Review the extracted job.</h1>
 <p>Extraction is performed in the background. Check the details before continuing with matching or application preparation.</p>
 <div id="status" role="status" aria-live="polite">Loading your session…</div><section id="job" hidden><dl id="details"></dl><p class="muted">Extracted information is unverified third-party content. Confirm it before using it in an application.</p><a id="source" rel="noopener noreferrer" target="_blank">Open original job page ↗</a></section>
-<p><a href="/launch">← Start another job preview</a></p>`;
+<p><a href="/launch">← Start another job preview</a> · <a href="/login">Sign in</a></p>`;
   const script = `const sessionId='${safeId}';const status=document.getElementById('status');const job=document.getElementById('job');const details=document.getElementById('details');const source=document.getElementById('source');let finished=false;async function refresh(){try{const response=await fetch('/api/v1/instant-apply/sessions/'+encodeURIComponent(sessionId),{cache:'no-store'});const result=await response.json();if(!response.ok)throw new Error(result.error?.message||'Session unavailable.');const session=result.data;status.textContent='Status: '+session.status;if(session.status==='EXTRACTED'){finished=true;job.hidden=false;source.href=session.sourceUrl;source.textContent=session.sourceUrl;const fields=[['Job title',session.job?.title],['Company',session.job?.company],['Location',session.job?.location],['Employment type',session.job?.employmentType],['Date posted',session.job?.datePosted],['Description',session.job?.description]];details.replaceChildren();for(const [label,value] of fields){if(!value)continue;const dt=document.createElement('dt');dt.textContent=label;const dd=document.createElement('dd');dd.textContent=value;details.append(dt,dd);}}else if(session.status==='FAILED'||session.status==='CANCELLED'){finished=true;status.textContent=session.errorMessage||('Session '+session.status.toLowerCase()+'.');}}catch(error){finished=true;status.textContent=error instanceof Error?error.message:'Could not load session.';}}refresh();const timer=setInterval(()=>{if(finished){clearInterval(timer);return;}refresh();},1500);`;
   return page(body, script);
 }
