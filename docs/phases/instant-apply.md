@@ -1,6 +1,6 @@
 # Instant Apply — Phase Plan
 
-**Status:** Proposed; no Instant Apply implementation phase is complete.
+**Status:** IA-1 implementation is on `feat/instant-apply-url-launcher`; CI and acceptance verification are pending. No phase exit is yet approved.
 **Architecture:** Modular monolith; URL launcher and browser extension; hybrid execution with guided mode by default.
 **Capacity goal:** 10,000 API requests/minute, to be validated with a representative workload rather than assumed.
 
@@ -28,6 +28,10 @@
 - No Instant Apply production behavior is claimed.
 
 ## Phase IA-1 — Secure intake and URL launcher
+
+**Implementation added on feature branch; exit criteria not yet verified.**
+
+Implemented code includes authenticated tenant-scoped intake, required page-processing consent, URL validation with pinned public IPv4 connections, redirect and response bounds, JSON-LD/metadata extraction, a persisted SQLite outbox, session polling, retry/cancel routes, and launcher/review pages. Automated tests cover URL rejection, JSON-LD normalization, idempotency, persisted processing and tenant isolation. DNS rebinding against the actual network adapter, restart recovery, API integration and CI remain to be verified.
 
 **Deliverables**
 - Add versioned intake/session contracts and authenticated API route.
