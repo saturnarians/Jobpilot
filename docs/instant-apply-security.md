@@ -52,6 +52,7 @@ Primary threats:
 - Issue a random opaque extension bearer token with a 15-minute lifetime and no refresh token. Store only its hash server-side; keep the raw token in `chrome.storage.session` only. Revoke it on user logout/password reset and support explicit extension revocation.
 - The current scopes are limited to `instant_apply:intake:create` and `instant_apply:sessions:read`; extension tokens cannot access profile/CV/application APIs, retry/cancel, autofill or submission.
 - Configure one published extension ID with `JOBPILOT_EXTENSION_ID`; allow CORS only from its exact `chrome-extension://` origin. CORS is not an authorization substitute.
+- Pin the extension to reviewed JobPilot API origins. The current branch intentionally allows local development origins only; before distribution, add the production HTTPS origin to the extension allowlist and its exact host pattern to `optional_host_permissions`. Never accept an arbitrary user-entered API origin.
 - Apply a strict Content Security Policy and avoid remote executable code.
 - Document privacy practices and permission rationale before distribution.
 
