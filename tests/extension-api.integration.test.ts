@@ -174,7 +174,7 @@ test('extension authorization, PKCE exchange and scoped snapshot intake work ove
   } finally {
     if (child && child.exitCode === null) {
       child.kill('SIGTERM');
-      await Promise.race([new Promise((resolve) => child?.once('exit', resolve)), delay(2_000)]);
+      await Promise.race([new Promise<void>((resolve) => child?.once('exit', () => resolve())), delay(2_000)]);
       if (child.exitCode === null) child.kill('SIGKILL');
     }
     rmSync(directory, { recursive: true, force: true });
