@@ -29,7 +29,7 @@ The project is **not production-ready**. The largest remaining gates are an appr
 
 | Workstream | Current status | What remains |
 |---|---|---|
-| Foundation and CI | **Verified** for current runtime matrix | Latest successful evidence is run #256 (run ID `45858669032`) on commit `73785688a27122bd2a94473e53c794d577f522e7`: Node 24 and 26 both passed the dedicated hermetic HTTPS gate, full Node/Python tests, TypeScript checks and project checks. |
+| Foundation and CI | **Verified** for current runtime matrix | Latest successful evidence is run #262 (run ID `45859100750`) on commit `f333e5aa198d08a3f135dfa05ea745c3ef0de0bc`: Node 24 and 26 both passed the hermetic HTTPS gate, staging-runner no-network smoke check, full Node/Python tests, TypeScript checks and project checks. |
 | Identity and tenancy | **Implemented; production verification partial** | Real email delivery, real ClamAV, production-mode auth/cookie/CSRF verification. |
 | Job discovery | **Implemented; source activation blocked** | Obtain approval for a source and verify the live feed end-to-end. |
 | Matching and materials | **Baseline implemented** | Quality evaluation and Instant Apply workflow integration. |
@@ -50,7 +50,8 @@ The project is **not production-ready**. The largest remaining gates are an appr
 - Historical run #199 passed against commit `eff8e872f2977c7bc5b76a8bdefb9d037073cbe8`; it did not test later commits.
 - Historical runs #215 and #222 passed before the hermetic HTTPS gate was added; they are not evidence for the new network test.
 - Run **#250** initially failed on both Node versions because the test transport's injected DNS lookup callback did not honor Node's multi-address `all` callback contract. The callback was corrected rather than weakening the tests.
-- Run **#254** passed the first hermetic HTTPS suite on Node 24 and 26. After adding an explicit DNS-rebinding/no-connection assertion, run **#256** passed on both Node 24 and 26 for exact commit `73785688a27122bd2a94473e53c794d577f522e7`. Both jobs passed frozen install, hermetic HTTPS acceptance, all Node/Python tests, TypeScript and project checks.
+- Run **#254** passed the first hermetic HTTPS suite on Node 24 and 26. After adding an explicit DNS-rebinding/no-connection assertion, run **#256** passed on both Node 24 and 26 for exact commit `73785688a27122bd2a94473e53c794d577f522e7`.
+- Added a network-free CI smoke step for the staging probe runner. Latest run **#262** (run ID `45859100750`) passed on Node 24 and 26 for exact commit `f333e5aa198d08a3f135dfa05ea745c3ef0de0bc`: hermetic HTTPS acceptance, staging runner syntax/skip path, all Node/Python tests, TypeScript and project checks.
 - PR #5 has no submitted reviews or inline review threads as of 2026-11-26. GitHub reports it mergeable; it remains draft and IA-1 acceptance is not fully approved.
 - PR #5 remains open and draft; it has not been merged to `main`.
 
