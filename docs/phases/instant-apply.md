@@ -1,6 +1,6 @@
 # Instant Apply — Phase Plan
 
-**Status (2026-11-26):** IA-1 browser, HTTP, recovery and hermetic HTTPS acceptance passed on commit `a04cfd8383f3d4e27cc5e49882d0210448299173` in CI run #305 (run ID `45862588654`), on Node 24 and 26 plus Chromium browser E2E. Live staging run #1 (run ID `45861327851`) passed PolicyMe/Lever and Entefy/Lever; OpenAI/Ashby was skipped as disabled. A separate retry-rate-limit control and its test were added afterward; latest-head CI is pending before IA-1 is declared accepted. PR #5 remains open/draft/unmerged. See [`docs/PROJECT_STATUS.md`](../PROJECT_STATUS.md) for the consolidated snapshot.
+**Status (2026-11-26):** IA-1 acceptance is complete on feature branch head `c27204db673787e8f56ead2ddc4d487e24575ea7`. GitHub Actions CI run #320 (run ID `45863424935`) passed on Node 24 and 26, including hermetic HTTPS, full Node/Python tests, TypeScript, project checks and Chromium browser E2E. The HTTP retry rate limit also passed. Live staging run #1 (`45861327851`) passed PolicyMe/Lever and Entefy/Lever; OpenAI/Ashby was skipped as disabled. PR #5 is ready for review, open and unmerged. See [`docs/PROJECT_STATUS.md`](../PROJECT_STATUS.md) for the consolidated snapshot.
 **Architecture:** Modular monolith; URL launcher and browser extension; hybrid execution with guided mode by default.
 **Capacity goal:** 10,000 API requests/minute, to be validated with a representative workload rather than assumed.
 
@@ -29,7 +29,7 @@
 
 ## Phase IA-1 — Secure intake and URL launcher
 
-**Implementation added on feature branch; exit criteria not yet approved.**
+**Acceptance complete on feature branch; PR #5 awaits review and merge.**
 
 Implemented code includes authenticated tenant-scoped intake, required page-processing consent, URL validation with pinned public IPv4 connections, redirect and response bounds, JSON-LD/metadata extraction, a persisted SQLite outbox, session polling, retry/cancel routes, and launcher/review pages. Existing automated tests cover URL rejection, JSON-LD normalization, idempotency, persisted processing, tenant isolation, DNS rebinding/pinned connection and unsafe redirects. A dedicated hermetic local HTTPS acceptance harness now exercises the real Node HTTPS request path with a local TLS server; it passed as an explicit blocking CI step on Node 24 and 26 in run #256. The separate non-blocking staging suite now loads the committed reviewed probe list by default (with `JOBPILOT_STAGING_PROBE_URLS` as an override); its first live run passed both enabled Lever pages using JSON-LD. New tests now cover the HTTP success/idempotency/retry/cancel/owner-isolation paths, real API-process restart recovery, and browser login/consent/launcher/failure/progress/session review. These newly added acceptance tests are awaiting CI verification on the latest branch head.
 
