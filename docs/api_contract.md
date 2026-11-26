@@ -205,92 +205,66 @@ Consent defaults to a 30-day expiry and may not exceed one year. Scopes are acti
 6. If behavior is planned but not implemented, label it **Proposed** or **Blocked**; do not list it as a live endpoint.
 
 
-## 7. Instant Apply API proposal (not implemented)
+## 7. Instant Apply API — IA-1 URL launcher
 
-The routes in this section are proposed only. They are not part of the current runtime API inventory until matching route handlers, schemas and tests are merged.
+**Branch status:** Runtime handlers and contracts are implemented on `feat/instant-apply-url-launcher`; automated CI and acceptance verification are pending. These routes must not be treated as deployed production capabilities until the branch is merged and verified.
 
-### 7.1 Proposed routes
+### 7.1 Launcher pages
 
-| Method | Route | Purpose |
-|---|---|---|
-| POST | `/api/v1/instant-apply/intakes` | Create a URL or extension-snapshot intake |
-| GET | `/api/v1/instant-apply/sessions/:sessionId` | Read owner-scoped preparation state |
-| POST | `/api/v1/instant-apply/sessions/:sessionId/retry` | Retry eligible extraction |
-| POST | `/api/v1/instant-apply/sessions/:sessionId/cancel` | Cancel pending preparation |
-| GET | `/api/v1/instant-apply/sessions/:sessionId/match` | Read explainable matching |
-| POST | `/api/v1/instant-apply/sessions/:sessionId/materials` | Request generation using existing material workflow |
-| POST | `/api/v1/applications/:applicationId/executions` | Reuse proposed execution API contract from the execution design |
+| Method | Route | Auth | Purpose |
+|---|---|---|---|
+| GET | `/login` | No page-level auth | Sign in with an existing verified account; sets the existing HttpOnly session cookie through the login API |
+| GET | `/launch` | No page-level auth | URL launcher; optional `url` query parameter pre-fills the input |
+| GET | `/instant-apply/sessions/:sessionId` | No page-level auth | Review page shell; session data is fetched through the authenticated API |
 
-Existing material list/review routes should be reused where compatible; do not add duplicate routes without inspecting current handlers.
+The page shell contains no private session data. Its script uses a per-response CSP nonce, and extracted content is rendered as text rather than HTML.
 
-### 7.2 Intake request
+### 7.2 Implemented API routes
+
+| Method | Route | Auth | Success |
+|---|---|---|---|
+| POST | `/api/v1/instant-apply/intakes` | Authenticated user + tenant | `202 { data: { sessionId, status, created } }` |
+| GET | `/api/v1/instant-apply/sessions/:sessionId` | Owner + tenant | `200 { data: InstantApplySession }` |
+| POST | `/api/v1/instant-apply/sessions/:sessionId/retry` | Owner + tenant | `200 { data: InstantApplySession }` |
+| POST | `/api/v1/instant-apply/sessions/:sessionId/cancel` | Owner + tenant | `200 { data: InstantApplySession }` |
+
+Intake request:
 
 ```json
 {
   "sourceUrl": "https://careers.example/jobs/123",
-  "entryPoint": "URL_LAUNCHER",
-  "pageSnapshot": null,
   "consent": {
     "processJobPage": true,
-    "useProfileForTailoring": true,
     "policyVersion": "1"
   }
 }
 ```
 
-Allowed entry points: `URL_LAUNCHER`, `BROWSER_EXTENSION`, `DASHBOARD`.
+A valid `Idempotency-Key` header (1–128 characters) is required. The server derives user and tenant identity from the authenticated session; client-supplied owner IDs are ignored. The key is scoped to user + tenant. The canonical URL and consent policy version form the payload hash: same key/same payload returns the original session; same key/different payload returns `409 CONFLICT`.
 
-The optional extension snapshot must use the versioned, bounded schema in `docs/instant-apply.md`. Do not accept arbitrary unbounded HTML as an intake payload.
+Return `202 Accepted` only after the session, idempotency record and durable outbox row commit in one SQLite transaction. The current outbox executor runs in the API process and resumes pending work on restart; this is a single-node implementation, not a horizontally scalable queue.
 
-Require an `Idempotency-Key` for intake. Bind it to tenant, user, operation and canonical payload hash. Same key/same payload returns the original logical result; same key/different payload returns `409 CONFLICT`.
+### 7.3 Session response and state
 
-Return `202 Accepted` only after the intake and durable queue/outbox record are committed. If durable enqueue is not available, return an explicit failure rather than acknowledging work that can be lost.
+The owner-scoped session includes:
 
-### 7.3 Session response (illustrative)
+- `id`, `sourceUrl`, `sourceHost`
+- `status`: `PENDING`, `PROCESSING`, `EXTRACTED`, `FAILED`, or `CANCELLED`
+- `job`: normalized title, company, location, description, employment type, date posted, source URL and final URL (or null before extraction)
+- `contentHash`, `extractionMethod`
+- safe `errorCode` / `errorMessage` fields
+- `createdAt`, `updatedAt`, and `completedAt`
 
-```json
-{
-  "data": {
-    "id": "opaque-session-id",
-    "status": "READY_FOR_REVIEW",
-    "job": {
-      "title": "Frontend Developer",
-      "company": "Example Company",
-      "location": "Remote"
-    },
-    "match": {
-      "scoreBand": "STRONG",
-      "matchedRequirements": [],
-      "notEvidencedRequirements": [],
-      "confirmedGaps": [],
-      "warnings": []
-    },
-    "materials": {
-      "resume": "GENERATED",
-      "coverLetter": "GENERATED",
-      "screeningAnswers": "NEEDS_USER_INPUT"
-    }
-  }
-}
-```
+Extraction prefers schema.org `JobPosting` JSON-LD and falls back to HTML title/Open Graph metadata. The raw HTML is not persisted. The current worker bounds retrieval to 1 MB, 8 seconds and three redirects.
 
-### 7.4 Proposed state and errors
+### 7.4 Security and current limitations
 
-Preparation states: `RECEIVED`, `EXTRACTING`, `EXTRACTED`, `ANALYZING`, `GENERATING`, `READY_FOR_REVIEW`, `NEEDS_USER_INPUT`, `BLOCKED`, `FAILED`, `CANCELLED`, `EXPIRED`.
+- Require the explicit `processJobPage: true` consent flag and policy version `1`; persist the consent timestamp and policy version with the session.
+- Accept only HTTPS URLs on the standard port, without embedded credentials or IP-literal/local hostnames.
+- Resolve public IPv4 A records, reject restricted/reserved destinations, and pin the validated address into the HTTPS connection to prevent a second DNS lookup between validation and connection.
+- Revalidate each redirect destination; reject unsupported redirects, non-HTML responses, and oversized bodies.
+- Apply an owner/tenant-scoped rate limit and session lookup; do not expose another user's session.
+- The current SQLite outbox is single-node oriented. PostgreSQL, a separately scalable queue/worker, a production load test and a security review remain release requirements.
+- Browser extension snapshot intake, matching/material endpoints under the Instant Apply session, browser-rendered extraction and ATS execution are not implemented by IA-1.
 
-Preparation is separate from the existing application/execution state machine.
-
-Proposed errors: `CONSENT_REQUIRED`, `URL_BLOCKED`, `EXTRACTION_FAILED`, `UNSUPPORTED_PLATFORM`, `CONFLICT`, `RATE_LIMITED`, `NEEDS_USER_INPUT`. Continue using the existing standard error envelope.
-
-### 7.5 Security requirements
-
-- Authentication and CSRF/Origin behavior must match existing API conventions.
-- Derive tenant/user from authenticated identity; ignore client-supplied owner IDs.
-- Validate URL and snapshot server-side, including SSRF and redirect/DNS controls.
-- Enforce owner and tenant scope on session, job snapshot, material and application access.
-- Scope consent separately for page processing, profile use, generation, employer handoff, prefill and submission.
-- Apply payload bounds, rate limits, idempotency and safe audit logging.
-- Do not expose provider secrets, browser cookies, raw CV content or complete form payloads.
-- Add unauthenticated, cross-user, cross-tenant, replay, duplicate and failure-path tests.
-
-See `docs/instant-apply.md` and `docs/instant-apply-security.md` for the complete proposal.
+See `docs/instant-apply.md`, `docs/instant-apply-security.md` and `docs/phases/instant-apply.md` for the feature design and phase gates.
