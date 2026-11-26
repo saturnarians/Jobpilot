@@ -70,3 +70,18 @@ Do not turn a staging probe into a production source adapter without a separate 
 ## 4. IA-1 evidence record
 
 Record exact CI run IDs and commit SHAs for the blocking local HTTPS suite in `memory.md`. Record staging results separately as non-blocking observations. A green staging workflow must never substitute for a failed hermetic test; a failed staging probe must never be reported as a failed blocking CI gate.
+
+
+## 5. Initial staging probe source review (2026-11-26)
+
+The initial candidate set is stored in `scripts/staging-job-probes.json`. The staging workflow uses this committed configuration by default; a repository Actions variable named `JOBPILOT_STAGING_PROBE_URLS` can override it.
+
+| Probe | State | Review |
+|---|---|---|
+| OpenAI / Ashby | Disabled | The Ashby job-page path is not disallowed by the retrieved `jobs.ashbyhq.com/robots.txt`, but OpenAI's Terms of Use prohibit automatic or programmatic extraction from OpenAI services. Keep this candidate disabled unless the applicable terms change or written permission is obtained. |
+| PolicyMe / Lever | Enabled | Lever's official Postings API documentation says published postings are publicly viewable and may be scraped by third parties. This supports a narrow public-posting compatibility probe; it is not a general content-reuse licence. |
+| Entefy / Lever | Enabled with limits | The public job page was accessible during review. Entefy's Terms of Use assert ownership/licensing of site material and restrict reproduction; the reviewed terms did not expressly prohibit automated access. The probe only checks extraction metadata and does not retain or republish descriptions. |
+
+Operational limits remain unchanged: at most five URLs, sequential requests, weekday schedule, no retries/stealth/CAPTCHA bypass, no raw HTML or job-description persistence, and a non-blocking workflow. A source that returns an access denial, challenge, or rate limit is recorded as a warning and is not worked around.
+
+This is a technical source-risk review, not legal advice or a conclusion that all downstream storage, display, redistribution or commercial use is licensed. Re-review source terms before changing the probe's purpose or retention behavior.
