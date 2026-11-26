@@ -1,6 +1,6 @@
 # Instant Apply — Phase Plan
 
-**Status (2026-11-26):** IA-1 implementation is on `feat/instant-apply-url-launcher`; GitHub Actions run #222 passed on Node 24 and 26 for commit `545eb48997b90a12dfb8ee020112481775880d6e`; a subsequent memory-only commit records that evidence. IA-1 acceptance exit is still pending. PR #5 remains open/draft and unmerged. No Instant Apply phase exit is approved. See [`docs/PROJECT_STATUS.md`](../PROJECT_STATUS.md) for the consolidated snapshot.
+**Status (2026-11-26):** IA-1 implementation and hermetic HTTPS harness are on `feat/instant-apply-url-launcher`. GitHub Actions run #256 (run ID `45858669032`) passed Node 24 and 26 on commit `73785688a27122bd2a94473e53c794d577f522e7`, including the dedicated network gate, all tests, TypeScript and project checks. IA-1 acceptance exit is still pending. PR #5 remains open/draft and unmerged. No Instant Apply phase exit is approved. See [`docs/PROJECT_STATUS.md`](../PROJECT_STATUS.md) for the consolidated snapshot.
 **Architecture:** Modular monolith; URL launcher and browser extension; hybrid execution with guided mode by default.
 **Capacity goal:** 10,000 API requests/minute, to be validated with a representative workload rather than assumed.
 
@@ -31,7 +31,7 @@
 
 **Implementation added on feature branch; exit criteria not yet approved.**
 
-Implemented code includes authenticated tenant-scoped intake, required page-processing consent, URL validation with pinned public IPv4 connections, redirect and response bounds, JSON-LD/metadata extraction, a persisted SQLite outbox, session polling, retry/cancel routes, and launcher/review pages. Existing automated tests cover URL rejection, JSON-LD normalization, idempotency, persisted processing, tenant isolation, DNS rebinding/pinned connection and unsafe redirects. A dedicated hermetic local HTTPS acceptance harness now exercises the real Node HTTPS request path with a local TLS server; it is wired as an explicit blocking CI step on Node 24 and 26, but its first CI result is pending. A separate scheduled public-page probe suite is non-blocking and requires one to five reviewed URLs in the repository variable `JOBPILOT_STAGING_PROBE_URLS`. Browser end-to-end review and HTTP-level success-path coverage remain outstanding.
+Implemented code includes authenticated tenant-scoped intake, required page-processing consent, URL validation with pinned public IPv4 connections, redirect and response bounds, JSON-LD/metadata extraction, a persisted SQLite outbox, session polling, retry/cancel routes, and launcher/review pages. Existing automated tests cover URL rejection, JSON-LD normalization, idempotency, persisted processing, tenant isolation, DNS rebinding/pinned connection and unsafe redirects. A dedicated hermetic local HTTPS acceptance harness now exercises the real Node HTTPS request path with a local TLS server; it passed as an explicit blocking CI step on Node 24 and 26 in run #256. A separate scheduled public-page probe suite is non-blocking and requires one to five reviewed URLs in the repository variable `JOBPILOT_STAGING_PROBE_URLS`. Browser end-to-end review and HTTP-level success-path coverage remain outstanding.
 
 **Deliverables**
 - Add versioned intake/session contracts and authenticated API route.
