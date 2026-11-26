@@ -14,6 +14,7 @@ test('hermetic HTTPS adapter acceptance', async (t) => {
   process.env.NODE_ENV = 'test';
   const directory = mkdtempSync(join(tmpdir(), 'jobpilot-https-'));
   let server: Server | undefined;
+  let requestCount = 0;
 
   try {
     // A short-lived local CA certificate keeps TLS verification real without internet access.
@@ -29,6 +30,7 @@ test('hermetic HTTPS adapter acceptance', async (t) => {
     const certificate = readFileSync(join(directory, 'cert.pem'), 'utf8');
     const privateKey = readFileSync(join(directory, 'key.pem'), 'utf8');
     server = createHttpsServer({ key: privateKey, cert: certificate }, (request, response) => {
+      requestCount++;
       if (request.url === '/redirect') {
         response.writeHead(302, { location: '/posting' });
         response.end();
@@ -117,6 +119,20 @@ test('hermetic HTTPS adapter acceptance', async (t) => {
 
     await t.test('rejects a certificate that is not signed by the configured test CA', async () => {
       await assert.rejects(fetch('/posting', { ca: '-----BEGIN CERTIFICATE-----\\ninvalid\\n-----END CERTIFICATE-----' }));
+    });
+
+    await t.test('rejects DNS rebinding between validation and the pinned connection', async () => {
+      let resolutions = 0;
+      const requestsBefore = requestCount;
+      await assert.rejects(fetchPublicJobPage('https://jobs.example.org/posting', {
+        resolvePublicIpv4: async (host) => {
+          assert.equal(host, 'jobs.example.org');
+          return ++resolutions === 1 ? '93.184.216.34' : '10.0.0.8';
+        },
+        testTransport: transport,
+      }), /restricted network address/i);
+      assert.equal(resolutions, 2);
+      assert.equal(requestCount, requestsBefore, 'the HTTPS adapter must not connect after a private DNS answer');
     });
 
     await t.test('rejects unsafe redirects before opening a second connection', async () => {
