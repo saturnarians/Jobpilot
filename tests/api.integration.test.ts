@@ -29,7 +29,7 @@ test('HTTP API completes Phase 1 identity, tenant isolation, profile, CV and per
       cwd: process.cwd(),
       env: { ...process.env, PORT: String(port), NODE_ENV: 'test', ENABLE_DEV_AUTH: 'false',
         EMAIL_DELIVERY_URL: `http://127.0.0.1:${deliveryAddress.port}/deliver`, EMAIL_DELIVERY_TOKEN: 'integration-test-token',
-        JOBPILOT_DB_PATH: join(directory, 'jobpilot.sqlite'), CV_STORAGE_DIR: join(directory, 'private-cvs'), JOBPILOT_ADMIN_TOKEN: 'integration-admin-token' },
+        JOBPILOT_DB_PATH: join(directory, 'jobpilot.sqlite'), CV_STORAGE_DIR: join(directory, 'private-cvs'), JOBPILOT_ADMIN_TOKEN: 'integration-admin-token', JOBPILOT_TEST_INSTANT_APPLY_FIXTURE: '1' },
       stdio: ['ignore', 'ignore', 'pipe'],
     });
     child.stderr?.on('data', (chunk: Buffer) => { stderr += chunk.toString(); });
@@ -88,6 +88,62 @@ test('HTTP API completes Phase 1 identity, tenant isolation, profile, CV and per
     assert.equal(blockedJobUrl.status, 400);
     assert.equal(blockedJobUrl.data.error.code, 'VALIDATION');
 
+    // The test-only example.com fixture keeps HTTP acceptance deterministic and offline.
+    const acceptedIntake = await request('/api/v1/instant-apply/intakes', {
+      method: 'POST', cookie, headers: { 'idempotency-key': 'instant-success' },
+      body: { sourceUrl: 'https://example.com/jobs/success', consent: { processJobPage: true, policyVersion: '1' } },
+    });
+    assert.equal(acceptedIntake.status, 202);
+    const instantSessionId = acceptedIntake.data.data.sessionId;
+    assert.ok(instantSessionId);
+    const duplicateIntake = await request('/api/v1/instant-apply/intakes', {
+      method: 'POST', cookie, headers: { 'idempotency-key': 'instant-success' },
+      body: { sourceUrl: 'https://example.com/jobs/success', consent: { processJobPage: true, policyVersion: '1' } },
+    });
+    assert.equal(duplicateIntake.status, 202);
+    assert.equal(duplicateIntake.data.data.sessionId, instantSessionId);
+    assert.equal(duplicateIntake.data.data.created, false);
+    const conflictingIntake = await request('/api/v1/instant-apply/intakes', {
+      method: 'POST', cookie, headers: { 'idempotency-key': 'instant-success' },
+      body: { sourceUrl: 'https://example.com/jobs/other', consent: { processJobPage: true, policyVersion: '1' } },
+    });
+    assert.equal(conflictingIntake.status, 409);
+
+    const waitForInstantStatus = async (sessionId: string, expected: string) => {
+      for (let attempt = 0; attempt < 80; attempt++) {
+        const current = await request(`/api/v1/instant-apply/sessions/${sessionId}`, { cookie });
+        if (current.status === 200 && current.data.data.status === expected) return current;
+        await delay(50);
+      }
+      throw new Error(`Instant Apply session did not reach ${expected}.`);
+    };
+    const extractedSession = await waitForInstantStatus(instantSessionId, 'EXTRACTED');
+    assert.equal(extractedSession.data.data.job.title, 'Fixture Platform Engineer');
+    assert.equal(extractedSession.data.data.job.company, 'Fixture Systems Ltd');
+
+    const retryIntake = await request('/api/v1/instant-apply/intakes', {
+      method: 'POST', cookie, headers: { 'idempotency-key': 'instant-retry' },
+      body: { sourceUrl: 'https://example.com/jobs/fail-once', consent: { processJobPage: true, policyVersion: '1' } },
+    });
+    assert.equal(retryIntake.status, 202);
+    const retrySessionId = retryIntake.data.data.sessionId;
+    await waitForInstantStatus(retrySessionId, 'FAILED');
+    const retriedSession = await request(`/api/v1/instant-apply/sessions/${retrySessionId}/retry`, { method: 'POST', cookie });
+    assert.equal(retriedSession.status, 200);
+    assert.equal(retriedSession.data.data.status, 'PENDING');
+    const recoveredRetry = await waitForInstantStatus(retrySessionId, 'EXTRACTED');
+    assert.equal(recoveredRetry.data.data.job.title, 'Fixture Platform Engineer');
+
+    const cancelIntake = await request('/api/v1/instant-apply/intakes', {
+      method: 'POST', cookie, headers: { 'idempotency-key': 'instant-cancel' },
+      body: { sourceUrl: 'https://example.com/jobs/slow', consent: { processJobPage: true, policyVersion: '1' } },
+    });
+    assert.equal(cancelIntake.status, 202);
+    const cancelSessionId = cancelIntake.data.data.sessionId;
+    const cancelledSession = await request(`/api/v1/instant-apply/sessions/${cancelSessionId}/cancel`, { method: 'POST', cookie });
+    assert.equal(cancelledSession.status, 200);
+    assert.equal(cancelledSession.data.data.status, 'CANCELLED');
+
     const csrf = await request('/api/v1/profile/facts', { method: 'POST', cookie, headers: { origin: 'https://attacker.example' }, body: { key: 'skills', value: 'TypeScript' } });
     assert.equal(csrf.status, 403);
     const fact = await request('/api/v1/profile/facts', { method: 'POST', cookie, body: { key: 'skills', value: 'TypeScript' } });
@@ -144,6 +200,9 @@ test('HTTP API completes Phase 1 identity, tenant isolation, profile, CV and per
     const secondLogin = await request('/api/v1/auth/login', { method: 'POST', body: { email: 'second@example.com', password: 'correct-horse-battery-43' } });
     assert.equal(secondLogin.status, 200);
     assert.equal((await request(`/api/v1/applications/${application.data.data.id}`, { cookie: secondLogin.cookie! })).status, 404);
+    assert.equal((await request(`/api/v1/instant-apply/sessions/${instantSessionId}`, { cookie: secondLogin.cookie! })).status, 404);
+    assert.equal((await request(`/api/v1/instant-apply/sessions/${instantSessionId}/retry`, { method: 'POST', cookie: secondLogin.cookie! })).status, 404);
+    assert.equal((await request(`/api/v1/instant-apply/sessions/${instantSessionId}/cancel`, { method: 'POST', cookie: secondLogin.cookie! })).status, 404);
 
     assert.equal((await request('/api/v1/jobs/saved', { cookie: secondLogin.cookie! })).data.data.length, 0);
     assert.equal((await request('/api/v1/materials', { cookie: secondLogin.cookie! })).data.data.length, 0);
