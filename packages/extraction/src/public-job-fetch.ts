@@ -5,6 +5,7 @@ import { request as httpsRequest } from 'node:https';
 const MAX_REDIRECTS = 3;
 const MAX_RESPONSE_BYTES = 1_000_000;
 const REQUEST_TIMEOUT_MS = 8_000;
+const DNS_TIMEOUT_MS = 5_000;
 
 export class JobUrlError extends Error {
   constructor(message: string) { super(message); this.name = 'JobUrlError'; }
@@ -50,8 +51,20 @@ function isPublicIpv4(address: string): boolean {
 
 async function resolvePublicIpv4(host: string): Promise<string> {
   let records: Array<{ address: string; family: number }>;
-  try { records = await lookup(host, { all: true, family: 4, verbatim: true }); }
-  catch { throw new JobUrlError('The job-page hostname could not be resolved.'); }
+  let timeout: NodeJS.Timeout | undefined;
+  try {
+    records = await Promise.race([
+      lookup(host, { all: true, family: 4, verbatim: true }),
+      new Promise<never>((_, reject) => {
+        timeout = setTimeout(() => reject(new JobUrlError('The job-page hostname lookup timed out.')), DNS_TIMEOUT_MS);
+      }),
+    ]);
+  } catch (error) {
+    if (error instanceof JobUrlError) throw error;
+    throw new JobUrlError('The job-page hostname could not be resolved.');
+  } finally {
+    if (timeout) clearTimeout(timeout);
+  }
   if (!records.length || records.some((record) => record.family !== 4 || !isPublicIpv4(record.address))) {
     throw new JobUrlError('The job-page hostname resolves to a restricted network address.');
   }
