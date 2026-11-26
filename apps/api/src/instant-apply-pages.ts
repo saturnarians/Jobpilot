@@ -53,7 +53,7 @@ export interface ExtensionAuthorizePageInput {
 }
 
 export function renderExtensionAuthorizePage(input: ExtensionAuthorizePageInput): { html: string; nonce: string } {
-  const safeInput = JSON.stringify(input).replace(/</g, '\\\\u003c');
+  const safeInput = JSON.stringify(input).replace(/</g, '\\u003c');
   const body = `<div class="eyebrow">JobPilot · Browser extension</div><h1>Connect your browser.</h1>
 <p>The JobPilot extension is requesting permission to create Instant Apply intake sessions and read their processing status.</p>
 <ul><li>Capture a job page only after you click the extension.</li><li>Send the page details only after you review and confirm them.</li><li>Create and view Instant Apply sessions in your own JobPilot account.</li></ul>
