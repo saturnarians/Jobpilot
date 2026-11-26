@@ -58,7 +58,7 @@ See [`docs/instant-apply-network-acceptance.md`](../instant-apply-network-accept
 
 **Accepted authentication decision:** one-time authorization code with PKCE S256. The code is generated with cryptographic randomness, stored only as a SHA-256 hash, expires after 60 seconds, and is bound to user, tenant, extension ID, redirect URI, nonce, PKCE challenge and server-approved scopes. Exchange consumes the code atomically and issues a random opaque bearer token valid for 15 minutes. No refresh token is issued. The extension stores the access token only in `chrome.storage.session`; logout and password reset revoke extension credentials. The server allows only the configured `JOBPILOT_EXTENSION_ID`.
 
-**Implemented on `feat/instant-apply-extension-ia2` (draft [PR #6](https://github.com/saturnarians/Jobpilot/pull/6); CI green, manual Chrome smoke pending):**
+**Implemented and merged to `main` ([PR #6](https://github.com/saturnarians/Jobpilot/pull/6); main CI green, manual Chrome smoke pending):**
 - Manifest V3 popup with `activeTab`, `scripting`, `storage` and `identity`; server host permission is optional and requested for the exact configured origin.
 - Browser Identity authorization flow with state verification, one-time code exchange and PKCE verifier held in extension memory.
 - Server authorization-code issuance, atomic exchange, hashed code/token persistence, token expiry/revocation and scope enforcement.
@@ -67,14 +67,14 @@ See [`docs/instant-apply-network-acceptance.md`](../instant-apply-network-accept
 - The server validates the snapshot again and sends it through the existing `InstantApplyService`, persistence and outbox. The same `POST /api/v1/instant-apply/intakes` and owner-scoped session-read route are used.
 - The snapshot is stored only while extraction is pending; successful extraction or cancellation deletes it. Failed extraction retains it for a user-authorized retry.
 
-**Verification:** CI run #410 passed on the latest head across Node 24/26 and Chromium browser E2E. Manual Chrome unpacked-extension smoke test remains.
+**Verification:** IA-2 branch CI #410 passed; post-merge main CI #433 also passed on Node 24/26 and Chromium browser E2E. Manual Chrome unpacked-extension smoke test remains.
 - Unit tests cover hashed code storage, PKCE, wrong nonce/client/verifier, replay, expiry, scope escalation, password-reset revocation, bounded snapshot validation and shared outbox extraction.
 - HTTP integration covers authorization page/login redirect, code issuance/exchange, preflight, extension intake, session read, tenant isolation, forbidden API scopes, wrong extension origin, replay and revocation.
 - The browser extension still requires a real Chrome unpacked-extension smoke test using the configured extension ID and a JobPilot browser session. Store publication and production-domain review are not part of this phase.
 
-**Remaining IA-2 exit criteria**
-- CI passes on Node 24/26 and the Chromium browser acceptance harness is green.
-- Manual Chrome smoke test verifies connect, capture, consent, send, status and review-page handoff.
+**Remaining IA-2 operational validation and release gates**
+- Automated CI passes on Node 24/26 and Chromium browser acceptance harness is green (verified on main CI #433).
+- Manual Chrome smoke test must verify connect, capture, consent, send, status and review-page handoff.
 - Unsupported pages fail with an actionable state; malformed and oversized snapshots are rejected.
 - No cookies, passwords, browser history or unrelated tabs are collected.
 - Production extension ID, source terms, privacy notice, permission rationale and retention policy are reviewed before distribution.
