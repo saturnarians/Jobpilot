@@ -43,10 +43,11 @@ test('extension authorization, PKCE exchange and scoped snapshot intake work ove
     assert.equal(healthy, true, `API did not become healthy. ${stderr}`);
 
     const call = async (path: string, options: {
-      method?: string; body?: unknown; cookie?: string; origin?: string; token?: string; idempotencyKey?: string;
+      method?: string; body?: unknown; cookie?: string; origin?: string; token?: string; idempotencyKey?: string; redirect?: 'follow' | 'error' | 'manual';
     } = {}) => {
       const response = await fetch(`${base}${path}`, {
         method: options.method ?? 'GET',
+        redirect: options.redirect,
         headers: {
           ...(options.body !== undefined ? { 'content-type': 'application/json' } : {}),
           ...(options.cookie ? { cookie: options.cookie } : {}),
@@ -57,7 +58,9 @@ test('extension authorization, PKCE exchange and scoped snapshot intake work ove
         body: options.body === undefined ? undefined : JSON.stringify(options.body),
       });
       let data: any = {};
-      try { data = await response.json(); } catch { /* status-only response */ }
+      if ((response.headers.get('content-type') ?? '').includes('application/json')) {
+        try { data = await response.json(); } catch { /* status-only response */ }
+      }
       return { status: response.status, data, response };
     };
 
@@ -79,7 +82,7 @@ test('extension authorization, PKCE exchange and scoped snapshot intake work ove
     const nonce = randomBytes(24).toString('base64url');
     const scope = 'instant_apply:intake:create instant_apply:sessions:read';
     const authorizeUrl = `/extension/authorize?client_id=${EXTENSION_ID}&redirect_uri=${encodeURIComponent(REDIRECT_URI)}&state=${state}&code_challenge=${challenge}&nonce=${nonce}&scope=${encodeURIComponent(scope)}`;
-    const unauthenticated = await call(authorizeUrl);
+    const unauthenticated = await call(authorizeUrl, { redirect: 'manual' });
     assert.equal(unauthenticated.status, 302);
     const authorizationPage = await call(authorizeUrl, { cookie });
     assert.equal(authorizationPage.status, 200);
