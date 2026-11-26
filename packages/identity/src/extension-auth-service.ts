@@ -143,7 +143,7 @@ export class ExtensionAuthService {
         userId: string; tenantId: string; extensionId: string; scopesJson: string;
         expiresAt: string; revokedAt: string | null;
       } | undefined;
-    if (!row || row.revokedAt || Date.parse(row.expiresAt) <= Date.now()) return null;
+    if (!row || row.revokedAt || row.extensionId !== this.allowedExtensionId || Date.parse(row.expiresAt) <= Date.now()) return null;
     try {
       return { userId: row.userId, tenantId: row.tenantId, extensionId: row.extensionId,
         scopes: this.parseStoredScopes(row.scopesJson), expiresAt: row.expiresAt };
