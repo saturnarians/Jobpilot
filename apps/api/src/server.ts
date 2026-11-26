@@ -282,6 +282,7 @@ const server = createServer(async (request, response) => {
       if (!canCreateIntake && !canReadSession) {
         return send(response, 403, { error: { code: 'SCOPE_INVALID', message: 'The extension token does not grant this operation.' } });
       }
+      if (canReadSession && !rateLimit(response, `extension-session-read:${tenantId}:${userId}`, 60, 60_000)) return;
     }
 
     if (url.pathname === '/api/v1/instant-apply/intakes' && method === 'POST') {
