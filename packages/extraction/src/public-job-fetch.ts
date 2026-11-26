@@ -17,7 +17,19 @@ export class JobUrlError extends Error {
  * attacker-controlled DNS lookup between validation and connection.
  */
 type PublicIpv4Resolver = (host: string) => Promise<string>;
-type HtmlRequester = (url: URL, address: string) => Promise<{ status: number; location?: string; html: string }>;
+type HtmlRequester = (url: URL, address: string, testTransport?: TestHttpsTransport) => Promise<{ status: number; location?: string; html: string }>;
+
+/**
+ * Loopback-only transport seam for the hermetic HTTPS acceptance harness.
+ * It is rejected outside NODE_ENV=test and cannot change production defaults.
+ */
+interface TestHttpsTransport {
+  port: number;
+  ca: string;
+  connectAddress: '127.0.0.1';
+  requestTimeoutMs?: number;
+  maxResponseBytes?: number;
+}
 
 export async function validateJobUrl(input: string, resolver: PublicIpv4Resolver = resolvePublicIpv4): Promise<URL> {
   if (typeof input !== 'string' || input.length > 2_048) throw new JobUrlError('Job URL is invalid.');
@@ -80,14 +92,17 @@ export interface FetchedJobPage {
   html: string;
 }
 
-export async function fetchPublicJobPage(input: string, dependencies: { resolvePublicIpv4?: PublicIpv4Resolver; requestHtml?: HtmlRequester } = {}): Promise<FetchedJobPage> {
+export async function fetchPublicJobPage(input: string, dependencies: { resolvePublicIpv4?: PublicIpv4Resolver; requestHtml?: HtmlRequester; testTransport?: TestHttpsTransport } = {}): Promise<FetchedJobPage> {
+  if (dependencies.testTransport && process.env.NODE_ENV !== 'test') {
+    throw new JobUrlError('The local HTTPS test transport is only available in test mode.');
+  }
   const resolve = dependencies.resolvePublicIpv4 ?? resolvePublicIpv4;
   const request = dependencies.requestHtml ?? requestHtml;
   let current = await validateJobUrl(input, resolve);
   for (let redirect = 0; redirect <= MAX_REDIRECTS; redirect++) {
     const pinnedAddress = await resolve(current.hostname);
     if (!isPublicIpv4(pinnedAddress)) throw new JobUrlError('The job-page hostname resolves to a restricted network address.');
-    const result = await request(current, pinnedAddress);
+    const result = await request(current, pinnedAddress, dependencies.testTransport);
     if (result.status >= 300 && result.status < 400) {
       if (!result.location || redirect === MAX_REDIRECTS) throw new JobUrlError('The job page redirected too many times.');
       try { current = await validateJobUrl(new URL(result.location, current).toString(), resolve); }
@@ -100,12 +115,19 @@ export async function fetchPublicJobPage(input: string, dependencies: { resolveP
   throw new JobUrlError('The job page could not be retrieved.');
 }
 
-function requestHtml(url: URL, address: string): Promise<{ status: number; location?: string; html: string }> {
+function requestHtml(url: URL, address: string, testTransport?: TestHttpsTransport): Promise<{ status: number; location?: string; html: string }> {
+  const port = testTransport?.port ?? 443;
+  const maxResponseBytes = testTransport?.maxResponseBytes ?? MAX_RESPONSE_BYTES;
+  const requestTimeoutMs = testTransport?.requestTimeoutMs ?? REQUEST_TIMEOUT_MS;
+  if (testTransport && (!Number.isInteger(port) || port < 1 || port > 65_535 || !testTransport.ca || testTransport.connectAddress !== '127.0.0.1')) {
+    return Promise.reject(new JobUrlError('The local HTTPS test transport configuration is invalid.'));
+  }
   return new Promise((resolve, reject) => {
     const request = httpsRequest({
       protocol: 'https:',
       hostname: url.hostname,
-      port: 443,
+      port,
+      ...(testTransport ? { ca: testTransport.ca } : {}),
       path: `${url.pathname}${url.search}`,
       method: 'GET',
       agent: false,
@@ -115,7 +137,7 @@ function requestHtml(url: URL, address: string): Promise<{ status: number; locat
         'accept-encoding': 'identity',
       },
       // Pin the already-validated address; never let the HTTP client resolve DNS again.
-      lookup: ((_hostname: string, _options: unknown, callback: (error: NodeJS.ErrnoException | null, address: string, family: number) => void) => callback(null, address, 4)) as never,
+      lookup: ((_hostname: string, _options: unknown, callback: (error: NodeJS.ErrnoException | null, address: string, family: number) => void) => callback(null, testTransport?.connectAddress ?? address, 4)) as never,
     }, (response) => {
       const status = response.statusCode ?? 0;
       const location = response.headers.location;
@@ -127,7 +149,7 @@ function requestHtml(url: URL, address: string): Promise<{ status: number; locat
       const contentType = String(response.headers['content-type'] ?? '').toLowerCase();
       const declaredLength = Number(response.headers['content-length'] ?? 0);
       if (status !== 200 || (!contentType.includes('text/html') && !contentType.includes('application/xhtml+xml')) ||
-          (declaredLength > 0 && declaredLength > MAX_RESPONSE_BYTES)) {
+          (declaredLength > 0 && declaredLength > maxResponseBytes)) {
         response.destroy();
         reject(new JobUrlError('The destination did not return a supported HTML job page.'));
         return;
@@ -137,7 +159,7 @@ function requestHtml(url: URL, address: string): Promise<{ status: number; locat
       response.on('data', (chunk: Buffer | string) => {
         const buffer = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
         size += buffer.length;
-        if (size > MAX_RESPONSE_BYTES) {
+        if (size > maxResponseBytes) {
           response.destroy(new JobUrlError('The job page exceeded the maximum response size.'));
           return;
         }
@@ -146,7 +168,7 @@ function requestHtml(url: URL, address: string): Promise<{ status: number; locat
       response.on('end', () => resolve({ status, location, html: Buffer.concat(chunks).toString('utf8') }));
       response.on('error', reject);
     });
-    request.setTimeout(REQUEST_TIMEOUT_MS, () => request.destroy(new JobUrlError('The job page request timed out.')));
+    request.setTimeout(requestTimeoutMs, () => request.destroy(new JobUrlError('The job page request timed out.')));
     request.on('error', reject);
     request.end();
   });
