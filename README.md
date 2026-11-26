@@ -1,6 +1,6 @@
 # JobPilot
 
-JobPilot is a safety-first job discovery and application-preparation platform for Nigeria and global remote roles. It is being built in explicit phases. The local slice includes account identity, tenant isolation, profile facts, private CV storage, persistent application tracking, and feed-first job discovery, explainable matching, provenance-aware draft materials, and user-guided application preparation.
+JobPilot is a safety-first job discovery and application-preparation platform for Nigeria and global remote roles. **Current status and remaining work:** see [`docs/PROJECT_STATUS.md`](./docs/PROJECT_STATUS.md) before planning or contributing. It is being built in explicit phases. The local slice includes account identity, tenant isolation, profile facts, private CV storage, persistent application tracking, and feed-first job discovery, explainable matching, provenance-aware draft materials, and user-guided application preparation.
 
 ## Requirements
 
@@ -91,10 +91,11 @@ The sandbox uses Node's built-in SQLite fallback because registry DNS prevents i
 
 ## Project plan
 
+- [`docs/PROJECT_STATUS.md`](./docs/PROJECT_STATUS.md) — authoritative consolidated status, blockers, release posture and recommended work order.
 - [`PHASES.md`](./PHASES.md) — phase goals and exit criteria.
 - [`SECURITY.md`](./SECURITY.md) — reporting guidance and current deployment constraints.
-- [GitHub Actions CI](./.github/workflows/ci.yml) — automated local gates; uses a temporary non-frozen install until a lockfile is generated.
-- [`memory.md`](./memory.md) — verified work, tests, blockers, and next steps.
+- [GitHub Actions CI](./.github/workflows/ci.yml) — automated gates; uses the committed lockfile and frozen dependency installation.
+- [`memory.md`](./memory.md) — append-only verified work, tests, blockers, and handoff history.
 - [`docs/`](./docs/) — PRD, architecture, schema, database, automation safety, and collection-engine plan.
 
 Do not implement application automation outside documented and authorized workflows. Do not use stealth or fingerprint manipulation to defeat access controls, bypass CAPTCHAs, or reverse-engineer private ATS endpoints.
