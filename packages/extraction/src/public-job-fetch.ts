@@ -16,7 +16,10 @@ export class JobUrlError extends Error {
  * the selected IPv4 address is pinned into the TLS request to prevent a second,
  * attacker-controlled DNS lookup between validation and connection.
  */
-export async function validateJobUrl(input: string): Promise<URL> {
+type PublicIpv4Resolver = (host: string) => Promise<string>;
+type HtmlRequester = (url: URL, address: string) => Promise<{ status: number; location?: string; html: string }>;
+
+export async function validateJobUrl(input: string, resolver: PublicIpv4Resolver = resolvePublicIpv4): Promise<URL> {
   if (typeof input !== 'string' || input.length > 2_048) throw new JobUrlError('Job URL is invalid.');
   let url: URL;
   try { url = new URL(input); } catch { throw new JobUrlError('Enter a valid job-page URL.'); }
@@ -30,7 +33,8 @@ export async function validateJobUrl(input: string): Promise<URL> {
     throw new JobUrlError('This hostname is not allowed.');
   }
   url.hash = '';
-  await resolvePublicIpv4(host);
+  const address = await resolver(host);
+  if (!isPublicIpv4(address)) throw new JobUrlError('The job-page hostname resolves to a restricted network address.');
   return url;
 }
 
@@ -76,14 +80,17 @@ export interface FetchedJobPage {
   html: string;
 }
 
-export async function fetchPublicJobPage(input: string): Promise<FetchedJobPage> {
-  let current = await validateJobUrl(input);
+export async function fetchPublicJobPage(input: string, dependencies: { resolvePublicIpv4?: PublicIpv4Resolver; requestHtml?: HtmlRequester } = {}): Promise<FetchedJobPage> {
+  const resolve = dependencies.resolvePublicIpv4 ?? resolvePublicIpv4;
+  const request = dependencies.requestHtml ?? requestHtml;
+  let current = await validateJobUrl(input, resolve);
   for (let redirect = 0; redirect <= MAX_REDIRECTS; redirect++) {
-    const pinnedAddress = await resolvePublicIpv4(current.hostname);
-    const result = await requestHtml(current, pinnedAddress);
+    const pinnedAddress = await resolve(current.hostname);
+    if (!isPublicIpv4(pinnedAddress)) throw new JobUrlError('The job-page hostname resolves to a restricted network address.');
+    const result = await request(current, pinnedAddress);
     if (result.status >= 300 && result.status < 400) {
       if (!result.location || redirect === MAX_REDIRECTS) throw new JobUrlError('The job page redirected too many times.');
-      try { current = await validateJobUrl(new URL(result.location, current).toString()); }
+      try { current = await validateJobUrl(new URL(result.location, current).toString(), resolve); }
       catch { throw new JobUrlError('The job page redirected to an unsupported address.'); }
       continue;
     }
