@@ -100,6 +100,12 @@ test('hermetic HTTPS adapter acceptance', async (t) => {
         testTransport: { ...transport, ...overrides },
       });
 
+    await t.test('test-only loopback transport is unavailable outside test mode', async () => {
+      process.env.NODE_ENV = 'production';
+      await assert.rejects(fetch('/posting'), /only available in test mode/i);
+      process.env.NODE_ENV = 'test';
+    });
+
     await t.test('uses the real Node HTTPS client, verifies TLS, follows redirects and extracts JSON-LD', async () => {
       const page = await fetch('/redirect');
       assert.equal(page.finalUrl, 'https://jobs.example.org/posting');
@@ -134,7 +140,6 @@ test('hermetic HTTPS adapter acceptance', async (t) => {
       await delay(270); // Let the server-side delayed fixture finish before teardown.
     });
   } finally {
-    server?.closeAllConnections();
     if (server?.listening) await new Promise<void>((resolve) => server!.close(() => resolve()));
     rmSync(directory, { recursive: true, force: true });
     if (previousNodeEnv === undefined) delete process.env.NODE_ENV;
