@@ -1,6 +1,14 @@
 name: Public Job Page Staging Probes
 
 on:
+  push:
+    branches:
+      - feat/instant-apply-url-launcher
+    paths:
+      - '.github/workflows/staging-job-probes.yml'
+      - 'scripts/staging-job-probes.mjs'
+      - 'scripts/staging-job-probes.json'
+      - 'packages/extraction/**'
   schedule:
     - cron: '17 7 * * 1-5'
   workflow_dispatch:
