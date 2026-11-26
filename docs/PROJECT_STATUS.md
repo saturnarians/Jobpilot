@@ -30,7 +30,7 @@ The project is **not production-ready**. The largest remaining gates are an appr
 
 | Workstream | Current status | What remains |
 |---|---|---|
-| Foundation and CI | **Partially verified; current main CI is red** | Post-merge run #332 (`45870143557`) passed Node 24/26 test matrices, TypeScript and project checks, but the Chromium browser job timed out waiting for its initial DevTools page target. A bounded target-creation fallback is on the IA-2 branch; latest branch CI must pass before merge. |
+| Foundation and CI | **Partially verified; current main CI is red** | Post-merge run #332 (`45870143557`) passed Node 24/26 test matrices, TypeScript and project checks, but the Chromium browser job timed out waiting for its initial DevTools page target. The IA-2 branch now passes CI run #410 on Node 24/26 and Chromium E2E using a dynamic DevToolsActivePort plus browser-level CDP target creation. Main remains red until this fix is merged. |
 | Identity and tenancy | **Implemented; production verification partial** | Real email delivery, real ClamAV, production-mode auth/cookie/CSRF verification. |
 | Job discovery | **Implemented; source activation blocked** | Obtain approval for a source and verify the live feed end-to-end. |
 | Matching and materials | **Baseline implemented** | Quality evaluation and Instant Apply workflow integration. |
@@ -82,7 +82,7 @@ The detailed feature design and acceptance matrix live in `docs/instant-apply.md
 |---|---|---|
 | IA-0 — Foundation/contracts | **Partially complete** | CI, lockfile, native SQLite and Node 24/26 matrix are resolved. Finish contract reconciliation and keep docs aligned with actual source. |
 | IA-1 — Secure URL intake/launcher | **Merged to main** | Pre-merge acceptance passed in run #320. Fix and reverify the post-merge Chromium harness failure from run #332. |
-| IA-2 — Extraction/extension | **Implemented on feature branch; verification pending** | Backend one-time PKCE code exchange, 15-minute scoped token, MV3 popup, active-tab capture, explicit confirmation and bounded snapshot intake are added. Draft PR #6 is open and GitHub reports it mergeable with no base-branch conflict; await latest CI and manual Chrome smoke test. |
+| IA-2 — Extraction/extension | **Implemented on feature branch; verification pending** | Backend one-time PKCE code exchange, 15-minute scoped token, MV3 popup, active-tab capture, explicit confirmation and bounded snapshot intake are added. Draft PR #6 is open and GitHub reports it mergeable with no base-branch conflict. CI #410 is green; manual Chrome smoke test and review remain. |
 | IA-3 — Matching/materials | **Existing baseline; IA workflow not implemented** | Orchestrate existing matching/profile/CV/material services; add evidence states, provenance and reviewed output within the Instant Apply session. |
 | IA-4 — Guided/assisted execution | **Partially implemented** | Existing user-guided preparation and preference/consent persistence exist. Backend policy evaluation, execution orchestrator, durable lifecycle/audit events, pause/cancel/revocation and safe assisted prefill remain. |
 | IA-5 — Authorized ATS | **Not started** | Select one provider only after permission and interface review; implement and verify a narrowly scoped adapter. |
