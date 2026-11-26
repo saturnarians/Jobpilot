@@ -294,3 +294,18 @@ This work is being continued in `/mnt/data/jobpilot-git-work`, cloned from the e
 - Entefy/Lever is enabled with limits. Its reviewed Terms of Use assert rights in site material and restrict reproduction but did not expressly prohibit automated access. The probe stores neither raw HTML nor job descriptions and does not republish extracted content.
 - Updated the staging workflow to use the committed probe configuration by default while preserving the repository variable override. Updated the probe runner to emit an explicit skipped result for disabled entries.
 - **Not verified yet:** no live staging probe run was executed from this environment. The GitHub Actions workflow must be run and its output reviewed before claiming live schema compatibility. This review is a technical risk assessment, not legal advice.
+
+
+## 2026-11-26 — IA-1 expanded acceptance coverage and live staging verification
+
+- Added a test-only Instant Apply fixture adapter in `apps/api/src/server.ts`, enabled only when both `NODE_ENV=test` and `JOBPILOT_TEST_INSTANT_APPLY_FIXTURE=1` are set. It accepts only HTTPS `example.com` URLs and returns deterministic fixture extraction; production URL validation/fetching is unchanged.
+- Added a test-only worker-disable switch, also gated by `NODE_ENV=test`, so restart tests can prove that a committed pending outbox item survives API process shutdown and is resumed by a new API process using the same SQLite database.
+- Expanded `tests/api.integration.test.ts` to cover successful HTTP intake and session retrieval, duplicate idempotency, conflicting idempotency payload, retry after a deterministic first-attempt failure, cancellation during processing, and cross-user session read/retry/cancel denial.
+- Added `tests/instant-apply-recovery.integration.test.ts` for actual API process restart and durable pending-outbox recovery.
+- Added `scripts/instant-apply-browser-e2e.mjs`, a dependency-light Chromium DevTools Protocol browser test, and a dedicated Node 24 CI job that installs Chromium via pinned Playwright browser tooling. It covers verified-account login, required consent, launcher submission, extraction failure, progress polling and successful session review.
+- Reduced diagnostic leakage: URL validation now returns a generic user-facing rejection rather than propagating resolver internals; unhandled API logs contain only a request ID and error class, and every API response exposes `x-request-id`.
+- Updated API contract, IA phase plan, project status and network acceptance docs. PR #5 remains draft and unmerged.
+- **Live staging verified:** run `45861327851` on commit `2f7dce6aaacc7a0b546166375e0116b061b0cab8` passed. PolicyMe/Lever and Entefy/Lever both extracted JobPosting JSON-LD with title and company present and no warnings. OpenAI/Ashby was skipped as intended because its probe is disabled.
+- **CI verification pending:** the expanded HTTP/recovery/browser acceptance tests and latest privacy/logging changes must pass on the latest PR head before IA-1 can be accepted. Do not infer success from earlier runs; inspect exact head SHA and all CI jobs.
+- **Remaining IA-1 gates:** latest-head CI success; manual operational/privacy review (including API/worker shutdown/restart behavior and log redaction); PR review feedback; confirm browser workflow stability. Keep PR #5 draft until all gates are satisfied.
+- **Not started:** IA-2 Chrome extension. It remains a second entry point into the same intake pipeline, not a separate backend or application lifecycle.
