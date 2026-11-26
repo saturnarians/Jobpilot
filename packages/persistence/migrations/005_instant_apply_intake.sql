@@ -4,6 +4,8 @@ CREATE TABLE IF NOT EXISTS instant_apply_sessions (
   tenant_id TEXT NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
   source_url TEXT NOT NULL,
   source_host TEXT NOT NULL,
+  consent_policy_version TEXT NOT NULL,
+  process_consent_at TEXT NOT NULL,
   status TEXT NOT NULL CHECK (status IN ('PENDING','PROCESSING','EXTRACTED','FAILED','CANCELLED')),
   job_json TEXT,
   content_hash TEXT,
