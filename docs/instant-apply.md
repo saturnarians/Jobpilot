@@ -1,13 +1,13 @@
 # Instant Apply — Feature Specification
 
-**Status (2026-11-26):** IA-1 is merged to `main` through PR #5. Pre-merge acceptance run #320 passed; post-merge CI #332 passed the Node 24/26 test matrices but failed the Chromium browser job while waiting for its initial page target. The harness fallback and IA-2 extension/auth/snapshot implementation are being verified on `feat/instant-apply-extension-ia2`. See [`docs/PROJECT_STATUS.md`](PROJECT_STATUS.md) and `memory.md` for evidence.
+**Status (2026-11-26):** IA-1 is merged to `main` through PR #5. Pre-merge acceptance run #320 passed; post-merge CI #332 passed the Node 24/26 test matrices but failed the Chromium browser job while waiting for its initial page target. The IA-2 branch passes CI run #410 on Node 24/26 and Chromium browser E2E using a dynamic DevTools port and browser-level CDP target creation; manual Chrome extension smoke test remains. See [`docs/PROJECT_STATUS.md`](PROJECT_STATUS.md) and `memory.md` for evidence.
 **Product:** JobPilot
 **Architecture:** Modular monolith with feature modules, DDD boundaries, and ports/adapters.
 **Entry points:** URL launcher and browser extension.
 **Execution policy:** Hybrid; guided by default, assisted autofill or submission only when explicitly authorized and verified.
 **Primary owner:** JobPilot Engineering
 
-**Implementation boundary:** IA-1 launcher, authenticated intake/session APIs, SQLite session/outbox persistence, public HTTPS extraction and review page are merged to `main`. IA-2 now has a Manifest V3 extension client, PKCE one-time handoff, scoped extension token APIs and bounded snapshot intake on `feat/instant-apply-extension-ia2`; CI and manual Chrome verification are pending. ATS automation and Instant Apply matching/material orchestration remain unimplemented.
+**Implementation boundary:** IA-1 launcher, authenticated intake/session APIs, SQLite session/outbox persistence, public HTTPS extraction and review page are merged to `main`. IA-2 now has a Manifest V3 extension client, PKCE one-time handoff, scoped extension token APIs and bounded snapshot intake on `feat/instant-apply-extension-ia2`; CI #410 is green; manual Chrome verification is pending. ATS automation and Instant Apply matching/material orchestration remain unimplemented.
 
 ## 1. Product outcome
 
