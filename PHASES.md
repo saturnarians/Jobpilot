@@ -1,5 +1,7 @@
 # JobPilot Implementation Phases
 
+> **Current consolidated status:** see [`docs/PROJECT_STATUS.md`](docs/PROJECT_STATUS.md). This phase plan owns delivery goals and exit criteria; `memory.md` owns historical verification evidence. The status snapshot supersedes older status sentences in this file where runtime/CI evidence has since changed.
+
 This file is the implementation source of truth. `memory.md` records the actual progress and evidence. A phase is not complete merely because its files exist: its exit criteria must be met and the test evidence recorded.
 
 ## Phase 0 — Foundation and domain contracts
@@ -112,6 +114,19 @@ Blocked before production:
 - Real email delivery, real ClamAV scanning, production Secure-cookie/CSRF checks, remote backup durability/restore objectives, accessibility, external security review, and representative load tests remain unverified. The retry/timeout behavior is covered only against a local mock webhook.
 - No production SLO or launch approval is claimed. Follow `docs/operations/production-runbook.md` and `docs/operations/postgres-migration-plan.md`.
 
+## 2026-11-20 — Hybrid execution architecture decision
+
+- [x] Accepted ADR-0001: Model C, hybrid human-supervised autonomy.
+- [x] Documented `MANUAL`, `APPROVAL_REQUIRED` and bounded `AUTONOMOUS` modes; intended product default is `APPROVAL_REQUIRED`.
+- [x] Documented proposed execution domain records, enforcement precedence, auditability, limits and failure semantics.
+- [x] Persist per-user/tenant execution preferences and scoped consent through authenticated APIs in migration 004 and the authenticated API routes (tests added; verification pending).
+- [ ] Implement backend policy evaluation, execution orchestrator, lifecycle transitions and durable audit events.
+- [ ] Implement pause/cancel/revocation and server-enforced budgets.
+- [ ] Keep current `manual-web` adapter user-guided until a provider integration is authorized and verified end-to-end.
+- [ ] Add ATS adapters only after authorization, supported interface, confirmation signals and safety tests are established.
+
+**Important:** This is an architecture/documentation decision only. It does not mean autonomous execution, form filling, or ATS submission has been implemented.
+
 ## Rules
 - Complete phases in order unless `memory.md` documents a reviewed dependency exception.
 - Update `memory.md` only with work actually completed and test evidence actually observed.
@@ -210,9 +225,9 @@ This strategy sequence does not replace the detailed phase exit criteria above. 
 
 Instant Apply has a separate evidence-gated plan so it does not silently change the status of the existing job-discovery and production-readiness phases. The detailed deliverables, acceptance matrix and exit criteria are in [`docs/phases/instant-apply.md`](docs/phases/instant-apply.md). **No Instant Apply phase is complete or implemented by this documentation change.**
 
-- [ ] IA-0 — Reconcile foundation and contracts. (CI/lockfile/native SQLite blockers fixed 2026-11-25; contract reconciliation remains.)
-- [ ] IA-1 — Secure URL intake, durable acknowledgement and launcher.
-- [ ] IA-2 — Structured/HTTP extraction and Manifest V3 extension.
+- [ ] IA-0 — Reconcile foundation and contracts. (CI/lockfile/native SQLite blockers fixed; Node 24/26 CI verified in run #199; contract reconciliation remains.)
+- [ ] IA-1 — Secure URL intake, durable acknowledgement and launcher. (Implemented on feature branch; acceptance exit remains pending.)
+- [ ] IA-2 — Manifest V3 extension and bounded browser snapshot intake. (Structured/HTTP extraction was implemented as part of IA-1; extension remains unimplemented.)
 - [ ] IA-3 — Explainable matching and provenance-aware materials using existing services.
 - [ ] IA-4 — Guided and assisted execution using the existing execution model.
 - [ ] IA-5 — One authorized ATS integration, only after permission and verification.

@@ -14,6 +14,10 @@ concurrency:
 
 jobs:
   test:
+    strategy:
+      fail-fast: false
+      matrix:
+        node-version: [24, 26]
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -23,8 +27,8 @@ jobs:
       - name: Set up Node.js
         uses: actions/setup-node@v4
         with:
-          # Keep this aligned with the supported Node 22 runtime and package.json.
-          node-version: 22.16.0
+          # Test both supported LTS runtime lines declared by package.json.
+          node-version: ${{ matrix.node-version }}
 
       - name: Set up pnpm
         uses: pnpm/action-setup@v4
@@ -56,6 +60,14 @@ jobs:
       - name: Install collector dependencies
         run: python -m pip install -r services/collector/requirements.txt
 
+      - name: Run hermetic HTTPS acceptance
+        run: pnpm test:network
+
+      - name: Validate staging probe runner without network access
+        env:
+          JOBPILOT_STAGING_PROBE_URLS: ''
+        run: node --check scripts/staging-job-probes.mjs && node --experimental-strip-types scripts/staging-job-probes.mjs
+
       - name: Run all tests
         run: pnpm test:all
 
@@ -64,3 +76,30 @@ jobs:
 
       - name: Run project checks
         run: pnpm check
+
+  instant-apply-browser:
+    # Playwright 1.56 browser dependencies support Ubuntu 24.04, not the current ubuntu-latest image.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+
+      - name: Set up pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 10.18.3
+
+      - name: Install Node dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Install Chromium for browser acceptance
+        run: pnpm dlx playwright@1.56.1 install --with-deps chromium
+
+      - name: Run Instant Apply browser acceptance
+        run: node scripts/instant-apply-browser-e2e.mjs

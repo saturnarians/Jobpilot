@@ -4,29 +4,31 @@
 
 **Product:** JobPilot — trusted job-search automation for Nigeria-first candidates and eligible global remote roles; north-star metric: interviews earned per 100 applications.  
 **Package manager:** pnpm 10.18.3.  
-**Runtime baseline:** Node.js 22.6+ (CI currently targets Node.js 22.16.0).  
-**Current release posture:** Not approved for public production. Follow `memory.md` and `PHASES.md`; never infer completion from the presence of files.
+**Runtime baseline:** Node.js 24+; supported CI matrix: Node.js 24 and 26.  
+**Current release posture:** Not approved for public production. Read [`docs/PROJECT_STATUS.md`](PROJECT_STATUS.md) for the consolidated current snapshot, then use the detailed phase plans and `memory.md` evidence. Never infer completion from the presence of files.
 
 ## 1. Start here: required reading order
 
 Every agent must follow this sequence:
 
 1. **This file — `docs/index.md`:** operating rules, document map, and change workflow.
-2. **`memory.md`:** latest recorded state, completed work, blockers, evidence, and next action. Check whether it is stale before relying on it.
-3. **`PHASES.md`:** current phase, deliverables, dependencies, and exit criteria. A phase is complete only when exit criteria are evidenced.
-4. **`docs/product-strategy.md`:** canonical product decisions, north-star metric, trusted-automation gates, architecture implications, and strategic roadmap.
-5. **`docs/marketing-strategy.md`:** positioning, target audience, acquisition experiments, launch sequencing, and marketing claims policy.
-6. **`docs/PRD.md`:** feature-level product scope, goals, non-goals, and acceptance expectations.
-7. **Relevant design contracts before implementation:**
-   - `docs/architecture.md` for module boundaries and system decisions.
-   - `docs/api_contract.md` for implemented HTTP endpoints, request/response shapes, and API change rules.
-   - `docs/schema.md` for domain types, enums, and validation conventions.
-   - `docs/DB.md` for database entities, constraints, and migration expectations.
-8. **Feature-specific design:** for Instant Apply, read `docs/instant-apply.md`, `docs/instant-apply-security.md`, and `docs/phases/instant-apply.md` before changing intake, extraction, extension, materials or execution behavior.
-9. **Relevant policy/operational documents:** `docs/automation-safety.md`, `docs/job-collection-engine.md`, and the appropriate documents under `docs/operations/` or security review documents.
-10. **Actual implementation and tests:** inspect source files and test scripts before concluding that a documented or planned capability exists.
-
-If a referenced file is missing or a path has moved, search the repository and report the discrepancy. Do not silently create a second source of truth.
+2. **`docs/PROJECT_STATUS.md`:** consolidated current status, blockers, release posture and recommended order.
+3. **`memory.md`:** append-only progress history, completed work, blockers and verification evidence. Check the latest entry.
+4. **`PHASES.md`:** platform phase deliverables, dependencies and exit criteria. A phase is complete only when exit criteria are evidenced.
+5. **`docs/product-strategy.md`:** canonical product decisions, north-star metric, trusted-automation gates, architecture implications, and strategic roadmap.
+6. **`docs/marketing-strategy.md`:** positioning, target audience, acquisition experiments, launch sequencing, and marketing claims policy.
+7. **Platform product requirements:** `docs/PRD.md` is the canonical JobPilot platform PRD.
+8. **Internal readiness registry:** `docs/internal/readiness/PRD.md`, `docs/architecture.md`, `docs/schema.md`, and `docs/DB.md` describe the internal Launch Readiness Registry only. Do not treat them as platform-wide product or data contracts.
+9. **Hybrid execution decision:** read `docs/adr/0001-hybrid-human-supervised-execution.md`, `docs/product/execution-modes.md`, and `docs/product/execution-schema.md` before changing application automation.
+10. **Relevant platform contracts before implementation:**
+   - `docs/architecture/system-architecture.md` for the overall platform architecture direction.
+   - `docs/api_contract.md` for implemented HTTP endpoints and explicitly proposed execution API behavior.
+   - `docs/automation-safety.md` for application automation safety policy.
+   - `docs/job-collection-engine.md` for job-source policy and collector behavior.
+   - `docs/llm-strategy.md` for optional LLM usage boundaries and cost controls.
+11. **Feature-specific design:** for Instant Apply, read `docs/instant-apply.md`, `docs/instant-apply-security.md`, and `docs/phases/instant-apply.md` before changing intake, extraction, extension, materials or execution behavior.
+12. **Relevant operational documents:** the appropriate documents under `docs/operations/` or security review documents.
+13. **Actual implementation and tests:** inspect source files and test scripts before concluding that a documented or planned capability exists.
 
 ## 2. Document map and authority
 
@@ -35,7 +37,14 @@ If a referenced file is missing or a path has moved, search the repository and r
 | File | Owns |
 |---|---|
 | [`README.md`](../README.md) | Setup, requirements, local run instructions, high-level capability overview |
-| [`docs/product-strategy.md`](product-strategy.md) | Adopted product decisions, metric definition, market, trusted-automation gates, architecture and roadmap |\n| [`docs/marketing-strategy.md`](marketing-strategy.md) | Positioning, messaging, audience, distribution experiments, launch sequence and claim rules |\n| [`docs/competitor-evaluation.md`](competitor-evaluation.md) | Internal competitor comparison, reliability lessons, adapter controls, and evidence caveats |\n| [`docs/PRD.md`](PRD.md) | Feature-level product requirements, goals, non-goals, and acceptance expectations |
+| [`docs/product-strategy.md`](product-strategy.md) | Adopted product decisions, metric definition, market, trusted-automation gates, architecture and roadmap |
+| [`docs/marketing-strategy.md`](marketing-strategy.md) | Positioning, messaging, audience, distribution experiments, launch sequence and claim rules |
+| [`docs/competitor-evaluation.md`](competitor-evaluation.md) | Internal competitor comparison, reliability lessons, adapter controls, and evidence caveats |
+| [`docs/PRD.md`](PRD.md) | Canonical JobPilot platform product requirements |
+| [`docs/internal/readiness/PRD.md`](internal/readiness/PRD.md) | Internal Launch Readiness Registry PRD |
+| [`docs/product/execution-modes.md`](product/execution-modes.md) | Accepted user-facing execution modes and their enforcement precedence |
+| [`docs/product/execution-schema.md`](product/execution-schema.md) | Proposed hybrid execution domain contracts; not implemented persistence |
+| [`docs/PROJECT_STATUS.md`](PROJECT_STATUS.md) | Consolidated current status, blockers, release posture and recommended work order |
 | [`PHASES.md`](../PHASES.md) | Phase plan, deliverables, exit criteria, release gates |
 | [`memory.md`](../memory.md) | Progress journal, verified evidence, blockers, and handoff to the next agent |
 
@@ -43,14 +52,18 @@ If a referenced file is missing or a path has moved, search the repository and r
 
 | File | Owns |
 |---|---|
-| [`docs/architecture.md`](architecture.md) | Component boundaries, responsibilities, and architecture decisions |
+| [`docs/architecture/system-architecture.md`](architecture/system-architecture.md) | Overall JobPilot platform architecture direction |
+| [`docs/adr/0001-hybrid-human-supervised-execution.md`](adr/0001-hybrid-human-supervised-execution.md) | Accepted hybrid execution architecture decision |
+| [`docs/architecture.md`](architecture.md) | Internal Launch Readiness Registry architecture only |
 | [`docs/api_contract.md`](api_contract.md) | HTTP routes, auth expectations, request/response behavior, error envelopes, API change process |
 | [`docs/llm-strategy.md`](llm-strategy.md) | Optional LLM usage boundaries, provider selection, cost controls, and privacy requirements |
-| [`docs/schema.md`](schema.md) | Domain/API types, enums, validation and naming conventions |
-| [`docs/DB.md`](DB.md) | Data model, relationships, integrity constraints, persistence design |
+| [`docs/schema.md`](schema.md) | **Internal Launch Readiness Registry schema only** |
+| [`docs/DB.md`](DB.md) | **Internal Launch Readiness Registry database design only** |
+| [`docs/product/execution-schema.md`](product/execution-schema.md) | Proposed application execution domain schema; inspect existing tables before implementation |
 | [`docs/instant-apply.md`](instant-apply.md) | Instant Apply workflow, launcher/extension, extraction, matching, materials and proposed APIs |
 | [`docs/instant-apply-security.md`](instant-apply-security.md) | Instant Apply threat model, SSRF, extension, tenancy, consent and security verification |
 | [`docs/phases/instant-apply.md`](phases/instant-apply.md) | Instant Apply phases, acceptance matrix and evidence-based exit criteria |
+| [`docs/instant-apply-network-acceptance.md`](instant-apply-network-acceptance.md) | Blocking hermetic HTTPS CI harness and non-blocking public-page staging probes |
 
 ### Safety, collection, security, and operations
 
@@ -69,7 +82,7 @@ If a referenced file is missing or a path has moved, search the repository and r
 2. `docs/PRD.md` defines product intent; it does not prove implementation.
 3. `docs/api_contract.md`, `docs/schema.md`, `docs/DB.md`, and `docs/architecture.md` define the reviewed design contract. The API contract must distinguish implemented behavior from proposed behavior.
 4. Source code, migrations, and automated tests show current behavior. If they contradict docs, stop and reconcile the mismatch; do not silently choose whichever is convenient.
-5. `PHASES.md` defines what must be delivered; `memory.md` records what has actually been verified. Neither may overrule test evidence or safety requirements.
+5. `PHASES.md` defines what must be delivered; `memory.md` records what has actually been verified. `docs/PROJECT_STATUS.md` is the current consolidated snapshot, not a substitute for either. None may overrule source, test evidence or safety requirements.
 
 ## 3. Agent rules — mandatory
 

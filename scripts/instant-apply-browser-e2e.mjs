@@ -1,0 +1,240 @@
+import assert from 'node:assert/strict';
+import { spawn, execFileSync } from 'node:child_process';
+import { existsSync, mkdtempSync, readdirSync, rmSync } from 'node:fs';
+import { homedir, tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { createServer } from 'node:net';
+import { setTimeout as delay } from 'node:timers/promises';
+
+const directory = mkdtempSync(join(tmpdir(), 'jobpilot-browser-e2e-'));
+const userData = join(directory, 'chrome-profile');
+const databasePath = join(directory, 'jobpilot.sqlite');
+const storagePath = join(directory, 'private-cvs');
+const port = await findFreePort();
+const browserPort = await findFreePort();
+const baseUrl = `http://127.0.0.1:${port}`;
+const chromePath = findChromium();
+let api;
+let browser;
+let socket;
+
+function findChromium() {
+  if (process.env.CHROME_BIN && existsSync(process.env.CHROME_BIN)) return process.env.CHROME_BIN;
+  for (const command of ['google-chrome', 'chromium', 'chromium-browser']) {
+    try {
+      const path = execFileSync('sh', ['-lc', `command -v ${command}`], { encoding: 'utf8' }).trim();
+      if (path) return path;
+    } catch { /* try the Playwright-managed browser cache */ }
+  }
+  const cache = join(homedir(), '.cache', 'ms-playwright');
+  if (existsSync(cache)) {
+    for (const entry of readdirSync(cache)) {
+      if (!entry.startsWith('chromium-')) continue;
+      for (const candidate of [
+        join(cache, entry, 'chrome-linux64', 'chrome'),
+        join(cache, entry, 'chrome-linux', 'chrome'),
+      ]) if (existsSync(candidate)) return candidate;
+    }
+  }
+  throw new Error('Chromium was not found. Install it with: pnpm dlx playwright@1.56.1 install chromium');
+}
+
+function findFreePort() {
+  return new Promise((resolve, reject) => {
+    const server = createServer();
+    server.once('error', reject);
+    server.listen(0, '127.0.0.1', () => {
+      const address = server.address();
+      if (!address || typeof address === 'string') return reject(new Error('Could not allocate a port.'));
+      const selected = address.port;
+      server.close((error) => error ? reject(error) : resolve(selected));
+    });
+  });
+}
+
+async function waitFor(predicate, description, timeoutMs = 10_000) {
+  const deadline = Date.now() + timeoutMs;
+  let last;
+  while (Date.now() < deadline) {
+    try {
+      last = await predicate();
+      if (last) return last;
+    } catch { /* the page or server may still be transitioning */ }
+    await delay(100);
+  }
+  throw new Error(`Timed out waiting for ${description}. Last value: ${String(last)}`);
+}
+
+try {
+  api = spawn(process.execPath, ['--experimental-strip-types', 'apps/api/src/server.ts'], {
+    cwd: process.cwd(),
+    env: {
+      ...process.env,
+      NODE_ENV: 'test',
+      ENABLE_DEV_AUTH: 'false',
+      PORT: String(port),
+      JOBPILOT_DB_PATH: databasePath,
+      CV_STORAGE_DIR: storagePath,
+      JOBPILOT_TEST_INSTANT_APPLY_FIXTURE: '1',
+    },
+    stdio: ['ignore', 'ignore', 'inherit'],
+  });
+
+  await waitFor(async () => {
+    if (api.exitCode !== null) throw new Error('JobPilot API exited before browser tests started.');
+    try { return (await fetch(`${baseUrl}/health`)).status === 200; } catch { return false; }
+  }, 'JobPilot API health');
+
+  browser = spawn(chromePath, [
+    '--headless=new',
+    '--no-sandbox',
+    '--disable-dev-shm-usage',
+    '--disable-gpu',
+    '--no-first-run',
+    '--no-default-browser-check',
+    `--remote-debugging-port=${browserPort}`,
+    '--remote-allow-origins=*',
+    `--user-data-dir=${userData}`,
+    'about:blank',
+  ], { stdio: ['ignore', 'ignore', 'inherit'] });
+
+  const targets = await waitFor(async () => {
+    if (browser.exitCode !== null) throw new Error('Chromium exited before exposing its DevTools endpoint.');
+    const response = await fetch(`http://127.0.0.1:${browserPort}/json/list`);
+    if (!response.ok) return false;
+    const pages = await response.json();
+    return pages.find((target) => target.type === 'page' && target.webSocketDebuggerUrl);
+  }, 'Chromium page target');
+
+  socket = new WebSocket(targets.webSocketDebuggerUrl);
+  await new Promise((resolve, reject) => {
+    socket.addEventListener('open', resolve, { once: true });
+    socket.addEventListener('error', reject, { once: true });
+  });
+
+  let nextId = 0;
+  const pending = new Map();
+  socket.addEventListener('message', (event) => {
+    const message = JSON.parse(event.data);
+    if (!message.id) return;
+    const callbacks = pending.get(message.id);
+    if (!callbacks) return;
+    pending.delete(message.id);
+    if (message.error) callbacks.reject(new Error(message.error.message));
+    else callbacks.resolve(message.result);
+  });
+
+  const cdp = (method, params = {}) => new Promise((resolve, reject) => {
+    const id = ++nextId;
+    pending.set(id, { resolve, reject });
+    socket.send(JSON.stringify({ id, method, params }));
+  });
+
+  const evaluate = async (expression) => {
+    const response = await cdp('Runtime.evaluate', {
+      expression,
+      awaitPromise: true,
+      returnByValue: true,
+      userGesture: true,
+    });
+    if (response.exceptionDetails) {
+      throw new Error(response.exceptionDetails.exception?.description ?? response.exceptionDetails.text);
+    }
+    return response.result?.value;
+  };
+
+  await cdp('Page.enable');
+  await cdp('Runtime.enable');
+  await cdp('Page.navigate', { url: `${baseUrl}/login` });
+  await waitFor(() => evaluate('document.readyState === "complete"'), 'login page');
+
+  const accountCreated = await evaluate(`(async () => {
+    const registered = await fetch('/api/v1/auth/register', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ email: 'browser-e2e@example.test', password: 'correct-horse-battery-42' })
+    });
+    const account = await registered.json();
+    if (registered.status !== 201) throw new Error('Registration failed: ' + JSON.stringify(account));
+    const verified = await fetch('/api/v1/auth/verify-email', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ token: account.data.developmentVerificationToken })
+    });
+    if (!verified.ok) throw new Error('Email verification failed.');
+    return true;
+  })()`);
+  assert.equal(accountCreated, true, 'test account must be registered and verified');
+
+  await evaluate(`(() => {
+    document.getElementById('email').value = 'browser-e2e@example.test';
+    document.getElementById('password').value = 'correct-horse-battery-42';
+    document.getElementById('login').requestSubmit();
+    return true;
+  })()`);
+  await waitFor(() => evaluate(`location.pathname === '/launch'`), 'successful login redirect');
+
+  // Required consent is enforced by the browser form before the intake request is sent.
+  await evaluate(`(() => {
+    const input = document.getElementById('job-url');
+    input.value = 'https://example.com/jobs/success';
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+    document.getElementById('consent').checked = false;
+    document.getElementById('intake').requestSubmit();
+    return !document.getElementById('consent').checkValidity() && location.pathname === '/launch';
+  })()`).then((valid) => assert.equal(valid, true, 'launcher must require explicit consent'));
+
+  // A valid URL can still fail extraction; the browser must show a safe failure state.
+  await evaluate(`(() => {
+    const input = document.getElementById('job-url');
+    input.value = 'https://example.com/jobs/always-fail';
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+    document.getElementById('consent').checked = true;
+    document.getElementById('intake').requestSubmit();
+    return true;
+  })()`);
+  await waitFor(() => evaluate(`location.pathname.startsWith('/instant-apply/sessions/')`), 'failure session navigation');
+  const failureText = await waitFor(async () => {
+    const value = await evaluate(`document.getElementById('status')?.textContent ?? ''`);
+    return value.includes('could not extract') ? value : false;
+  }, 'visible extraction failure');
+  assert.match(failureText, /could not extract/i);
+
+  // The success path uses the same authenticated intake API and the same session review page.
+  await cdp('Page.navigate', { url: `${baseUrl}/launch` });
+  await waitFor(() => evaluate(`location.pathname === '/launch' && document.readyState === 'complete'`), 'launcher after failure');
+  await evaluate(`(() => {
+    const input = document.getElementById('job-url');
+    input.value = 'https://example.com/jobs/success';
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+    document.getElementById('consent').checked = true;
+    document.getElementById('intake').requestSubmit();
+    return true;
+  })()`);
+  await waitFor(() => evaluate(`location.pathname.startsWith('/instant-apply/sessions/')`), 'successful session navigation');
+  await waitFor(() => evaluate(`document.getElementById('status')?.textContent.includes('Status: EXTRACTED')`), 'extraction progress completion', 10_000);
+  const reviewed = await evaluate(`({
+    status: document.getElementById('status').textContent,
+    details: document.getElementById('details').innerText,
+    source: document.getElementById('source').getAttribute('href')
+  })`);
+  assert.match(reviewed.status, /EXTRACTED/);
+  assert.match(reviewed.details, /Fixture Platform Engineer/);
+  assert.match(reviewed.details, /Fixture Systems Ltd/);
+  assert.equal(reviewed.source, 'https://example.com/jobs/success');
+
+  process.stdout.write('Instant Apply browser E2E passed: login, consent, launcher, failure, progress and session review.\n');
+} finally {
+  try { socket?.close(); } catch { /* already closed */ }
+  for (const child of [browser, api]) {
+    if (child && child.exitCode === null) {
+      child.kill('SIGTERM');
+      await Promise.race([
+        new Promise((resolve) => child.once('exit', resolve)),
+        delay(2_000),
+      ]);
+      if (child.exitCode === null) child.kill('SIGKILL');
+    }
+  }
+  rmSync(directory, { recursive: true, force: true });
+}
