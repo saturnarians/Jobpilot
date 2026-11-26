@@ -155,7 +155,11 @@ const server = createServer(async (request, response) => {
       if (typeof idempotencyKey !== 'string') return send(response, 400, { error: { code: 'VALIDATION', message: 'Provide an Idempotency-Key header.' } });
       const body = await readJson(request);
       const sourceUrl = cleanText(body.sourceUrl, 'sourceUrl', 2_048);
-      const intake = await instantApply.createIntake(userId, tenantId, sourceUrl, idempotencyKey);
+      const consent = body.consent;
+      if (!consent || typeof consent !== 'object' || (consent as Record<string, unknown>).processJobPage !== true || (consent as Record<string, unknown>).policyVersion !== '1') {
+        return send(response, 400, { error: { code: 'CONSENT_REQUIRED', message: 'Confirm that JobPilot may retrieve and extract this public job page.' } });
+      }
+      const intake = await instantApply.createIntake(userId, tenantId, sourceUrl, idempotencyKey, '1');
       if (intake.created) setImmediate(() => { void instantApply.processPending(); });
       return send(response, 202, { data: { sessionId: intake.session.id, status: intake.session.status, created: intake.created } });
     }
