@@ -102,6 +102,7 @@ async function connect() {
     scopes: result.data.scopes,
     apiOrigin,
   });
+  connection.textContent = 'Connected for this browser session';
   status.textContent = 'Connected. Your extension token is stored for this browser session only.';
   captureButton.disabled = false;
   disconnectButton.hidden = false;
@@ -111,14 +112,14 @@ async function captureVisibleJobPage() {
   const main = document.querySelector('main') || document.querySelector('article') || document.body;
   const meta = (selector) => document.querySelector(selector)?.getAttribute('content')?.trim() || null;
   const structuredData = Array.from(document.querySelectorAll('script[type="application/ld+json"]'))
-    .slice(0, 3)
+    .slice(0, 2)
     .map((script) => script.textContent || '')
-    .filter((value) => value.length > 0 && value.length <= 8000);
+    .filter((value) => value.length > 0 && value.length <= 3000);
   return {
     title: (document.title || '').slice(0, 300),
     description: (meta('meta[name="description"]') || '').slice(0, 1000) || null,
     siteName: (meta('meta[property="og:site_name"]') || '').slice(0, 200) || null,
-    visibleText: (main?.innerText || '').slice(0, 12000),
+    visibleText: (main?.innerText || '').slice(0, 8000),
     structuredData,
   };
 }
