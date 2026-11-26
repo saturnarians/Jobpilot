@@ -425,3 +425,15 @@ This work is being continued in `/mnt/data/jobpilot-git-work`, cloned from the e
 - CI run #419 (`45874775705`) passed all three jobs on documentation/memory head `d73e17977d9aa1d48377990d864058723e4c1253`: Node 24, Node 26 and Chromium browser E2E. This confirms the full branch state, not only the earlier code head.
 - Chromium browser E2E passed login, consent, launcher, failure, progress and session review. The dynamic DevToolsActivePort/CDP target initialization is stable in this run.
 - PR #6 remains draft and unmerged for manual Chrome extension smoke test and human review. GitHub reports mergeable with a clean base comparison; no merge conflict.
+
+
+## 2026-11-26 — IA-2 merged to main
+
+- User confirmed PR #6 was merged. GitHub verified PR #6 is closed with `merged: true`; merge timestamp `2026-11-26T21:02:31Z`; merge commit `e196c15c72ded649cf1caf3de578a2120fd6dbfe`.
+- Main branch head observed after merge: `18636ec0ef3ba4565930a1a9b2a88ad56dded5cf`.
+- Post-merge GitHub Actions run #433 (`45895779783`) completed successfully on main.
+- IA-2 code includes Manifest V3 extension at `apps/extension`, Chrome Identity + PKCE handoff, hashed one-time authorization code, short-lived scoped token in `chrome.storage.session`, user-confirmed bounded page capture and shared Instant Apply intake.
+- Next immediate validation: user must run the unpacked extension manually in Chrome. Exact steps in `apps/extension/README.md`: start API at `http://127.0.0.1:3000`; load unpacked `apps/extension`; copy generated extension ID; restart API with `JOBPILOT_EXTENSION_ID=<id>`; connect in two popup clicks; sign in/authorize; capture a public HTTPS job page; review and consent; verify session result; disconnect and inspect session storage.
+- Current extension allowlist and manifest only support `http://127.0.0.1:3000` and `http://localhost:3000`. Production distribution requires explicit reviewed HTTPS origin added to `TRUSTED_API_ORIGINS` and exact optional host permission in `manifest.json`, published extension ID, privacy notice, permission rationale, source terms and Chrome Web Store review.
+- Documentation reconciled: `docs/PROJECT_STATUS.md`, `docs/phases/instant-apply.md`, and root `README.md` updated to reflect merge and current gates.
+- Production readiness remains unapproved: PostgreSQL, independently scalable workers, private object storage, real email/ClamAV, backup/restore, monitoring, security/accessibility, production deployment, and representative load/soak/failure testing remain outstanding. No 10k requests/minute capacity claim.
