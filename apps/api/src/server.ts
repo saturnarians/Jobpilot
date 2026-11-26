@@ -17,7 +17,41 @@ const service = new ApplicationService(store);
 const auth = new AuthService(store);
 const cvStorage = new CvStorageService(store);
 const executionSettings = new ExecutionSettingsService(store);
-const instantApply = new InstantApplyService(store);
+
+// The fixture adapter is available only to explicit NODE_ENV=test integration runs.
+// It is pinned to example.com and never changes production URL validation or fetching.
+const useInstantApplyTestFixture = process.env.NODE_ENV === 'test'
+  && process.env.JOBPILOT_TEST_INSTANT_APPLY_FIXTURE === '1';
+let failOnceAttempts = 0;
+const instantApply = new InstantApplyService(store, useInstantApplyTestFixture ? {
+  validateUrl: async (value) => {
+    const url = new URL(value);
+    if (url.protocol !== 'https:' || url.hostname !== 'example.com' || url.port || url.username || url.password) {
+      throw new Error('Test fixture accepts only HTTPS URLs on example.com.');
+    }
+    return url;
+  },
+  extract: async (sourceUrl) => {
+    const url = new URL(sourceUrl);
+    if (url.pathname === '/always-fail') throw new Error('TEST_FIXTURE_EXTRACTION_FAILURE');
+    if (url.pathname === '/fail-once' && failOnceAttempts++ === 0) throw new Error('TEST_FIXTURE_TRANSIENT_FAILURE');
+    if (url.pathname === '/slow') await new Promise((resolve) => setTimeout(resolve, 1_000));
+    return {
+      method: 'JSON_LD',
+      contentHash: createHash('sha256').update(sourceUrl).digest('hex'),
+      job: {
+        title: 'Fixture Platform Engineer',
+        company: 'Fixture Systems Ltd',
+        location: 'Remote',
+        description: 'Build reliable systems from a deterministic integration fixture.',
+        employmentType: 'FULL_TIME',
+        datePosted: null,
+        sourceUrl,
+        finalUrl: sourceUrl,
+      },
+    };
+  },
+} : {});
 const port = Number(process.env.PORT ?? 3000);
 const isProduction = process.env.NODE_ENV === 'production';
 // Containers need a non-loopback bind; local development remains loopback-only.
@@ -562,12 +596,17 @@ async function readRaw(request: IncomingMessage, maxBytes: number): Promise<Buff
 
 server.listen(port, host, () => {
   console.log(`JobPilot API listening on ${host}:${port}`);
-  // Resume durable intake work left pending by a previous process.
-  void instantApply.processPending().catch(() => console.error('Instant Apply worker failed to claim work.'));
-  const workerPoll = setInterval(() => {
+  // A test-only switch lets recovery tests prove that committed outbox work survives process restart.
+  const disableTestWorker = process.env.NODE_ENV === 'test'
+    && process.env.JOBPILOT_DISABLE_INSTANT_APPLY_WORKER === '1';
+  if (!disableTestWorker) {
+    // Resume durable intake work left pending by a previous process.
     void instantApply.processPending().catch(() => console.error('Instant Apply worker failed to claim work.'));
-  }, 5_000);
-  workerPoll.unref();
+    const workerPoll = setInterval(() => {
+      void instantApply.processPending().catch(() => console.error('Instant Apply worker failed to claim work.'));
+    }, 5_000);
+    workerPoll.unref();
+  }
   if (!isProduction) console.log('Local SQLite development persistence enabled. Do not expose this adapter publicly.');
 });
 function shutdown(): void { server.close(() => { store.close(); process.exit(0); }); }
