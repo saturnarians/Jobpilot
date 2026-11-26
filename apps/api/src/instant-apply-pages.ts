@@ -31,14 +31,37 @@ function cryptoNonce(): string {
   return randomBytes(18).toString('hex');
 }
 
-export function renderLoginPage(): { html: string; nonce: string } {
+export function renderLoginPage(returnTo = '/launch'): { html: string; nonce: string } {
+  const safeReturnTo = returnTo.startsWith('/') && !returnTo.startsWith('//') && !returnTo.includes('\\\\')
+    ? returnTo : '/launch';
   const body = `<div class="eyebrow">JobPilot · Account</div><h1>Welcome back.</h1>
-<p>Sign in with your verified JobPilot account to start a job preview.</p>
+<p>Sign in with your verified JobPilot account to continue.</p>
 <form id="login"><label for="email">Email</label><input id="email" name="email" type="email" autocomplete="username" required>
 <label for="password">Password</label><input id="password" name="password" type="password" autocomplete="current-password" required>
 <button id="submit" type="submit">Sign in</button></form><div id="status" role="status" aria-live="polite"></div>
 <p class="muted">New accounts must be registered and email-verified before sign-in. <a href="/launch">Back to URL launcher</a></p>`;
-  const script = `const form=document.getElementById('login');const button=document.getElementById('submit');const status=document.getElementById('status');form.addEventListener('submit',async(event)=>{event.preventDefault();button.disabled=true;status.textContent='Signing in…';try{const response=await fetch('/api/v1/auth/login',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({email:document.getElementById('email').value,password:document.getElementById('password').value})});const result=await response.json();if(!response.ok)throw new Error(result.error?.message||'Sign in failed.');location.assign('/launch');}catch(error){status.textContent=error instanceof Error?error.message:'Sign in failed.';button.disabled=false;}});`;
+  const script = `const returnTo=${JSON.stringify(safeReturnTo).replace(/</g, '\\\\u003c')};const form=document.getElementById('login');const button=document.getElementById('submit');const status=document.getElementById('status');form.addEventListener('submit',async(event)=>{event.preventDefault();button.disabled=true;status.textContent='Signing in…';try{const response=await fetch('/api/v1/auth/login',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({email:document.getElementById('email').value,password:document.getElementById('password').value})});const result=await response.json();if(!response.ok)throw new Error(result.error?.message||'Sign in failed.');location.assign(returnTo);}catch(error){status.textContent=error instanceof Error?error.message:'Sign in failed.';button.disabled=false;}});`;
+  return page(body, script);
+}
+
+export interface ExtensionAuthorizePageInput {
+  extensionId: string;
+  redirectUri: string;
+  state: string;
+  codeChallenge: string;
+  nonce: string;
+  scopes: string[];
+}
+
+export function renderExtensionAuthorizePage(input: ExtensionAuthorizePageInput): { html: string; nonce: string } {
+  const safeInput = JSON.stringify(input).replace(/</g, '\\\\u003c');
+  const body = `<div class="eyebrow">JobPilot · Browser extension</div><h1>Connect your browser.</h1>
+<p>The JobPilot extension is requesting permission to create Instant Apply intake sessions and read their processing status.</p>
+<ul><li>Capture a job page only after you click the extension.</li><li>Send the page details only after you review and confirm them.</li><li>Create and view Instant Apply sessions in your own JobPilot account.</li></ul>
+<p class="muted">It cannot access your CV, profile facts, applications, employer accounts or submit applications.</p>
+<button id="authorize" type="button">Authorize JobPilot extension</button><div id="status" role="status" aria-live="polite"></div>
+<p class="muted"><a href="/launch">Cancel and return to JobPilot</a></p>`;
+  const script = `const auth=${safeInput};const button=document.getElementById('authorize');const status=document.getElementById('status');button.addEventListener('click',async()=>{button.disabled=true;status.textContent='Creating a one-time authorization code…';try{const response=await fetch('/api/v1/extension/authorization-codes',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(auth)});const result=await response.json();if(!response.ok)throw new Error(result.error?.message||'Could not authorize the extension.');const callback=new URL(auth.redirectUri);callback.searchParams.set('code',result.data.code);callback.searchParams.set('state',auth.state);location.assign(callback.toString());}catch(error){status.textContent=error instanceof Error?error.message:'Authorization failed.';button.disabled=false;}});`;
   return page(body, script);
 }
 
