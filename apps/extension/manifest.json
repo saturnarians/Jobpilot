@@ -5,7 +5,7 @@
   "version": "0.1.0",
   "minimum_chrome_version": "116",
   "permissions": ["activeTab", "scripting", "storage", "identity"],
-  "optional_host_permissions": ["https://*/*", "http://127.0.0.1/*"],
+  "optional_host_permissions": ["https://*/*", "http://127.0.0.1/*", "http://localhost/*"],
   "action": {
     "default_title": "JobPilot",
     "default_popup": "popup.html"
