@@ -263,3 +263,15 @@ This work is being continued in `/mnt/data/jobpilot-git-work`, cloned from the e
 - **Not yet verified:** these source/workflow changes have not yet run in GitHub Actions or on a local checkout. Do not claim the harness passes until the new CI run completes on Node 24 and 26. The public staging suite has no configured URLs until reviewed probe URLs are added as a repository variable.
 - **Still open for IA-1:** browser end-to-end review, HTTP-level success-path/ownership coverage, worker restart/recovery acceptance, and full PR review.
 - **Next action:** inspect CI on the latest PR head; fix any TLS harness/type/workflow failures; only then record a passing evidence SHA. Configure a maximum of five reviewed public job-page probes separately.
+
+
+## 2026-11-26 — IA-1 hermetic HTTPS harness CI verification
+
+- **Initial CI finding:** run #250 (both Node 24 and 26) failed in the hermetic test because Node invoked the injected DNS `lookup` callback in multi-address (`all: true`) mode; the test seam returned the single-address callback shape, causing `ERR_INVALID_IP_ADDRESS`.
+- **Fix:** the adapter's loopback-only test transport now supports both Node DNS lookup callback modes. The production path still pins the validated IPv4 address; the test seam remains restricted to `127.0.0.1` and `NODE_ENV=test`.
+- **Run #254** (run ID `45858509674`) passed on Node 24 and 26 after the callback fix. This run included the dedicated hermetic HTTPS test, all Node/Python tests, TypeScript and project checks.
+- Added an additional hermetic DNS-rebinding test: first resolution is public, second is private, and the test asserts no HTTPS request is made after the private answer.
+- **Run #256** (run ID `45858669032`) passed on Node 24 and 26 for exact commit `73785688a27122bd2a94473e53c794d577f522e7`. Both matrix jobs passed `pnpm test:network`, `pnpm test:all`, `pnpm typecheck` and `pnpm check`.
+- The blocking CI gate now exercises trusted/untrusted TLS, same-host redirect, unsafe/private redirect, redirect loop, DNS rebinding rejection, content type, streamed byte limit, request timeout and JSON-LD extraction against the real Node HTTPS client and a local ephemeral HTTPS server.
+- The non-blocking public-page staging workflow is committed but not yet run with real URLs. Repository variable `JOBPILOT_STAGING_PROBE_URLS` is not configured; no public probes are active yet. Configure one to five reviewed public HTTPS job pages only after confirming the low-frequency probe is permitted.
+- **IA-1 remains open:** browser end-to-end verification, HTTP-level successful intake/session/retry/cancel and cross-tenant denial, privacy/operations review, and PR review are not yet signed off. Keep PR #5 draft.
