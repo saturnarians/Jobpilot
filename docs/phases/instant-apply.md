@@ -58,7 +58,7 @@ See [`docs/instant-apply-network-acceptance.md`](../instant-apply-network-accept
 
 **Accepted authentication decision:** one-time authorization code with PKCE S256. The code is generated with cryptographic randomness, stored only as a SHA-256 hash, expires after 60 seconds, and is bound to user, tenant, extension ID, redirect URI, nonce, PKCE challenge and server-approved scopes. Exchange consumes the code atomically and issues a random opaque bearer token valid for 15 minutes. No refresh token is issued. The extension stores the access token only in `chrome.storage.session`; logout and password reset revoke extension credentials. The server allows only the configured `JOBPILOT_EXTENSION_ID`.
 
-**Implemented on `feat/instant-apply-extension-ia2` (verification pending):**
+**Implemented on `feat/instant-apply-extension-ia2` (draft [PR #6](https://github.com/saturnarians/Jobpilot/pull/6); final verification pending):**
 - Manifest V3 popup with `activeTab`, `scripting`, `storage` and `identity`; server host permission is optional and requested for the exact configured origin.
 - Browser Identity authorization flow with state verification, one-time code exchange and PKCE verifier held in extension memory.
 - Server authorization-code issuance, atomic exchange, hashed code/token persistence, token expiry/revocation and scope enforcement.
