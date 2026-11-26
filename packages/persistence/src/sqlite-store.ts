@@ -43,6 +43,7 @@ export class SqliteStore {
     this.db.exec(readFileSync(new URL('../migrations/006_extension_authorization.sql', import.meta.url), 'utf8'));
     this.db.exec(readFileSync(new URL('../migrations/007_instant_apply_snapshots.sql', import.meta.url), 'utf8'));
     this.db.exec(readFileSync(new URL('../migrations/008_application_outcomes.sql', import.meta.url), 'utf8'));
+    this.rebuildOnce('generated_materials', 'instant_apply_session_id', '009_materials_instant_apply_link.sql');
     // Lightweight forward migration for databases created by earlier JobPilot phase builds.
     this.ensureColumn('users', 'email_verified_at', 'TEXT');
     this.ensureColumn('cv_documents', 'scan_status', "TEXT NOT NULL DEFAULT 'PENDING'");
@@ -79,5 +80,21 @@ export class SqliteStore {
   private ensureColumn(table: string, column: string, definition: string): void {
     const columns = this.db.prepare(`PRAGMA table_info(${table})`).all() as Array<{ name: string }>;
     if (!columns.some((item) => item.name === column)) this.db.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${definition}`);
+  }
+
+  // Table-rebuild migrations are not idempotent, so they run only while the column they introduce is absent.
+  private rebuildOnce(table: string, column: string, migration: string): void {
+    const columns = this.db.prepare(`PRAGMA table_info(${table})`).all() as Array<{ name: string }>;
+    if (columns.some((item) => item.name === column)) return;
+    this.db.exec('PRAGMA foreign_keys = OFF'); // must be outside the transaction; SQLite ignores it inside one
+    try {
+      this.db.exec('BEGIN IMMEDIATE');
+      try {
+        this.db.exec(readFileSync(new URL(`../migrations/${migration}`, import.meta.url), 'utf8'));
+        const violations = this.db.prepare(`PRAGMA foreign_key_check(${table})`).all();
+        if (violations.length) throw new Error(`${migration} would leave ${violations.length} foreign-key violation(s).`);
+        this.db.exec('COMMIT');
+      } catch (error) { try { this.db.exec('ROLLBACK'); } catch {} throw error; }
+    } finally { this.db.exec('PRAGMA foreign_keys = ON'); }
   }
 }

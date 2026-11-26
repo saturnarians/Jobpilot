@@ -111,7 +111,7 @@ Identity constraints:
 |---|---|---|
 | `POST /api/v1/jobs/:id/match` | `{ keywords?, preferredLocations?, preferredWorkModes? }` | `200 { data: MatchResult }` |
 | `POST /api/v1/jobs/:id/draft-materials` | No required body | `201 { data: DraftMaterial }` |
-| `GET /api/v1/materials` | — | `200 { data: Material[] }` |
+| `GET /api/v1/materials` | — | `200 { data: Material[] }`; each material has exactly one of `jobId` or `instantApplySessionId` |
 | `PATCH /api/v1/materials/:id/review` | `{ status: "APPROVED"\|"REJECTED" }` | `200 { data: { id, reviewStatus } }` |
 | `POST /api/v1/jobs/:id/prepare` | `{ consent: true }` | `200 { data: PreparationResult }` |
 
@@ -229,6 +229,10 @@ The page shell contains no private session data. Its script uses a per-response 
 | GET | `/api/v1/instant-apply/sessions/:sessionId` | Owner + tenant | `200 { data: InstantApplySession }` |
 | POST | `/api/v1/instant-apply/sessions/:sessionId/retry` | Owner + tenant | `200 { data: InstantApplySession }` |
 | POST | `/api/v1/instant-apply/sessions/:sessionId/cancel` | Owner + tenant | `200 { data: InstantApplySession }` |
+| POST | `/api/v1/instant-apply/sessions/:sessionId/match` | Owner + tenant (web session; not an extension scope) | `200 { data: MatchResult & { jobId: null, instantApplySessionId } }` |
+| POST | `/api/v1/instant-apply/sessions/:sessionId/draft-materials` | Owner + tenant (web session; not an extension scope); 10/min | `201 { data: DraftMaterial & { jobId: null, instantApplySessionId } }` |
+
+IA-3a match/draft routes reuse the feed-job `scoreJob` and `draftApplicationMaterials` services and the same `{ keywords?, preferredLocations?, preferredWorkModes? }` match body. They return `409 CONFLICT` until the session is `EXTRACTED`, and `404` for another user's session. Drafts are stored in `generated_materials` with `instant_apply_session_id` set and `job_id` null, so the existing `GET /api/v1/materials` list and `PATCH /api/v1/materials/:id/review` approval flow apply unchanged.
 
 Intake request:
 
