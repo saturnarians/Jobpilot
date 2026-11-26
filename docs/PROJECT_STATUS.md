@@ -29,7 +29,7 @@ The project is **not production-ready**. The largest remaining gates are an appr
 
 | Workstream | Current status | What remains |
 |---|---|---|
-| Foundation and CI | **Verified** for current runtime matrix | Keep CI green as changes land; latest successful evidence is run #222 on Node 24 and 26 (commit `545eb48997b90a12dfb8ee020112481775880d6e`); subsequent branch commits update documentation/memory only; no application runtime code changed. |
+| Foundation and CI | **Verified** for current runtime matrix | Latest successful evidence is run #256 (run ID `45858669032`) on commit `73785688a27122bd2a94473e53c794d577f522e7`: Node 24 and 26 both passed the dedicated hermetic HTTPS gate, full Node/Python tests, TypeScript checks and project checks. |
 | Identity and tenancy | **Implemented; production verification partial** | Real email delivery, real ClamAV, production-mode auth/cookie/CSRF verification. |
 | Job discovery | **Implemented; source activation blocked** | Obtain approval for a source and verify the live feed end-to-end. |
 | Matching and materials | **Baseline implemented** | Quality evaluation and Instant Apply workflow integration. |
@@ -48,9 +48,10 @@ The project is **not production-ready**. The largest remaining gates are an appr
 - CI uses frozen dependency installation; `better-sqlite3` install scripts are explicitly permitted by the workspace configuration.
 - GitHub Actions CI run **#199** (run ID `45809702196`) passed on both Node 24 and Node 26. Both matrix legs completed dependency installation, Node/Python tests, TypeScript checks and project structure checks.
 - Historical run #199 passed against commit `eff8e872f2977c7bc5b76a8bdefb9d037073cbe8`; it did not test later commits.
-- Latest PR CI run **#215** (run ID `45855817822`) passed both Node 24 and Node 26 jobs on the exact current PR head `3e0e0580e8253198d9c7f0dc0f0f00cb5b1d4dc6`. Both jobs completed frozen dependency installation, Node/Python tests, TypeScript checks and project checks.
-- PR #5 has no submitted reviews or inline review threads as of 2026-11-26. GitHub currently reports the PR as mergeable, but it remains draft and acceptance is not approved.
-- Subsequent documentation/memory commits record the evidence and correct the project status; no new workflow run or status check was reported for those metadata-only commits. No application runtime code changed after the commit tested by run #222.
+- Historical runs #215 and #222 passed before the hermetic HTTPS gate was added; they are not evidence for the new network test.
+- Run **#250** initially failed on both Node versions because the test transport's injected DNS lookup callback did not honor Node's multi-address `all` callback contract. The callback was corrected rather than weakening the tests.
+- Run **#254** passed the first hermetic HTTPS suite on Node 24 and 26. After adding an explicit DNS-rebinding/no-connection assertion, run **#256** passed on both Node 24 and 26 for exact commit `73785688a27122bd2a94473e53c794d577f522e7`. Both jobs passed frozen install, hermetic HTTPS acceptance, all Node/Python tests, TypeScript and project checks.
+- PR #5 has no submitted reviews or inline review threads as of 2026-11-26. GitHub reports it mergeable; it remains draft and IA-1 acceptance is not fully approved.
 - PR #5 remains open and draft; it has not been merged to `main`.
 
 ### 3.2 Existing platform capabilities
@@ -100,8 +101,8 @@ The detailed feature design and acceptance matrix live in `docs/instant-apply.md
 - The current outbox executor runs inside the API process and SQLite is single-node oriented; it is not a horizontally scalable production queue.
 - Historical automated CI run #222 passed on Node 24/26 for commit `545eb48997b90a12dfb8ee020112481775880d6`; it predates the new HTTPS harness and must not be used as evidence that the harness passes.
 - Complete a browser-based review of login, launcher, consent, progress, failure and session review behavior; no browser end-to-end evidence is recorded here.
-- The hermetic HTTPS acceptance harness is now implemented and explicitly wired into blocking CI; its first result is pending. It exercises TLS verification, redirects, unsafe redirect rejection, response type/size limits, timeouts and JSON-LD extraction through the real Node HTTPS client.
-- The public-page staging probe workflow is separate and non-blocking; configure one to five reviewed public URLs in `JOBPILOT_STAGING_PROBE_URLS` before it can detect live schema/anti-bot drift.
+- The hermetic HTTPS acceptance harness is implemented and passed on Node 24/26 in run #256. It exercises trusted/untrusted TLS, redirects, unsafe/private redirect rejection, redirect loops, DNS rebinding rejection before connection, response type/streamed size limits, timeouts and JSON-LD extraction through the real Node HTTPS client.
+- The public-page staging probe workflow is separate and non-blocking. It currently has no configured URLs; configure one to five reviewed public URLs in `JOBPILOT_STAGING_PROBE_URLS` before it can detect live schema/anti-bot drift.
 - Review restart/recovery semantics against the acceptance matrix.
 - Verify API integration, tenant isolation, cancellation/retry, logging/privacy and operational behavior on the current branch.
 - Resolve all PR review feedback. Merge only after the acceptance gate is satisfied.
