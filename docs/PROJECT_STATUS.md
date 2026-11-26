@@ -4,7 +4,8 @@
 **Status owner:** Engineering  
 **Release posture:** Not approved for public production  
 **Active feature branch:** `feat/instant-apply-extension-ia2`  
-**Related pull request:** [#5 — Instant Apply URL Launcher](https://github.com/saturnarians/Jobpilot/pull/5) (merged 2026-11-26; merge commit `5f51b6304fc5541ae1f08614262af90bf5649b01`)
+**Merged foundation PR:** [#5 — Instant Apply URL Launcher](https://github.com/saturnarians/Jobpilot/pull/5) (merged 2026-11-26; merge commit `5f51b6304fc5541ae1f08614262af90bf5649b01`)  
+**Active implementation PR:** [#6 — IA-2 Chrome extension](https://github.com/saturnarians/Jobpilot/pull/6) (draft; latest CI pending; mergeable with no base-branch conflict)
 
 > This file is the authoritative **current-status snapshot**. It does not replace detailed product requirements, architecture decisions, API contracts, phase exit criteria, security policy, or the historical progress journal. When this snapshot conflicts with an older status sentence elsewhere, use the evidence and authority rules below, then reconcile the stale document.
 
@@ -81,7 +82,7 @@ The detailed feature design and acceptance matrix live in `docs/instant-apply.md
 |---|---|---|
 | IA-0 — Foundation/contracts | **Partially complete** | CI, lockfile, native SQLite and Node 24/26 matrix are resolved. Finish contract reconciliation and keep docs aligned with actual source. |
 | IA-1 — Secure URL intake/launcher | **Merged to main** | Pre-merge acceptance passed in run #320. Fix and reverify the post-merge Chromium harness failure from run #332. |
-| IA-2 — Extraction/extension | **Implemented on feature branch; verification pending** | Backend one-time PKCE code exchange, 15-minute scoped token, MV3 popup, active-tab capture, explicit confirmation and bounded snapshot intake are added. Await branch CI and manual Chrome smoke test. |
+| IA-2 — Extraction/extension | **Implemented on feature branch; verification pending** | Backend one-time PKCE code exchange, 15-minute scoped token, MV3 popup, active-tab capture, explicit confirmation and bounded snapshot intake are added. Draft PR #6 is open and GitHub reports it mergeable with no base-branch conflict; await latest CI and manual Chrome smoke test. |
 | IA-3 — Matching/materials | **Existing baseline; IA workflow not implemented** | Orchestrate existing matching/profile/CV/material services; add evidence states, provenance and reviewed output within the Instant Apply session. |
 | IA-4 — Guided/assisted execution | **Partially implemented** | Existing user-guided preparation and preference/consent persistence exist. Backend policy evaluation, execution orchestrator, durable lifecycle/audit events, pause/cancel/revocation and safe assisted prefill remain. |
 | IA-5 — Authorized ATS | **Not started** | Select one provider only after permission and interface review; implement and verify a narrowly scoped adapter. |
