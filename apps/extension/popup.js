@@ -144,14 +144,14 @@ async function capture() {
 }
 
 async function waitForSession(apiOrigin, token, sessionId) {
-  for (let attempt = 0; attempt < 30; attempt++) {
+  for (let attempt = 0; attempt < 20; attempt++) {
     const response = await fetch(`${apiOrigin}/api/v1/instant-apply/sessions/${encodeURIComponent(sessionId)}`, {
       headers: { authorization: `Bearer ${token}` },
     });
     const result = await response.json();
     if (!response.ok) throw new Error(result.error?.message || 'Could not read the intake session.');
     if (['EXTRACTED', 'FAILED', 'CANCELLED'].includes(result.data.status)) return result.data;
-    await new Promise((resolve) => setTimeout(resolve, 400));
+    await new Promise((resolve) => setTimeout(resolve, 1000));
   }
   return null;
 }
