@@ -241,3 +241,12 @@ This work is being continued in `/mnt/data/jobpilot-git-work`, cloned from the e
 - **Open evidence:** browser end-to-end flow has not been executed/recorded; successful intake/session/retry/cancel and cross-tenant denial need explicit HTTP-level integration coverage; actual HTTPS adapter behavior still needs acceptance testing beyond injected requester fixtures. Therefore IA-1 is implemented but its exit criteria remain unapproved.
 - **Documentation corrections prepared:** update README's malformed literal-\\n Instant Apply section and stale sandbox/testing instructions; reconcile current CI evidence and remaining acceptance gaps in the status and IA phase documents.
 - **Decision:** keep PR #5 draft; do not begin Chrome extension work until IA-1 acceptance evidence is complete and the PR is reviewed/ready.
+
+
+## 2026-11-26 — IA-1 documentation cleanup CI verification
+
+- Corrected the README Instant Apply section so Markdown renders as normal paragraphs/lists rather than literal escaped newline sequences; removed stale sandbox statements that contradicted the committed frozen install/native SQLite CI setup.
+- Reconciled the PR description with actual verification and explicitly documented the still-open IA-1 acceptance evidence. PR #5 remains draft, open and unmerged.
+- GitHub Actions run #222 (run ID `45856497984`) passed on both Node 24 and Node 26 for commit `545eb48997b90a12dfb8ee020112481775880d6e`. Both jobs passed dependency installation, Node/Python tests, TypeScript checks and project checks.
+- These follow-up changes were documentation and PR metadata only; they did not change application runtime behavior.
+- IA-1 remains unaccepted: browser end-to-end checks, explicit HTTP-level positive-path/owner-isolation evidence, and real HTTPS adapter acceptance beyond injected fixtures are still required. Keep PR #5 draft and do not start IA-2 until those gates are satisfied.
