@@ -34,7 +34,7 @@ The project is **not production-ready**. The largest remaining gates are an appr
 | Job discovery | **Implemented; source activation blocked** | Obtain approval for a source and verify the live feed end-to-end. |
 | Matching and materials | **Baseline implemented** | Quality evaluation and Instant Apply workflow integration. |
 | Application preparation | **User-guided workflow implemented** | Execution policy/orchestration, pause/cancel and assisted prefill remain incomplete. |
-| Instant Apply IA-1 | **Acceptance passed on a04cfd; latest retry-limit change pending CI** | Run #305 passed the hermetic HTTPS gate, all Node/Python tests, TypeScript, project checks and browser E2E on Node 24/26. Live staging run #1 passed both enabled Lever probes. A separate retry-rate-limit change was added afterward and needs latest-head CI before acceptance sign-off; then PR review/merge. |
+| Instant Apply IA-1 | **Acceptance complete on feature branch; review/merge pending** | Latest head `c27204db673787e8f56ead2ddc4d487e24575ea7` passed CI run #320 on Node 24/26, including hermetic HTTPS, all tests, TypeScript, project checks, browser E2E and retry rate-limit coverage. Live staging run #1 passed both enabled Lever probes. PR #5 is ready for review, open and unmerged. |
 | Instant Apply IA-2 | **Partially implemented** | Structured extraction exists in IA-1; Chrome extension and snapshot intake are not started. |
 | Production infrastructure | **Not production-ready** | PostgreSQL, scalable workers, private object storage, backups, monitoring and deployment. |
 | Release certification | **Not started / incomplete** | Security, privacy, accessibility, load/soak, failure-recovery and rollback evidence. |
@@ -80,7 +80,7 @@ The detailed feature design and acceptance matrix live in `docs/instant-apply.md
 | Phase | Status | Remaining work |
 |---|---|---|
 | IA-0 — Foundation/contracts | **Partially complete** | CI, lockfile, native SQLite and Node 24/26 matrix are resolved. Finish contract reconciliation and keep docs aligned with actual source. |
-| IA-1 — Secure URL intake/launcher | **Implemented; exit not approved** | Complete the full acceptance review, browser checks and evidence record; resolve review feedback and merge PR #5. |
+| IA-1 — Secure URL intake/launcher | **Implemented; exit not approved** | Resolve PR #5 review feedback and merge after approval; IA-1 acceptance evidence is complete on the feature branch. |
 | IA-2 — Extraction/extension | **Partially implemented** | JSON-LD and bounded HTTP extraction landed as part of IA-1. Chrome MV3 extension, bounded page snapshot, user confirmation and secure extension handoff remain unimplemented. |
 | IA-3 — Matching/materials | **Existing baseline; IA workflow not implemented** | Orchestrate existing matching/profile/CV/material services; add evidence states, provenance and reviewed output within the Instant Apply session. |
 | IA-4 — Guided/assisted execution | **Partially implemented** | Existing user-guided preparation and preference/consent persistence exist. Backend policy evaluation, execution orchestrator, durable lifecycle/audit events, pause/cancel/revocation and safe assisted prefill remain. |
@@ -208,7 +208,7 @@ This order is a recommended dependency path, not a claim that all tasks are inde
 
 ## 9. Next engineering handoff
 
-**Next action:** Close IA-1 acceptance on `feat/instant-apply-url-launcher` before starting extension implementation.
+**Next action:** Review and merge PR #5, then implement IA-2 on top of the accepted IA-1 base. The extension is a second entry point into the same intake API/application service and session/outbox lifecycle; it must not create a second backend or duplicate application records.
 
 The next contributor/agent must:
 1. Read `docs/index.md`, this file, `memory.md`, `PHASES.md`, the Instant Apply phase plan, API contract and security documents.
