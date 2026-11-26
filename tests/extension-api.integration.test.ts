@@ -146,7 +146,7 @@ test('extension authorization, PKCE exchange and scoped snapshot intake work ove
     const forbidden = await call('/api/v1/applications', { origin: EXTENSION_ORIGIN, token: accessToken });
     assert.equal(forbidden.status, 403, 'extension tokens cannot access unrelated application APIs');
     const wrongOrigin = await call(`/api/v1/instant-apply/sessions/${sessionId}`, {
-      origin: 'chrome-extension://bcdefghijabcdefghijabcdefghijab', token: accessToken,
+      origin: 'chrome-extension://bcdefghijabcdefghijabcdefghijabc', token: accessToken,
     });
     assert.equal(wrongOrigin.status, 403, 'extension tokens must be used by their bound extension origin');
 
