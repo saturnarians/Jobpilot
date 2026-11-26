@@ -134,7 +134,7 @@ try {
     if (browser.exitCode !== null) throw new Error('Chromium exited before exposing its DevTools endpoint.');
     return existsSync(activePortFile) ? readFileSync(activePortFile, 'utf8') : false;
   }, 'Chromium DevToolsActivePort file');
-  const browserPort = Number(activePortContents.trim().split(/\\r?\\n/)[0]);
+  const browserPort = Number(activePortContents.trim().split(/\r?\n/)[0]);
   if (!Number.isInteger(browserPort) || browserPort < 1) throw new Error('Chromium wrote an invalid DevTools port.');
   const endpoint = `http://127.0.0.1:${browserPort}`;
   const version = await waitFor(async () => {
