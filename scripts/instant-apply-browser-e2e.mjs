@@ -98,12 +98,27 @@ try {
     'about:blank',
   ], { stdio: ['ignore', 'ignore', 'inherit'] });
 
+  // Recent headless Chromium builds can expose the DevTools endpoint before
+  // publishing the initial about:blank target. Create one explicitly as a
+  // bounded fallback rather than failing a healthy browser startup.
+  let requestedInitialTarget = false;
   const targets = await waitFor(async () => {
     if (browser.exitCode !== null) throw new Error('Chromium exited before exposing its DevTools endpoint.');
-    const response = await fetch(`http://127.0.0.1:${browserPort}/json/list`);
+    const endpoint = `http://127.0.0.1:${browserPort}`;
+    const response = await fetch(`${endpoint}/json/list`);
     if (!response.ok) return false;
     const pages = await response.json();
-    return pages.find((target) => target.type === 'page' && target.webSocketDebuggerUrl);
+    const page = pages.find((target) => target.type === 'page' && target.webSocketDebuggerUrl);
+    if (page) return page;
+    if (!requestedInitialTarget) {
+      requestedInitialTarget = true;
+      const created = await fetch(`${endpoint}/json/new?about:blank`, { method: 'PUT' });
+      if (created.ok) {
+        const target = await created.json();
+        if (target.type === 'page' && target.webSocketDebuggerUrl) return target;
+      }
+    }
+    return false;
   }, 'Chromium page target');
 
   socket = new WebSocket(targets.webSocketDebuggerUrl);
