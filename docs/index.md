@@ -5,26 +5,27 @@
 **Product:** JobPilot — safety-first job discovery, matching, application preparation, and tracking for Nigeria and global remote roles.  
 **Package manager:** pnpm 10.18.3.  
 **Runtime baseline:** Node.js 24+; supported CI matrix: Node.js 24 and 26.  
-**Current release posture:** Not approved for public production. Follow `memory.md` and `PHASES.md`; never infer completion from the presence of files.
+**Current release posture:** Not approved for public production. Read [`docs/PROJECT_STATUS.md`](PROJECT_STATUS.md) for the consolidated current snapshot, then use the detailed phase plans and `memory.md` evidence. Never infer completion from the presence of files.
 
 ## 1. Start here: required reading order
 
 Every agent must follow this sequence:
 
 1. **This file — `docs/index.md`:** operating rules, document map, and change workflow.
-2. **`memory.md`:** latest recorded state, completed work, blockers, evidence, and next action. Check whether it is stale before relying on it.
-3. **`PHASES.md`:** current phase, deliverables, dependencies, and exit criteria. A phase is complete only when exit criteria are evidenced.
-4. **Platform product requirements:** `docs/PRD.md` is the canonical JobPilot platform PRD.
-5. **Internal readiness registry:** `docs/internal/readiness/PRD.md`, `docs/architecture.md`, `docs/schema.md`, and `docs/DB.md` describe the internal Launch Readiness Registry only. Do not treat them as platform-wide product or data contracts.
-6. **Hybrid execution decision:** read `docs/adr/0001-hybrid-human-supervised-execution.md`, `docs/product/execution-modes.md`, and `docs/product/execution-schema.md` before changing application automation.
-7. **Relevant platform contracts before implementation:**
+2. **`docs/PROJECT_STATUS.md`:** consolidated current status, blockers, release posture and recommended order.
+3. **`memory.md`:** append-only progress history, completed work, blockers and verification evidence. Check the latest entry.
+4. **`PHASES.md`:** platform phase deliverables, dependencies and exit criteria. A phase is complete only when exit criteria are evidenced.
+5. **Platform product requirements:** `docs/PRD.md` is the canonical JobPilot platform PRD.
+6. **Internal readiness registry:** `docs/internal/readiness/PRD.md`, `docs/architecture.md`, `docs/schema.md`, and `docs/DB.md` describe the internal Launch Readiness Registry only. Do not treat them as platform-wide product or data contracts.
+7. **Hybrid execution decision:** read `docs/adr/0001-hybrid-human-supervised-execution.md`, `docs/product/execution-modes.md`, and `docs/product/execution-schema.md` before changing application automation.
+8. **Relevant platform contracts before implementation:**
    - `docs/architecture/system-architecture.md` for the overall platform architecture direction.
    - `docs/api_contract.md` for implemented HTTP endpoints and explicitly proposed execution API behavior.
    - `docs/automation-safety.md` for application automation safety policy.
    - `docs/job-collection-engine.md` for job-source policy and collector behavior.
-8. **Feature-specific design:** for Instant Apply, read `docs/instant-apply.md`, `docs/instant-apply-security.md`, and `docs/phases/instant-apply.md` before changing intake, extraction, extension, materials or execution behavior.
-9. **Relevant operational documents:** the appropriate documents under `docs/operations/` or security review documents.
-10. **Actual implementation and tests:** inspect source files and test scripts before concluding that a documented or planned capability exists.
+9. **Feature-specific design:** for Instant Apply, read `docs/instant-apply.md`, `docs/instant-apply-security.md`, and `docs/phases/instant-apply.md` before changing intake, extraction, extension, materials or execution behavior.
+10. **Relevant operational documents:** the appropriate documents under `docs/operations/` or security review documents.
+11. **Actual implementation and tests:** inspect source files and test scripts before concluding that a documented or planned capability exists.
 
 ## 2. Document map and authority
 
@@ -37,6 +38,7 @@ Every agent must follow this sequence:
 | [`docs/internal/readiness/PRD.md`](internal/readiness/PRD.md) | Internal Launch Readiness Registry PRD |
 | [`docs/product/execution-modes.md`](product/execution-modes.md) | Accepted user-facing execution modes and their enforcement precedence |
 | [`docs/product/execution-schema.md`](product/execution-schema.md) | Proposed hybrid execution domain contracts; not implemented persistence |
+| [`docs/PROJECT_STATUS.md`](PROJECT_STATUS.md) | Consolidated current status, blockers, release posture and recommended work order |
 | [`PHASES.md`](../PHASES.md) | Phase plan, deliverables, exit criteria, release gates |
 | [`memory.md`](../memory.md) | Progress journal, verified evidence, blockers, and handoff to the next agent |
 
@@ -72,7 +74,7 @@ Every agent must follow this sequence:
 2. `docs/PRD.md` defines product intent; it does not prove implementation.
 3. `docs/api_contract.md`, `docs/schema.md`, `docs/DB.md`, and `docs/architecture.md` define the reviewed design contract. The API contract must distinguish implemented behavior from proposed behavior.
 4. Source code, migrations, and automated tests show current behavior. If they contradict docs, stop and reconcile the mismatch; do not silently choose whichever is convenient.
-5. `PHASES.md` defines what must be delivered; `memory.md` records what has actually been verified. Neither may overrule test evidence or safety requirements.
+5. `PHASES.md` defines what must be delivered; `memory.md` records what has actually been verified. `docs/PROJECT_STATUS.md` is the current consolidated snapshot, not a substitute for either. None may overrule source, test evidence or safety requirements.
 
 ## 3. Agent rules — mandatory
 
