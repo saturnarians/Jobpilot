@@ -55,14 +55,14 @@ test('intake persists a durable job, enforces idempotency and isolates owners', 
       validateUrl: async (value) => new URL(value),
       extract: extractor,
     });
-    const firstIntake = await service.createIntake(first.userId, first.tenantId, 'https://jobs.example.test/api-engineer', 'intake-1');
+    const firstIntake = await service.createIntake(first.userId, first.tenantId, 'https://jobs.example.test/api-engineer', 'intake-1', '1');
     assert.equal(firstIntake.created, true);
     assert.equal(firstIntake.session.status, 'PENDING');
-    const duplicate = await service.createIntake(first.userId, first.tenantId, 'https://jobs.example.test/api-engineer', 'intake-1');
+    const duplicate = await service.createIntake(first.userId, first.tenantId, 'https://jobs.example.test/api-engineer', 'intake-1', '1');
     assert.equal(duplicate.created, false);
     assert.equal(duplicate.session.id, firstIntake.session.id);
     await assert.rejects(
-      service.createIntake(first.userId, first.tenantId, 'https://jobs.example.test/other-role', 'intake-1'),
+      service.createIntake(first.userId, first.tenantId, 'https://jobs.example.test/other-role', 'intake-1', '1'),
       (error: unknown) => error instanceof InstantApplyError && error.code === 'CONFLICT',
     );
     await service.processPending();
