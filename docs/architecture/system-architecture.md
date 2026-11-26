@@ -9,7 +9,7 @@ JobPilot supports job discovery, matching, candidate profile evidence, applicati
 
 ## Logical boundaries
 
-- **Identity and tenancy:** authenticated users, tenant membership, sessions and authorization.
+- **Identity and tenancy:** authenticated users, tenant membership, sessions, extension handoff credentials and scoped authorization.
 - **Candidate profile:** profile facts, verification/provenance and CV metadata/private file access.
 - **Job discovery:** source registry, authorized collectors, normalization, deduplication, freshness and attribution.
 - **Matching:** explainable scoring against explicit candidate facts and preferences.
@@ -20,11 +20,11 @@ JobPilot supports job discovery, matching, candidate profile evidence, applicati
 
 ## Dependency direction
 
-Transport and UI call application use cases. Application use cases depend on domain contracts and ports. Domain logic must not import HTTP framework, UI, database driver or provider SDK details. Infrastructure adapters implement ports and are composed at the application boundary.
+Web UI, CLI and the Chrome extension call authenticated transport adapters. The extension owns only browser capture/confirmation and calls the same Instant Apply application service as the web launcher. Application use cases depend on domain contracts and ports. Domain logic must not import HTTP framework, UI, database driver or provider SDK details. Infrastructure adapters implement ports and are composed at the application boundary.
 
 ```mermaid
 flowchart TD
-  UI[Web UI / CLI] --> API[HTTP and command adapters]
+  UI[Web UI / CLI / Chrome extension] --> API[HTTP and command adapters]
   API --> APP[Application use cases]
   APP --> DOMAIN[Feature domain modules]
   DOMAIN --> PORTS[Repository, queue, clock, policy and provider ports]
