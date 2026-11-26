@@ -1,6 +1,15 @@
 # JobPilot Project Memory
 
-Last updated: 2026-11-26 (Instant Apply IA-1 URL launcher implementation branch; verification pending)
+Last updated: 2026-11-26 (Node.js 24/26 runtime policy adopted; CI verification pending)
+
+## 2026-11-26 — Node.js runtime support policy
+
+- Adopted Node.js 24 and 26 as supported runtime lines; Node.js 22 is no longer supported by the package engine policy.
+- Updated `package.json` engine requirement to `node >=24.0.0`.
+- Updated GitHub Actions CI to run the test, typecheck and project-check jobs on both Node.js 24 and 26 (matrix; fail-fast disabled).
+- Updated README requirements and `docs/index.md` agent runtime baseline.
+- **Verification pending:** inspect the new Node 24 and Node 26 CI matrix runs, including native `better-sqlite3` install/tests. Do not call the runtime migration verified until both matrix legs pass.
+
 
 ## 2026-11-26 — Instant Apply IA-1 URL launcher implementation
 
