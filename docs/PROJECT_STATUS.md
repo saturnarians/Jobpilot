@@ -80,7 +80,7 @@ The detailed feature design and acceptance matrix live in `docs/instant-apply.md
 | Phase | Status | Remaining work |
 |---|---|---|
 | IA-0 — Foundation/contracts | **Partially complete** | CI, lockfile, native SQLite and Node 24/26 matrix are resolved. Finish contract reconciliation and keep docs aligned with actual source. |
-| IA-1 — Secure URL intake/launcher | **Implemented; exit not approved** | Resolve PR #5 review feedback and merge after approval; IA-1 acceptance evidence is complete on the feature branch. |
+| IA-1 — Secure URL intake/launcher | **Acceptance complete on feature branch; review/merge pending** | CI run #320 passed on latest code/test head `c27204db673787e8f56ead2ddc4d487e24575ea7`; resolve PR #5 review feedback and merge after approval. |
 | IA-2 — Extraction/extension | **Partially implemented** | JSON-LD and bounded HTTP extraction landed as part of IA-1. Chrome MV3 extension, bounded page snapshot, user confirmation and secure extension handoff remain unimplemented. |
 | IA-3 — Matching/materials | **Existing baseline; IA workflow not implemented** | Orchestrate existing matching/profile/CV/material services; add evidence states, provenance and reviewed output within the Instant Apply session. |
 | IA-4 — Guided/assisted execution | **Partially implemented** | Existing user-guided preparation and preference/consent persistence exist. Backend policy evaluation, execution orchestrator, durable lifecycle/audit events, pause/cancel/revocation and safe assisted prefill remain. |
@@ -97,15 +97,15 @@ The detailed feature design and acceptance matrix live in `docs/instant-apply.md
 - schema.org `JobPosting` JSON-LD extraction with metadata fallback; raw HTML is not persisted.
 - Tests for URL rejection, extraction, idempotency, owner/tenant isolation, DNS rebinding/pinned connection, unsafe redirects and outbox lease recovery.
 
-### IA-1 limitations and acceptance evidence still required
+### IA-1 operational limitations and evidence
 
 - The current outbox executor runs inside the API process and SQLite is single-node oriented; it is not a horizontally scalable production queue.
 - Historical automated CI run #222 passed on Node 24/26 for commit `545eb48997b90a12dfb8ee020112481775880d6`; it predates the new HTTPS harness and must not be used as evidence that the harness passes.
-- Added `scripts/instant-apply-browser-e2e.mjs` and a dedicated CI browser job covering login, consent enforcement, launcher submission, extraction failure, progress and session review. Await latest-head CI before treating it as passed.
-- The hermetic HTTPS acceptance harness passed on Node 24/26 in run #305. It exercises trusted/untrusted TLS, redirects, unsafe/private redirect rejection, redirect loops, DNS rebinding rejection before connection, response type/streamed size limits, timeouts and JSON-LD extraction through the real Node HTTPS client.
+- `scripts/instant-apply-browser-e2e.mjs` passed in CI run #320 on Node 24/26, covering login, consent enforcement, launcher submission, extraction failure, progress and session review.
+- The hermetic HTTPS acceptance harness passed on Node 24/26 in run #320. It exercises trusted/untrusted TLS, redirects, unsafe/private redirect rejection, redirect loops, DNS rebinding rejection before connection, response type/streamed size limits, timeouts and JSON-LD extraction through the real Node HTTPS client.
 - The public-page staging workflow is separate and non-blocking. Live run `45861327851` passed PolicyMe/Lever and Entefy/Lever with JSON-LD title/company extraction; OpenAI/Ashby was correctly skipped. The committed JSON is the default configuration; `JOBPILOT_STAGING_PROBE_URLS` is an optional override. No third Ashby candidate was enabled because the official Ashby posting API documentation describes use by an organization to populate its own careers page, not explicit third-party extraction permission.
 - `tests/instant-apply-recovery.integration.test.ts` passed in run #305: it starts the API with its worker disabled, commits an intake, restarts the API against the same SQLite database, and verifies the pending outbox item is processed.
-- Expanded `tests/api.integration.test.ts` for successful intake/session retrieval, idempotency conflict, retry, cancellation and cross-user read/retry/cancel denial. Added request-ID-only unhandled error logging, generic URL-validation errors and a per-user/tenant retry rate limit. The first set passed in run #305; the new retry-rate-limit test awaits latest-head CI.
+- Expanded `tests/api.integration.test.ts` for successful intake/session retrieval, idempotency conflict, retry, cancellation and cross-user read/retry/cancel denial. Added request-ID-only unhandled error logging, generic URL-validation errors and a per-user/tenant retry rate limit. The complete suite passed in run #320.
 - Resolve all PR review feedback. Merge only after the acceptance gate is satisfied.
 
 ## 5. Remaining work — platform-wide
