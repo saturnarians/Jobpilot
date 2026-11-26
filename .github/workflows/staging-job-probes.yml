@@ -26,4 +26,6 @@ jobs:
       - name: Probe configured public job pages
         env:
           JOBPILOT_STAGING_PROBE_URLS: ${{ vars.JOBPILOT_STAGING_PROBE_URLS }}
-        run: node --experimental-strip-types scripts/staging-job-probes.mjs
+        run: |
+          JOBPILOT_STAGING_PROBE_URLS="${JOBPILOT_STAGING_PROBE_URLS:-$(cat scripts/staging-job-probes.json)}" \
+            node --experimental-strip-types scripts/staging-job-probes.mjs
