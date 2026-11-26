@@ -34,7 +34,7 @@ The project is **not production-ready**. The largest remaining gates are an appr
 | Job discovery | **Implemented; source activation blocked** | Obtain approval for a source and verify the live feed end-to-end. |
 | Matching and materials | **Baseline implemented** | Quality evaluation and Instant Apply workflow integration. |
 | Application preparation | **User-guided workflow implemented** | Execution policy/orchestration, pause/cancel and assisted prefill remain incomplete. |
-| Instant Apply IA-1 | **Implemented on feature branch; exit pending** | Run the new hermetic HTTPS CI acceptance gate, complete browser and HTTP-level acceptance, then review and merge. |
+| Instant Apply IA-1 | **Implemented; expanded acceptance pending CI** | HTTP lifecycle/ownership, API restart recovery and browser E2E tests have been added; verify them on the latest head, complete operational/privacy review, then review and merge. |
 | Instant Apply IA-2 | **Partially implemented** | Structured extraction exists in IA-1; Chrome extension and snapshot intake are not started. |
 | Production infrastructure | **Not production-ready** | PostgreSQL, scalable workers, private object storage, backups, monitoring and deployment. |
 | Release certification | **Not started / incomplete** | Security, privacy, accessibility, load/soak, failure-recovery and rollback evidence. |
@@ -101,11 +101,11 @@ The detailed feature design and acceptance matrix live in `docs/instant-apply.md
 
 - The current outbox executor runs inside the API process and SQLite is single-node oriented; it is not a horizontally scalable production queue.
 - Historical automated CI run #222 passed on Node 24/26 for commit `545eb48997b90a12dfb8ee020112481775880d6`; it predates the new HTTPS harness and must not be used as evidence that the harness passes.
-- Complete a browser-based review of login, launcher, consent, progress, failure and session review behavior; no browser end-to-end evidence is recorded here.
+- Added `scripts/instant-apply-browser-e2e.mjs` and a dedicated CI browser job covering login, consent enforcement, launcher submission, extraction failure, progress and session review. Await latest-head CI before treating it as passed.
 - The hermetic HTTPS acceptance harness is implemented and passed on Node 24/26 in run #256. It exercises trusted/untrusted TLS, redirects, unsafe/private redirect rejection, redirect loops, DNS rebinding rejection before connection, response type/streamed size limits, timeouts and JSON-LD extraction through the real Node HTTPS client.
-- The public-page staging probe workflow is separate and non-blocking. It currently has no configured URLs; configure one to five reviewed public URLs in `JOBPILOT_STAGING_PROBE_URLS` before it can detect live schema/anti-bot drift.
-- Review restart/recovery semantics against the acceptance matrix.
-- Verify API integration, tenant isolation, cancellation/retry, logging/privacy and operational behavior on the current branch.
+- The public-page staging workflow is separate and non-blocking. Live run `45861327851` passed the PolicyMe/Lever and Entefy/Lever probes with JSON-LD title/company extraction; OpenAI/Ashby was correctly skipped because it is disabled after terms review. The committed JSON is the default configuration; `JOBPILOT_STAGING_PROBE_URLS` is an optional override.
+- Added `tests/instant-apply-recovery.integration.test.ts`, which starts the API with its worker disabled, commits an intake, restarts the API against the same SQLite database, and verifies the pending outbox item is processed. Await latest-head CI.
+- Expanded `tests/api.integration.test.ts` for successful intake/session retrieval, idempotency conflict, retry, cancellation and cross-user read/retry/cancel denial. Added request-ID-only unhandled error logging and generic URL-validation errors to reduce sensitive diagnostic leakage. Await latest-head CI and complete an operational/privacy review.
 - Resolve all PR review feedback. Merge only after the acceptance gate is satisfied.
 
 ## 5. Remaining work — platform-wide
