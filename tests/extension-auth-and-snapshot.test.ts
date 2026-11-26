@@ -98,7 +98,7 @@ test('extension authorization rejects scope escalation and expired codes', () =>
   } finally { ctx.cleanup(); }
 });
 
-test('extension access token is revoked on logout-style revocation and password reset', () => {
+test('password reset revokes issued extension access tokens', () => {
   const ctx = setup();
   try {
     const { verifier, challenge } = pkce();
@@ -111,7 +111,9 @@ test('extension access token is revoked on logout-style revocation and password 
       code: issued.code, codeVerifier: verifier, extensionId: EXTENSION_ID, redirectUri: REDIRECT_URI, nonce,
     });
     assert.ok(ctx.extension.resolveAccessToken(credential.accessToken));
-    ctx.extension.revokeUserCredentials(ctx.account.userId, ctx.account.tenantId);
+    const reset = ctx.auth.requestPasswordReset('extension@example.test');
+    assert.ok(reset);
+    ctx.auth.resetPassword(reset!.token, 'a-new-correct-password-55');
     assert.equal(ctx.extension.resolveAccessToken(credential.accessToken), null);
   } finally { ctx.cleanup(); }
 });
