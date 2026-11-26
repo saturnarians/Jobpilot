@@ -13,7 +13,7 @@
     "start": "node --experimental-strip-types apps/api/src/server.ts",
     "test": "node --experimental-strip-types --test",
     "test:watch": "node --experimental-strip-types --test --watch",
-    "check": "node scripts/check-project.mjs",
+    "check": "node --check apps/extension/popup.js && node scripts/check-project.mjs",
     "test:identity": "node --experimental-strip-types --test tests/identity.test.ts",
     "test:phase1": "node --experimental-strip-types --test tests/identity.test.ts tests/application-persistence.test.ts tests/cv-storage.test.ts",
     "test:collector": "PYTHONPATH=services/collector python3 -m unittest discover -s tests/collector -v",
