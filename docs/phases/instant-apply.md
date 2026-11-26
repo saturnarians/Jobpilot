@@ -31,7 +31,7 @@
 
 **Implementation added on feature branch; exit criteria not yet approved.**
 
-Implemented code includes authenticated tenant-scoped intake, required page-processing consent, URL validation with pinned public IPv4 connections, redirect and response bounds, JSON-LD/metadata extraction, a persisted SQLite outbox, session polling, retry/cancel routes, and launcher/review pages. Automated tests cover URL rejection, JSON-LD normalization, idempotency, persisted processing, tenant isolation, DNS rebinding/pinned connection and unsafe redirects. GitHub Actions run #222 passed on Node 24 and 26 for commit `545eb48997b90a12dfb8ee020112481775880d6e`. Browser end-to-end review, HTTP-level success-path coverage and a complete real network-adapter acceptance review remain outstanding.
+Implemented code includes authenticated tenant-scoped intake, required page-processing consent, URL validation with pinned public IPv4 connections, redirect and response bounds, JSON-LD/metadata extraction, a persisted SQLite outbox, session polling, retry/cancel routes, and launcher/review pages. Existing automated tests cover URL rejection, JSON-LD normalization, idempotency, persisted processing, tenant isolation, DNS rebinding/pinned connection and unsafe redirects. A dedicated hermetic local HTTPS acceptance harness now exercises the real Node HTTPS request path with a local TLS server; it is wired as an explicit blocking CI step on Node 24 and 26, but its first CI result is pending. A separate scheduled public-page probe suite is non-blocking and requires one to five reviewed URLs in the repository variable `JOBPILOT_STAGING_PROBE_URLS`. Browser end-to-end review and HTTP-level success-path coverage remain outstanding.
 
 **Deliverables**
 - Add versioned intake/session contracts and authenticated API route.
@@ -47,7 +47,11 @@ Implemented code includes authenticated tenant-scoped intake, required page-proc
 - DNS rebinding/TOCTOU test passes against the actual network adapter.
 - Accepted work survives API and worker restart.
 - Cross-user/tenant access tests pass.
+- `pnpm test:network` passes on Node 24 and Node 26 in CI using the hermetic local HTTPS server; no public network is required.
+- Public-page staging probes are separate, sequential, capped at five URLs, and non-blocking; anti-bot or markup drift is reported as a warning, never bypassed.
 - Existing CI and checks remain green.
+
+See [`docs/instant-apply-network-acceptance.md`](../instant-apply-network-acceptance.md) for the mandatory hermetic HTTPS gate and separate non-blocking public-page probe policy.
 
 ## Phase IA-2 — Extraction and browser extension
 
