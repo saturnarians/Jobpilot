@@ -63,6 +63,11 @@ jobs:
       - name: Run hermetic HTTPS acceptance
         run: pnpm test:network
 
+      - name: Validate staging probe runner without network access
+        env:
+          JOBPILOT_STAGING_PROBE_URLS: ''
+        run: node --check scripts/staging-job-probes.mjs && node --experimental-strip-types scripts/staging-job-probes.mjs
+
       - name: Run all tests
         run: pnpm test:all
 
