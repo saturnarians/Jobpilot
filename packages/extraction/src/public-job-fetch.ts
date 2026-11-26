@@ -137,7 +137,16 @@ function requestHtml(url: URL, address: string, testTransport?: TestHttpsTranspo
         'accept-encoding': 'identity',
       },
       // Pin the already-validated address; never let the HTTP client resolve DNS again.
-      lookup: ((_hostname: string, _options: unknown, callback: (error: NodeJS.ErrnoException | null, address: string, family: number) => void) => callback(null, testTransport?.connectAddress ?? address, 4)) as never,
+      lookup: ((_hostname: string, options: { all?: boolean }, callback: (
+        error: NodeJS.ErrnoException | null,
+        address: string | Array<{ address: string; family: number }>,
+        family?: number,
+      ) => void) => {
+        const pinnedAddress = testTransport?.connectAddress ?? address;
+        // Node may request all DNS answers for Happy Eyeballs; preserve that callback contract.
+        if (options?.all) callback(null, [{ address: pinnedAddress, family: 4 }]);
+        else callback(null, pinnedAddress, 4);
+      }) as never,
     }, (response) => {
       const status = response.statusCode ?? 0;
       const location = response.headers.location;
