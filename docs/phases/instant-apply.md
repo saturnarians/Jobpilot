@@ -1,6 +1,6 @@
 # Instant Apply — Phase Plan
 
-**Status (2026-11-26):** IA-1 implementation is on `feat/instant-apply-url-launcher`; GitHub Actions run #215 passed on Node 24 and 26 for current PR head `3e0e0580e8253198d9c7f0dc0f0f00cb5b1d4dc6`, but IA-1 acceptance exit is still pending. PR #5 remains open/draft and unmerged. No Instant Apply phase exit is approved. See [`docs/PROJECT_STATUS.md`](../PROJECT_STATUS.md) for the consolidated snapshot.
+**Status (2026-11-26):** IA-1 implementation is on `feat/instant-apply-url-launcher`; GitHub Actions run #222 passed on Node 24 and 26 for commit `545eb48997b90a12dfb8ee020112481775880d6e`; a subsequent memory-only commit records that evidence. IA-1 acceptance exit is still pending. PR #5 remains open/draft and unmerged. No Instant Apply phase exit is approved. See [`docs/PROJECT_STATUS.md`](../PROJECT_STATUS.md) for the consolidated snapshot.
 **Architecture:** Modular monolith; URL launcher and browser extension; hybrid execution with guided mode by default.
 **Capacity goal:** 10,000 API requests/minute, to be validated with a representative workload rather than assumed.
 
@@ -31,7 +31,7 @@
 
 **Implementation added on feature branch; exit criteria not yet approved.**
 
-Implemented code includes authenticated tenant-scoped intake, required page-processing consent, URL validation with pinned public IPv4 connections, redirect and response bounds, JSON-LD/metadata extraction, a persisted SQLite outbox, session polling, retry/cancel routes, and launcher/review pages. Automated tests cover URL rejection, JSON-LD normalization, idempotency, persisted processing, tenant isolation, DNS rebinding/pinned connection and unsafe redirects. GitHub Actions run #215 passed on Node 24 and 26 for the current PR head. Browser end-to-end review, HTTP-level success-path coverage and a complete real network-adapter acceptance review remain outstanding.
+Implemented code includes authenticated tenant-scoped intake, required page-processing consent, URL validation with pinned public IPv4 connections, redirect and response bounds, JSON-LD/metadata extraction, a persisted SQLite outbox, session polling, retry/cancel routes, and launcher/review pages. Automated tests cover URL rejection, JSON-LD normalization, idempotency, persisted processing, tenant isolation, DNS rebinding/pinned connection and unsafe redirects. GitHub Actions run #222 passed on Node 24 and 26 for commit `545eb48997b90a12dfb8ee020112481775880d6e`. Browser end-to-end review, HTTP-level success-path coverage and a complete real network-adapter acceptance review remain outstanding.
 
 **Deliverables**
 - Add versioned intake/session contracts and authenticated API route.
