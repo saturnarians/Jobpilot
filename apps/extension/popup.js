@@ -1,0 +1,236 @@
+const $ = (id) => document.getElementById(id);
+const apiOriginInput = $('api-origin');
+const connectButton = $('connect');
+const disconnectButton = $('disconnect');
+const captureButton = $('capture');
+const review = $('review');
+const preview = $('preview');
+const consent = $('consent');
+const sendButton = $('send');
+const connection = $('connection');
+const status = $('status');
+
+let captured = null;
+let activeTabUrl = null;
+
+function randomBase64Url(byteLength = 32) {
+  const bytes = crypto.getRandomValues(new Uint8Array(byteLength));
+  return toBase64Url(bytes);
+}
+
+function toBase64Url(bytes) {
+  let binary = '';
+  for (const byte of bytes) binary += String.fromCharCode(byte);
+  return btoa(binary).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/g, '');
+}
+
+async function pkceChallenge(verifier) {
+  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(verifier));
+  return toBase64Url(new Uint8Array(digest));
+}
+
+function getApiOrigin() {
+  const value = apiOriginInput.value.trim();
+  const parsed = new URL(value);
+  if (parsed.username || parsed.password || parsed.search || parsed.hash || parsed.pathname !== '/') {
+    throw new Error('Enter only the JobPilot server origin, without a path or credentials.');
+  }
+  if (parsed.protocol !== 'https:' && !(parsed.protocol === 'http:' && ['127.0.0.1', 'localhost'].includes(parsed.hostname))) {
+    throw new Error('Use HTTPS, or localhost for local development.');
+  }
+  return parsed.origin;
+}
+
+async function grantHostPermission(origin) {
+  const granted = await chrome.permissions.request({ origins: [`${origin}/*`] });
+  if (!granted) throw new Error('JobPilot server permission was not granted.');
+}
+
+async function loadCredential() {
+  const stored = await chrome.storage.session.get(['accessToken', 'expiresAt', 'scopes', 'apiOrigin']);
+  if (!stored.accessToken || !stored.expiresAt || Date.parse(stored.expiresAt) <= Date.now()) {
+    await chrome.storage.session.remove(['accessToken', 'expiresAt', 'scopes']);
+    return null;
+  }
+  if (stored.apiOrigin) apiOriginInput.value = stored.apiOrigin;
+  return stored;
+}
+
+async function connect() {
+  status.textContent = 'Requesting permission for the JobPilot server…';
+  const apiOrigin = getApiOrigin();
+  await grantHostPermission(apiOrigin);
+
+  const verifier = randomBase64Url(32);
+  const challenge = await pkceChallenge(verifier);
+  const nonce = randomBase64Url(24);
+  const state = randomBase64Url(24);
+  const extensionId = chrome.runtime.id;
+  const redirectUri = chrome.identity.getRedirectURL();
+  const scopes = ['instant_apply:intake:create', 'instant_apply:sessions:read'];
+  const authorizationUrl = new URL('/extension/authorize', apiOrigin);
+  authorizationUrl.searchParams.set('client_id', extensionId);
+  authorizationUrl.searchParams.set('redirect_uri', redirectUri);
+  authorizationUrl.searchParams.set('state', state);
+  authorizationUrl.searchParams.set('code_challenge', challenge);
+  authorizationUrl.searchParams.set('nonce', nonce);
+  authorizationUrl.searchParams.set('scope', scopes.join(' '));
+
+  status.textContent = 'Waiting for you to authorize JobPilot in the browser…';
+  const callbackUrl = await chrome.identity.launchWebAuthFlow({
+    url: authorizationUrl.toString(),
+    interactive: true,
+  });
+  if (!callbackUrl) throw new Error('Authorization was cancelled.');
+  const callback = new URL(callbackUrl);
+  if (callback.searchParams.get('state') !== state) throw new Error('Authorization state did not match.');
+  const code = callback.searchParams.get('code');
+  if (!code) throw new Error('JobPilot did not return an authorization code.');
+
+  status.textContent = 'Exchanging the one-time code…';
+  const response = await fetch(`${apiOrigin}/api/v1/extension/auth/exchange`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ code, codeVerifier: verifier, extensionId, redirectUri, nonce }),
+  });
+  const result = await response.json();
+  if (!response.ok) throw new Error(result.error?.message || 'Could not connect to JobPilot.');
+
+  await chrome.storage.session.set({
+    accessToken: result.data.accessToken,
+    expiresAt: result.data.expiresAt,
+    scopes: result.data.scopes,
+    apiOrigin,
+  });
+  status.textContent = 'Connected. Your extension token is stored for this browser session only.';
+  captureButton.disabled = false;
+  disconnectButton.hidden = false;
+}
+
+async function captureVisibleJobPage() {
+  const main = document.querySelector('main') || document.querySelector('article') || document.body;
+  const meta = (selector) => document.querySelector(selector)?.getAttribute('content')?.trim() || null;
+  const structuredData = Array.from(document.querySelectorAll('script[type="application/ld+json"]'))
+    .slice(0, 3)
+    .map((script) => script.textContent || '')
+    .filter((value) => value.length > 0 && value.length <= 8000);
+  return {
+    title: (document.title || '').slice(0, 300),
+    description: (meta('meta[name="description"]') || '').slice(0, 1000) || null,
+    siteName: (meta('meta[property="og:site_name"]') || '').slice(0, 200) || null,
+    visibleText: (main?.innerText || '').slice(0, 12000),
+    structuredData,
+  };
+}
+
+async function capture() {
+  const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+  if (!tab?.id || !tab.url) throw new Error('No active page is available to capture.');
+  const pageUrl = new URL(tab.url);
+  if (pageUrl.protocol !== 'https:') throw new Error('Only public HTTPS job pages can be captured.');
+  const [result] = await chrome.scripting.executeScript({
+    target: { tabId: tab.id },
+    func: captureVisibleJobPage,
+  });
+  if (!result?.result?.visibleText) throw new Error('No visible page text was available to capture.');
+  captured = result.result;
+  activeTabUrl = pageUrl.toString();
+  preview.textContent = JSON.stringify(captured, null, 2);
+  review.hidden = false;
+  consent.checked = false;
+  sendButton.disabled = true;
+  status.textContent = 'Review the captured fields and confirm before sending.';
+}
+
+async function waitForSession(apiOrigin, token, sessionId) {
+  for (let attempt = 0; attempt < 30; attempt++) {
+    const response = await fetch(`${apiOrigin}/api/v1/instant-apply/sessions/${encodeURIComponent(sessionId)}`, {
+      headers: { authorization: `Bearer ${token}` },
+    });
+    const result = await response.json();
+    if (!response.ok) throw new Error(result.error?.message || 'Could not read the intake session.');
+    if (['EXTRACTED', 'FAILED', 'CANCELLED'].includes(result.data.status)) return result.data;
+    await new Promise((resolve) => setTimeout(resolve, 400));
+  }
+  return null;
+}
+
+async function sendSnapshot() {
+  if (!captured || !activeTabUrl || !consent.checked) throw new Error('Review the capture and confirm consent first.');
+  const credential = await loadCredential();
+  if (!credential) throw new Error('Your JobPilot connection has expired. Connect again.');
+  const response = await fetch(`${credential.apiOrigin}/api/v1/instant-apply/intakes`, {
+    method: 'POST',
+    headers: {
+      authorization: `Bearer ${credential.accessToken}`,
+      'content-type': 'application/json',
+      'idempotency-key': crypto.randomUUID(),
+    },
+    body: JSON.stringify({
+      sourceUrl: activeTabUrl,
+      consent: { processJobPage: true, policyVersion: '1' },
+      snapshot: captured,
+    }),
+  });
+  const result = await response.json();
+  if (!response.ok) throw new Error(result.error?.message || 'JobPilot could not accept this page.');
+  status.textContent = 'Job accepted. Checking extraction status…';
+  const session = await waitForSession(credential.apiOrigin, credential.accessToken, result.data.sessionId);
+  if (session?.status === 'EXTRACTED') {
+    status.textContent = 'Job extracted. Opening your JobPilot review page…';
+  } else if (session?.status === 'FAILED') {
+    status.textContent = session.errorMessage || 'JobPilot could not extract this page.';
+    return;
+  } else {
+    status.textContent = 'Job accepted and still processing. Opening your session…';
+  }
+  await chrome.tabs.create({ url: `${credential.apiOrigin}/instant-apply/sessions/${encodeURIComponent(result.data.sessionId)}` });
+}
+
+async function disconnect() {
+  const credential = await loadCredential();
+  if (credential) {
+    await fetch(`${credential.apiOrigin}/api/v1/extension/auth/revoke`, {
+      method: 'POST',
+      headers: { authorization: `Bearer ${credential.accessToken}` },
+    });
+  }
+  await chrome.storage.session.remove(['accessToken', 'expiresAt', 'scopes', 'apiOrigin']);
+  captureButton.disabled = true;
+  disconnectButton.hidden = true;
+  status.textContent = 'Disconnected.';
+}
+
+connectButton.addEventListener('click', async () => {
+  connectButton.disabled = true;
+  try { await connect(); }
+  catch (error) { status.textContent = error instanceof Error ? error.message : 'Could not connect.'; }
+  finally { connectButton.disabled = false; }
+});
+captureButton.addEventListener('click', async () => {
+  captureButton.disabled = true;
+  try { await capture(); }
+  catch (error) { status.textContent = error instanceof Error ? error.message : 'Could not capture the page.'; }
+  finally { captureButton.disabled = false; }
+});
+consent.addEventListener('change', () => { sendButton.disabled = !consent.checked || !captured; });
+sendButton.addEventListener('click', async () => {
+  sendButton.disabled = true;
+  try { await sendSnapshot(); }
+  catch (error) { status.textContent = error instanceof Error ? error.message : 'Could not send the job page.'; }
+  finally { sendButton.disabled = !consent.checked; }
+});
+disconnectButton.addEventListener('click', async () => {
+  disconnectButton.disabled = true;
+  try { await disconnect(); }
+  catch (error) { status.textContent = 'Could not revoke the extension token. Remove the extension session from JobPilot and retry.'; }
+  finally { disconnectButton.disabled = false; }
+});
+
+void loadCredential().then((credential) => {
+  if (credential) {
+    captureButton.disabled = false;
+    disconnectButton.hidden = false;
+    connection.textContent = 'Connected for this browser session';
+  }
+}).catch(() => { connection.textContent = 'Not connected'; });
