@@ -1,13 +1,13 @@
 # Instant Apply — Feature Specification
 
-**Status (2026-11-26):** IA-1 URL launcher implementation is on `feat/instant-apply-url-launcher`; CI run #199 passed on Node 24 and 26, but IA-1 acceptance exit is not approved and PR #5 remains open/draft. Chrome extension (IA-2) remains unimplemented. See [`docs/PROJECT_STATUS.md`](PROJECT_STATUS.md) for the consolidated status.
+**Status (2026-11-26):** IA-1 is merged to `main` through PR #5. Pre-merge acceptance run #320 passed; post-merge CI #332 passed the Node 24/26 test matrices but failed the Chromium browser job while waiting for its initial page target. The harness fallback and IA-2 extension/auth/snapshot implementation are being verified on `feat/instant-apply-extension-ia2`. See [`docs/PROJECT_STATUS.md`](PROJECT_STATUS.md) and `memory.md` for evidence.
 **Product:** JobPilot
 **Architecture:** Modular monolith with feature modules, DDD boundaries, and ports/adapters.
 **Entry points:** URL launcher and browser extension.
 **Execution policy:** Hybrid; guided by default, assisted autofill or submission only when explicitly authorized and verified.
 **Primary owner:** JobPilot Engineering
 
-**Implementation boundary:** `/launch`, `/login`, the intake/session API, SQLite session/outbox persistence, public HTTPS extraction and the review page are implemented on the feature branch. CI run #199 passed on Node 24 and 26, but the IA-1 acceptance gate remains open and the branch is not merged. The Chrome extension, ATS automation and Instant Apply matching/material orchestration remain unimplemented.
+**Implementation boundary:** IA-1 launcher, authenticated intake/session APIs, SQLite session/outbox persistence, public HTTPS extraction and review page are merged to `main`. IA-2 now has a Manifest V3 extension client, PKCE one-time handoff, scoped extension token APIs and bounded snapshot intake on `feat/instant-apply-extension-ia2`; CI and manual Chrome verification are pending. ATS automation and Instant Apply matching/material orchestration remain unimplemented.
 
 ## 1. Product outcome
 
@@ -74,7 +74,7 @@ Keep the current modular monolith. Extend existing packages rather than introduc
 | Boundary | Responsibility | Reuse / rule |
 |---|---|---|
 | `apps/api` | Authenticated HTTP routes, validation, rate limits, response envelopes | Transport only |
-| `apps/extension` (proposed) | Manifest V3 popup, active-tab extraction, auth handoff | No secrets or domain logic |
+| `apps/extension` | Manifest V3 popup, active-tab extraction, PKCE auth handoff and user confirmation | Client adapter only; no domain logic or persistent bearer secrets |
 | `packages/applications` | Existing application lifecycle and ownership | Reuse; do not duplicate |
 | `packages/matching` | Deterministic, explainable candidate/job matching | Reuse; AI must not replace verified facts |
 | `packages/contracts` | Shared request/response and domain types | Single contract source |
@@ -102,15 +102,15 @@ packages/extraction/src/
     http/
     browser/       # later, isolated and policy-gated
 
-apps/extension/src/
-  background/
-  content/
-  popup/
-  auth/
-  shared/
+apps/extension/
+  manifest.json
+  popup.html
+  popup.css
+  popup.js
+  README.md
 ```
 
-The exact package placement must be reconciled with the current pnpm workspace and package naming before files are created. Do not create empty abstractions pre-emptively.
+The extension client is implemented as a dependency-free Manifest V3 package under `apps/extension`; its popup owns capture and confirmation while the API remains authoritative. Do not add a second extension backend or empty abstraction layers.
 
 ## 5. URL launcher contract
 
@@ -333,3 +333,32 @@ The product capacity goal is 10,000 API requests/minute (about 167 requests/seco
 ## 14. Phase gates
 
 See [Instant Apply phase plan](phases/instant-apply.md). Phase completion requires test evidence and review; documentation alone never completes an implementation phase.
+
+
+## 9. IA-2 browser extension authorization and snapshot contract
+
+The extension uses Chrome Identity's `getRedirectURL()` and a server-rendered `/extension/authorize` approval page. The user must be signed in and explicitly approve the requested permissions.
+
+### Authorization protocol
+
+1. The extension generates a PKCE verifier, S256 challenge, random nonce and OAuth state value.
+2. It launches the JobPilot authorization page with `client_id`, exact extension redirect URI, state, challenge, nonce and requested scopes.
+3. The authorization page requires the existing JobPilot session and an explicit approval click.
+4. `POST /api/v1/extension/authorization-codes` issues a 32-byte random code. The database stores only its SHA-256 hash; expiry is 60 seconds.
+5. The code is bound to the authenticated user and tenant, configured extension ID, exact `chromiumapp.org` redirect URI, nonce, PKCE challenge and approved scope list.
+6. `POST /api/v1/extension/auth/exchange` verifies the code, nonce, extension ID, redirect URI and PKCE S256 verifier, then atomically consumes the code.
+7. The server issues an opaque bearer token with a 15-minute lifetime. The token hash is stored server-side; there is no refresh token.
+8. The extension stores the raw token only in `chrome.storage.session`. Logout and password reset revoke outstanding extension credentials.
+
+The server requires `JOBPILOT_EXTENSION_ID` and restricts CORS to `chrome-extension://<configured-id>`. CORS is not authorization; every bearer request is independently checked for token validity, extension origin, user/tenant ownership and scope.
+
+### Scopes
+
+- `instant_apply:intake:create`: create an intake through the existing `POST /api/v1/instant-apply/intakes` route.
+- `instant_apply:sessions:read`: read only the authenticated owner's session through `GET /api/v1/instant-apply/sessions/:sessionId`.
+
+The extension token cannot access profile facts, CVs, applications, retry/cancel, generated materials, autofill or submission.
+
+### Snapshot
+
+The popup uses `activeTab` and `scripting` after a user gesture. It captures bounded visible text, page title, metadata and up to two bounded JSON-LD blocks. It renders a preview and requires a separate consent checkbox before sending. The API validates the snapshot schema and size again, binds its content into the idempotency payload hash, and routes it through the existing session/outbox lifecycle. A successful extraction or cancellation deletes the temporary snapshot; failed extraction retains it for retry. The extension never persists application/session records of its own.
