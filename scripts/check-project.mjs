@@ -33,7 +33,7 @@ if (missing.length) {
     console.error('The JobPilot extension must use Manifest V3 and the reviewed minimum permissions.');
     process.exitCode = 1;
   }
-  if (!popupSource.includes('chrome.storage.session') || /chrome\\.storage\\.(local|sync)/.test(popupSource)) {
+  if (!popupSource.includes('chrome.storage.session') || /chrome\.storage\.(local|sync)/.test(popupSource)) {
     console.error('The extension access token must use chrome.storage.session, never local or synced storage.');
     process.exitCode = 1;
   }
