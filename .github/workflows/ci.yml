@@ -60,6 +60,9 @@ jobs:
       - name: Install collector dependencies
         run: python -m pip install -r services/collector/requirements.txt
 
+      - name: Run hermetic HTTPS acceptance
+        run: pnpm test:network
+
       - name: Run all tests
         run: pnpm test:all
 
