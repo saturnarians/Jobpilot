@@ -76,7 +76,7 @@ jobs:
 
       - name: Run project checks
         run: pnpm check
-\n
+
   instant-apply-browser:
     runs-on: ubuntu-latest
     timeout-minutes: 20
