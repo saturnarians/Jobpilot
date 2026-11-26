@@ -24,7 +24,7 @@ A feature or phase may be marked complete only when its own exit criteria are sa
 
 ## 2. Executive status
 
-JobPilot has a working foundation for identity and tenancy, profile/CV data, job APIs and collection infrastructure, explainable matching, draft materials, application tracking, and user-guided application preparation. Instant Apply IA-1 and IA-2 are merged to `main`. IA-2 still requires a real Chrome unpacked-extension smoke test; production distribution and platform readiness are separate release gates.
+JobPilot has a working foundation for identity and tenancy, profile/CV data, job APIs and collection infrastructure, explainable matching, draft materials, application tracking, and user-guided application preparation. Instant Apply IA-1 and IA-2 are merged to `main`. IA-2 passed a manual Chrome smoke test once the fixes in PR #7 were applied (post-Disconnect storage check still to confirm); production distribution and platform readiness are separate release gates.
 
 The project is **not production-ready**. The largest remaining gates are an approved live job source, real email and malware-scanner verification, complete Instant Apply acceptance and extension work, production persistence/storage/workers, and release security/performance testing.
 
@@ -36,7 +36,7 @@ The project is **not production-ready**. The largest remaining gates are an appr
 | Matching and materials | **Baseline implemented** | Quality evaluation and Instant Apply workflow integration. |
 | Application preparation | **User-guided workflow implemented** | Execution policy/orchestration, pause/cancel and assisted prefill remain incomplete. |
 | Instant Apply IA-1 | **Merged; pre-merge acceptance evidence passed** | PR #5 merged to `main` at `5f51b6304fc5541ae1f08614262af90bf5649b01`. CI #320 passed the acceptance suite before merge; post-merge CI #332 exposed the Chromium page-target harness issue described above. |
-| Instant Apply IA-2 | **Merged; automated verification passed** | PR #6 merged at `e196c15c72ded649cf1caf3de578a2120fd6dbfe`. Main CI run #433 passed. Remaining: manual Chrome unpacked-extension smoke test; production origin, extension ID, privacy and store review before distribution. |
+| Instant Apply IA-2 | **Merged; automated verification passed** | PR #6 merged at `e196c15c72ded649cf1caf3de578a2120fd6dbfe`. Main CI run #433 passed. Manual Chrome smoke test passed with PR #7 fixes; post-Disconnect storage check still to confirm. Remaining: production origin, extension ID, privacy and store review before distribution. |
 | Production infrastructure | **Not production-ready** | PostgreSQL, scalable workers, private object storage, backups, monitoring and deployment. |
 | Release certification | **Not started / incomplete** | Security, privacy, accessibility, load/soak, failure-recovery and rollback evidence. |
 

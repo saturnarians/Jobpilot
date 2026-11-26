@@ -438,6 +438,17 @@ This work is being continued in `/mnt/data/jobpilot-git-work`, cloned from the e
 - Documentation reconciled: `docs/PROJECT_STATUS.md`, `docs/phases/instant-apply.md`, and root `README.md` updated to reflect merge and current gates.
 - Production readiness remains unapproved: PostgreSQL, independently scalable workers, private object storage, real email/ClamAV, backup/restore, monitoring, security/accessibility, production deployment, and representative load/soak/failure testing remain outstanding. No 10k requests/minute capacity claim.
 
+## 2026-11-26 — IA-2 manual Chrome smoke test
+
+- Ran the unpacked extension in Chrome on Fedora against a local API (`pnpm dev`, Node 26, `ENABLE_DEV_AUTH=true`). Extension ID `ehegponmappdinopknmcpajdmkimiecj` is derived from the unpacked path (no manifest `key`).
+- **Passed manually:** two-click connect, sign-in and explicit authorization; capture of a real Jobberman posting; review and consent; intake; extraction to `EXTRACTED`; session review page. One-time code replay returned 401 (curl against the same server).
+- **Bugs found and fixed in [PR #7](https://github.com/saturnarians/Jobpilot/pull/7)** (CI green on Node 24/26 and Chromium):
+  - Chrome attaches the user's JobPilot session cookie to extension requests once host permission is granted; that tripped the CSRF guard (403). Bearer requests now ignore the cookie, so the token's scopes are the only authority.
+  - Chrome omits `Origin` on extension GETs; session polling returned 403. Bearer GETs without `Origin` are now accepted; wrong origins and origin-less POSTs are still rejected.
+  - Popup dropped JSON-LD blocks over 3,000 chars (Jobberman's `@graph` is 12.5 KB) and the extractor ignored `@id` employer references, so company became the site name. Popup now sends only `JobPosting` nodes with employer resolved; the extractor resolves `@graph` references and maps `TELECOMMUTE` to `Remote (<location>)`.
+- **Still to confirm:** after Disconnect, `chrome.storage.session/local/sync` are all empty. The token is only ever written to `chrome.storage.session` (observed while connected).
+- Other job boards' JSON-LD layouts are untested. No production readiness claim.
+
 ## 2026-11-26 — IA-3a session matching and drafts
 
 - Branch `feat/instant-apply-ia3a-matching` (from `main`, independent of PR #7).

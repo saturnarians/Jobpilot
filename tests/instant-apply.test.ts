@@ -76,6 +76,21 @@ test('extractor prefers schema.org JobPosting JSON-LD and normalizes its fields'
   assert.equal(result.job.employmentType, 'FULL_TIME');
 });
 
+test('extractor resolves @graph employer references and remote applicant locations', () => {
+  const graph = { '@context': 'https://schema.org', '@graph': [
+    { '@type': 'WebPage', '@id': 'https://board.example/#page' },
+    { '@type': 'Organization', '@id': 'https://board.example/#org-1', name: 'Roundup Technologies Limited' },
+    { '@type': 'JobPosting', title: 'Data Collection Officer', hiringOrganization: { '@id': 'https://board.example/#org-1' },
+      jobLocationType: 'TELECOMMUTE', applicantLocationRequirements: { '@type': 'Country', name: 'Nigeria' } },
+  ] };
+  const html = `<title>Data Collection Officer at Roundup | Board</title><script type="application/ld+json">${JSON.stringify(graph)}</script>`;
+  const result = extractJobPostingFromHtml(html, 'https://board.example/job', 'https://board.example/job');
+  assert.equal(result.method, 'JSON_LD');
+  assert.equal(result.job.title, 'Data Collection Officer');
+  assert.equal(result.job.company, 'Roundup Technologies Limited');
+  assert.equal(result.job.location, 'Remote (Nigeria)');
+});
+
 test('intake persists a durable job, enforces idempotency and isolates owners', async () => {
   const directory = mkdtempSync(join(tmpdir(), 'jobpilot-instant-apply-'));
   const store = new SqliteStore(join(directory, 'test.sqlite'));

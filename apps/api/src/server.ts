@@ -78,7 +78,8 @@ const server = createServer(async (request, response) => {
   const requestId = randomUUID();
   response.setHeader('x-request-id', requestId);
   const url = new URL(request.url ?? '/', `http://${request.headers.host ?? 'localhost'}`);
-  const sessionToken = readCookie(request.headers.cookie, COOKIE_NAME);
+  // Chrome attaches the user's site cookie to extension requests; a bearer token must be the sole credential.
+  const sessionToken = readBearerToken(request.headers.authorization) ? undefined : readCookie(request.headers.cookie, COOKIE_NAME);
   const method = request.method ?? 'GET';
   const ip = request.socket.remoteAddress ?? 'unknown';
   const configuredExtensionId = process.env.JOBPILOT_EXTENSION_ID ?? '';
@@ -275,7 +276,10 @@ const server = createServer(async (request, response) => {
     if (!userId) return send(response, 401, { error: { code: 'AUTH_REQUIRED', message: 'Sign in to continue.' } });
     const usingExtensionToken = !session && !!extensionPrincipal;
     if (usingExtensionToken) {
-      if (requestOrigin !== `chrome-extension://${extensionPrincipal.extensionId}`) {
+      // Chrome omits Origin on GETs from an extension with host permission; a web page's cross-origin GET still sends one.
+      const originAllowed = requestOrigin === `chrome-extension://${extensionPrincipal.extensionId}`
+        || (method === 'GET' && requestOrigin === undefined);
+      if (!originAllowed) {
         return send(response, 403, { error: { code: 'CORS_REJECTED', message: 'Request origin is not allowed.' } });
       }
       const canCreateIntake = method === 'POST' && url.pathname === '/api/v1/instant-apply/intakes'

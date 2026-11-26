@@ -67,7 +67,7 @@ See [`docs/instant-apply-network-acceptance.md`](../instant-apply-network-accept
 - The server validates the snapshot again and sends it through the existing `InstantApplyService`, persistence and outbox. The same `POST /api/v1/instant-apply/intakes` and owner-scoped session-read route are used.
 - The snapshot is stored only while extraction is pending; successful extraction or cancellation deletes it. Failed extraction retains it for a user-authorized retry.
 
-**Verification:** IA-2 branch CI #410 passed; post-merge main CI #433 also passed on Node 24/26 and Chromium browser E2E. Manual Chrome unpacked-extension smoke test remains.
+**Verification:** IA-2 branch CI #410 passed; post-merge main CI #433 also passed on Node 24/26 and Chromium browser E2E. Manual Chrome smoke test (2026-11-26) passed connect, capture, consent, send, extraction and review-page handoff after the fixes in [PR #7](https://github.com/saturnarians/Jobpilot/pull/7); the post-Disconnect storage check is still to be confirmed.
 - Unit tests cover hashed code storage, PKCE, wrong nonce/client/verifier, replay, expiry, scope escalation, password-reset revocation, bounded snapshot validation and shared outbox extraction.
 - HTTP integration covers authorization page/login redirect, code issuance/exchange, preflight, extension intake, session read, tenant isolation, forbidden API scopes, wrong extension origin, replay and revocation.
 - The browser extension still requires a real Chrome unpacked-extension smoke test using the configured extension ID and a JobPilot browser session. Store publication and production-domain review are not part of this phase.
