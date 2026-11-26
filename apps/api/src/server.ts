@@ -110,7 +110,7 @@ const server = createServer(async (request, response) => {
     const state = url.searchParams.get('state') ?? '';
     const codeChallenge = url.searchParams.get('code_challenge') ?? '';
     const nonce = url.searchParams.get('nonce') ?? '';
-    const scopes = (url.searchParams.get('scope') ?? '').split(/\\s+/).filter(Boolean);
+    const scopes = (url.searchParams.get('scope') ?? '').split(/\s+/).filter(Boolean);
     const valid = extensionId === configuredExtensionId && /^[a-p]{32}$/.test(extensionId)
       && redirectUri === `https://${extensionId}.chromiumapp.org/`
       && /^[A-Za-z0-9_-]{16,128}$/.test(state)
@@ -277,7 +277,7 @@ const server = createServer(async (request, response) => {
       }
       const canCreateIntake = method === 'POST' && url.pathname === '/api/v1/instant-apply/intakes'
         && extensionPrincipal.scopes.includes('instant_apply:intake:create');
-      const canReadSession = method === 'GET' && /^\\/api\\/v1\\/instant-apply\\/sessions\\/[0-9a-f-]{36}$/i.test(url.pathname)
+      const canReadSession = method === 'GET' && /^\/api\/v1\/instant-apply\/sessions\/[0-9a-f-]{36}$/i.test(url.pathname)
         && extensionPrincipal.scopes.includes('instant_apply:sessions:read');
       if (!canCreateIntake && !canReadSession) {
         return send(response, 403, { error: { code: 'SCOPE_INVALID', message: 'The extension token does not grant this operation.' } });
