@@ -275,3 +275,12 @@ This work is being continued in `/mnt/data/jobpilot-git-work`, cloned from the e
 - The blocking CI gate now exercises trusted/untrusted TLS, same-host redirect, unsafe/private redirect, redirect loop, DNS rebinding rejection, content type, streamed byte limit, request timeout and JSON-LD extraction against the real Node HTTPS client and a local ephemeral HTTPS server.
 - The non-blocking public-page staging workflow is committed but not yet run with real URLs. Repository variable `JOBPILOT_STAGING_PROBE_URLS` is not configured; no public probes are active yet. Configure one to five reviewed public HTTPS job pages only after confirming the low-frequency probe is permitted.
 - **IA-1 remains open:** browser end-to-end verification, HTTP-level successful intake/session/retry/cancel and cross-tenant denial, privacy/operations review, and PR review are not yet signed off. Keep PR #5 draft.
+
+
+## 2026-11-26 — Final CI verification for IA-1 network acceptance
+
+- Added a blocking CI step that runs `node --check scripts/staging-job-probes.mjs` and executes the staging runner with an empty `JOBPILOT_STAGING_PROBE_URLS` value. This validates script syntax and the safe skip path without public network access.
+- **GitHub Actions run #262** (run ID `45859100750`) passed on Node 24 and Node 26 for exact commit `f333e5aa198d08a3f135dfa05ea745c3ef0de0bc`.
+- Both jobs passed the dedicated hermetic HTTPS acceptance suite, the staging-runner no-network smoke step, full Node/Python tests, TypeScript checks and project checks.
+- This confirms the local HTTPS harness and staging runner's no-configuration path are CI-verified. It does **not** mean public staging probes have run: `JOBPILOT_STAGING_PROBE_URLS` remains unconfigured and no real public page has been probed by the workflow.
+- PR #5 remains open/draft/unmerged. IA-1 still needs browser end-to-end verification, HTTP-level positive-path/ownership coverage, privacy/operations review and final review.
