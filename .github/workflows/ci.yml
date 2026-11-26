@@ -78,7 +78,8 @@ jobs:
         run: pnpm check
 
   instant-apply-browser:
-    runs-on: ubuntu-latest
+    # Playwright 1.56 browser dependencies support Ubuntu 24.04, not the current ubuntu-latest image.
+    runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
       - name: Checkout
