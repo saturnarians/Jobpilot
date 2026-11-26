@@ -1,8 +1,8 @@
 # JobPilot API Contract
 
 **Status:** Implemented API inventory and change contract  
-**Last reviewed:** 2026-10-19  
-**Source of truth for runtime behavior:** `apps/api/src/server.ts`, domain packages, and tests. This document describes the current implementation; it does not imply that planned integrations or production gates are complete.
+**Last reviewed:** 2026-11-26  
+**Current consolidated status:** [`docs/PROJECT_STATUS.md`](PROJECT_STATUS.md). **Source of truth for runtime behavior:** `apps/api/src/server.ts`, domain packages, and tests. This document describes the current implementation; it does not imply that planned integrations or production gates are complete.
 
 ## 1. Contract rules
 
@@ -207,7 +207,7 @@ Consent defaults to a 30-day expiry and may not exceed one year. Scopes are acti
 
 ## 7. Instant Apply API — IA-1 URL launcher
 
-**Branch status:** Runtime handlers and contracts are implemented on `feat/instant-apply-url-launcher`; automated CI and acceptance verification are pending. These routes must not be treated as deployed production capabilities until the branch is merged and verified.
+**Branch status (2026-11-26):** Runtime handlers and contracts are implemented on `feat/instant-apply-url-launcher`. GitHub Actions run #199 passed on Node 24 and 26 for commit `eff8e872f2977c7bc5b76a8bdefb9d037073cbe8`; full IA-1 acceptance is still pending, and PR #5 remains open/draft and unmerged. These routes are not capabilities on `main` or a production deployment until merged and released.
 
 ### 7.1 Launcher pages
 
