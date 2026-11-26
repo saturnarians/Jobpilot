@@ -12,7 +12,7 @@ Manifest V3 extension. The extension owns browser interaction; JobPilot owns ide
 6. Sign in to JobPilot and explicitly authorize the requested Instant Apply permissions.
 7. Open a public HTTPS job page, capture it, review the snapshot, and check the consent box before sending.
 
-For production, configure `JOBPILOT_EXTENSION_ID` to the published Chrome extension ID and use the HTTPS JobPilot origin. Do not publish the extension until the privacy notice, permission rationale, production domain and Chrome Web Store review are complete.
+For production, first add the reviewed HTTPS JobPilot origin to `TRUSTED_API_ORIGINS` in `popup.js` and add its exact host pattern to `optional_host_permissions` in `manifest.json`; then configure `JOBPILOT_EXTENSION_ID` to the published Chrome extension ID. This branch intentionally allows only local development origins. Do not publish until the production domain, privacy notice, permission rationale and Chrome Web Store review are complete.
 
 ## Security and behavior
 
