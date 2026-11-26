@@ -23,7 +23,8 @@
     "backup:check": "node scripts/backup-restore-check.mjs",
     "load:smoke": "node scripts/load-smoke.mjs",
     "jobpilot": "node scripts/jobpilot-cli.mjs",
-    "test:settings": "node --experimental-strip-types --test tests/application-settings.test.ts"
+    "test:settings": "node --experimental-strip-types --test tests/application-settings.test.ts",
+    "test:network": "node --experimental-strip-types --test tests/public-job-fetch.integration.test.ts"
   },
   "dependencies": {
     "better-sqlite3": "^12.2.0"
