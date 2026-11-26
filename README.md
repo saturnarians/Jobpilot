@@ -34,7 +34,7 @@ The API listens on `http://127.0.0.1:3000`. It binds to loopback by default in d
 
 The supported local setup uses the committed pnpm lockfile and native `better-sqlite3` driver. Run the same frozen install and checks used by CI before submitting changes.
 
-## Instant Apply URL launcher (IA-1 implementation; acceptance pending)
+## Instant Apply URL launcher and Chrome extension (IA-1/IA-2)
 
 - Open `/login` to sign in with an existing verified JobPilot account.
 - Open `/launch` or `/launch?url=<percent-encoded-job-url>` to start a preview.
@@ -43,9 +43,9 @@ The supported local setup uses the committed pnpm lockfile and native `better-sq
 - `GET /api/v1/instant-apply/sessions/:sessionId` returns the owner-scoped session and normalized extracted job fields. The review page is `/instant-apply/sessions/:sessionId`.
 - `POST /api/v1/instant-apply/sessions/:sessionId/retry` retries a failed extraction; `/cancel` cancels pending work.
 - Extraction prefers schema.org `JobPosting` JSON-LD, then falls back to page metadata. Retrieval is bounded to 1 MB, 8 seconds and three redirects. Only public HTTPS hostnames on port 443 are allowed; DNS A records are checked and pinned for each connection.
-- The current outbox executor runs in the API process and SQLite is single-node oriented. The Chrome extension, PostgreSQL adapter, independent production workers, browser-rendered extraction and ATS automation are not included.
+- The Chrome extension is implemented in `apps/extension` (Manifest V3) and uses the same authenticated intake/session lifecycle. Load it unpacked in Chrome for local testing; see [`apps/extension/README.md`](./apps/extension/README.md). The current outbox executor runs in the API process and SQLite is single-node oriented. PostgreSQL adapter, independent production workers, browser-rendered extraction and ATS automation are not included.
 - Run `pnpm test:network` for the blocking hermetic HTTPS adapter acceptance suite. The separate public-page staging probes are non-blocking and configured through `JOBPILOT_STAGING_PROBE_URLS`; see [the network acceptance plan](./docs/instant-apply-network-acceptance.md).
-- CI passing does not complete IA-1 acceptance: browser end-to-end checks and HTTP-level success-path coverage remain required.
+- IA-1/IA-2 automated Node 24/26 and Chromium browser checks pass on main. A manual Chrome unpacked-extension smoke test is still required. The extension currently allows local JobPilot origins only; production distribution requires reviewed origin/permission configuration.
 
 ## Phase 1 endpoints
 
