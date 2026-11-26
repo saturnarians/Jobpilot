@@ -128,7 +128,16 @@ async function capture() {
   const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
   if (!tab?.id || !tab.url) throw new Error('No active page is available to capture.');
   const pageUrl = new URL(tab.url);
-  if (pageUrl.protocol !== 'https:') throw new Error('Only public HTTPS job pages can be captured.');
+  if (pageUrl.protocol !== 'https:' || pageUrl.username || pageUrl.password) {
+    throw new Error('Only HTTPS job pages without embedded credentials can be captured.');
+  }
+  // Drop common credential-like query parameters and fragments before persisting the source URL.
+  for (const key of [...pageUrl.searchParams.keys()]) {
+    if (/(token|auth|code|secret|session|password|signature|credential|jwt|nonce|state)/i.test(key)) {
+      pageUrl.searchParams.delete(key);
+    }
+  }
+  pageUrl.hash = '';
   const [result] = await chrome.scripting.executeScript({
     target: { tabId: tab.id },
     func: captureVisibleJobPage,
