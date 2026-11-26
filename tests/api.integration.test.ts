@@ -213,6 +213,29 @@ test('HTTP API completes Phase 1 identity, tenant isolation, profile, CV and per
     assert.equal((await request(`/api/v1/materials/${sessionDraft.data.data.id}/review`, { method: 'PATCH', cookie, body: { status: 'APPROVED' } })).status, 200);
     assert.equal((await request(`/api/v1/instant-apply/sessions/${cancelSessionId}/match`, { method: 'POST', cookie, body: {} })).status, 409, 'cancelled sessions have no job to match');
 
+    // IA-3b: requirement checklist, user-confirmed facts and evidence-limited drafts.
+    const requirementsUrl = `/api/v1/instant-apply/sessions/${instantSessionId}/requirements`;
+    const factId = fact.data.data.id;
+    const listed = await request(requirementsUrl, { cookie });
+    assert.equal(listed.status, 200);
+    assert.deepEqual(listed.data.data.map((item: any) => item.text), ['TypeScript services in production', 'Experience with on-call rotations']);
+    assert.deepEqual(listed.data.data.map((item: any) => item.state), ['NOT_EVIDENCED', 'NOT_EVIDENCED']);
+    assert.deepEqual(listed.data.data[0].suggestedFactIds, [factId]);
+    const linkedUnconfirmed = await request(`${requirementsUrl}/0`, { method: 'PUT', cookie, body: { status: 'HAVE', factId } });
+    assert.equal(linkedUnconfirmed.status, 200);
+    assert.equal(linkedUnconfirmed.data.data.state, 'NOT_EVIDENCED', 'a linked but unconfirmed fact is not yet evidence');
+    assert.equal((await request(`/api/v1/profile/facts/${factId}/confirm`, { method: 'POST', cookie })).data.data.verified, 1);
+    assert.equal((await request(requirementsUrl, { cookie })).data.data[0].state, 'VERIFIED_MATCH');
+    assert.equal((await request(`${requirementsUrl}/1`, { method: 'PUT', cookie, body: { status: 'GAP' } })).data.data.state, 'CONFIRMED_GAP');
+    assert.equal((await request(`${requirementsUrl}/1`, { method: 'PUT', cookie, body: { status: 'HAVE', factId: 'someone-elses-fact' } })).status, 400);
+    assert.equal((await request(`${requirementsUrl}/5`, { method: 'PUT', cookie, body: { status: 'GAP' } })).status, 400);
+    const evidenceDraft = await request(`/api/v1/instant-apply/sessions/${instantSessionId}/draft-materials`, { method: 'POST', cookie });
+    assert.equal(evidenceDraft.status, 201);
+    assert.deepEqual(evidenceDraft.data.data.claims.map((claim: any) => claim.key), ['skills'], 'session drafts claim only facts linked to a requirement');
+    await request('/api/v1/profile/facts', { method: 'POST', cookie, body: { key: 'skills', value: 'TypeScript, Node.js' } });
+    assert.equal((await request(requirementsUrl, { cookie })).data.data[0].state, 'NOT_EVIDENCED', 'editing a fact resets its confirmation');
+    assert.equal((await request(`${requirementsUrl}/1`, { method: 'PUT', cookie, body: { status: null } })).data.data.status, null);
+
     const application = await request('/api/v1/applications', { method: 'POST', cookie, headers: { 'idempotency-key': 'same-application' }, body: { jobTitle: 'Engineer', companyName: 'Acme' } });
     assert.equal(application.status, 201);
     const duplicate = await request('/api/v1/applications', { method: 'POST', cookie, headers: { 'idempotency-key': 'same-application' }, body: { jobTitle: 'Engineer', companyName: 'Acme' } });
@@ -258,6 +281,9 @@ test('HTTP API completes Phase 1 identity, tenant isolation, profile, CV and per
     assert.equal((await request(`/api/v1/instant-apply/sessions/${instantSessionId}/cancel`, { method: 'POST', cookie: secondLogin.cookie! })).status, 404);
     assert.equal((await request(`/api/v1/instant-apply/sessions/${instantSessionId}/match`, { method: 'POST', cookie: secondLogin.cookie!, body: {} })).status, 404);
     assert.equal((await request(`/api/v1/instant-apply/sessions/${instantSessionId}/draft-materials`, { method: 'POST', cookie: secondLogin.cookie! })).status, 404);
+    assert.equal((await request(`/api/v1/instant-apply/sessions/${instantSessionId}/requirements`, { cookie: secondLogin.cookie! })).status, 404);
+    assert.equal((await request(`/api/v1/instant-apply/sessions/${instantSessionId}/requirements/0`, { method: 'PUT', cookie: secondLogin.cookie!, body: { status: 'GAP' } })).status, 404);
+    assert.equal((await request(`/api/v1/profile/facts/${fact.data.data.id}/confirm`, { method: 'POST', cookie: secondLogin.cookie! })).status, 404);
 
     assert.equal((await request('/api/v1/jobs/saved', { cookie: secondLogin.cookie! })).data.data.length, 0);
     assert.equal((await request('/api/v1/materials', { cookie: secondLogin.cookie! })).data.data.length, 0);

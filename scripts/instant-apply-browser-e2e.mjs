@@ -287,7 +287,19 @@ try {
   assert.match(drafted, /Fixture Platform Engineer opportunity at Fixture Systems Ltd/);
   assert.match(await evaluate(`document.getElementById('prep-status').textContent`), /Draft saved for your review/);
 
-  process.stdout.write('Instant Apply browser E2E passed: login, consent, launcher, failure, progress, session review, match and draft.\n');
+  // IA-3b: requirement checklist. Add a fact, link it, confirm it, and mark the other requirement as a gap.
+  const stateOf = (index) => evaluate(`document.querySelector('#requirements li[data-index="${index}"] .state')?.textContent ?? ''`);
+  await waitFor(async () => (await evaluate(`document.querySelectorAll('#requirements li').length`)) === 2 || null, 'requirement checklist');
+  await evaluate(`(() => { document.getElementById('fact-key').value = 'skills'; document.getElementById('fact-value').value = 'TypeScript'; document.getElementById('fact-add').click(); })()`);
+  await waitFor(async () => (await evaluate(`[...document.querySelectorAll('#requirements li[data-index="0"] option')].some((option) => option.selected && option.value)`)) || null, 'suggested fact preselected');
+  await evaluate(`document.querySelector('#requirements li[data-index="0"] button[data-action="have"]').click()`);
+  await waitFor(async () => /Not evidenced · Linked to "skills"/.test(await stateOf(0)) || null, 'linked but unconfirmed');
+  await evaluate(`document.querySelector('#requirements li[data-index="0"] button[data-action="confirm"]').click()`);
+  await waitFor(async () => /^Verified match/.test(await stateOf(0)) || null, 'verified match after confirming');
+  await evaluate(`document.querySelector('#requirements li[data-index="1"] button[data-action="gap"]').click()`);
+  await waitFor(async () => /^Confirmed gap/.test(await stateOf(1)) || null, 'confirmed gap');
+
+  process.stdout.write('Instant Apply browser E2E passed: login, consent, launcher, failure, progress, session review, match, draft and requirement evidence.\n');
 } finally {
   try { socket?.close(); } catch { /* already closed */ }
   for (const child of [browser, api]) {

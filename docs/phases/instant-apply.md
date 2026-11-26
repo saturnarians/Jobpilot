@@ -81,7 +81,9 @@ See [`docs/instant-apply-network-acceptance.md`](../instant-apply-network-accept
 
 ## Phase IA-3 — Matching and application materials
 
-**IA-3a (implemented on `feat/instant-apply-ia3a-matching`):** session-scoped `match` and `draft-materials` routes reuse the existing deterministic matcher and cover-letter drafter; drafts are stored in `generated_materials` (migration 009 makes `job_id` nullable and adds `instant_apply_session_id`, exactly one required) and use the existing review/approval route. The session review page offers **Check match** and **Draft cover letter**. Evidence states, CV tailoring, screening answers and the execution approval gate remain IA-3b–d.
+**IA-3a (implemented on `feat/instant-apply-ia3a-matching`):** session-scoped `match` and `draft-materials` routes reuse the existing deterministic matcher and cover-letter drafter; drafts are stored in `generated_materials` (migration 009 makes `job_id` nullable and adds `instant_apply_session_id`, exactly one required) and use the existing review/approval route. The session review page offers **Check match** and **Draft cover letter**. CV tailoring, screening answers and the execution approval gate remain IA-3c–d.
+
+**IA-3b (implemented on `feat/instant-apply-ia3b-evidence`):** requirements are extracted from the posting and shown as a per-job checklist. Each one is `VERIFIED_MATCH`, `NOT_EVIDENCED` or `CONFIRMED_GAP` from the user's own answer; word overlap only suggests a fact. "Verified" means user-confirmed (`POST /profile/facts/:id/confirm`), and editing a fact un-confirms it. Session drafts claim only facts linked to a requirement.
 
 **Deliverables**
 - Reuse existing profile/CV and deterministic matching services.

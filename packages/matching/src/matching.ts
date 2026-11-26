@@ -47,3 +47,39 @@ export function draftApplicationMaterials(job: MatchJob, facts: ProfileFact[]) {
   return { jobId: job.id, title: `Application draft — ${job.title} at ${job.company}`, coverLetter, claims, warnings, status: 'NEEDS_USER_REVIEW' as const, generatedAt: new Date().toISOString() };
 }
 function unique(values: string[]): string[] { return [...new Set(values)]; }
+
+export type EvidenceState = 'VERIFIED_MATCH' | 'NOT_EVIDENCED' | 'CONFIRMED_GAP';
+export interface RequirementAnswer { index: number; text: string; status: 'HAVE' | 'GAP'; factId: string | null }
+export interface RequirementAssessment {
+  index: number; text: string; state: EvidenceState; status: 'HAVE' | 'GAP' | null;
+  factId: string | null; suggestedFactIds: string[]; reason: string;
+}
+
+// Words too common in job ads to suggest a fact on their own.
+const GENERIC_TERMS = new Set(['ability', 'able', 'experience', 'strong', 'good', 'skills', 'skill', 'knowledge', 'work', 'working', 'must', 'have',
+  'with', 'your', 'will', 'required', 'preferred', 'years', 'months', 'least', 'relevant', 'understanding', 'using', 'well', 'including', 'other',
+  'where', 'whether', 'someone', 'follow', 'education', 'excellent', 'proven', 'demonstrated', 'familiarity', 'comfortable', 'available']);
+const terms = (value: string) => normalize(value).split(' ').filter((term) => term.length >= 4 && !GENERIC_TERMS.has(term));
+
+/**
+ * Evidence per requirement. Only the user's own answer can make a match or a gap; word overlap is a suggestion.
+ * An answer applies only while its stored text still equals the requirement (re-extraction can reorder lines).
+ */
+export function assessRequirements(requirements: string[], facts: Array<ProfileFact & { id: string }>, answers: RequirementAnswer[]): RequirementAssessment[] {
+  return requirements.map((text, index) => {
+    const answer = answers.find((item) => item.index === index && item.text === text);
+    const fact = answer?.factId ? facts.find((item) => item.id === answer.factId) : undefined;
+    const requirementTerms = terms(text);
+    const suggestedFactIds = facts
+      .filter((item) => { const factText = ` ${normalize(`${item.key} ${item.value}`)} `; return requirementTerms.some((term) => factText.includes(` ${term} `)); })
+      .map((item) => item.id);
+    const base = { index, text, status: answer?.status ?? null, factId: fact?.id ?? null, suggestedFactIds };
+    if (answer?.status === 'GAP') return { ...base, state: 'CONFIRMED_GAP', reason: 'You marked this as something you do not have.' };
+    if (answer?.status === 'HAVE' && fact) {
+      return fact.verified
+        ? { ...base, state: 'VERIFIED_MATCH', reason: `Backed by your confirmed fact "${fact.key}".` }
+        : { ...base, state: 'NOT_EVIDENCED', reason: `Linked to "${fact.key}", which you have not confirmed yet.` };
+    }
+    return { ...base, state: 'NOT_EVIDENCED', reason: suggestedFactIds.length ? 'One of your facts may cover this. Link it to use it as evidence.' : 'No profile fact covers this yet.' };
+  });
+}

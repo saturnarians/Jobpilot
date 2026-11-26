@@ -111,6 +111,7 @@ Identity constraints:
 |---|---|---|
 | `POST /api/v1/jobs/:id/match` | `{ keywords?, preferredLocations?, preferredWorkModes? }` | `200 { data: MatchResult }` |
 | `POST /api/v1/jobs/:id/draft-materials` | No required body | `201 { data: DraftMaterial }` |
+| `POST /api/v1/profile/facts/:id/confirm` | — | `200 { data: ProfileFact }` with `verified: 1`; any later edit of the fact resets it to 0 |
 | `GET /api/v1/materials` | — | `200 { data: Material[] }`; each material has exactly one of `jobId` or `instantApplySessionId` |
 | `PATCH /api/v1/materials/:id/review` | `{ status: "APPROVED"\|"REJECTED" }` | `200 { data: { id, reviewStatus } }` |
 | `POST /api/v1/jobs/:id/prepare` | `{ consent: true }` | `200 { data: PreparationResult }` |
@@ -231,6 +232,11 @@ The page shell contains no private session data. Its script uses a per-response 
 | POST | `/api/v1/instant-apply/sessions/:sessionId/cancel` | Owner + tenant | `200 { data: InstantApplySession }` |
 | POST | `/api/v1/instant-apply/sessions/:sessionId/match` | Owner + tenant (web session; not an extension scope) | `200 { data: MatchResult & { jobId: null, instantApplySessionId } }` |
 | POST | `/api/v1/instant-apply/sessions/:sessionId/draft-materials` | Owner + tenant (web session; not an extension scope); 10/min | `201 { data: DraftMaterial & { jobId: null, instantApplySessionId } }` |
+
+| GET | `/api/v1/instant-apply/sessions/:sessionId/requirements` | Owner + tenant (web session) | `200 { data: RequirementAssessment[] }` |
+| PUT | `/api/v1/instant-apply/sessions/:sessionId/requirements/:index` | Owner + tenant (web session) | `{ status: "HAVE", factId } \| { status: "GAP" } \| { status: null }` → `200 { data: RequirementAssessment }` |
+
+IA-3b: `RequirementAssessment` is `{ index, text, state, status, factId, suggestedFactIds, reason }` with `state` one of `VERIFIED_MATCH` (answered HAVE with a **confirmed** fact), `NOT_EVIDENCED` (no answer, or linked fact not confirmed) or `CONFIRMED_GAP` (answered GAP). Word overlap only fills `suggestedFactIds`; it never sets a state. `HAVE` requires one of the caller's own facts (`400` otherwise); an out-of-range index is `400`. Answers are pinned to the requirement text, so a re-extraction that changes a line drops its answer. Session drafts claim only facts linked with `HAVE`. Requirements come from `<li>` items under a requirement-like heading in the JSON-LD description plus `skills`, `educationRequirements` and `experienceRequirements`; sessions extracted before IA-3b have none.
 
 IA-3a match/draft routes reuse the feed-job `scoreJob` and `draftApplicationMaterials` services and the same `{ keywords?, preferredLocations?, preferredWorkModes? }` match body. They return `409 CONFLICT` until the session is `EXTRACTED`, and `404` for another user's session. Drafts are stored in `generated_materials` with `instant_apply_session_id` set and `job_id` null, so the existing `GET /api/v1/materials` list and `PATCH /api/v1/materials/:id/review` approval flow apply unchanged.
 

@@ -458,3 +458,13 @@ This work is being continued in `/mnt/data/jobpilot-git-work`, cloned from the e
 - Review page: **Check match** (user-entered keywords) and **Draft cover letter**; results are rendered as text only.
 - Verified locally on Node 26: `pnpm test` 66 pass (new upgrade test `tests/materials-migration.test.ts`, extended `tests/api.integration.test.ts`), `test:network` 10 pass, typecheck, check, and browser E2E (now also clicks match and draft) with Google Chrome.
 - Limits: matching is still keyword-based and needs user-entered keywords; no requirement extraction (IA-3b). Draft quality depends entirely on profile facts.
+
+## 2026-11-26 — IA-3b requirement evidence states
+
+- Branch `feat/instant-apply-ia3b-evidence` (from `main` after PRs #7 and #8 merged).
+- **User decisions:** "verified" = user-confirmed (new `POST /api/v1/profile/facts/:id/confirm`; the existing upsert already resets `verified` on edit); evidence is a per-job checklist the user answers, with word overlap only as a suggestion.
+- **Extraction:** `NormalizedJobPosting.requirements` from `<li>` items under requirement-like headings in the JSON-LD description, plus `skills`, `educationRequirements`, `experienceRequirements`. Real Jobberman posting yields its 6 listed requirements + "Education: Diploma" + "At least 12 months of relevant experience"; the responsibilities list is excluded. Plain-text descriptions yield only structured fields (`shortcut:` comment in the extractor). Sessions extracted earlier have no requirements; re-capture them.
+- **Evidence:** pure `assessRequirements` in `packages/matching`. `VERIFIED_MATCH` needs HAVE + confirmed fact; HAVE + unconfirmed fact stays `NOT_EVIDENCED`; GAP is `CONFIRMED_GAP`. Answers live in `instant_apply_requirement_answers` (migration 010) and are pinned to the requirement text.
+- **Drafts:** session drafts now claim only facts linked with HAVE (previously all profile facts).
+- **Review page:** checklist with fact picker (suggestion preselected), I have this / I don't / Clear / Confirm, and an inline "Add a profile fact" form. All third-party text rendered via `textContent`.
+- Verified locally on Node 26: `pnpm test` 69 pass, `test:network` 10, typecheck, check, browser E2E (adds fact, links, confirms, marks gap) with Google Chrome.

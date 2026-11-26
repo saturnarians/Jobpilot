@@ -8,6 +8,8 @@ export interface NormalizedJobPosting {
   description: string | null;
   employmentType: string | null;
   datePosted: string | null;
+  /** Requirement lines from the posting; absent on sessions extracted before IA-3b. */
+  requirements?: string[];
   sourceUrl: string;
   finalUrl: string;
 }
@@ -40,7 +42,7 @@ export function extractJobPostingFromHtml(html: string, sourceUrl: string, final
   const datePosted = text(structured?.datePosted);
   return {
     method: structured ? 'JSON_LD' : 'HTML_METADATA',
-    job: { title, company, location, description, employmentType, datePosted, sourceUrl, finalUrl },
+    job: { title, company, location, description, employmentType, datePosted, requirements: readRequirements(structured), sourceUrl, finalUrl },
   };
 }
 
@@ -82,6 +84,34 @@ function remoteLocation(posting: Record<string, unknown> | null): string | null 
   if (posting?.jobLocationType !== 'TELECOMMUTE') return null;
   const where = readLocation(posting.applicantLocationRequirements);
   return where ? `Remote (${where})` : 'Remote';
+}
+
+const REQUIREMENT_HEADING = /requirement|qualification|what you(?:'ll| will)? need|must[- ]have|who you are|skills/i;
+
+// shortcut: only <ul>/<li> lists after a requirement-like heading are read; plain-text descriptions yield structured fields only. Upgrade with an LLM extractor in IA-3c if coverage is poor.
+function readRequirements(posting: Record<string, unknown> | null): string[] {
+  if (!posting) return [];
+  const items: string[] = [];
+  const html = typeof posting.description === 'string' ? posting.description : '';
+  let previousEnd = 0;
+  for (const list of html.matchAll(/<ul\b[^>]*>([\s\S]*?)<\/ul\s*>/gi)) {
+    const lead = htmlText(html.slice(previousEnd, list.index)) ?? '';
+    previousEnd = list.index + list[0].length;
+    if (!REQUIREMENT_HEADING.test(lead.slice(-120))) continue;
+    for (const item of list[1].matchAll(/<li\b[^>]*>([\s\S]*?)<\/li\s*>/gi)) {
+      const value = htmlText(item[1]);
+      if (value) items.push(value.slice(0, 300));
+    }
+  }
+  if (typeof posting.skills === 'string') items.push(...posting.skills.split(/[,;]\s*/).map((skill) => skill.trim()).filter(Boolean));
+  const education = posting.educationRequirements as Record<string, unknown> | string | undefined;
+  const educationName = typeof education === 'object' && education
+    ? text(education.credentialCategory) ?? text(education.name) ?? (typeof education['@id'] === 'string' ? text(education['@id'].split('/').pop()) : null)
+    : text(education);
+  if (educationName) items.push(`Education: ${educationName}`);
+  const months = Number((posting.experienceRequirements as Record<string, unknown> | undefined)?.monthsOfExperience);
+  if (months > 0) items.push(`At least ${months} months of relevant experience`);
+  return [...new Set(items)].slice(0, 20);
 }
 
 function readLocation(value: unknown): string | null {

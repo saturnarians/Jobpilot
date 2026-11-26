@@ -6,7 +6,7 @@ import { AuthService, IdentityError, type IssuedAccountToken } from '../../../pa
 import { SqliteStore } from '../../../packages/persistence/src/sqlite-store.ts';
 import { CvStorageError, CvStorageService } from '../../../packages/storage/src/cv-storage.ts';
 import { isApplicationStatus } from '../../../packages/contracts/src/application.ts';
-import { draftApplicationMaterials, scoreJob } from '../../../packages/matching/src/matching.ts';
+import { assessRequirements, draftApplicationMaterials, scoreJob, type RequirementAnswer } from '../../../packages/matching/src/matching.ts';
 import { OutcomeError, OutcomeService } from '../../../packages/outcomes/src/outcome-service.ts';
 import { isApplicationOutcomeType } from '../../../packages/contracts/src/outcomes.ts';
 import { createHash, timingSafeEqual } from 'node:crypto';
@@ -51,6 +51,7 @@ const instantApply = new InstantApplyService(store, useInstantApplyTestFixture ?
         description: 'Build reliable systems from a deterministic integration fixture.',
         employmentType: 'FULL_TIME',
         datePosted: null,
+        requirements: ['TypeScript services in production', 'Experience with on-call rotations'],
         sourceUrl,
         finalUrl: sourceUrl,
       },
@@ -342,7 +343,37 @@ const server = createServer(async (request, response) => {
       const facts = loadProfileFacts(userId, tenantId);
       if (instantSessionPrep[2] === 'match') return send(response, 200, { data: { ...scoreJob(job, facts, readMatchPreferences(await readJson(request))), jobId: null, instantApplySessionId: session.id } });
       if (!rateLimit(response, `instant-apply-draft:${tenantId}:${userId}`, 10, 60_000)) return;
-      return send(response, 201, { data: saveCoverLetterDraft(userId, tenantId, { instantApplySessionId: session.id }, draftApplicationMaterials(job, facts)) });
+      // IA-3b: a session draft may claim only facts the user linked to one of this job's requirements.
+      const linked = new Set(assessSessionRequirements(session, facts, userId, tenantId).filter((item) => item.status === 'HAVE' && item.factId).map((item) => item.factId));
+      return send(response, 201, { data: saveCoverLetterDraft(userId, tenantId, { instantApplySessionId: session.id }, draftApplicationMaterials(job, facts.filter((fact) => linked.has(fact.id)))) });
+    }
+
+    const requirementRoute = url.pathname.match(/^\/api\/v1\/instant-apply\/sessions\/([0-9a-f-]{36})\/requirements(?:\/(\d{1,2}))?$/i);
+    if (requirementRoute && ((method === 'GET' && !requirementRoute[2]) || (method === 'PUT' && requirementRoute[2]))) {
+      if (!tenantId) return send(response, 403, { error: { code: 'AUTH_REQUIRED', message: 'Instant Apply requires an authenticated tenant session.' } });
+      const session = instantApply.getSession(requirementRoute[1], userId, tenantId);
+      if (!session) return send(response, 404, { error: { code: 'NOT_FOUND', message: 'Intake session not found.' } });
+      if (session.status !== 'EXTRACTED' || !session.job) return send(response, 409, { error: { code: 'CONFLICT', message: 'Requirements are available after extraction completes.' } });
+      const facts = loadProfileFacts(userId, tenantId);
+      if (method === 'GET') return send(response, 200, { data: assessSessionRequirements(session, facts, userId, tenantId) });
+      const index = Number(requirementRoute[2]);
+      const requirements = session.job.requirements ?? [];
+      if (index >= requirements.length) return send(response, 400, { error: { code: 'VALIDATION', message: 'Unknown requirement.' } });
+      const body = await readJson(request);
+      if (body.status === null) {
+        store.db.prepare('DELETE FROM instant_apply_requirement_answers WHERE session_id=? AND requirement_index=? AND user_id=? AND tenant_id=?').run(session.id, index, userId, tenantId);
+      } else if (body.status === 'HAVE' || body.status === 'GAP') {
+        const factId = body.status === 'HAVE' ? body.factId : null;
+        if (body.status === 'HAVE' && !facts.some((fact) => fact.id === factId)) {
+          return send(response, 400, { error: { code: 'VALIDATION', message: 'Choose one of your profile facts as evidence.' } });
+        }
+        store.db.prepare(`INSERT INTO instant_apply_requirement_answers(session_id,requirement_index,user_id,tenant_id,requirement_text,status,fact_id,updated_at)
+          VALUES(?,?,?,?,?,?,?,?) ON CONFLICT(session_id,requirement_index) DO UPDATE SET requirement_text=excluded.requirement_text,status=excluded.status,fact_id=excluded.fact_id,updated_at=excluded.updated_at`)
+          .run(session.id, index, userId, tenantId, requirements[index], body.status, factId, new Date().toISOString());
+      } else {
+        return send(response, 400, { error: { code: 'VALIDATION', message: 'status must be HAVE, GAP or null.' } });
+      }
+      return send(response, 200, { data: assessSessionRequirements(session, facts, userId, tenantId)[index] });
     }
 
     if (url.pathname.startsWith('/api/v1/execution-preference') || url.pathname.startsWith('/api/v1/execution-consents')) {
@@ -394,6 +425,17 @@ const server = createServer(async (request, response) => {
       const row = store.db.prepare(`SELECT id, fact_key AS key, fact_value AS value, source, verified, created_at AS createdAt, updated_at AS updatedAt
         FROM profile_facts WHERE user_id = ? AND tenant_id = ? AND fact_key = ?`).get(userId, tenantId, key);
       return send(response, 201, { data: row });
+    }
+
+    const confirmFact = url.pathname.match(/^\/api\/v1\/profile\/facts\/([^/]+)\/confirm$/);
+    if (confirmFact && method === 'POST') {
+      if (!tenantId) return send(response, 403, { error: { code: 'AUTH_REQUIRED', message: 'Profile facts require an authenticated account.' } });
+      // "Verified" means the user confirmed it; any later edit resets it (see the upsert above).
+      const factId = decodeURIComponent(confirmFact[1]);
+      const result = store.db.prepare('UPDATE profile_facts SET verified=1, updated_at=? WHERE id=? AND user_id=? AND tenant_id=?').run(new Date().toISOString(), factId, userId, tenantId);
+      if (!result.changes) return send(response, 404, { error: { code: 'NOT_FOUND', message: 'Profile fact not found.' } });
+      return send(response, 200, { data: store.db.prepare(`SELECT id, fact_key AS key, fact_value AS value, source, verified, created_at AS createdAt, updated_at AS updatedAt
+        FROM profile_facts WHERE id = ?`).get(factId) });
     }
 
     if (url.pathname === '/api/v1/profile/cv' && method === 'GET') {
@@ -666,7 +708,13 @@ function readBearerToken(value: string | string[] | undefined): string | undefin
 }
 function cryptoRandomId(): string { return randomUUID(); }
 function loadProfileFacts(userId: string, tenantId: string): any[] {
-  return store.db.prepare('SELECT fact_key AS key,fact_value AS value,source,verified FROM profile_facts WHERE user_id=? AND tenant_id=?').all(userId, tenantId) as any[];
+  return store.db.prepare('SELECT id,fact_key AS key,fact_value AS value,source,verified FROM profile_facts WHERE user_id=? AND tenant_id=?').all(userId, tenantId) as any[];
+}
+function assessSessionRequirements(session: { id: string; job: { requirements?: string[] } | null }, facts: any[], userId: string, tenantId: string) {
+  const answers = (store.db.prepare(`SELECT requirement_index AS requirementIndex,requirement_text AS text,status,fact_id AS factId
+    FROM instant_apply_requirement_answers WHERE session_id=? AND user_id=? AND tenant_id=?`).all(session.id, userId, tenantId) as any[])
+    .map((row): RequirementAnswer => ({ index: row.requirementIndex, text: row.text, status: row.status, factId: row.factId }));
+  return assessRequirements(session.job?.requirements ?? [], facts, answers);
 }
 function readMatchPreferences(body: Record<string, unknown>) {
   const strings = (value: unknown, max: number) => Array.isArray(value) ? value.filter((item): item is string => typeof item === 'string').slice(0, max) : [];
