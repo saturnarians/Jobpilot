@@ -75,6 +75,19 @@ test('HTTP API completes Phase 1 identity, tenant isolation, profile, CV and per
     let cookie = login.cookie!;
     assert.equal((await request('/api/v1/auth/me', { cookie })).status, 200);
 
+    const missingJobConsent = await request('/api/v1/instant-apply/intakes', {
+      method: 'POST', cookie, headers: { 'idempotency-key': 'instant-no-consent' },
+      body: { sourceUrl: 'https://jobs.example.org/role' },
+    });
+    assert.equal(missingJobConsent.status, 400);
+    assert.equal(missingJobConsent.data.error.code, 'CONSENT_REQUIRED');
+    const blockedJobUrl = await request('/api/v1/instant-apply/intakes', {
+      method: 'POST', cookie, headers: { 'idempotency-key': 'instant-blocked-url' },
+      body: { sourceUrl: 'http://127.0.0.1/private', consent: { processJobPage: true, policyVersion: '1' } },
+    });
+    assert.equal(blockedJobUrl.status, 400);
+    assert.equal(blockedJobUrl.data.error.code, 'VALIDATION');
+
     const csrf = await request('/api/v1/profile/facts', { method: 'POST', cookie, headers: { origin: 'https://attacker.example' }, body: { key: 'skills', value: 'TypeScript' } });
     assert.equal(csrf.status, 403);
     const fact = await request('/api/v1/profile/facts', { method: 'POST', cookie, body: { key: 'skills', value: 'TypeScript' } });
