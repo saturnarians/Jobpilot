@@ -310,8 +310,11 @@ try {
   // Generation remains disabled until the candidate opts in globally and for this job.
   await evaluate(`(() => { document.getElementById('generation-budget').value='3'; document.getElementById('generation-enabled').checked=true; document.getElementById('generation-enabled').dispatchEvent(new Event('change')); })()`);
   await waitFor(async () => await evaluate(`fetch('/api/v1/generation-preference').then((r)=>r.json()).then((r)=>r.data.enabled===true)`), 'global generation opt-in');
+  await waitFor(() => evaluate(`!document.getElementById('generation-enabled').disabled && !document.getElementById('grant-generation').disabled`), 'generation settings UI ready');
   await evaluate(`(() => { for(const input of document.querySelectorAll('.material-type')) input.checked=true; document.getElementById('grant-generation').click(); })()`);
-  await waitFor(() => evaluate(`document.getElementById('generation-status').textContent.includes('Permission active')`), 'per-job generation consent');
+  await waitFor(() => evaluate(`!document.getElementById('grant-generation').disabled`), 'generation consent request completion');
+  const consentState = await evaluate(`document.getElementById('generation-status').textContent`);
+  assert.match(consentState, /Permission active/, `Generation consent failed: ${await evaluate(`document.getElementById('prep-status').textContent`)}`);
 
   // Only allowed materials can be generated, and every result stays in review.
   await evaluate(`document.getElementById('draft').click()`);
