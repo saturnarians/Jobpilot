@@ -1,0 +1,233 @@
+import { randomUUID } from 'node:crypto';
+import type { DatabasePort, QueryExecutor } from './database-port.ts';
+
+export interface ProfileFactRow {
+  id: string; key: string; value: string; source: string; verified: number | boolean;
+  createdAt?: string; updatedAt?: string;
+}
+export interface RequirementAnswerRow {
+  requirementIndex: number; text: string; status: 'HAVE' | 'GAP'; factId: string | null;
+}
+export interface MaterialProvenance {
+  profileId: string; profileVersion: number; generationConsentId: string;
+  sourceFactIds: string[]; sourceCvDocumentId: string | null;
+}
+export interface SaveMaterialInput {
+  id?: string; userId: string; tenantId: string; jobId?: string; instantApplySessionId?: string;
+  type: 'COVER_LETTER' | 'TAILORED_CV' | 'SCREENING_ANSWERS'; content: string;
+  claims: unknown[]; warnings: string[]; provenance?: MaterialProvenance;
+}
+export interface JobSearch {
+  query: string; location: string; workMode: string; limit: number; offset: number;
+}
+export interface JobSearchResult { rows: Record<string, unknown>[]; total: number; }
+
+/**
+ * HTTP-facing persistence operations. SQL stays here rather than in request handlers;
+ * every owner-scoped operation includes both user and tenant predicates.
+ */
+export class ApiPersistence {
+  constructor(private readonly database: DatabasePort) {}
+
+  async checkReady(): Promise<void> {
+    await this.database.queryOne<{ ready: number }>('SELECT 1 AS ready');
+  }
+
+  async listProfileFacts(userId: string, tenantId: string, includeTimestamps = false): Promise<ProfileFactRow[]> {
+    const timestamps = includeTimestamps ? ', created_at AS "createdAt", updated_at AS "updatedAt"' : '';
+    return this.database.query<ProfileFactRow>(`SELECT id, fact_key AS key, fact_value AS value, source, verified${timestamps}
+      FROM profile_facts WHERE user_id = $1 AND tenant_id = $2 ORDER BY created_at DESC`, [userId, tenantId]);
+  }
+
+  async upsertProfileFact(input: { id: string; userId: string; tenantId: string; key: string; value: string; source: string; now: string }): Promise<ProfileFactRow | undefined> {
+    return this.database.transaction(async (tx) => {
+      await tx.execute(`INSERT INTO profile_facts (id,user_id,tenant_id,fact_key,fact_value,source,verified,created_at,updated_at)
+        VALUES ($1,$2,$3,$4,$5,$6,0,$7,$7)
+        ON CONFLICT(user_id,fact_key) DO UPDATE SET fact_value=excluded.fact_value,source=excluded.source,verified=0,updated_at=excluded.updated_at`,
+        [input.id,input.userId,input.tenantId,input.key,input.value,input.source,input.now]);
+      return tx.queryOne<ProfileFactRow>(`SELECT id,fact_key AS key,fact_value AS value,source,verified,created_at AS "createdAt",updated_at AS "updatedAt"
+        FROM profile_facts WHERE user_id=$1 AND tenant_id=$2 AND fact_key=$3`, [input.userId,input.tenantId,input.key]);
+    });
+  }
+
+  async confirmProfileFact(factId: string, userId: string, tenantId: string, now: string): Promise<ProfileFactRow | undefined> {
+    return this.database.transaction(async (tx) => {
+      const result = await tx.execute('UPDATE profile_facts SET verified=1,updated_at=$1 WHERE id=$2 AND user_id=$3 AND tenant_id=$4',
+        [now,factId,userId,tenantId]);
+      if (!result.changes) return undefined;
+      return tx.queryOne<ProfileFactRow>(`SELECT id,fact_key AS key,fact_value AS value,source,verified,created_at AS "createdAt",updated_at AS "updatedAt"
+        FROM profile_facts WHERE id=$1 AND user_id=$2 AND tenant_id=$3`, [factId,userId,tenantId]);
+    });
+  }
+
+  async listRequirementAnswers(sessionId: string, userId: string, tenantId: string): Promise<RequirementAnswerRow[]> {
+    return this.database.query<RequirementAnswerRow>(`SELECT requirement_index AS "requirementIndex",requirement_text AS text,status,fact_id AS "factId"
+      FROM instant_apply_requirement_answers WHERE session_id=$1 AND user_id=$2 AND tenant_id=$3 ORDER BY requirement_index`,
+      [sessionId,userId,tenantId]);
+  }
+
+  async deleteRequirementAnswer(sessionId: string, index: number, userId: string, tenantId: string): Promise<void> {
+    await this.database.execute('DELETE FROM instant_apply_requirement_answers WHERE session_id=$1 AND requirement_index=$2 AND user_id=$3 AND tenant_id=$4',
+      [sessionId,index,userId,tenantId]);
+  }
+
+  async upsertRequirementAnswer(input: { sessionId: string; index: number; userId: string; tenantId: string; text: string; status: 'HAVE' | 'GAP'; factId: string | null; now: string }): Promise<void> {
+    await this.database.execute(`INSERT INTO instant_apply_requirement_answers(session_id,requirement_index,user_id,tenant_id,requirement_text,status,fact_id,updated_at)
+      VALUES($1,$2,$3,$4,$5,$6,$7,$8)
+      ON CONFLICT(session_id,requirement_index) DO UPDATE SET requirement_text=excluded.requirement_text,status=excluded.status,fact_id=excluded.fact_id,updated_at=excluded.updated_at`,
+      [input.sessionId,input.index,input.userId,input.tenantId,input.text,input.status,input.factId,input.now]);
+  }
+
+  async listHandoffMaterials(sessionId: string, userId: string, tenantId: string, materialIds: string[]): Promise<Array<{id:string;reviewStatus:string;profileId:string|null;profileVersion:number|null}>> {
+    if (!materialIds.length) return [];
+    const values: unknown[] = [sessionId,userId,tenantId];
+    const placeholders = materialIds.map((id) => { values.push(id); return `$${values.length}`; }).join(',');
+    return this.database.query(`SELECT id,review_status AS "reviewStatus",profile_id AS "profileId",profile_version AS "profileVersion"
+      FROM generated_materials WHERE instant_apply_session_id=$1 AND user_id=$2 AND tenant_id=$3 AND id IN (${placeholders})`, values);
+  }
+
+  async insertApplicationEvent(input: { id?: string; applicationId: string; userId: string; tenantId: string; eventType: string; metadata: unknown; now: string }): Promise<void> {
+    await this.database.execute(`INSERT INTO application_events(id,application_id,user_id,tenant_id,event_type,metadata_json,created_at)
+      VALUES($1,$2,$3,$4,$5,$6,$7)`,
+      [input.id ?? randomUUID(),input.applicationId,input.userId,input.tenantId,input.eventType,JSON.stringify(input.metadata),input.now]);
+  }
+
+  async listJobs(search: JobSearch): Promise<JobSearchResult> {
+    const where = ['j.active = 1'];
+    const params: unknown[] = [];
+    const add = (value: unknown) => { params.push(value); return `$${params.length}`; };
+    if (search.query) {
+      const term = search.query.toLowerCase();
+      const title = add(term), company = add(term), description = add(term);
+      where.push(`(instr(lower(j.title), ${title}) > 0 OR instr(lower(j.company), ${company}) > 0 OR instr(lower(COALESCE(j.description, '')), ${description}) > 0)`);
+    }
+    if (search.location) where.push(`instr(lower(COALESCE(j.location, '')), ${add(search.location.toLowerCase())}) > 0`);
+    if (search.workMode) where.push(`j.work_mode = ${add(search.workMode)}`);
+    const whereSql = where.join(' AND ');
+    return this.database.transaction(async (tx) => {
+      const count = await tx.queryOne<{total:number|string}>(`SELECT COUNT(*) AS total FROM jobs j WHERE ${whereSql}`, params);
+      const limit = add(search.limit), offset = add(search.offset);
+      const rows = await tx.query(`SELECT j.id,j.title,j.company,j.location,j.work_mode AS "workMode",j.description,
+        j.apply_url AS "applyUrl",j.source_url AS "sourceUrl",j.posted_at AS "postedAt",j.first_seen_at AS "firstSeenAt",
+        j.last_seen_at AS "lastSeenAt",s.id AS "sourceId",s.name AS "sourceName",s.attribution
+        FROM jobs j JOIN job_sources s ON s.id=j.source_id WHERE ${whereSql}
+        ORDER BY COALESCE(j.posted_at,j.last_seen_at) DESC,j.id ASC LIMIT ${limit} OFFSET ${offset}`,
+        [...params,search.limit,search.offset]);
+      return { rows, total: Number(count?.total ?? 0) };
+    });
+  }
+
+  async listSavedJobs(userId: string, tenantId: string, status: string): Promise<Record<string, unknown>[]> {
+    return this.database.query(`SELECT j.id,j.title,j.company,j.location,j.work_mode AS "workMode",j.apply_url AS "applyUrl",
+      j.source_url AS "sourceUrl",j.posted_at AS "postedAt",sj.status,sj.notes,sj.saved_at AS "savedAt",sj.updated_at AS "updatedAt"
+      FROM saved_jobs sj JOIN jobs j ON j.id=sj.job_id
+      WHERE sj.user_id=$1 AND sj.tenant_id=$2 AND sj.status=$3 ORDER BY sj.updated_at DESC`, [userId,tenantId,status]);
+  }
+
+  async saveJob(userId: string, tenantId: string, jobId: string, now: string): Promise<boolean> {
+    return this.database.transaction(async (tx) => {
+      const job = await tx.queryOne<{id:string}>('SELECT id FROM jobs WHERE id=$1 AND active=1', [jobId]);
+      if (!job) return false;
+      await tx.execute(`INSERT INTO saved_jobs(user_id,tenant_id,job_id,status,saved_at,updated_at)
+        VALUES($1,$2,$3,'SAVED',$4,$4)
+        ON CONFLICT(user_id,tenant_id,job_id) DO UPDATE SET status='SAVED',updated_at=excluded.updated_at`,
+        [userId,tenantId,jobId,now]);
+      return true;
+    });
+  }
+
+  async updateSavedJob(userId: string, tenantId: string, jobId: string, status: string, now: string): Promise<boolean> {
+    const result = await this.database.execute('UPDATE saved_jobs SET status=$1,updated_at=$2 WHERE user_id=$3 AND tenant_id=$4 AND job_id=$5',
+      [status,now,userId,tenantId,jobId]);
+    return result.changes > 0;
+  }
+
+  async deleteSavedJob(userId: string, tenantId: string, jobId: string): Promise<boolean> {
+    const result = await this.database.execute('DELETE FROM saved_jobs WHERE user_id=$1 AND tenant_id=$2 AND job_id=$3',
+      [userId,tenantId,jobId]);
+    return result.changes > 0;
+  }
+
+  async getJob(jobId: string): Promise<Record<string, unknown> | undefined> {
+    return this.database.queryOne(`SELECT j.id,j.title,j.company,j.location,j.work_mode AS "workMode",j.description,
+      j.apply_url AS "applyUrl",j.source_url AS "sourceUrl",j.posted_at AS "postedAt",j.first_seen_at AS "firstSeenAt",
+      j.last_seen_at AS "lastSeenAt",s.id AS "sourceId",s.name AS "sourceName",s.attribution
+      FROM jobs j JOIN job_sources s ON s.id=j.source_id WHERE j.id=$1 AND j.active=1`, [jobId]);
+  }
+
+  async getJobForPreparation(jobId: string): Promise<Record<string, unknown> | undefined> {
+    return this.database.queryOne('SELECT id,title,company,apply_url AS "applyUrl",source_url AS "sourceUrl" FROM jobs WHERE id=$1 AND active=1', [jobId]);
+  }
+
+  async getJobForMatching(jobId: string): Promise<Record<string, unknown> | undefined> {
+    return this.database.queryOne('SELECT id,title,company,location,work_mode AS "workMode",description FROM jobs WHERE id=$1 AND active=1', [jobId]);
+  }
+
+  async listMaterials(userId: string, tenantId: string): Promise<Record<string, unknown>[]> {
+    return this.database.query(`SELECT id,job_id AS "jobId",instant_apply_session_id AS "instantApplySessionId",material_type AS type,content,
+      claims_json AS "claimsJson",warnings_json AS "warningsJson",review_status AS "reviewStatus",profile_id AS "profileId",
+      profile_version AS "profileVersion",generation_consent_id AS "generationConsentId",material_version AS "materialVersion",
+      source_fact_ids_json AS "sourceFactIdsJson",source_cv_document_id AS "sourceCvDocumentId",
+      created_at AS "createdAt",updated_at AS "updatedAt" FROM generated_materials
+      WHERE user_id=$1 AND tenant_id=$2 ORDER BY updated_at DESC LIMIT 100`, [userId,tenantId]);
+  }
+
+  async updateMaterialReview(id: string, userId: string, tenantId: string, status: string, now: string): Promise<boolean> {
+    const result = await this.database.execute('UPDATE generated_materials SET review_status=$1,updated_at=$2 WHERE id=$3 AND user_id=$4 AND tenant_id=$5',
+      [status,now,id,userId,tenantId]);
+    return result.changes > 0;
+  }
+
+  async listJobSources(): Promise<Record<string, unknown>[]> {
+    return this.database.query(`SELECT id,name,enabled,last_status AS status,last_fetched_at AS "lastFetchedAt",
+      next_allowed_at AS "nextAllowedAt",last_error AS "lastError",requests_used AS "requestsUsed",retention_days AS "retentionDays"
+      FROM job_sources ORDER BY name`);
+  }
+
+  async saveMaterial(input: SaveMaterialInput): Promise<string> {
+    const id = input.id ?? randomUUID();
+    const now = new Date().toISOString();
+    await this.database.transaction(async (tx) => {
+      if (input.provenance) {
+        if (!input.instantApplySessionId) throw new Error('Generation provenance requires an Instant Apply session.');
+        // Lock the consent row in PostgreSQL; SQLite's adapter serializes BEGIN IMMEDIATE transactions.
+        const consent = await tx.queryOne<Record<string, unknown>>(`SELECT c.material_types_json AS "materialTypesJson",c.max_materials AS "maxMaterials",
+          c.revoked_at AS "revokedAt",c.expires_at AS "expiresAt",c.session_id AS "sessionId",c.profile_id AS "profileId",
+          c.profile_version AS "profileVersion",s.candidate_profile_id AS "selectedProfileId",
+          s.candidate_profile_version AS "selectedProfileVersion",g.enabled
+          FROM generation_consents c
+          JOIN instant_apply_sessions s ON s.id=c.session_id AND s.user_id=c.user_id AND s.tenant_id=c.tenant_id
+          LEFT JOIN generation_preferences g ON g.user_id=c.user_id AND g.tenant_id=c.tenant_id
+          WHERE c.id=$1 AND c.user_id=$2 AND c.tenant_id=$3 AND c.session_id=$4 FOR UPDATE`,
+          [input.provenance.generationConsentId,input.userId,input.tenantId,input.instantApplySessionId]);
+        const enabled = consent?.enabled === true || Number(consent?.enabled) === 1;
+        if (!consent || !enabled) throw new GenerationPolicyError('GENERATION_DISABLED','Document generation is disabled in your settings.');
+        const materialTypes = JSON.parse(String(consent.materialTypesJson)) as string[];
+        if (consent.revokedAt || Date.parse(String(consent.expiresAt)) <= Date.now()
+          || consent.profileId !== input.provenance.profileId || Number(consent.profileVersion) !== input.provenance.profileVersion
+          || consent.selectedProfileId !== input.provenance.profileId || Number(consent.selectedProfileVersion) !== input.provenance.profileVersion
+          || !materialTypes.includes(input.type)) {
+          throw new GenerationPolicyError('CONSENT_REQUIRED','Generation permission changed or does not include this material type.');
+        }
+        const count = await tx.queryOne<{count:number|string}>('SELECT COUNT(*) AS count FROM generated_materials WHERE generation_consent_id=$1',
+          [input.provenance.generationConsentId]);
+        if (Number(count?.count ?? 0) >= Number(consent.maxMaterials)) {
+          throw new GenerationPolicyError('BUDGET_EXHAUSTED','This job has reached its approved document-generation limit.');
+        }
+      }
+      await tx.execute(`INSERT INTO generated_materials(id,user_id,tenant_id,job_id,instant_apply_session_id,material_type,content,claims_json,warnings_json,review_status,
+        profile_id,profile_version,generation_consent_id,material_version,source_fact_ids_json,source_cv_document_id,created_at,updated_at)
+        VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,'NEEDS_USER_REVIEW',$10,$11,$12,1,$13,$14,$15,$15)`,
+        [id,input.userId,input.tenantId,input.jobId ?? null,input.instantApplySessionId ?? null,input.type,input.content,
+          JSON.stringify(input.claims),JSON.stringify(input.warnings),input.provenance?.profileId ?? null,input.provenance?.profileVersion ?? null,
+          input.provenance?.generationConsentId ?? null,JSON.stringify(input.provenance?.sourceFactIds ?? []),
+          input.provenance?.sourceCvDocumentId ?? null,now]);
+    });
+    return id;
+  }
+}
+
+export class GenerationPolicyError extends Error {
+  readonly code: 'GENERATION_DISABLED' | 'CONSENT_REQUIRED' | 'BUDGET_EXHAUSTED';
+  constructor(code: GenerationPolicyError['code'], message: string) { super(message); this.name = 'GenerationPolicyError'; this.code = code; }
+}
