@@ -314,3 +314,10 @@ The next contributor/agent must:
 - Migrated outcome detection, idempotency lookup, owner/tenant listing, correction, dismissal, deletion and audit-event writes to async DatabasePort operations.
 - Each state change and its audit record now share a transaction; correction/dismissal/deletion lock the outcome row in PostgreSQL to serialize competing updates.
 - API handlers and outcome tests now await the asynchronous service. CandidateProfileService, InstantApplyService and direct API SQL remain outstanding.
+
+
+### M4.2b — Candidate profile migration slice
+
+- Migrated CandidateProfileService list/get/create/update, fact/CV associations, immutable profile versions, session snapshots, profile selection, generation preferences and per-job generation consent to async DatabasePort operations.
+- Profile writes, version bumps, session snapshot selection and consent mutations now use database transactions. PostgreSQL row locks protect profile/session mutation races.
+- API handlers and profile tests now await the asynchronous service. InstantApplyService and remaining raw API SQL are still SQLite-bound.

@@ -342,14 +342,14 @@ const server = createServer(async (request, response) => {
         location: session.job.location, description: session.job.description,
         workMode: /\bremote\b/i.test(session.job.location ?? '') ? 'REMOTE' as const : 'UNKNOWN' as const,
       };
-      const profileSnapshot = candidateProfiles.getSessionProfile(userId, tenantId, session.id);
+      const profileSnapshot = await candidateProfiles.getSessionProfile(userId, tenantId, session.id);
       if (!profileSnapshot) return send(response, 409, { error: { code: 'PROFILE_REQUIRED', message: 'Select a candidate profile for this job before matching or drafting.' } });
-      const facts = candidateProfiles.getSessionFacts(userId, tenantId, session.id);
+      const facts = await candidateProfiles.getSessionFacts(userId, tenantId, session.id);
       if (instantSessionPrep[2] === 'match') return send(response, 200, { data: { ...scoreJob(job, facts, readMatchPreferences(await readJson(request))), jobId: null, instantApplySessionId: session.id, candidateProfileId: profileSnapshot.profileId, candidateProfileVersion: profileSnapshot.version } });
       if (!rateLimit(response, `instant-apply-draft:${tenantId}:${userId}`, 10, 60_000)) return;
       // A draft requires a global opt-in and a live per-job allowlist/budget.
       const materialType = instantSessionPrep[2] === 'tailored-cv' ? 'TAILORED_CV' : instantSessionPrep[2] === 'screening-answers' ? 'SCREENING_ANSWERS' : 'COVER_LETTER';
-      const generationConsent = candidateProfiles.assertCanGenerate(userId, tenantId, session.id, materialType);
+      const generationConsent = await candidateProfiles.assertCanGenerate(userId, tenantId, session.id, materialType);
       const assessments = assessSessionRequirements(session, facts, userId, tenantId);
       const link = { instantApplySessionId: session.id };
       const provenance = { profileId: profileSnapshot.profileId, profileVersion: profileSnapshot.version, generationConsentId: generationConsent.id,
@@ -379,7 +379,7 @@ const server = createServer(async (request, response) => {
       const session = instantApply.getSession(requirementRoute[1], userId, tenantId);
       if (!session) return send(response, 404, { error: { code: 'NOT_FOUND', message: 'Intake session not found.' } });
       if (session.status !== 'EXTRACTED' || !session.job) return send(response, 409, { error: { code: 'CONFLICT', message: 'Requirements are available after extraction completes.' } });
-      const facts = candidateProfiles.getSessionFacts(userId, tenantId, session.id);
+      const facts = await candidateProfiles.getSessionFacts(userId, tenantId, session.id);
       if (method === 'GET') return send(response, 200, { data: assessSessionRequirements(session, facts, userId, tenantId) });
       const index = Number(requirementRoute[2]);
       const requirements = session.job.requirements ?? [];
@@ -438,44 +438,44 @@ const server = createServer(async (request, response) => {
     if (candidateProfilePath && method !== 'GET' && !rateLimit(response, `candidate-profile-write:${candidateTenantId}:${userId}`, 30, 60_000)) return;
     // Candidate profiles select facts/CVs from the shared library; no profile is chosen implicitly.
     if (url.pathname === '/api/v1/candidate-profiles' && method === 'GET') {
-      return send(response, 200, { data: candidateProfiles.list(userId, candidateTenantId) });
+      return send(response, 200, { data: await candidateProfiles.list(userId, candidateTenantId) });
     }
     if (url.pathname === '/api/v1/candidate-profiles' && method === 'POST') {
       const body = await readJson(request);
-      return send(response, 201, { data: candidateProfiles.create(userId, candidateTenantId, body) });
+      return send(response, 201, { data: await candidateProfiles.create(userId, candidateTenantId, body) });
     }
     const profileRoute = url.pathname.match(/^\/api\/v1\/candidate-profiles\/([^/]+)$/);
-    if (profileRoute && method === 'GET') return send(response, 200, { data: candidateProfiles.get(userId, candidateTenantId, decodeURIComponent(profileRoute[1])) });
+    if (profileRoute && method === 'GET') return send(response, 200, { data: await candidateProfiles.get(userId, candidateTenantId, decodeURIComponent(profileRoute[1])) });
     if (profileRoute && method === 'PATCH') {
       const body = await readJson(request);
-      return send(response, 200, { data: candidateProfiles.update(userId, candidateTenantId, decodeURIComponent(profileRoute[1]), body) });
+      return send(response, 200, { data: await candidateProfiles.update(userId, candidateTenantId, decodeURIComponent(profileRoute[1]), body) });
     }
     const presentationRoute = url.pathname.match(/^\/api\/v1\/candidate-profiles\/([^/]+)\/facts\/([^/]+)\/confirm-presentation$/);
-    if (presentationRoute && method === 'POST') return send(response, 200, { data: candidateProfiles.confirmPresentation(userId, candidateTenantId, decodeURIComponent(presentationRoute[1]), decodeURIComponent(presentationRoute[2])) });
+    if (presentationRoute && method === 'POST') return send(response, 200, { data: await candidateProfiles.confirmPresentation(userId, candidateTenantId, decodeURIComponent(presentationRoute[1]), decodeURIComponent(presentationRoute[2])) });
 
-    if (url.pathname === '/api/v1/generation-preference' && method === 'GET') return send(response, 200, { data: candidateProfiles.getGenerationPreference(userId, candidateTenantId) });
+    if (url.pathname === '/api/v1/generation-preference' && method === 'GET') return send(response, 200, { data: await candidateProfiles.getGenerationPreference(userId, candidateTenantId) });
     if (url.pathname === '/api/v1/generation-preference' && method === 'PATCH') {
       const body = await readJson(request);
-      return send(response, 200, { data: candidateProfiles.setGenerationPreference(userId, candidateTenantId, body) });
+      return send(response, 200, { data: await candidateProfiles.setGenerationPreference(userId, candidateTenantId, body) });
     }
     const sessionProfileRoute = url.pathname.match(/^\/api\/v1\/instant-apply\/sessions\/([0-9a-f-]{36})\/profile$/i);
     if (sessionProfileRoute && method === 'GET') {
-      const snapshot = candidateProfiles.getSessionProfile(userId, candidateTenantId, sessionProfileRoute[1]);
+      const snapshot = await candidateProfiles.getSessionProfile(userId, candidateTenantId, sessionProfileRoute[1]);
       if (!snapshot) return send(response, 404, { error: { code: 'NOT_FOUND', message: 'No candidate profile has been selected for this session.' } });
       return send(response, 200, { data: snapshot });
     }
     if (sessionProfileRoute && method === 'POST') {
       const body = await readJson(request);
-      return send(response, 200, { data: candidateProfiles.selectForSession(userId, candidateTenantId, sessionProfileRoute[1], cleanText(body.profileId, 'profileId', 80)) });
+      return send(response, 200, { data: await candidateProfiles.selectForSession(userId, candidateTenantId, sessionProfileRoute[1], cleanText(body.profileId, 'profileId', 80)) });
     }
     const generationConsentRoute = url.pathname.match(/^\/api\/v1\/instant-apply\/sessions\/([0-9a-f-]{36})\/generation-consent(?:\/(revoke))?$/i);
-    if (generationConsentRoute && method === 'GET') return send(response, 200, { data: candidateProfiles.getGenerationConsent(userId, candidateTenantId, generationConsentRoute[1]) });
+    if (generationConsentRoute && method === 'GET') return send(response, 200, { data: await candidateProfiles.getGenerationConsent(userId, candidateTenantId, generationConsentRoute[1]) });
     if (generationConsentRoute && method === 'POST' && generationConsentRoute[2] === 'revoke') {
-      return send(response, 200, { data: candidateProfiles.revokeGenerationConsent(userId, candidateTenantId, generationConsentRoute[1]) });
+      return send(response, 200, { data: await candidateProfiles.revokeGenerationConsent(userId, candidateTenantId, generationConsentRoute[1]) });
     }
     if (generationConsentRoute && method === 'POST') {
       const body = await readJson(request);
-      return send(response, 201, { data: candidateProfiles.grantGenerationConsent(userId, candidateTenantId, generationConsentRoute[1], body) });
+      return send(response, 201, { data: await candidateProfiles.grantGenerationConsent(userId, candidateTenantId, generationConsentRoute[1], body) });
     }
 
     if (method === 'GET' && url.pathname === '/api/v1/profile/facts') {
@@ -499,7 +499,7 @@ const server = createServer(async (request, response) => {
         .run(id, userId, tenantId, key, value, source, now, now);
       const row = store.db.prepare(`SELECT id, fact_key AS key, fact_value AS value, source, verified, created_at AS createdAt, updated_at AS updatedAt
         FROM profile_facts WHERE user_id = ? AND tenant_id = ? AND fact_key = ?`).get(userId, tenantId, key) as {id:string}|undefined;
-      if (row) candidateProfiles.refreshProfilesForFact(userId,tenantId,row.id,true);
+      if (row) await candidateProfiles.refreshProfilesForFact(userId,tenantId,row.id,true);
       return send(response, 201, { data: row });
     }
 
@@ -517,7 +517,7 @@ const server = createServer(async (request, response) => {
       const materials = store.db.prepare(`SELECT id, review_status AS reviewStatus,profile_id AS profileId,profile_version AS profileVersion FROM generated_materials
         WHERE instant_apply_session_id=? AND user_id=? AND tenant_id=? AND id IN (${materialIds.map(() => '?').join(',')})`).all(session.id, userId, tenantId, ...materialIds) as Array<{ id: string; reviewStatus: string; profileId: string | null; profileVersion: number | null }>;
       if (materials.length !== materialIds.length) return send(response, 404, { error: { code: 'NOT_FOUND', message: 'One or more drafts were not found for this job.' } });
-      const selectedProfile = candidateProfiles.getSessionProfile(userId,tenantId,session.id);
+      const selectedProfile = await candidateProfiles.getSessionProfile(userId,tenantId,session.id);
       if (!selectedProfile) return send(response, 409, { error: { code: 'PROFILE_REQUIRED', message: 'Select a candidate profile before using generated materials.' } });
       const staleProfileMaterials = materials.filter((material) => material.profileId !== selectedProfile.profileId || material.profileVersion !== selectedProfile.version).map((material) => material.id);
       if (staleProfileMaterials.length) return send(response, 409, { error: { code: 'PROFILE_VERSION_MISMATCH', message: 'These drafts were generated from an older profile version. Regenerate them using the currently selected profile before handoff.', details: { materialIds: staleProfileMaterials } } });
@@ -538,7 +538,7 @@ const server = createServer(async (request, response) => {
       const factId = decodeURIComponent(confirmFact[1]);
       const result = store.db.prepare('UPDATE profile_facts SET verified=1, updated_at=? WHERE id=? AND user_id=? AND tenant_id=?').run(new Date().toISOString(), factId, userId, tenantId);
       if (!result.changes) return send(response, 404, { error: { code: 'NOT_FOUND', message: 'Profile fact not found.' } });
-      candidateProfiles.refreshProfilesForFact(userId,tenantId,factId);
+      await candidateProfiles.refreshProfilesForFact(userId,tenantId,factId);
       return send(response, 200, { data: store.db.prepare(`SELECT id, fact_key AS key, fact_value AS value, source, verified, created_at AS createdAt, updated_at AS updatedAt
         FROM profile_facts WHERE id = ?`).get(factId) });
     }
@@ -562,7 +562,7 @@ const server = createServer(async (request, response) => {
       if (!tenantId) return send(response, 403, { error: { code: 'AUTH_REQUIRED', message: 'CV documents require an authenticated account.' } });
       const documentId = decodeURIComponent(cvDelete[1]);
       await cvStorage.delete(userId, tenantId, documentId);
-      candidateProfiles.refreshProfilesForCvDocument(userId,tenantId,documentId);
+      await candidateProfiles.refreshProfilesForCvDocument(userId,tenantId,documentId);
       return send(response, 200, { data: { deleted: true } });
     }
 

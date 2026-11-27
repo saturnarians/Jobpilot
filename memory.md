@@ -592,3 +592,11 @@ This work is being continued in `/mnt/data/jobpilot-git-work`, cloned from the e
 - Detection and every correction/dismissal/deletion plus its audit record execute in one transaction. Mutations lock the target outcome row in PostgreSQL with `FOR UPDATE`; SQLite strips the lock clause while its serialized `BEGIN IMMEDIATE` transaction protects the same invariant.
 - Updated API outcome handlers and outcome tests to await service operations.
 - Remaining: CandidateProfileService, InstantApplyService, rate-limit consumption, jobs/saved jobs/generated-material route SQL and other direct synchronous SQLite calls in the API.
+
+
+## M4.2b progress — CandidateProfileService (2026-11-27)
+
+- Migrated `CandidateProfileService` to async `DatabasePort` for list/get/create/update, shared-fact/CV association, immutable version snapshots, profile presentation confirmation, session profile selection/snapshots, generation preferences and per-job generation consent/budget checks.
+- Profile writes and version snapshots share transactions. Session selection locks the intake session and atomically updates the selected profile snapshot, clears requirement answers and revokes previous generation grants. Consent grant locks the session and checks the selected snapshot before persisting the grant.
+- PostgreSQL unique violations (23505) and SQLite unique errors map to the existing profile conflict domain error. SQLite continues to adapt `$n` placeholders and strips `FOR UPDATE` while using serialized `BEGIN IMMEDIATE` transactions.
+- API handlers and CandidateProfileService tests now await these operations. InstantApplyService, raw API SQL, rate-limit consumption, job/saved-job/generated-material writes and production DB composition remain outstanding.
