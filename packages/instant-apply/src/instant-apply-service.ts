@@ -87,8 +87,8 @@ export class InstantApplyService {
           return {session:existingSession,created:false};
         }
         if(snapshot)await tx.execute('INSERT INTO instant_apply_snapshots(session_id,snapshot_json,created_at) VALUES($1,$2,$3)',[id,JSON.stringify(snapshot),now]);
-        await tx.execute(`INSERT INTO instant_apply_outbox(id,session_id,status,attempts,available_at,created_at,updated_at)
-          VALUES($1,$2,'PENDING',0,$3,$4,$5)`,[outboxId,id,now,now,now]);
+        await tx.execute(`INSERT INTO instant_apply_outbox(id,session_id,status,attempts,max_attempts,available_at,created_at,updated_at)
+          VALUES($1,$2,'PENDING',0,$3,$4,$5,$6)`,[outboxId,id,this.maxAttempts,now,now,now]);
         const created=await this.getSessionWith(tx,id,userId,tenantId);
         if(!created)throw new InstantApplyError('Could not create intake session.','CONFLICT');
         return {session:created,created:true};
