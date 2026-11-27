@@ -16,7 +16,8 @@ JobPilot is prioritizing completion of its engineering foundation while keeping 
 - Keep the database file off network filesystems and do not mount the same SQLite file into multiple API instances.
 - Keep tenant scoping, constraints, indexes, idempotency and transaction safety mandatory.
 - Keep persistence behind the database port where practical, but do not operate PostgreSQL infrastructure until a measured scaling or availability need exists.
-- Persist background work so the single process can recover pending work after restart. Independent workers and distributed queues are deferred.
+- Persist background work in the SQLite outbox and run a separate worker process on the same host and database file. This is process isolation, not horizontal scale-out.
+- Do not run the worker on another host, mount SQLite over a network filesystem, or introduce Redis/Kafka as part of the initial deployment.
 - Back up and restore the SQLite database and associated private files using a coordinated procedure.
 
 ## Consequences
@@ -26,6 +27,8 @@ JobPilot is prioritizing completion of its engineering foundation while keeping 
 - Fewer moving parts to deploy, monitor, secure and recover.
 
 ### Trade-offs and constraints
+- The API and worker are separate operating-system processes but share one SQLite file on the same host; SQLite still has one writer at a time and worker concurrency must remain bounded.
+- A worker process improves API/worker lifecycle and resource isolation, but does not provide host-level high availability or multi-host scaling.
 - SQLite write concurrency and single-writer behavior limit concurrent write throughput.
 - The API is not horizontally scalable in this deployment model.
 - A host or volume failure can affect the application unless backups and recovery are proven.
@@ -34,7 +37,7 @@ JobPilot is prioritizing completion of its engineering foundation while keeping 
 
 ## Revisit triggers
 
-Re-evaluate this decision when measured evidence shows sustained SQLite busy/lock contention, unacceptable write latency, storage/backup limitations, availability requirements that require multiple API instances, or background workload that cannot be safely served by the single process. At that point, assess PostgreSQL, private object storage and independent workers together. Do not use a shared network-mounted SQLite file as an intermediate scale-out strategy.
+Re-evaluate this decision when measured evidence shows sustained SQLite busy/lock contention, unacceptable write latency, storage/backup limitations, availability requirements that require multiple API instances, or background workload that cannot be safely served by the single process. At that point, assess PostgreSQL, private object storage and multi-host worker scheduling together. Do not use a shared network-mounted SQLite file as an intermediate scale-out strategy.
 
 ## Verification required before public production
 
@@ -50,3 +53,7 @@ Re-evaluate this decision when measured evidence shows sustained SQLite busy/loc
 - `docs/operations/production-runbook.md`
 - `docs/operations/postgres-migration-plan.md`
 - `PHASES.md`
+
+## 2026-11-27 amendment — same-host worker process
+
+The initial single-process worker deferral is superseded for Instant Apply M4.3 by the explicit engineering decision to run the worker as a separate process while retaining SQLite. The API and worker must use the exact same JOBPILOT_DB_PATH on the same host and local persistent filesystem. The API remains a single instance. The worker is not a second API replica and must not be scheduled on another host. SQLite WAL and busy timeout remain enabled; transactions stay short. The durable outbox, lease fencing, retry budget and idempotent handlers provide recovery semantics. Redis, Kafka, shared/network-mounted SQLite and multi-host execution remain out of scope.
