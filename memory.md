@@ -526,3 +526,11 @@ This work is being continued in `/mnt/data/jobpilot-git-work`, cloned from the e
 - M4.1 is foundation only. The API is still SQLite-backed until M4.2 ports services and route handlers to asynchronous query/transaction contracts and adds full PostgreSQL integration coverage.
 - Docker local password fallback is development-only. Never use it in shared or production environments. DATABASE_URL must be provided via an ignored local .env file or secret manager.
 - CI run #45952500407 passed on Node 24, Node 26, Chromium browser E2E and PostgreSQL integration. It verified PostgreSQL 18 startup, baseline migration, parameterized query, transaction rollback and candidate-profile schema presence.
+
+
+## M4.2a — Async persistence port progress (2026-11-27)
+
+- Added packages/persistence/src/database-port.ts with QueryExecutor and DatabasePort async contracts.
+- PostgresDatabase and SqliteStore now implement the same async query/queryOne/execute/executeScript/transaction port. SQLite serializes async transactions with a FIFO promise lock to avoid interleaving work on its single connection.
+- Added tests/persistence-port.test.ts for parameter binding, transaction commit and rollback.
+- Domain services and server handlers still use the original synchronous SQLite calls; M4.2b must migrate those call sites and tests before PostgreSQL can be selected by the API.

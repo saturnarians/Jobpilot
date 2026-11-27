@@ -49,8 +49,9 @@ This deletes the local PostgreSQL volume. Do not run it if the volume contains d
 
 ## M4 sequence
 
-1. **M4.1 — Foundation:** Docker PostgreSQL, baseline schema, async Postgres.js adapter primitive and CI integration.
-2. **M4.2 — Application adapter:** introduce the async persistence port; migrate identity, profiles, applications, outcomes, Instant Apply, execution settings, CV metadata and API route queries. Keep SQLite only as a supported test adapter if it remains useful.
+1. **M4.1 — Foundation (complete):** Docker PostgreSQL, baseline schema, async Postgres.js adapter primitive and CI integration.
+2. **M4.2a — Port foundation (implemented):** shared async DatabasePort contract and PostgreSQL/SQLite adapters.
+3. **M4.2b — Application adapter (next):** migrate identity, profiles, applications, outcomes, Instant Apply, execution settings, CV metadata and API route queries. Keep SQLite only as a supported test adapter if it remains useful.
 3. **M4.3 — Reliability:** durable workers, queue leases/retries, shared private object storage, backup/restore and concurrency tests.
 4. **M4.4 — Product consistency:** migrate feed-job preparation to explicit candidate profiles and generation consent; complete security review and representative load testing.
 

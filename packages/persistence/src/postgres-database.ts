@@ -1,12 +1,5 @@
 import postgres from 'postgres';
-
-export interface AsyncSqlExecutor {
-  query<Row extends Record<string, unknown> = Record<string, unknown>>(
-    statement: string,
-    parameters?: readonly unknown[],
-  ): Promise<Row[]>;
-  executeScript(statement: string): Promise<void>;
-}
+import type { DatabasePort, ExecuteResult, QueryExecutor } from './database-port.ts';
 
 export interface PostgresOptions {
   maxConnections?: number;
@@ -15,7 +8,7 @@ export interface PostgresOptions {
 }
 
 /** Async PostgreSQL persistence primitive. Domain services migrate to this port in M4.2. */
-export class PostgresExecutor implements AsyncSqlExecutor {
+export class PostgresExecutor implements QueryExecutor {
   protected readonly client: any;
 
   constructor(client: any) {
@@ -35,13 +28,26 @@ export class PostgresExecutor implements AsyncSqlExecutor {
     // Migration scripts are repository-owned SQL files, never user-provided input.
     await this.client.unsafe(statement);
   }
+
+  async queryOne<Row extends Record<string, unknown> = Record<string, unknown>>(
+    statement: string,
+    parameters: readonly unknown[] = [],
+  ): Promise<Row | undefined> {
+    const rows = await this.query<Row>(statement, parameters);
+    return rows[0];
+  }
+
+  async execute(statement: string, parameters: readonly unknown[] = []): Promise<ExecuteResult> {
+    const result = await this.client.unsafe(statement, [...parameters]);
+    return { changes: Number(result.count ?? result.length ?? 0) };
+  }
 }
 
 /**
  * PostgreSQL connection pool and transaction boundary.
  * Keep this asynchronous: never emulate SQLite's synchronous API over a network driver.
  */
-export class PostgresDatabase extends PostgresExecutor {
+export class PostgresDatabase extends PostgresExecutor implements DatabasePort {
   private readonly pool: ReturnType<typeof postgres>;
 
   constructor(connectionString = process.env.DATABASE_URL, options: PostgresOptions = {}) {
@@ -62,7 +68,7 @@ export class PostgresDatabase extends PostgresExecutor {
     this.pool = pool;
   }
 
-  async transaction<T>(work: (transaction: PostgresExecutor) => Promise<T>): Promise<T> {
+  async transaction<T>(work: (transaction: QueryExecutor) => Promise<T>): Promise<T> {
     return this.pool.begin(async (client) => work(new PostgresExecutor(client)));
   }
 

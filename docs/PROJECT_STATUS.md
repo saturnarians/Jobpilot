@@ -264,3 +264,10 @@ The next contributor/agent must:
 - The API still uses SQLite at this stage. The existing services are synchronous and directly coupled to SQLite; M4.2 must migrate those service methods and API handlers to the asynchronous persistence port before switching DATABASE_URL on for the application.
 - M4.1 is infrastructure and adapter foundation, not a claim that the full application is running on PostgreSQL.
 - Remaining M4 work: async persistence port and service migration; PostgreSQL concurrency/tenant-isolation tests; durable workers; private shared CV object storage; migrate feed-job preparation to profile/consent enforcement; security review and load/restore drills.
+
+
+### M4.2a — Async persistence port
+
+- Added the shared DatabasePort and QueryExecutor contracts with async query, queryOne, execute, executeScript and transaction operations.
+- Both PostgresDatabase and SqliteStore implement the same port. SQLite serializes async transactions to protect its single connection while services are converted.
+- Added a SQLite adapter test for parameter binding, transaction commit and rollback. Existing domain services and API routes have not yet been converted; the API still uses its original direct SQLite API.

@@ -1,6 +1,7 @@
 import { mkdirSync, readFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
+import type { DatabasePort, QueryExecutor, ExecuteResult } from './database-port.ts';
 
 // better-sqlite3 is the supported production driver. node:sqlite is an explicit dev/test fallback.
 const betterSqliteModule: any = await import('better-sqlite3').catch(() => null);
@@ -21,7 +22,8 @@ export interface StoredSession {
 }
 
 /** Local development adapter. Production must use the PostgreSQL adapter/migrations before launch. */
-export class SqliteStore {
+export class SqliteStore implements DatabasePort {
+  private operationTail: Promise<void> = Promise.resolve();
   readonly db: any;
 
   constructor(filePath = process.env.JOBPILOT_DB_PATH ?? './.data/jobpilot.sqlite') {
@@ -78,6 +80,48 @@ export class SqliteStore {
     } catch (error) { try { this.db.exec('ROLLBACK'); } catch {} throw error; }
   }
 
+  async query<Row extends Record<string, unknown> = Record<string, unknown>>(statement: string, parameters: readonly unknown[] = []): Promise<Row[]> {
+    return this.withLock(() => this.db.prepare(toSqlitePlaceholders(statement)).all(...parameters) as Row[]);
+  }
+
+  async queryOne<Row extends Record<string, unknown> = Record<string, unknown>>(statement: string, parameters: readonly unknown[] = []): Promise<Row | undefined> {
+    return this.withLock(() => this.db.prepare(toSqlitePlaceholders(statement)).get(...parameters) as Row | undefined);
+  }
+
+  async execute(statement: string, parameters: readonly unknown[] = []): Promise<ExecuteResult> {
+    return this.withLock(() => {
+      const result = this.db.prepare(toSqlitePlaceholders(statement)).run(...parameters) as { changes: number };
+      return { changes: Number(result.changes) };
+    });
+  }
+
+  async executeScript(statement: string): Promise<void> {
+    await this.withLock(() => this.db.exec(statement));
+  }
+
+  async transaction<T>(work: (transaction: QueryExecutor) => Promise<T>): Promise<T> {
+    return this.withLock(async () => {
+      this.db.exec('BEGIN IMMEDIATE');
+      const transaction = new SqliteTransactionExecutor(this.db);
+      try {
+        const result = await work(transaction);
+        this.db.exec('COMMIT');
+        return result;
+      } catch (error) {
+        try { this.db.exec('ROLLBACK'); } catch { /* transaction may already be closed */ }
+        throw error;
+      }
+    });
+  }
+
+  private async withLock<T>(work: () => T | Promise<T>): Promise<T> {
+    let release!: () => void;
+    const previous = this.operationTail;
+    this.operationTail = new Promise<void>((resolve) => { release = resolve; });
+    await previous;
+    try { return await work(); } finally { release(); }
+  }
+
   close(): void { this.db.close(); }
 
   private ensureColumn(table: string, column: string, definition: string): void {
@@ -109,4 +153,34 @@ export class SqliteStore {
       } catch (error) { try { this.db.exec('ROLLBACK'); } catch {} throw error; }
     } finally { this.db.exec('PRAGMA foreign_keys = ON'); }
   }
+}
+
+
+class SqliteTransactionExecutor implements QueryExecutor {
+  private readonly db: any;
+
+  constructor(db: any) {
+    this.db = db;
+  }
+
+  async query<Row extends Record<string, unknown> = Record<string, unknown>>(statement: string, parameters: readonly unknown[] = []): Promise<Row[]> {
+    return this.db.prepare(toSqlitePlaceholders(statement)).all(...parameters) as Row[];
+  }
+
+  async queryOne<Row extends Record<string, unknown> = Record<string, unknown>>(statement: string, parameters: readonly unknown[] = []): Promise<Row | undefined> {
+    return this.db.prepare(toSqlitePlaceholders(statement)).get(...parameters) as Row | undefined;
+  }
+
+  async execute(statement: string, parameters: readonly unknown[] = []): Promise<ExecuteResult> {
+    const result = this.db.prepare(toSqlitePlaceholders(statement)).run(...parameters) as { changes: number };
+    return { changes: Number(result.changes) };
+  }
+
+  async executeScript(statement: string): Promise<void> {
+    this.db.exec(statement);
+  }
+}
+
+function toSqlitePlaceholders(statement: string): string {
+  return statement.replace(/\$\d+/g, '?');
 }
