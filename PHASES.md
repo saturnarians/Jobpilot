@@ -237,7 +237,7 @@ Phase completion requires the evidence in the feature phase plan and updates to 
 
 ## M4.3 — Separate-process SQLite worker execution
 
-**Status: Implemented on feat/m4-3-sqlite-worker-process; verification pending CI and process-level acceptance.**
+**Status: In progress — implementation is on feat/m4-3-sqlite-worker-process; verification is pending CI and process-level acceptance.**
 
 **Accepted deployment shape**
 - Exactly one API process and a separate Instant Apply worker process run on the same host.
