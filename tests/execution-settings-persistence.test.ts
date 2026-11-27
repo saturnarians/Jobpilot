@@ -30,7 +30,7 @@ test('execution preferences are tenant scoped and default to approval required',
 });
 
 test('execution consent can be granted, listed and revoked exactly once', async () => {
-  const ctx = setup();
+  const ctx = await setup();
   try {
     const consent = await ctx.service.grantConsent(ctx.account.userId, ctx.account.tenantId, {
       scope: 'DRAFT',

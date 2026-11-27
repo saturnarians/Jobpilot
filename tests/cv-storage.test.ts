@@ -70,7 +70,7 @@ test('production CV storage fails closed for missing or infected scanner and acc
 
   const { chmodSync, mkdirSync, writeFileSync } = await import('node:fs');
 
-  const ctx = setup();
+  const ctx = await setup();
 
   const originalPath = process.env.PATH;
 

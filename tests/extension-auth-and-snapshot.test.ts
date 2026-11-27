@@ -61,7 +61,7 @@ test('extension authorization stores only a hashed one-time code and exchanges i
 });
 
 test('extension code rejects wrong nonce, client and PKCE verifier without consuming the valid code', async () => {
-  const ctx = setup();
+  const ctx = await setup();
   try {
     const { verifier, challenge } = pkce();
     const nonce = randomBytes(24).toString('base64url');
@@ -79,7 +79,7 @@ test('extension code rejects wrong nonce, client and PKCE verifier without consu
 });
 
 test('extension authorization rejects scope escalation and expired codes', async () => {
-  const ctx = setup();
+  const ctx = await setup();
   try {
     const { verifier, challenge } = pkce();
     const nonce = randomBytes(24).toString('base64url');
@@ -99,7 +99,7 @@ test('extension authorization rejects scope escalation and expired codes', async
 });
 
 test('password reset revokes issued extension access tokens', async () => {
-  const ctx = setup();
+  const ctx = await setup();
   try {
     const { verifier, challenge } = pkce();
     const nonce = randomBytes(24).toString('base64url');
@@ -119,7 +119,7 @@ test('password reset revokes issued extension access tokens', async () => {
 });
 
 test('extension snapshot intake uses the shared outbox and JobPosting parser', async () => {
-  const ctx = setup();
+  const ctx = await setup();
   try {
     const snapshot = {
       title: 'Platform Engineer',
@@ -147,7 +147,7 @@ test('extension snapshot intake uses the shared outbox and JobPosting parser', a
 });
 
 test('extension snapshots are bounded and idempotency includes snapshot content', async () => {
-  const ctx = setup();
+  const ctx = await setup();
   try {
     const instantApply = new InstantApplyService(ctx.store, { validateUrl: async (value) => new URL(value) });
     const base = { title: 'Role', description: null, siteName: null, visibleText: 'Role details', structuredData: [] };

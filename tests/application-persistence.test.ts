@@ -31,7 +31,7 @@ test('authenticated application records persist across service instances and enf
 });
 
 test('database idempotency survives service recreation and rejects conflicting payloads', async () => {
-  const ctx = setup();
+  const ctx = await setup();
   try {
     const first = await ctx.service.create({ userId: ctx.first.userId, jobTitle: 'Engineer', companyName: 'Acme' }, 'same-key', ctx.first.tenantId);
     const next = await new ApplicationService(ctx.store).create({ userId: ctx.first.userId, jobTitle: 'Engineer', companyName: 'Acme' }, 'same-key', ctx.first.tenantId);
@@ -41,7 +41,7 @@ test('database idempotency survives service recreation and rejects conflicting p
 });
 
 test('rate limit bucket rejects requests over the configured window limit', async () => {
-  const ctx = setup();
+  const ctx = await setup();
   try {
     assert.equal(ctx.store.consumeRateLimit('login:test', 2, 60_000, 1000), true);
     assert.equal(ctx.store.consumeRateLimit('login:test', 2, 60_000, 1001), true);

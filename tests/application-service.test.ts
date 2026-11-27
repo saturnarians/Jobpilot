@@ -29,7 +29,7 @@ test('application starts as DRAFT and normalizes user input', async () => {
 });
 
 test('idempotency key returns the same application for the same request', async () => {
-  const ctx = setup();
+  const ctx = await setup();
   try {
     const input = { userId: ctx.account.userId, jobTitle: 'Engineer', companyName: 'Acme' };
     const first = await ctx.service.create(input, 'request-123', ctx.account.tenantId);
@@ -40,7 +40,7 @@ test('idempotency key returns the same application for the same request', async 
 });
 
 test('idempotency key cannot be reused for a different payload', async () => {
-  const ctx = setup();
+  const ctx = await setup();
   try {
     await ctx.service.create({ userId: ctx.account.userId, jobTitle: 'Engineer', companyName: 'Acme' }, 'same-key', ctx.account.tenantId);
     await assert.rejects(
@@ -51,7 +51,7 @@ test('idempotency key cannot be reused for a different payload', async () => {
 });
 
 test('invalid required fields are rejected', async () => {
-  const ctx = setup();
+  const ctx = await setup();
   try {
     await assert.rejects(
       () => ctx.service.create({ userId: ctx.account.userId, jobTitle: '  ', companyName: 'Acme' }, undefined, ctx.account.tenantId),
@@ -69,7 +69,7 @@ test('state machine allows valid transitions and rejects unsafe ones', () => {
 });
 
 test('submission-unknown can be reconciled but not blindly retried', async () => {
-  const ctx = setup();
+  const ctx = await setup();
   try {
     const app = await ctx.service.create({ userId: ctx.account.userId, jobTitle: 'Engineer', companyName: 'Acme' }, undefined, ctx.account.tenantId);
     await ctx.service.transition(app.id, ctx.account.userId, 'READY', ctx.account.tenantId);
@@ -82,7 +82,7 @@ test('submission-unknown can be reconciled but not blindly retried', async () =>
 });
 
 test('users and tenants cannot access another owner application', async () => {
-  const ctx = setup();
+  const ctx = await setup();
   try {
     const app = await ctx.service.create({ userId: ctx.account.userId, jobTitle: 'Engineer', companyName: 'Acme' }, undefined, ctx.account.tenantId);
     await assert.rejects(() => ctx.service.getForUser(app.id, 'other-user', ctx.account.tenantId), (error: unknown) =>
