@@ -47,7 +47,7 @@ Job seekers face fragmented job sources, stale or duplicate listings, unclear el
 - Source registry/collector controls and source-run health data.
 - CLI application-confirmation preference and fail-closed submission gate.
 
-### Delivered in this branch
+### Execution preference and consent (implemented; HTTP routes lack integration tests)
 - Persisted execution-mode preference per user and tenant.
 - Persisted scoped, expiring and revocable execution-consent records.
 - Authenticated APIs to read/update preferences and grant/list/revoke consent.
@@ -60,7 +60,7 @@ Job seekers face fragmented job sources, stale or duplicate listings, unclear el
 - ATS form-fill or submission adapters and autonomous application submission.
 - Semantic/vector matching, LLM resume rewriting, interview analytics and career coaching agents.
 - Organization/coach administration and billing.
-- Production PostgreSQL, distributed queues, object storage and multi-instance guarantees.
+- PostgreSQL, distributed queues, shared object storage and multi-instance operation (deferred by ADR-0002 until measured need).
 
 ## 6. Core journeys
 
@@ -91,16 +91,16 @@ JobPilot identifies recurring role requirements, compares them with candidate ev
 | FR-06 | Match jobs against explicit candidate facts/preferences | P0 | Deterministic baseline |
 | FR-07 | Draft truthful materials with provenance and review | P0 | Implemented baseline |
 | FR-08 | Prepare application with consent and user handoff | P0 | Implemented; user-guided only |
-| FR-09 | Persist execution mode per user and tenant | P1 | Implemented in this branch; tests pending |
-| FR-10 | Grant/list/revoke scoped execution consents | P1 | Implemented in this branch; tests pending |
+| FR-09 | Persist execution mode per user and tenant | P1 | Implemented; service tests pass, no HTTP integration test |
+| FR-10 | Grant/list/revoke scoped execution consents | P1 | Implemented; service tests pass, no HTTP integration test |
 | FR-11 | Enforce preference/consent against adapter capabilities | P1 | Not implemented |
 | FR-12 | Provide user-reviewed form autofill through verified adapters | P2 | Not implemented |
 | FR-13 | Permit bounded autonomy only for authorized verified adapters | P2 | Not implemented |
 | FR-14 | Track career skill gaps and application outcomes | P2 | Not implemented |
-| FR-15 | Maintain multiple candidate profiles over one shared fact library | P1 | Implemented in the M1–M3 branch; automated CI passed, manual Chrome smoke pending |
-| FR-16 | Pin a versioned profile snapshot to each URL-driven preparation session | P1 | Implemented in the M1–M3 branch; verification pending |
-| FR-17 | Enforce disabled-by-default generation and per-job material consent/budgets | P1 | Implemented in the M1–M3 branch; verification pending |
-| FR-18 | Provide analysis-first, instant-preparation and Chrome side-panel entry experiences | P1 | Implemented in the M1–M3 branch; verification pending |
+| FR-15 | Maintain multiple candidate profiles over one shared fact library | P1 | Merged (PR #13); automated CI passed |
+| FR-16 | Pin a versioned profile snapshot to each URL-driven preparation session | P1 | Merged (PR #13); automated CI passed |
+| FR-17 | Enforce disabled-by-default generation and per-job material consent/budgets | P1 | Merged (PR #13); automated CI passed |
+| FR-18 | Provide analysis-first, instant-preparation and Chrome side-panel entry experiences | P1 | Merged (PR #13); Chromium E2E passed, manual side-panel smoke pending |
 
 ## 8. Hybrid execution policy
 
@@ -127,7 +127,7 @@ The product default is APPROVAL_REQUIRED. Preference is not permission. Consent 
 - Bound request bodies, pagination, rate limits, worker concurrency and external calls.
 - Use idempotency for internal operations; do not assume external ATS actions are idempotent.
 - Represent unknown external outcomes distinctly; never blindly retry them.
-- Use durable queues and PostgreSQL before multi-instance execution.
+- Persist background work so the single API instance recovers it after restart (ADR-0002). PostgreSQL and durable distributed queues are required only before any future multi-instance deployment.
 - Treat 10,000 API requests/minute as a capacity objective, not a current claim. Validate with representative load/soak/failure tests and publish p50/p95/p99 latency, errors, queue lag and resource saturation.
 
 ### Accessibility and observability
@@ -161,7 +161,7 @@ Potential progression: free discovery/matching/tracking; individual premium for 
 
 ## 13. Release gates
 
-JobPilot is not approved for public production until clean reproducible pnpm install/lockfile, supported SQLite driver verification, live email delivery, real ClamAV, an authorized live job source, PostgreSQL/private object storage for multi-instance deployment, durable queue/distributed limits, production backup/restore, security/accessibility review and representative load/failure testing are complete.
+JobPilot is not approved for public production until clean reproducible pnpm install/lockfile, supported SQLite driver verification, live email delivery, real ClamAV, an authorized live job source, a verified single-instance SQLite runtime on durable private storage (ADR-0002), persisted background-job recovery, coordinated database/CV backup and restore, security/accessibility review and representative load/failure testing are complete.
 
 New execution-preference and consent endpoints require automated tests and security review before release. Their existence does not mean application execution is automated.
 
@@ -170,6 +170,7 @@ New execution-preference and consent endpoints require automated tests and secur
 - Engineering index: index.md
 - Platform architecture: architecture/system-architecture.md
 - Hybrid execution ADR: adr/0001-hybrid-human-supervised-execution.md
+- Single-instance SQLite ADR: adr/0002-single-instance-sqlite.md
 - Execution modes: product/execution-modes.md
 - Execution domain schema: product/execution-schema.md
 - API contract: api_contract.md

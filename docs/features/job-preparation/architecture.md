@@ -1,6 +1,6 @@
 # Job Preparation Architecture (M1)
 
-**Status:** Implemented on `feat/job-preparation-m1-m3`; review and CI required before merge  
+**Status:** Merged to `main` (PR #13); manual Chrome side-panel smoke test pending  
 **Scope:** Candidate profiles, profile-pinned job preparation, generation consent, and the three JobPilot entry experiences  
 **Decision baseline:** Shared Fact Library (B); profile-specific presentation is permitted only after explicit candidate confirmation.
 
@@ -14,7 +14,7 @@
 6. Generation is disabled by default. A candidate must enable generation in settings and grant a per-job consent that names allowed material types, a maximum count and expiry. Revocation and disabling generation invalidate active consents.
 7. Material generation is a user-triggered operation. Enabling the preference does not silently generate documents. No employer form is filled or submitted.
 8. Existing `/launch?url=` remains the analysis-first entry. `/prepare?url=` is an instant-preparation alias. Both use the same intake/session/domain services. The Chrome side panel is a thin client for the existing snapshot intake API.
-9. Keep SQLite for local development. Design tenant ownership and migration boundaries so PostgreSQL can become the production adapter; this branch does not claim PostgreSQL or multi-instance readiness.
+9. SQLite is the primary database for the initial single-instance deployment (ADR-0002). Keep tenant ownership and persistence behind `DatabasePort` so PostgreSQL remains possible later; no PostgreSQL or multi-instance readiness is claimed.
 
 ## 2. Module boundaries
 
@@ -59,7 +59,7 @@ flowchart TD
 
 ## 5. Scale and reliability posture
 
-The 10,000 requests/minute objective is a future capacity target, not a current performance claim. Before multi-instance production, move persistence to PostgreSQL, run the outbox on independent workers, add distributed rate limits, use private object storage, and test transaction isolation and tenant predicates under representative load. The profile service must remain stateless between requests; immutable snapshots make reads deterministic and suitable for caching by tenant/session/version.
+The 10,000 requests/minute objective is a future capacity target, not a current performance claim. The initial deployment is one API instance on SQLite (ADR-0002). Only a future multi-instance deployment would require PostgreSQL, independent outbox workers, distributed rate limits and shared object storage; until then, test transaction isolation and tenant predicates under representative single-instance load. The profile service must remain stateless between requests; immutable snapshots make reads deterministic and suitable for caching by tenant/session/version.
 
 ## 6. Security and privacy
 

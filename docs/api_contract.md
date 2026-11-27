@@ -184,7 +184,7 @@ Every new endpoint must define and test:
 
 The accepted product/architecture decision is recorded in `docs/adr/0001-hybrid-human-supervised-execution.md`. User-facing modes and proposed domain records are defined in `docs/product/execution-modes.md` and `docs/product/execution-schema.md`.
 
-**This section is a design constraint, not an endpoint inventory. No new execution-mode, consent-management, adapter-execution, or autonomous-submission endpoint is claimed to exist.** The current `POST /api/v1/jobs/:id/prepare` behavior remains user-guided and returns an employer application URL; the current `manual-web` adapter does not fill or submit forms.
+**This section is a design constraint, not an endpoint inventory. Execution-preference and consent endpoints exist (section 7); no adapter-execution, execution-run or autonomous-submission endpoint exists.** The current `POST /api/v1/jobs/:id/prepare` behavior remains user-guided and returns an employer application URL; the current `manual-web` adapter does not fill or submit forms.
 
 Before adding endpoints, inspect current route handlers, consent utilities, application tables/events, idempotency implementation and adapter registry. Extend existing concepts rather than creating duplicate state. Any future API must:
 
@@ -205,7 +205,7 @@ Before adding endpoints, inspect current route handlers, consent utilities, appl
 
 Exact routes, payloads and error codes must be reconciled with existing implementation and API conventions before coding. Preference and consent endpoints are implemented below.
 
-## 7. Execution preferences and consent (implemented in current branch)
+## 7. Execution preferences and consent (implemented)
 
 These endpoints require an authenticated account session and derive user/tenant ownership from the session. Client-supplied user or tenant IDs are ignored. Requests are rate-limited per authenticated user/tenant.
 

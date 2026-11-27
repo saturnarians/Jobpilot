@@ -3,11 +3,13 @@
 **Last reconciled:** 2026-11-27  
 **Status owner:** Engineering  
 **Release posture:** Not approved for public production  
-**Active development branch:** `feat/job-preparation-m1-m3` (based on M0 audit PR #12 head `fe055450d2ba3b642bf53fec4e668a06fed960cf`); **main base:** `ee0ecd8ff5a045b8ced04d035f65072b6fc829a9`  
+**Main head:** `b397cc9260ca95f95d5951e13c2f7a680158701d` (PRs #8–#15 merged; #15 landed via #14)  
 **Merged IA-1 PR:** [#5 — Instant Apply URL Launcher](https://github.com/saturnarians/Jobpilot/pull/5) (merge commit `5f51b6304fc5541ae1f08614262af90bf5649b01`)  
 **Merged IA-2 PR:** [#6 — Chrome extension](https://github.com/saturnarians/Jobpilot/pull/6) (merged 2026-11-26; merge commit `e196c15c72ded649cf1caf3de578a2120fd6dbfe`)
 
-> M0 audit PR #12 is still open and unmerged. M1–M3 work is being developed on `feat/job-preparation-m1-m3`; its verification is pending until branch CI completes. The source changes in this branch must not be described as merged or production-ready.\n\n> This file is the authoritative **current-status snapshot**. It does not replace detailed product requirements, architecture decisions, API contracts, phase exit criteria, security policy, or the historical progress journal. When this snapshot conflicts with an older status sentence elsewhere, use the evidence and authority rules below, then reconcile the stale document.
+> Job Preparation M0 (PR #12) and M1–M3 (PR #13) are merged to `main`. The M3 Chrome side-panel manual smoke test is still outstanding.
+
+> This file is the authoritative **current-status snapshot**. It does not replace detailed product requirements, architecture decisions, API contracts, phase exit criteria, security policy, or the historical progress journal. When this snapshot conflicts with an older status sentence elsewhere, use the evidence and authority rules below, then reconcile the stale document.
 
 ## 1. How to read status
 
@@ -30,7 +32,7 @@ The project is **not production-ready**. The largest remaining gates are an appr
 
 | Workstream | Current status | What remains |
 |---|---|---|
-| Foundation and CI | **Verified on latest main head** | Post-merge CI run #433 (`45895779783`) passed on main commit `18636ec0ef3ba4565930a1a9b2a88ad56dded5cf`. Node 24, Node 26 and Chromium checks are green. |
+| Foundation and CI | **Verified on latest main head** | CI run #536 (`45970057934`) passed on main commit `b397cc9`. |
 | Identity and tenancy | **Implemented; production verification partial** | Real email delivery, real ClamAV, production-mode auth/cookie/CSRF verification. |
 | Job discovery | **Implemented; source activation blocked** | Obtain approval for a source and verify the live feed end-to-end. |
 | Matching and materials | **Baseline implemented** | Quality evaluation and Instant Apply workflow integration. |
@@ -74,16 +76,16 @@ Important limits:
 - The `manual-web` adapter is `USER_GUIDED_ONLY` and `supportsSubmit: false`; no automated ATS submission is available.
 - Stored `AUTONOMOUS` preference is not operational permission and does not activate automation.
 
-## 3A. URL-driven Job Preparation M1–M3 (active branch)
+## 3A. URL-driven Job Preparation M0–M3 (merged)
 
 | Milestone | Status | Evidence / remaining gate |
 |---|---|---|
-| M0 — capability audit | Complete in PR #12 branch | Repository reuse map, critical gaps, production constraints and docs drift recorded in `docs/features/job-preparation/M0-capability-audit.md`; PR #12 remains open. |
-| M1 — domain/API/database design | Implemented in this branch | Architecture, domain model, generation policy, API contract, migration plan and test matrix added under `docs/features/job-preparation/`. Automated CI passed on Node 24/26 and Chromium browser E2E in run #45948590147; manual Chrome side-panel smoke test and review remain. |
-| M2 — backend | Implemented in this branch | Migration 012, CandidateProfileService, explicit profile selection/snapshots, generation preference/consent and provenance fields added. Automated tests, TypeScript checks and project checks passed on Node 24/26 in run #45948590147. |
-| M3 — experience | Implemented in this branch | `/launch?url=` analysis-first, `/prepare?url=` instant-preparation alias, profile/generation controls on the session page, and Chrome side panel reusing the existing PKCE/capture client. Chromium browser E2E passed in run #45948590147; manual Chrome side-panel smoke test remains. |
+| M0 — capability audit | Merged (PR #12) | Repository reuse map, critical gaps, production constraints and docs drift recorded in `docs/features/job-preparation/M0-capability-audit.md` |
+| M1 — domain/API/database design | Merged (PR #13) | Architecture, domain model, generation policy, API contract, migration plan and test matrix added under `docs/features/job-preparation/`. Automated CI passed on Node 24/26 and Chromium browser E2E in run #45948590147; manual Chrome side-panel smoke test and review remain. |
+| M2 — backend | Merged (PR #13) | Migration 012, CandidateProfileService, explicit profile selection/snapshots, generation preference/consent and provenance fields added. Automated tests, TypeScript checks and project checks passed on Node 24/26 in run #45948590147. |
+| M3 — experience | Merged (PR #13) | `/launch?url=` analysis-first, `/prepare?url=` instant-preparation alias, profile/generation controls on the session page, and Chrome side panel reusing the existing PKCE/capture client. Chromium browser E2E passed in run #45948590147; manual Chrome side-panel smoke test remains. |
 
-Design decisions: shared canonical fact library; per-profile fact/CV selection; confirmed profile-specific presentation; immutable profile versions and session snapshots; no implicit profile selection; generation disabled by default and user-triggered only after per-job consent; no employer submission. The feature remains a modular monolith. PostgreSQL, independent workers, private object storage and the 10k requests/minute capacity objective remain separate production-readiness gates.
+Design decisions: shared canonical fact library; per-profile fact/CV selection; confirmed profile-specific presentation; immutable profile versions and session snapshots; no implicit profile selection; generation disabled by default and user-triggered only after per-job consent; no employer submission. The feature remains a modular monolith. Single-instance SQLite production verification, coordinated backups and the 10k requests/minute capacity objective remain separate production-readiness gates (ADR-0002 defers PostgreSQL and independent workers).
 
 ## 4. Instant Apply status
 
@@ -94,12 +96,14 @@ The detailed feature design and acceptance matrix live in `docs/instant-apply.md
 | IA-0 — Foundation/contracts | **Partially complete** | CI, lockfile, native SQLite and Node 24/26 matrix are resolved. Finish contract reconciliation and keep docs aligned with actual source. |
 | IA-1 — Secure URL intake/launcher | **Merged to main** | Authenticated URL launcher, intake/session APIs, SQLite outbox and bounded public HTTPS extraction are on main. Main CI run #458 passed; the historical Chromium harness failure was subsequently resolved. |
 | IA-2 — Extraction/extension | **Merged to main** | PKCE one-time authorization, scoped short-lived extension token, MV3 capture client and bounded snapshot intake are merged through PR #6. Manual Chrome smoke test passed after follow-up fixes; verify the remaining post-disconnect storage check before release. |
-| IA-3 — Matching/materials | **Baseline implemented on main; profile-aware M1–M3 in active branch** | Main includes explainable matching, requirement evidence, tailored CV/cover-letter/screening drafts, material review and guided handoff. The active M1–M3 branch adds explicit candidate profiles, immutable snapshots, generation consent/budgets and provenance. |
+| IA-3 — Matching/materials | **Implemented on main** | Main includes explainable matching, requirement evidence, tailored CV/cover-letter/screening drafts, material review and guided handoff (PRs #8–#11). Job Preparation M1–M3 (PR #13) adds explicit candidate profiles, immutable snapshots, generation consent/budgets and provenance. |
 | IA-4 — Guided/assisted execution | **Partially implemented** | Existing user-guided preparation and preference/consent persistence exist. Backend policy evaluation, execution orchestrator, durable lifecycle/audit events, pause/cancel/revocation and safe assisted prefill remain. |
 | IA-5 — Authorized ATS | **Not started** | Select one provider only after permission and interface review; implement and verify a narrowly scoped adapter. |
-| IA-6 — Production/capacity | **Not started as a complete release slice** | PostgreSQL, durable independent workers, private object storage, distributed limits, security/operational review and measured capacity. |
+| IA-6 — Production/capacity | **Not started as a complete release slice** | Under ADR-0002: verified single-instance SQLite runtime, persisted background-job recovery, coordinated database/CV backups and restore, security/operational review and measured capacity. PostgreSQL, independent workers and shared object storage are deferred. |
 
-**Status correction (2026-11-27):** The detailed historical IA-2 branch notes below predate PR #6/#7 follow-up merges. Use the table above and the M1–M3 feature documents for current status.\n\n### IA-1 implementation merged to main
+**Status correction (2026-11-27):** The detailed historical IA-2 branch notes below predate PR #6/#7 follow-up merges. Use the table above and the M1–M3 feature documents for current status.
+
+### IA-1 implementation merged to main
 
 - `/login`, `/launch` (including `?url=` prefill) and an owner-scoped session review page.
 - Authenticated, tenant-scoped intake/session/retry/cancel API routes.
@@ -179,12 +183,14 @@ The detailed feature design and acceptance matrix live in `docs/instant-apply.md
 
 ## 6. Recommended dependency order
 
-1. **Close IA-1:** inspect current branch, finish acceptance evidence, resolve PR #5 review and merge.
-2. **Deliver IA-2 extension:** build Chrome Manifest V3 using the same intake/session pipeline; implement least-privilege active-tab access, user confirmation, bounded snapshot and secure short-lived handoff.
-3. **Complete IA-3/IA-4:** connect existing matching/materials and execution services; preserve truthful claim provenance and human approval.
+IA-1, IA-2, IA-3 and Job Preparation M0–M3 are merged. Remaining order:
+
+1. **Finish manual acceptance:** M3 Chrome side-panel smoke test and the IA-2 post-Disconnect storage check.
+2. **Finish M4.2b:** move the remaining direct synchronous SQL in `apps/api/src/server.ts` (requirement answers, profile facts, material persistence/review, jobs, saved jobs, source health) behind the async `DatabasePort`.
+3. **Deliver IA-4:** execution policy evaluation, orchestrator, append-only execution events, pause/cancel/revoke and `SUBMISSION_UNKNOWN` handling on the existing application/execution model.
 4. **Authorize one live job source:** prove live discovery end-to-end before adding more sources or collectors.
 5. **Verify real external services:** email provider and ClamAV.
-6. **Build production foundations:** PostgreSQL, private object storage, independent workers, backups and observability.
+6. **Build single-instance production foundations (ADR-0002):** native SQLite driver on durable private block storage, verified WAL/busy-timeout settings, persisted background-job recovery, coordinated encrypted database/CV backups with tested restore, and observability. Revisit PostgreSQL and independent workers only when measured load or availability requires it.
 7. **Certify release:** security, privacy, accessibility, load/soak, recovery, deployment and rollback.
 
 This order is a recommended dependency path, not a claim that all tasks are independent. Revisit it if a documented dependency or risk changes.
@@ -193,8 +199,8 @@ This order is a recommended dependency path, not a claim that all tasks are inde
 
 - Keep the current modular monolith with feature modules, DDD boundaries and ports/adapters. Do not split into microservices without measured need.
 - Reuse existing identity, tenancy, profile, CV, job, application, matching, material and execution records. Avoid duplicate lifecycle models.
-- Use PostgreSQL for multi-instance production; SQLite remains a local/single-node development adapter.
-- Design for tenant isolation, bounded resource use, idempotency, observability and independently scalable workers.
+- Run one API instance on SQLite for the initial deployment (ADR-0002); never share the database file between instances or place it on a network filesystem. PostgreSQL is deferred until measured need.
+- Design for tenant isolation, bounded resource use, idempotency and observability. Keep queue and storage behind ports so independent workers can be added later without a rewrite.
 - Human approval remains the default for consequential application actions.
 - Do not invent candidate facts or treat missing evidence as a confirmed gap.
 - Do not claim a source, ATS, service, scale target or production deployment is verified without evidence.
@@ -214,7 +220,9 @@ This order is a recommended dependency path, not a claim that all tasks are inde
 | `docs/instant-apply.md` / `docs/instant-apply-security.md` | Instant Apply product flow, design and threat model. |
 | `docs/job-collection-engine.md` | Collector design, source registry and activation policy. |
 | `docs/automation-safety.md` and `docs/adr/0001-hybrid-human-supervised-execution.md` | Automation safety rules and accepted execution decision. |
-| `docs/operations/production-runbook.md` / `docs/operations/postgres-migration-plan.md` | Operational release procedures and database migration plan. |
+| `docs/adr/0002-single-instance-sqlite.md` | Accepted single-instance SQLite deployment decision. |
+| `docs/features/job-preparation/` | Job Preparation M0–M3 architecture, domain model, API, generation policy, migration plan and test matrix. |
+| `docs/operations/production-runbook.md` / `docs/operations/postgres-migration-plan.md` | Operational release procedures and deferred PostgreSQL migration reference. |
 | `docs/phase1-security-review.md` | Identity/storage controls and remaining security verification. |
 | `docs/internal/readiness/PRD.md`, `docs/architecture.md`, `docs/schema.md`, `docs/DB.md` | Internal Launch Readiness Registry only; not platform-wide JobPilot contracts. |
 
@@ -230,15 +238,13 @@ This order is a recommended dependency path, not a claim that all tasks are inde
 
 ## 9. Next engineering handoff
 
-**Next action:** Review and merge PR #5, then implement IA-2 on top of the accepted IA-1 base. The extension is a second entry point into the same intake API/application service and session/outbox lifecycle; it must not create a second backend or duplicate application records.
+**Next action:** Work through items 1–3 of section 6. IA-4 must extend the existing application, execution-preference/consent and `application_events` records; it must not create a parallel lifecycle, and the `manual-web` adapter stays `USER_GUIDED_ONLY`.
 
 The next contributor/agent must:
-1. Read `docs/index.md`, this file, `memory.md`, `PHASES.md`, the Instant Apply phase plan, API contract and security documents.
-2. Inspect the latest PR #5 head and CI runs; do not assume the historical run #199 covers later commits.
-3. Run the repository's current required scripts using Node 24 and 26.
-4. Complete the browser and network-adapter acceptance checks; record exact evidence.
-5. Update this status snapshot and append to `memory.md` only after verification.
-6. Keep PR #5 draft until the acceptance criteria are met and reviewed.
+1. Read `docs/index.md`, this file, `memory.md`, `PHASES.md`, the Instant Apply phase plan, API contract, ADR-0001/0002 and security documents.
+2. Branch from current `main` and check the latest main CI run; do not reuse historical run numbers as evidence for later commits.
+3. Run the repository's required scripts on Node 24 and 26.
+4. Update this snapshot and append to `memory.md` only after verification.
 
 
 ## 2026-11-26 — Staging probe source review
