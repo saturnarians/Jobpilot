@@ -292,7 +292,7 @@ try {
   // Shared fact selection and evidence confirmation are scoped to the selected profile.
   await evaluate(`(() => { document.getElementById('fact-key').value='skills'; document.getElementById('fact-value').value='TypeScript'; document.getElementById('fact-add').click(); })()`);
   await waitFor(() => evaluate(`document.querySelectorAll('#requirements li').length === 2 && [...document.querySelectorAll('#requirements li[data-index="0"] option')].some((option)=>option.value&&option.textContent.startsWith('skills:'))`), 'profile fact added and requirement list refreshed');
-  await evaluate(`(() => { const select=document.querySelector('#requirements li[data-index="0"] select'); select.value=[...select.options].find((option)=>option.value)?.value ?? ''; document.querySelector('#requirements li[data-index="0"] button[data-action="have"]').click(); })()`);
+  await evaluate(`(() => { const select=document.querySelector('#requirements li[data-index="0"] select'); select.value=[...select.options].find((option)=>option.textContent.startsWith('skills:'))?.value ?? ''; document.querySelector('#requirements li[data-index="0"] button[data-action="have"]').click(); })()`);
   await waitFor(() => evaluate(`document.querySelector('#requirements li[data-index="0"] .state')?.textContent.includes('NOT_EVIDENCED')`), 'linked but unconfirmed fact');
   await evaluate(`document.querySelector('#requirements li[data-index="0"] button[data-action="confirm-fact"]').click()`);
   await waitFor(() => evaluate(`document.querySelector('#requirements li[data-index="0"] .state')?.textContent.includes('VERIFIED_MATCH')`), 'confirmed profile fact');
