@@ -15,6 +15,16 @@ export class ExecutionSettingsError extends Error {
   }
 }
 
+export interface ExecutionConsent {
+  id: string;
+  scope: ConsentScope;
+  target: string | null;
+  policyVersion: string;
+  grantedAt: string;
+  expiresAt: string;
+  revokedAt: string | null;
+}
+
 interface ExecutionPreference {
   mode: ExecutionMode;
   updatedAt: string | null;
@@ -45,7 +55,7 @@ export class ExecutionSettingsService {
     return this.getPreference(userId, tenantId);
   }
 
-  async grantConsent(userId: string, tenantId: string, input: { scope?: unknown; target?: unknown; expiresAt?: unknown; policyVersion?: unknown }) {
+  async grantConsent(userId: string, tenantId: string, input: { scope?: unknown; target?: unknown; expiresAt?: unknown; policyVersion?: unknown }): Promise<ExecutionConsent> {
     if (typeof input.scope !== 'string' || !consentScopes.includes(input.scope as ConsentScope)) {
       throw new ExecutionSettingsError('scope must be DRAFT, AUTOFILL, or SUBMIT.', 'VALIDATION');
     }
@@ -66,30 +76,33 @@ export class ExecutionSettingsService {
     await this.database.execute(`INSERT INTO execution_consents(id,user_id,tenant_id,scope,target,policy_version,granted_at,expires_at,created_at)
       VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9)`,
       [id,userId,tenantId,input.scope,target,policyVersion,now,new Date(expiresAt).toISOString(),now]);
-    return this.getConsent(userId, tenantId, id);
+    const consent = await this.getConsent(userId, tenantId, id);
+    if (!consent) throw new Error('Execution consent insert completed without a readable row.');
+    return consent;
   }
 
-  async listConsents(userId: string, tenantId: string) {
-    return this.database.query(`SELECT id,scope,target,policy_version AS "policyVersion",granted_at AS "grantedAt",
+  async listConsents(userId: string, tenantId: string): Promise<ExecutionConsent[]> {
+    return this.database.query<ExecutionConsent>(`SELECT id,scope,target,policy_version AS "policyVersion",granted_at AS "grantedAt",
       expires_at AS "expiresAt",revoked_at AS "revokedAt"
       FROM execution_consents WHERE user_id=$1 AND tenant_id=$2 ORDER BY granted_at DESC`, [userId, tenantId]);
   }
 
-  async revokeConsent(userId: string, tenantId: string, id: string) {
+  async revokeConsent(userId: string, tenantId: string, id: string): Promise<ExecutionConsent> {
     return this.database.transaction(async (tx) => {
       const result = await tx.execute(`UPDATE execution_consents SET revoked_at=$1
         WHERE id=$2 AND user_id=$3 AND tenant_id=$4 AND revoked_at IS NULL`,
         [new Date().toISOString(), id, userId, tenantId]);
       if (!result.changes) throw new ExecutionSettingsError('Consent not found or already revoked.', 'NOT_FOUND');
-      const row = await tx.queryOne(`SELECT id,scope,target,policy_version AS "policyVersion",granted_at AS "grantedAt",
+      const row = await tx.queryOne<ExecutionConsent>(`SELECT id,scope,target,policy_version AS "policyVersion",granted_at AS "grantedAt",
         expires_at AS "expiresAt",revoked_at AS "revokedAt"
         FROM execution_consents WHERE id=$1 AND user_id=$2 AND tenant_id=$3`, [id,userId,tenantId]);
+      if (!row) throw new Error('Execution consent disappeared during revocation.');
       return row;
     });
   }
 
-  private getConsent(userId: string, tenantId: string, id: string) {
-    return this.database.queryOne(`SELECT id,scope,target,policy_version AS "policyVersion",granted_at AS "grantedAt",
+  private getConsent(userId: string, tenantId: string, id: string): Promise<ExecutionConsent | undefined> {
+    return this.database.queryOne<ExecutionConsent>(`SELECT id,scope,target,policy_version AS "policyVersion",granted_at AS "grantedAt",
       expires_at AS "expiresAt",revoked_at AS "revokedAt"
       FROM execution_consents WHERE id=$1 AND user_id=$2 AND tenant_id=$3`, [id,userId,tenantId]);
   }

@@ -561,8 +561,8 @@ const server = createServer(async (request, response) => {
     if (cvDelete && method === 'DELETE') {
       if (!tenantId) return send(response, 403, { error: { code: 'AUTH_REQUIRED', message: 'CV documents require an authenticated account.' } });
       const documentId = decodeURIComponent(cvDelete[1]);
-      candidateProfiles.refreshProfilesForCvDocument(userId,tenantId,documentId);
       await cvStorage.delete(userId, tenantId, documentId);
+      candidateProfiles.refreshProfilesForCvDocument(userId,tenantId,documentId);
       return send(response, 200, { data: { deleted: true } });
     }
 
@@ -750,7 +750,10 @@ const server = createServer(async (request, response) => {
       return send(response, 200, { data: { deleted: true } });
     }
 
-    if (url.pathname === '/api/v1/applications' && method === 'GET') return send(response, 200, { data: await service.listForUser(userId, tenantId) });
+    if (url.pathname === '/api/v1/applications' && method === 'GET') {
+      if (!tenantId) return send(response, 403, { error: { code: 'AUTH_REQUIRED', message: 'Applications require an authenticated tenant.' } });
+      return send(response, 200, { data: await service.listForUser(userId, tenantId) });
+    }
 
     if (url.pathname === '/api/v1/applications' && method === 'POST') {
       const body = await readJson(request);
@@ -761,13 +764,17 @@ const server = createServer(async (request, response) => {
 
     const statusMatch = url.pathname.match(/^\/api\/v1\/applications\/([^/]+)\/status$/);
     if (statusMatch && method === 'PATCH') {
+      if (!tenantId) return send(response, 403, { error: { code: 'AUTH_REQUIRED', message: 'Applications require an authenticated tenant.' } });
       const body = await readJson(request);
       if (!isApplicationStatus(body.status)) return send(response, 400, { error: { code: 'VALIDATION', message: 'status is not recognized.' } });
       return send(response, 200, { data: await service.transition(decodeURIComponent(statusMatch[1]), userId, body.status, tenantId) });
     }
 
     const match = url.pathname.match(/^\/api\/v1\/applications\/([^/]+)$/);
-    if (match && method === 'GET') return send(response, 200, { data: await service.getForUser(decodeURIComponent(match[1]), userId, tenantId) });
+    if (match && method === 'GET') {
+      if (!tenantId) return send(response, 403, { error: { code: 'AUTH_REQUIRED', message: 'Applications require an authenticated tenant.' } });
+      return send(response, 200, { data: await service.getForUser(decodeURIComponent(match[1]), userId, tenantId) });
+    }
 
     return send(response, 404, { error: { code: 'NOT_FOUND', message: 'Route not found.' } });
   } catch (error) {
