@@ -167,7 +167,7 @@ The adopted product decision is recorded in `docs/product-strategy.md` and `docs
 3. **Review-first portal adapter:** start with a documented permitted integration; build adapter capabilities, scoped authorization, pause/cancel, sensitive-field review, submission reconciliation, and tests for unknown outcomes.
 4. **Trusted automation pilot:** permit auto-submit only for a single adapter/action that passes every gate in `docs/automation-safety.md`; opt-in cohort, bounded budgets, kill switch, monitoring, and incident procedure required.
 5. **Optimize interview yield:** evaluate mature cohorts and improve matching/personalization without weakening factuality, eligibility, consent, or safety gates.
-6. **Production and scale:** managed PostgreSQL, private object storage, real email, malware scanning, secrets, backups, observability, load/security tests, privacy/retention and deployment gates.
+6. **Production and scale:** verify the accepted single-instance SQLite foundation, private storage, real email, malware scanning, secrets, backups, observability, load/security tests, privacy/retention and deployment gates. Managed PostgreSQL and shared object storage are deferred until a reviewed scale-out decision.
 
 This strategy sequence does not replace the detailed phase exit criteria above. No phase is complete without recorded evidence. The current product does not yet have an enabled automatic-submission adapter, and the repository is not approved for public production.
 
