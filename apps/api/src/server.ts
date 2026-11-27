@@ -566,12 +566,6 @@ const server = createServer(async (request, response) => {
       }
       const limit = boundedInteger(url.searchParams.get('limit'), 20, 1, 50);
       const offset = boundedInteger(url.searchParams.get('offset'), 0, 0, 10_000);
-      const where = ['j.active = 1'];
-      const params: unknown[] = [];
-      if (query) { where.push("(instr(lower(j.title), ?) > 0 OR instr(lower(j.company), ?) > 0 OR instr(lower(COALESCE(j.description, '')), ?) > 0)"); const term = query.toLowerCase(); params.push(term, term, term); }
-      if (location) { where.push("instr(lower(COALESCE(j.location, '')), ?) > 0"); params.push(location.toLowerCase()); }
-      if (workMode) { where.push('j.work_mode = ?'); params.push(workMode); }
-      const whereSql = where.join(' AND ');
       const { rows, total } = await persistence.listJobs({ query, location, workMode, limit, offset });
       return send(response, 200, { data: rows, pagination: { limit, offset, total, hasMore: offset + rows.length < total } });
     }
