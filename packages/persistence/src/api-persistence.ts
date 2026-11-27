@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import type { DatabasePort, QueryExecutor } from './database-port.ts';
+import type { DatabasePort } from './database-port.ts';
 
 export interface ProfileFactRow {
   id: string; key: string; value: string; source: string; verified: number | boolean;
@@ -87,9 +87,14 @@ export class ApiPersistence {
   }
 
   async insertApplicationEvent(input: { id?: string; applicationId: string; userId: string; tenantId: string; eventType: string; metadata: unknown; now: string }): Promise<void> {
-    await this.database.execute(`INSERT INTO application_events(id,application_id,user_id,tenant_id,event_type,metadata_json,created_at)
-      VALUES($1,$2,$3,$4,$5,$6,$7)`,
-      [input.id ?? randomUUID(),input.applicationId,input.userId,input.tenantId,input.eventType,JSON.stringify(input.metadata),input.now]);
+    await this.database.transaction(async (tx) => {
+      const owner = await tx.queryOne<{id:string}>('SELECT id FROM applications WHERE id=$1 AND user_id=$2 AND tenant_id=$3',
+        [input.applicationId,input.userId,input.tenantId]);
+      if (!owner) throw new Error('Application event target is not owned by this account.');
+      await tx.execute(`INSERT INTO application_events(id,application_id,user_id,tenant_id,event_type,metadata_json,created_at)
+        VALUES($1,$2,$3,$4,$5,$6,$7)`,
+        [input.id ?? randomUUID(),input.applicationId,input.userId,input.tenantId,input.eventType,JSON.stringify(input.metadata),input.now]);
+    });
   }
 
   async listJobs(search: JobSearch): Promise<JobSearchResult> {
@@ -188,6 +193,11 @@ export class ApiPersistence {
     const id = input.id ?? randomUUID();
     const now = new Date().toISOString();
     await this.database.transaction(async (tx) => {
+      if (input.instantApplySessionId) {
+        const session = await tx.queryOne<{id:string}>('SELECT id FROM instant_apply_sessions WHERE id=$1 AND user_id=$2 AND tenant_id=$3',
+          [input.instantApplySessionId,input.userId,input.tenantId]);
+        if (!session) throw new Error('Instant Apply material target is not owned by this account.');
+      }
       if (input.provenance) {
         if (!input.instantApplySessionId) throw new Error('Generation provenance requires an Instant Apply session.');
         // Lock the consent row in PostgreSQL; SQLite's adapter serializes BEGIN IMMEDIATE transactions.
