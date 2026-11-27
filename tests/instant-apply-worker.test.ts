@@ -32,25 +32,34 @@ const extractor = async (sourceUrl: string) => ({
   },
 });
 
-test('independent worker connections cannot claim the same SQLite outbox item', async () => {
+test('a second independent SQLite connection respects an active worker lease', async () => {
   const ctx = await setup('jobpilot-worker-race-');
   const secondStore = new SqliteStore(ctx.databasePath);
+  let extractionStarted!: () => void;
+  let releaseExtraction!: () => void;
+  const started = new Promise<void>((resolve) => { extractionStarted = resolve; });
+  const extractionGate = new Promise<void>((resolve) => { releaseExtraction = resolve; });
   let extractions = 0;
-  const slowExtract = async (url: string) => {
+  const blockedExtract = async (url: string) => {
     extractions++;
-    await delay(80);
+    extractionStarted();
+    await extractionGate;
     return extractor(url);
   };
-  const firstWorker = new InstantApplyService(ctx.store, { validateUrl: async (value) => new URL(value), extract: slowExtract });
-  const secondWorker = new InstantApplyService(secondStore, { validateUrl: async (value) => new URL(value), extract: slowExtract });
+  const firstWorker = new InstantApplyService(ctx.store, { validateUrl: async (value) => new URL(value), extract: blockedExtract });
+  const secondWorker = new InstantApplyService(secondStore, { validateUrl: async (value) => new URL(value), extract: blockedExtract });
   try {
     const created = await ctx.intake('race');
-    const results = await Promise.all([firstWorker.processOne('worker-a'), secondWorker.processOne('worker-b')]);
-    assert.equal(results.filter(Boolean).length, 1);
+    const firstRun = firstWorker.processOne('worker-a');
+    await started; // The first claim has committed; its lease is live while extraction runs.
+    assert.equal(await secondWorker.processOne('worker-b'), false);
+    releaseExtraction();
+    assert.equal(await firstRun, true);
     assert.equal(extractions, 1);
     const session = await ctx.service.getSession(created.session.id, ctx.account.userId, ctx.account.tenantId);
     assert.equal(session?.status, 'EXTRACTED');
   } finally {
+    releaseExtraction?.();
     secondStore.close();
     ctx.store.close();
     rmSync(ctx.directory, { recursive: true, force: true });
@@ -129,13 +138,12 @@ test('exhausted jobs are dead-lettered and an owner-authorized retry resets the 
   }
 });
 
-test('standalone worker process consumes work from the same durable SQLite file', async () => {
+test('two standalone worker processes do not duplicate a live outbox claim', async () => {
   const ctx = await setup('jobpilot-worker-process-');
-  let worker: ChildProcess | undefined;
-  try {
-    const created = await ctx.intake('separate-process');
-    ctx.store.close();
-    worker = spawn(process.execPath, ['--experimental-strip-types', 'apps/worker/src/main.ts'], {
+  const workers: ChildProcess[] = [];
+  let workerStderr = '';
+  const startWorker = () => {
+    const child = spawn(process.execPath, ['--experimental-strip-types', 'apps/worker/src/main.ts'], {
       cwd: process.cwd(),
       env: {
         ...process.env,
@@ -146,26 +154,45 @@ test('standalone worker process consumes work from the same durable SQLite file'
       },
       stdio: ['ignore', 'ignore', 'pipe'],
     });
-    let stderr = '';
-    worker.stderr?.on('data', (chunk: Buffer) => { stderr += chunk.toString(); });
+    child.stderr?.on('data', (chunk: Buffer) => { workerStderr += chunk.toString(); });
+    workers.push(child);
+    return child;
+  };
+  try {
+    const created = await ctx.intake('slow');
+    ctx.store.close();
     const db = new DatabaseSync(ctx.databasePath, { readOnly: true });
     try {
+      const first = startWorker();
       let status = '';
       for (let attempt = 0; attempt < 100; attempt++) {
         status = String(db.prepare('SELECT status FROM instant_apply_sessions WHERE id=?').get(created.session.id)?.status ?? '');
-        if (status === 'EXTRACTED') break;
-        if (worker.exitCode !== null) throw new Error('Worker exited before processing the item: ' + stderr);
+        if (status === 'PROCESSING') break;
+        if (first.exitCode !== null) throw new Error('First worker exited before claiming the item: ' + workerStderr);
+        await delay(25);
+      }
+      assert.equal(status, 'PROCESSING', 'first worker should hold a live lease during the fixture extraction');
+      const second = startWorker();
+      let completed = false;
+      for (let attempt = 0; attempt < 100; attempt++) {
+        const row = db.prepare('SELECT status,attempts FROM instant_apply_outbox WHERE session_id=?').get(created.session.id) as any;
+        if (row?.status === 'COMPLETED') {
+          assert.equal(row.attempts, 1, 'the second process must not claim the live lease');
+          completed = true;
+          break;
+        }
+        if (first.exitCode !== null || second.exitCode !== null) throw new Error('A worker exited unexpectedly: ' + workerStderr);
         await delay(50);
       }
-      assert.equal(status, 'EXTRACTED', 'separate worker should consume persisted work');
-      assert.equal(db.prepare('SELECT status FROM instant_apply_outbox WHERE session_id=?').get(created.session.id)?.status, 'COMPLETED');
+      assert.equal(completed, true, 'a standalone worker should complete the persisted job');
     } finally {
       db.close();
     }
   } finally {
-    if (worker && worker.exitCode === null) {
+    for (const worker of workers) {
+      if (worker.exitCode !== null) continue;
       worker.kill('SIGTERM');
-      await Promise.race([new Promise<void>((resolve) => worker!.once('exit', () => resolve())), delay(3_000)]);
+      await Promise.race([new Promise<void>((resolve) => worker.once('exit', () => resolve())), delay(3_000)]);
       if (worker.exitCode === null) worker.kill('SIGKILL');
     }
     try { ctx.store.close(); } catch { /* already closed before worker startup */ }
