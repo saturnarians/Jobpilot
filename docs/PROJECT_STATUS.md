@@ -256,7 +256,7 @@ The next contributor/agent must:
 - Current main head observed: `18636ec0ef3ba4565930a1a9b2a88ad56dded5cf`.
 - Post-merge CI run #433 (`45895779783`) passed on main.
 - Remaining IA-2 validation: manual unpacked Chrome test. Extension currently trusts only `http://127.0.0.1:3000` and `http://localhost:3000`; production distribution requires a reviewed HTTPS origin added to `TRUSTED_API_ORIGINS`, exact optional host permission in the manifest, production extension ID, privacy/permission review and store review.
-- Do not claim public production readiness or 10k requests/minute capacity. Initial production gates remain verified single-instance SQLite on durable private storage, backup/restore and recovery drills, real email and ClamAV, monitoring, security/accessibility review, and representative load/soak/failure tests. PostgreSQL, shared object storage and independent workers remain deferred scale-out options under ADR-0002.
+- Do not claim public production readiness or 10k requests/minute capacity. Initial production gates remain verified single-instance SQLite on durable private storage, same-host API/worker supervision, backup/restore and recovery drills, real email and ClamAV, monitoring, security/accessibility review, and representative load/soak/failure tests. PostgreSQL, shared object storage and multi-host workers remain deferred scale-out options under ADR-0002.
 
 ## M4 — Async persistence and experimental PostgreSQL adapter (PostgreSQL deployment deferred)
 
