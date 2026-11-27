@@ -237,7 +237,7 @@ Phase completion requires the evidence in the feature phase plan and updates to 
 
 ## M4.3 — Separate-process SQLite worker execution
 
-**Status: In progress — implementation is on feat/m4-3-sqlite-worker-process; verification is pending CI and process-level acceptance.**
+**Status: In progress — core implementation and CI are verified; production operational evidence remains open.**
 
 **Accepted deployment shape**
 - Exactly one API process and a separate Instant Apply worker process run on the same host.
@@ -255,13 +255,13 @@ Phase completion requires the evidence in the feature phase plan and updates to 
 - Worker logs contain lifecycle events and error classes only; job URLs, page content and secrets are not logged.
 
 **Exit criteria**
-- [ ] Node 24 and 26 CI passes all existing tests, new worker tests, TypeScript and project checks.
-- [ ] Two independent SQLite connections cannot claim the same live lease.
-- [ ] Transient failures retry and eventually complete; exhausted jobs are dead-lettered; owner-authorized retry recovers them.
-- [ ] A separate worker process consumes an outbox item created by another process using the same database file.
-- [ ] API process restart does not lose queued work; worker restart recovers expired leases.
-- [ ] Graceful SIGTERM/SIGINT shutdown closes the worker database connection.
-- [ ] Production runbook documents one API plus same-host worker, shared local DB path, persistent storage, backup/restore and monitoring.
+- [x] Node 24 and 26 CI passes all existing tests, new worker tests, TypeScript and project checks (run #609, head `eba4449c64f070692df59963574fa92c9cd98159`).
+- [x] Two independent SQLite connections cannot claim the same live lease.
+- [x] Transient failures retry and eventually complete; exhausted jobs are dead-lettered; owner-authorized retry recovers them.
+- [x] Separate worker processes consume outbox items created by another process using the same database file without duplicate claims.
+- [x] API process restart does not lose queued work; a restarted worker process reclaims expired leases; exhausted crashed claims are dead-lettered; stale-worker fencing is tested.
+- [x] Graceful SIGTERM/SIGINT shutdown closes the worker database connection (child-process acceptance tests).
+- [x] Production runbook documents one API plus same-host worker, shared local DB path, persistent storage, backup/restore and monitoring.
 - [ ] Representative contention, queue-age, throughput and failure-injection evidence is recorded before production approval.
 
 **Known limitations**
