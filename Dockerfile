@@ -1,4 +1,4 @@
-FROM node:22.16.0-bookworm-slim
+FROM node:24-bookworm-slim
 ENV PNPM_HOME="/pnpm" PATH="/pnpm:$PATH" NODE_ENV=development
 WORKDIR /app
 RUN apt-get update && apt-get install -y --no-install-recommends python3 make g++ ca-certificates && rm -rf /var/lib/apt/lists/*

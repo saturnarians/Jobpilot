@@ -28,10 +28,16 @@
     "docker:demo": "docker compose --profile demo run --rm seed-demo",
     "docker:down": "docker compose down",
     "test:demo": "python3 -m unittest tests/collector/test_demo_seed.py -v",
-    "test:network": "node --experimental-strip-types --test tests/public-job-fetch.integration.test.ts"
+    "test:network": "node --experimental-strip-types --test tests/public-job-fetch.integration.test.ts",
+    "db:postgres:up": "docker compose up -d postgres",
+    "db:postgres:down": "docker compose stop postgres",
+    "db:postgres:logs": "docker compose logs -f postgres",
+    "db:postgres:migrate": "node --env-file-if-exists=.env --experimental-strip-types scripts/migrate-postgres.mjs",
+    "test:postgres": "node --env-file-if-exists=.env --experimental-strip-types --test tests/postgres-database.integration.test.ts"
   },
   "dependencies": {
-    "better-sqlite3": "^12.2.0"
+    "better-sqlite3": "^12.2.0",
+    "postgres": "^4.1.1"
   },
   "devDependencies": {
     "@types/node": "^22.18.0",

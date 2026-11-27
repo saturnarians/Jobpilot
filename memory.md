@@ -517,3 +517,12 @@ This work is being continued in `/mnt/data/jobpilot-git-work`, cloned from the e
 - **Documentation drift recorded:** Instant Apply status text and the consolidated project status predate the audited main head/IA-3 work and need reconciliation before M1 implementation.
 - **M0 status: COMPLETE.** No runtime code or schema changed and no local tests were run as part of this documentation-only audit. See the audit for detailed evidence, reuse map, limitations and M1 entry criteria.
 - **Next step:** M1 design/contract work: candidate-profile aggregate and migration/backfill, per-job profile selection/version pinning, generation opt-in and budget enforcement, material provenance/versioning, and extension overlay contract.
+
+## M4.1 — PostgreSQL foundation progress (2026-11-27)
+
+- User explicitly chose PostgreSQL running in Docker first.
+- PostgreSQL 18 Docker Compose service is being added with a named persistent volume, health check, loopback-only port binding, and a baseline schema derived from SQLite migrations 001–012.
+- Use Postgres.js 4.1.1 (ESM, zero runtime dependencies) for the async PostgreSQL client. The app currently makes synchronous SQLite calls directly across services and routes; do not attempt a sync compatibility shim or spawn psql for request handling.
+- M4.1 is foundation only. The API is still SQLite-backed until M4.2 ports services and route handlers to asynchronous query/transaction contracts and adds full PostgreSQL integration coverage.
+- Docker local password fallback is development-only. Never use it in shared or production environments. DATABASE_URL must be provided via an ignored local .env file or secret manager.
+- CI must verify PostgreSQL 18 startup, baseline migration, parameterized query, transaction rollback, and schema presence before claiming M4.1 complete.

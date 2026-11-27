@@ -256,3 +256,11 @@ The next contributor/agent must:
 - Post-merge CI run #433 (`45895779783`) passed on main.
 - Remaining IA-2 validation: manual unpacked Chrome test. Extension currently trusts only `http://127.0.0.1:3000` and `http://localhost:3000`; production distribution requires a reviewed HTTPS origin added to `TRUSTED_API_ORIGINS`, exact optional host permission in the manifest, production extension ID, privacy/permission review and store review.
 - Do not claim public production readiness or 10k requests/minute capacity. Production gates remain PostgreSQL, independent durable workers, private object storage, real email and ClamAV, backups/restore, monitoring, security/accessibility review, load/soak/failure tests.
+
+## M4 — PostgreSQL foundation (M4.1)
+
+- **In progress:** Docker Compose provisions PostgreSQL 18 locally with a persistent volume, health check, localhost-only port binding and a baseline schema derived from SQLite migrations 001–012.
+- Added the Postgres.js 4.1.1 driver, an asynchronous query/transaction adapter, a version-12 baseline migration runner, and a PostgreSQL integration test job in CI.
+- The API still uses SQLite at this stage. The existing services are synchronous and directly coupled to SQLite; M4.2 must migrate those service methods and API handlers to the asynchronous persistence port before switching DATABASE_URL on for the application.
+- M4.1 is infrastructure and adapter foundation, not a claim that the full application is running on PostgreSQL.
+- Remaining M4 work: async persistence port and service migration; PostgreSQL concurrency/tenant-isolation tests; durable workers; private shared CV object storage; migrate feed-job preparation to profile/consent enforcement; security review and load/restore drills.

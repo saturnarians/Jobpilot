@@ -181,3 +181,9 @@ Before declaring a task complete, confirm:
 ## 6. If you find conflicting or missing requirements
 
 Do not guess silently. Record the conflict, the affected files/behavior, the risk, and the smallest safe resolution. Prefer preserving current security guarantees and backward compatibility until a reviewed decision is made. If essential context is missing, ask a concise question instead of inventing product behavior.
+
+## M4 — PostgreSQL foundation
+
+- Local PostgreSQL 18 setup and baseline schema: `docs/operations/postgres-local-development.md`
+- Migration plan and service-porting sequence: `docs/operations/postgres-migration-plan.md`
+- PostgreSQL baseline schema: `packages/persistence/postgres/001_baseline.sql`
