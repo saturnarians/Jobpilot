@@ -390,8 +390,8 @@ const server = createServer(async (request, response) => {
       if (body.status === null) {
         await persistence.deleteRequirementAnswer(session.id, index, userId, tenantId);
       } else if (body.status === 'HAVE' || body.status === 'GAP') {
-        const factId = body.status === 'HAVE' ? body.factId : null;
-        if (body.status === 'HAVE' && !facts.some((fact) => fact.id === factId)) {
+        const factId = body.status === 'HAVE' && typeof body.factId === 'string' ? body.factId : null;
+        if (body.status === 'HAVE' && (!factId || !facts.some((fact) => fact.id === factId))) {
           return send(response, 400, { error: { code: 'VALIDATION', message: 'Choose one of your profile facts as evidence.' } });
         }
         await persistence.upsertRequirementAnswer({ sessionId: session.id, index, userId, tenantId, text: requirements[index], status: body.status, factId, now: new Date().toISOString() });
