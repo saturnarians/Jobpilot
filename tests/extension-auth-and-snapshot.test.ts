@@ -137,7 +137,7 @@ test('extension snapshot intake uses the shared outbox and JobPosting parser', a
     assert.equal(intake.session.status, 'PENDING');
     assert.equal((ctx.store.db.prepare('SELECT COUNT(*) AS count FROM instant_apply_outbox').get() as { count: number }).count, 1);
     await instantApply.processPending();
-    const completed = instantApply.getSession(intake.session.id, ctx.account.userId, ctx.account.tenantId);
+    const completed = await instantApply.getSession(intake.session.id, ctx.account.userId, ctx.account.tenantId);
     assert.equal(completed?.status, 'EXTRACTED');
     assert.equal(completed?.job?.title, 'Platform Engineer');
     assert.equal(completed?.job?.company, 'Acme Systems');
