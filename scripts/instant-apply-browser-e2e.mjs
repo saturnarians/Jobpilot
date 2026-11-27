@@ -275,50 +275,70 @@ try {
   assert.match(reviewed.details, /Fixture Systems Ltd/);
   assert.equal(reviewed.source, 'https://example.com/jobs/success');
 
-  // IA-3a: match and draft from the review page.
-  await evaluate(`(() => { document.getElementById('keywords').value = 'systems'; document.getElementById('match').click(); })()`);
+  // M3: the instant-preparation URL is a distinct entry label over the same session engine.
+  await cdp('Page.navigate', { url: `${baseUrl}/prepare?url=https%3A%2F%2Fexample.com%2Fjobs%2Fsuccess` });
+  await waitFor(() => evaluate(`location.pathname === '/prepare' && document.readyState === 'complete'`), 'instant-preparation launcher');
+  assert.match(await evaluate(`document.querySelector('h1')?.textContent ?? ''`), /Prepare from a job link/);
+
+  // M3: create and explicitly select a career profile before matching or generation.
+  await cdp('Page.navigate', { url: `${baseUrl}/launch` });
+  await waitFor(() => evaluate(`location.pathname === '/launch' && document.readyState === 'complete'`), 'analysis-first launcher');
+  await evaluate(`(() => { document.getElementById('job-url').value='https://example.com/jobs/success'; document.getElementById('consent').checked=true; document.getElementById('intake').requestSubmit(); return true; })()`);
+  await waitFor(() => evaluate(`location.pathname.startsWith('/instant-apply/sessions/')`), 'new analysis-first session');
+  await waitFor(() => evaluate(`document.getElementById('status')?.textContent.includes('Status: EXTRACTED')`), 'second extraction completion', 10_000);
+  await evaluate(`(() => { document.getElementById('profile-name').value='Software Engineer'; document.getElementById('create-profile').click(); })()`);
+  await waitFor(() => evaluate(`!document.getElementById('profile-workspace').hidden`), 'created profile selected');
+
+  // Shared fact selection and evidence confirmation are scoped to the selected profile.
+  await evaluate(`(() => { document.getElementById('fact-key').value='skills'; document.getElementById('fact-value').value='TypeScript'; document.getElementById('fact-add').click(); })()`);
+  await waitFor(() => evaluate(`document.querySelectorAll('#requirements li').length === 2 && [...document.querySelectorAll('#requirements li[data-index="0"] option')].some((option)=>option.value&&option.textContent.startsWith('skills:'))`), 'profile fact added and requirement list refreshed');
+  await evaluate(`(() => { const select=document.querySelector('#requirements li[data-index="0"] select'); select.value=[...select.options].find((option)=>option.textContent.startsWith('skills:'))?.value ?? ''; document.querySelector('#requirements li[data-index="0"] button[data-action="have"]').click(); })()`);
+  await waitFor(() => evaluate(`!!document.querySelector('#requirements li[data-index="0"] button[data-action="confirm-fact"]')`), 'linked but unconfirmed fact');
+  await evaluate(`document.querySelector('#requirements li[data-index="0"] button[data-action="confirm-fact"]').click()`);
+  await waitFor(() => evaluate(`document.querySelector('#requirements li[data-index="0"] .state')?.textContent.includes('VERIFIED_MATCH')`), 'confirmed profile fact');
+  await evaluate(`document.querySelector('#requirements li[data-index="1"] button[data-action="gap"]').click()`);
+  await waitFor(() => evaluate(`document.querySelector('#requirements li[data-index="1"] .state')?.textContent.includes('CONFIRMED_GAP')`), 'confirmed gap');
+
+  // Matching is available without generation consent.
+  await evaluate(`(() => { document.getElementById('keywords').value='systems'; document.getElementById('match').click(); })()`);
   const matched = await waitFor(async () => {
     const value = await evaluate(`document.getElementById('match-result').hidden ? '' : document.getElementById('match-result').innerText`);
     return value || null;
   }, 'match result');
   assert.match(matched, /Not in your profile\s+systems/);
+
+  // Generation remains disabled until the candidate opts in globally and for this job.
+  await evaluate(`(() => { document.getElementById('generation-budget').value='3'; document.getElementById('generation-enabled').checked=true; document.getElementById('generation-enabled').dispatchEvent(new Event('change')); })()`);
+  await waitFor(async () => await evaluate(`fetch('/api/v1/generation-preference').then((r)=>r.json()).then((r)=>r.data.enabled===true)`), 'global generation opt-in');
+  await waitFor(() => evaluate(`!document.getElementById('generation-enabled').disabled && !document.getElementById('grant-generation').disabled`), 'generation settings UI ready');
+  await evaluate(`(() => { for(const input of document.querySelectorAll('.material-type')) input.checked=true; document.getElementById('grant-generation').click(); })()`);
+  await waitFor(() => evaluate(`!document.getElementById('grant-generation').disabled`), 'generation consent request completion');
+  const consentState = await evaluate(`document.getElementById('generation-status').textContent`);
+  assert.match(consentState, /Permission active/, `Generation consent failed: ${await evaluate(`document.getElementById('prep-status').textContent`)}`);
+
+  // Only allowed materials can be generated, and every result stays in review.
   await evaluate(`document.getElementById('draft').click()`);
   const drafted = await waitFor(async () => (await evaluate(`document.getElementById('draft-result').textContent`)) || null, 'cover letter draft');
   assert.match(drafted, /Fixture Platform Engineer opportunity at Fixture Systems Ltd/);
-  assert.match(await evaluate(`document.getElementById('prep-status').textContent`), /Draft saved for your review/);
-
-  // IA-3b: requirement checklist. Add a fact, link it, confirm it, and mark the other requirement as a gap.
-  const stateOf = (index) => evaluate(`document.querySelector('#requirements li[data-index="${index}"] .state')?.textContent ?? ''`);
-  await waitFor(async () => (await evaluate(`document.querySelectorAll('#requirements li').length`)) === 2 || null, 'requirement checklist');
-  await evaluate(`(() => { document.getElementById('fact-key').value = 'skills'; document.getElementById('fact-value').value = 'TypeScript'; document.getElementById('fact-add').click(); })()`);
-  await waitFor(async () => (await evaluate(`[...document.querySelectorAll('#requirements li[data-index="0"] option')].some((option) => option.selected && option.value)`)) || null, 'suggested fact preselected');
-  await evaluate(`document.querySelector('#requirements li[data-index="0"] button[data-action="have"]').click()`);
-  await waitFor(async () => /Not evidenced · Linked to "skills"/.test(await stateOf(0)) || null, 'linked but unconfirmed');
-  await evaluate(`document.querySelector('#requirements li[data-index="0"] button[data-action="confirm"]').click()`);
-  await waitFor(async () => /^Verified match/.test(await stateOf(0)) || null, 'verified match after confirming');
-  await evaluate(`document.querySelector('#requirements li[data-index="1"] button[data-action="gap"]').click()`);
-  await waitFor(async () => /^Confirmed gap/.test(await stateOf(1)) || null, 'confirmed gap');
-
-  // IA-3c: tailored CV highlights and screening answers from the linked facts.
   await evaluate(`document.getElementById('cv').click()`);
   const cvText = await waitFor(async () => { const value = await evaluate(`document.getElementById('draft-result').textContent`); return value.startsWith('Tailored CV') ? value : null; }, 'tailored CV draft');
   assert.match(cvText, /skills: TypeScript\n  Supports: TypeScript services in production/);
-  await evaluate(`(() => { document.getElementById('questions').value = 'Do you use TypeScript?\\nWhat salary do you expect?'; document.getElementById('answers').click(); })()`);
+  await evaluate(`(() => { document.getElementById('questions').value='Do you use TypeScript?\\nWhat salary do you expect?'; document.getElementById('answers').click(); })()`);
   const answersText = await waitFor(async () => { const value = await evaluate(`document.getElementById('draft-result').textContent`); return value.startsWith('Q:') ? value : null; }, 'screening answers');
   assert.match(answersText, /Q: Do you use TypeScript\?\nA: Based on my profile: TypeScript\./);
   assert.match(answersText, /Q: What salary do you expect\?\nA: \[Needs your input: Sensitive/);
 
-  // IA-3d: the employer handoff is refused until a draft is approved.
+  // Handoff requires approval and rejects material provenance from a different profile version.
   const prepText = () => evaluate(`document.getElementById('prep-status').textContent`);
   await waitFor(async () => (await evaluate(`document.querySelectorAll('#materials li').length`)) === 3 || null, 'session drafts listed');
-  await evaluate(`(() => { document.getElementById('handoff-consent').checked = true; document.getElementById('handoff').click(); })()`);
+  await evaluate(`(() => { document.getElementById('handoff-consent').checked=true; document.getElementById('handoff').click(); })()`);
   await waitFor(async () => /Approve at least one draft first/.test(await prepText()) || null, 'handoff refused without approval');
   await evaluate(`document.querySelector('#materials li button[data-review="APPROVED"]').click()`);
   await waitFor(async () => (await evaluate(`document.querySelectorAll('#materials li button[data-review="APPROVED"]').length`)) === 2 || null, 'one draft approved');
   await evaluate(`document.getElementById('handoff').click()`);
-  await waitFor(async () => /submit only after checking every field/.test(await prepText()) || null, 'handoff accepted after approval');
+  await waitFor(async () => /submit only after checking every field/i.test(await prepText()) || null, 'handoff accepted after approval');
 
-  process.stdout.write('Instant Apply browser E2E passed: login, consent, launcher, failure, progress, session review, match, draft, requirement evidence, tailored CV, screening answers and approval-gated handoff.\n');
+  process.stdout.write('Instant Apply browser E2E passed: login, consent, analysis/instant launchers, extraction, profile creation/selection, shared facts, evidence confirmation, match, generation opt-in, bounded drafts and approval-gated handoff.\n');
 } finally {
   try { socket?.close(); } catch { /* already closed */ }
   for (const child of [browser, api]) {

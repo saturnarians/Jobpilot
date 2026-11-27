@@ -26,7 +26,7 @@ Every agent must follow this sequence:
    - `docs/automation-safety.md` for application automation safety policy.
    - `docs/job-collection-engine.md` for job-source policy and collector behavior.
    - `docs/llm-strategy.md` for optional LLM usage boundaries and cost controls.
-11. **Feature-specific design:** for Instant Apply, read `docs/instant-apply.md`, `docs/instant-apply-security.md`, and `docs/phases/instant-apply.md` before changing intake, extraction, extension, materials or execution behavior. For the Chrome client, also read `apps/extension/README.md` and verify the configured `JOBPILOT_EXTENSION_ID`.
+11. **Feature-specific design:** for Instant Apply, read `docs/instant-apply.md`, `docs/instant-apply-security.md`, and `docs/phases/instant-apply.md` before changing intake, extraction, extension, materials or execution behavior. For the URL-prefix job preparation feature, first read `docs/features/job-preparation/M0-capability-audit.md` to understand the existing reuse boundaries and gaps. For the Chrome client, also read `apps/extension/README.md` and verify the configured `JOBPILOT_EXTENSION_ID`.
 12. **Relevant operational documents:** the appropriate documents under `docs/operations/` or security review documents.
 13. **Actual implementation and tests:** inspect source files and test scripts before concluding that a documented or planned capability exists.
 
@@ -42,6 +42,7 @@ Every agent must follow this sequence:
 | [`docs/competitor-evaluation.md`](competitor-evaluation.md) | Internal competitor comparison, reliability lessons, adapter controls, and evidence caveats |
 | [`docs/local-development.md`](local-development.md) | Docker Compose, synthetic fixtures, mock services, and local verification |
 | [`docs/PRD.md`](PRD.md) | Canonical JobPilot platform product requirements |
+| [`docs/features/job-preparation/M0-capability-audit.md`](features/job-preparation/M0-capability-audit.md) | Verified M0 repository capability map and reuse/gap decisions for URL-prefix job preparation |
 | [`docs/internal/readiness/PRD.md`](internal/readiness/PRD.md) | Internal Launch Readiness Registry PRD |
 | [`docs/product/execution-modes.md`](product/execution-modes.md) | Accepted user-facing execution modes and their enforcement precedence |
 | [`docs/product/execution-schema.md`](product/execution-schema.md) | Proposed hybrid execution domain contracts; not implemented persistence |
@@ -62,6 +63,12 @@ Every agent must follow this sequence:
 | [`docs/DB.md`](DB.md) | **Internal Launch Readiness Registry database design only** |
 | [`docs/product/execution-schema.md`](product/execution-schema.md) | Proposed application execution domain schema; inspect existing tables before implementation |
 | [`docs/instant-apply.md`](instant-apply.md) | Instant Apply workflow, launcher/extension, extraction, matching, materials and proposed APIs |
+| [`docs/features/job-preparation/architecture.md`](features/job-preparation/architecture.md) | M1 architecture decisions, module boundaries, entry flows and scale posture |
+| [`docs/features/job-preparation/domain-model.md`](features/job-preparation/domain-model.md) | Shared facts, candidate profiles, profile versions and immutable preparation snapshots |
+| [`docs/features/job-preparation/generation-policy.md`](features/job-preparation/generation-policy.md) | Disabled-by-default generation, per-job consent, allowlists, budgets and revocation |
+| [`docs/features/job-preparation/api-contract.md`](features/job-preparation/api-contract.md) | Candidate-profile and generation API contracts |
+| [`docs/features/job-preparation/database-migration-plan.md`](features/job-preparation/database-migration-plan.md) | Migration 012, data preservation and PostgreSQL porting boundary |
+| [`docs/features/job-preparation/test-matrix.md`](features/job-preparation/test-matrix.md) | M1–M3 acceptance and verification matrix |
 | [`docs/instant-apply-security.md`](instant-apply-security.md) | Instant Apply threat model, SSRF, extension, tenancy, consent and security verification |
 | [`docs/phases/instant-apply.md`](phases/instant-apply.md) | Instant Apply phases, acceptance matrix and evidence-based exit criteria |
 | [`docs/instant-apply-network-acceptance.md`](instant-apply-network-acceptance.md) | Blocking hermetic HTTPS CI harness and non-blocking public-page staging probes |
@@ -174,3 +181,9 @@ Before declaring a task complete, confirm:
 ## 6. If you find conflicting or missing requirements
 
 Do not guess silently. Record the conflict, the affected files/behavior, the risk, and the smallest safe resolution. Prefer preserving current security guarantees and backward compatibility until a reviewed decision is made. If essential context is missing, ask a concise question instead of inventing product behavior.
+
+## M4 — PostgreSQL foundation
+
+- Local PostgreSQL 18 setup and baseline schema: `docs/operations/postgres-local-development.md`
+- Migration plan and service-porting sequence: `docs/operations/postgres-migration-plan.md`
+- PostgreSQL baseline schema: `packages/persistence/postgres/001_baseline.sql`

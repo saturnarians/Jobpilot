@@ -1,7 +1,7 @@
 # JobPilot API Contract
 
 **Status:** Implemented API inventory and change contract  
-**Last reviewed:** 2026-11-26  
+**Last reviewed:** 2026-11-27  
 **Current consolidated status:** [`docs/PROJECT_STATUS.md`](PROJECT_STATUS.md). **Source of truth for runtime behavior:** `apps/api/src/server.ts`, domain packages, and tests. This document describes the current implementation; it does not imply that planned integrations or production gates are complete.
 
 ## 1. Contract rules
@@ -40,7 +40,7 @@ Every API response includes an `x-request-id` correlation header. Unhandled serv
 }
 ```
 
-Known codes include `AUTH_REQUIRED`, `SESSION_INVALID`, `CSRF_REJECTED`, `VALIDATION`, `TOKEN_INVALID`, `EMAIL_TAKEN`, `NOT_FOUND`, `CONSENT_REQUIRED`, `RATE_LIMITED`, `BODY_TOO_LARGE`, `INVALID_JSON`, `SCANNER_UNAVAILABLE`, `INFECTED`, `CONFLICT` (domain-specific), and `INTERNAL_ERROR`. Exact status mappings are implemented in the API server and domain error handlers; clients should branch on stable codes, not message text. Rate-limited responses include `Retry-After`.
+Known codes include `AUTH_REQUIRED`, `SESSION_INVALID`, `CSRF_REJECTED`, `VALIDATION`, `TOKEN_INVALID`, `EMAIL_TAKEN`, `NOT_FOUND`, `CONSENT_REQUIRED`, `PROFILE_REQUIRED`, `PROFILE_VERSION_MISMATCH`, `GENERATION_DISABLED`, `BUDGET_EXHAUSTED`, `RATE_LIMITED`, `BODY_TOO_LARGE`, `INVALID_JSON`, `SCANNER_UNAVAILABLE`, `INFECTED`, `CONFLICT` (domain-specific), and `INTERNAL_ERROR`. Exact status mappings are implemented in the API server and domain error handlers; clients should branch on stable codes, not message text. Rate-limited responses include `Retry-After`.
 
 ## 4. Endpoint inventory
 
@@ -71,6 +71,27 @@ Identity constraints:
 - Verification and reset tokens are one-time and expire.
 - Password reset revokes active sessions.
 - Never return a raw session token in JSON.
+
+### Candidate profiles and generation (M1–M2 branch implementation)
+
+| Method and path | Request | Success |
+|---|---|---|
+| GET | `/api/v1/candidate-profiles` | `200 { data: CandidateProfileSummary[] }` |
+| POST | `/api/v1/candidate-profiles` | `201 { data: CandidateProfile }`; body: `{ name, summary?, facts: [{ factId, presentationOverride? }], cvDocumentIds }` |
+| GET | `/api/v1/candidate-profiles/:id` | `200 { data: CandidateProfile }` |
+| PATCH | `/api/v1/candidate-profiles/:id` | `200 { data: CandidateProfile }`; partial name/summary/facts/CV selection update creates a new version |
+| POST | `/api/v1/candidate-profiles/:id/facts/:factId/confirm-presentation` | `200 { data: CandidateProfile }` |
+| GET | `/api/v1/generation-preference` | `200 { data: { enabled, maxMaterialsPerJob, updatedAt } }`; absent row means disabled |
+| PATCH | `/api/v1/generation-preference` | `200 { data: preference }`; body: `{ enabled: boolean, maxMaterialsPerJob?: 1..5 }` |
+| GET | `/api/v1/instant-apply/sessions/:id/profile` | `200 { data: immutable ProfileSnapshot }` |
+| POST | `/api/v1/instant-apply/sessions/:id/profile` | `200 { data: { profileId, profileVersion, facts, cvDocuments, selectedAt } }`; body: `{ profileId }` |
+| GET | `/api/v1/instant-apply/sessions/:id/generation-consent` | `200 { data: consent|null }` |
+| POST | `/api/v1/instant-apply/sessions/:id/generation-consent` | `201 { data: consent }`; body: `{ materialTypes, maxMaterials?, expiresAt? }` |
+| POST | `/api/v1/instant-apply/sessions/:id/generation-consent/revoke` | `200 { data: revokedConsent }` |
+
+All operations derive user and tenant from the authenticated session. Facts and CVs must already belong to the caller. No default profile exists. Session profile selection is allowed after extraction and pins the current immutable profile version. Re-selection clears requirement answers and revokes active generation consent.
+
+Generation defaults to disabled. A user must enable the preference and grant a session-specific consent with a material-type allowlist, maximum count and expiry. Generation remains user-triggered. Changing the generation preference revokes existing grants. The existing external execution preferences/consents are separate and do not authorize document generation. Employer handoff also rejects materials generated from a different profile ID/version than the session's current selected snapshot; regenerate materials after changing the selected profile.
 
 ### Profile facts and CV documents
 
@@ -107,19 +128,21 @@ Identity constraints:
 
 ### Matching, draft materials, and user-guided preparation
 
+For Instant Apply session routes, matching and requirements require an explicitly selected profile snapshot. Draft-material, tailored-CV and screening-answer routes additionally require enabled generation preference and active per-job consent for the requested material type. Materials retain profile/version, consent ID, material version and source fact IDs. This precondition is specific to URL-driven Instant Apply sessions; do not infer that the feed-job preparation flow has been migrated.
+
 | Method and path | Request | Success |
 |---|---|---|
 | `POST /api/v1/jobs/:id/match` | `{ keywords?, preferredLocations?, preferredWorkModes? }` | `200 { data: MatchResult }` |
 | `POST /api/v1/jobs/:id/draft-materials` | No required body | `201 { data: DraftMaterial }` |
 | `POST /api/v1/profile/facts/:id/confirm` | — | `200 { data: ProfileFact }` with `verified: 1`; any later edit of the fact resets it to 0 |
-| `GET /api/v1/materials` | — | `200 { data: Material[] }`; each material has exactly one of `jobId` or `instantApplySessionId` |
+| `GET /api/v1/materials` | — | `200 { data: Material[] }`; each material has exactly one of `jobId` or `instantApplySessionId`; Instant Apply materials also expose `profileId`, `profileVersion`, `generationConsentId`, `materialVersion`, `sourceFactIds`, and optional `sourceCvDocumentId` |
 | `PATCH /api/v1/materials/:id/review` | `{ status: "APPROVED"\|"REJECTED" }` | `200 { data: { id, reviewStatus } }` |
 | `POST /api/v1/jobs/:id/prepare` | `{ consent: true }` | `200 { data: PreparationResult }` |
 
 Contract and safety rules:
 - Matching is an explainable baseline, not a hiring prediction or guarantee.
 - Drafts must be grounded in user-provided profile facts and retain claim provenance/warnings. Do not invent qualifications, employment history, eligibility, or experience.
-- Draft review status starts at `NEEDS_USER_REVIEW`; user review is required before use.
+- Draft review status starts at `NEEDS_USER_REVIEW`; user review is required before use. Instant Apply material provenance is persisted and returned by `GET /api/v1/materials`; CV metadata may be attached to a profile, but CV bytes are not parsed or used by the current deterministic tailoring service.
 - Preparation requires explicit `consent: true`, creates/reuses an application record, and records an audit event.
 - The current `manual-web` adapter only returns the employer application URL and a user handoff. `automatedSubmission` is `false`; this endpoint does not fill or submit employer forms.
 - Never blindly retry a submission whose outcome is unknown. Do not bypass CAPTCHA, MFA, access controls, rate limits, or use private undocumented submission endpoints.

@@ -1,13 +1,28 @@
 {
   "manifest_version": 3,
   "name": "JobPilot — Instant Apply",
-  "description": "Capture a job page with your confirmation and send it to JobPilot for review.",
-  "version": "0.1.0",
+  "description": "Capture a job page in the side panel, review it and send it to JobPilot with your confirmation.",
+  "version": "0.2.0",
   "minimum_chrome_version": "116",
-  "permissions": ["activeTab", "scripting", "storage", "identity"],
-  "optional_host_permissions": ["http://127.0.0.1/*", "http://localhost/*"],
+  "permissions": [
+    "activeTab",
+    "scripting",
+    "storage",
+    "identity",
+    "sidePanel"
+  ],
+  "optional_host_permissions": [
+    "http://127.0.0.1/*",
+    "http://localhost/*"
+  ],
+  "background": {
+    "service_worker": "background.js",
+    "type": "module"
+  },
   "action": {
-    "default_title": "JobPilot",
-    "default_popup": "popup.html"
+    "default_title": "Open JobPilot side panel"
+  },
+  "side_panel": {
+    "default_path": "sidepanel.html"
   }
 }

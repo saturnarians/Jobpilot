@@ -1,6 +1,21 @@
 # JobPilot Project Memory
 
-Last updated: 2026-11-26 (IA-1 merged; IA-2 extension implementation underway; CI verification pending)
+Last updated: 2026-11-27 (M0 audit complete; M1–M3 implementation branch created; branch verification pending)
+
+## 2026-11-27 — URL-driven Job Preparation M1–M3 implementation
+
+- **Branch:** `feat/job-preparation-m1-m3`, based on M0 audit PR #12 head `fe055450d2ba3b642bf53fec4e668a06fed960cf`; base main commit was `ee0ecd8ff5a045b8ced04d035f65072b6fc829a9`.
+- **M1 decisions:** selected the Shared Fact Library model. Candidate profiles select shared facts and private CV metadata. Profile-specific presentation overrides remain separate from canonical facts and require candidate confirmation. Every URL-driven preparation session explicitly selects a profile and pins an immutable profile/version snapshot. Generation is disabled by default; enabling it does not auto-generate. A session-specific consent allowlists material types, expiry and count. Employer submission remains manual.
+- **M1 docs added:** `docs/features/job-preparation/architecture.md`, `domain-model.md`, `generation-policy.md`, `api-contract.md`, `database-migration-plan.md`, and `test-matrix.md`. `docs/index.md`, `docs/PRD.md`, `docs/api_contract.md`, `docs/PROJECT_STATUS.md`, and `docs/instant-apply.md` updated to route agents and distinguish current branch implementation from production readiness.
+- **M2 code added:** migration `012_candidate_profiles_and_generation.sql`; `packages/candidate-profiles/src/candidate-profile-service.ts`; guarded migration execution in `SqliteStore`; candidate-profile CRUD, profile selection, immutable session snapshots, generation preference/consent, per-material allowlist/budget checks and generated-material provenance fields in the API.
+- Existing profile facts and CV bytes are not duplicated. Existing sessions are not assigned a default profile. Fact edits refresh profile versions, but previously selected session snapshots remain unchanged. Re-selecting a profile clears requirement answers and revokes per-job generation consent.
+- **M3 code added:** `/prepare?url=` instant-preparation alias; profile selection, profile creation, shared-fact/CV association, profile presentation, matching, evidence, generation-consent and review controls in the existing session page; Manifest V3 Chrome side panel reuses the existing PKCE/capture client rather than forking auth.
+- **Tests added/updated:** `tests/candidate-profiles.test.ts`, `tests/extension-sidepanel.test.ts`, and `tests/api.integration.test.ts` for profile selection, snapshot immutability, generation gates and side-panel wiring.
+- Employer handoff rejects a material if its profile ID/version differs from the currently selected session snapshot; the candidate must regenerate and review materials after changing profiles.
+- CV documents are attached as private metadata only; the current deterministic tailored-CV generator does not parse CV bytes, so no source CV is falsely attributed to generated content.
+- Material persistence rechecks generation preference, active consent, profile version, material allowlist and count inside the same SQLite write transaction; this prevents concurrent requests from exceeding the per-job material count. Idempotency-key deduplication for repeated generation requests remains a follow-up.
+- **Verification status:** PR CI run #45948590147 passed on Node 24 and 26, including all automated tests, TypeScript checks, project checks and Chromium browser E2E. Manual Chrome side-panel smoke testing remains pending. No PostgreSQL adapter or 10k requests/minute capacity claim is made.
+- **Known scope boundary:** M1–M3 covers URL-driven Instant Apply preparation. Existing feed-job material generation has not yet been migrated to the explicit profile/generation-consent workflow; the API contract calls this out. Production readiness items in `Stack And APIs Planning.txt` remain separate.
 
 ## 2026-11-26 — Node.js runtime support policy
 
@@ -485,3 +500,44 @@ This work is being continued in `/mnt/data/jobpilot-git-work`, cloned from the e
 - Review page: "Your drafts" list with Approve/Reject (existing `PATCH /materials/:id/review`), consent checkbox and "Open employer site with approved drafts", which opens only an `https:` URL returned by the server.
 - Not changed: feed-job `POST /jobs/:id/prepare` (carries no materials). Approving a draft does not freeze the facts it claims; a later fact edit doesn't revoke approval.
 - Verified locally on Node 26: `pnpm test` 70, `test:network` 10, typecheck, check, browser E2E (handoff refused before approval, accepted after) with Google Chrome.
+
+
+## 2026-11-27 — URL-prefix Job Preparation M0 capability audit
+
+- **Branch:** \`docs/job-preparation-m0-audit\`, based on audited main commit \`ee0ecd8ff5a045b8ced04d035f65072b6fc829a9\`.
+- Added \`docs/features/job-preparation/M0-capability-audit.md\` and routed agents to it from \`docs/index.md\`.
+- Audited the live repository tree, API routes, feature packages, SQL migrations, extension manifest/client, current API contract, feature docs, tests and latest main workflow.
+- **Verified current main CI:** workflow run #458 (run ID \`45916767909\`) succeeded for Node 24, Node 26 and Chromium browser E2E on commit \`ee0ecd8ff5a045b8ced04d035f65072b6fc829a9\`.
+- Existing functionality to reuse: \`/launch?url=\` and Instant Apply intake/session/outbox; SSRF-safe public HTTPS extraction; extension snapshot intake; profile facts and CV document storage; deterministic matching and requirement evidence; cover-letter, tailored-CV and screening-answer drafts; material review; application handoff and audit events.
+- **Critical gap:** JobPilot has user-scoped profile facts and CV documents, but no named candidate-profile aggregate, profile-specific facts, profile-to-CV association, selected profile ID or profile version pinned to a preparation. Current session matching/drafting loads all user/tenant facts.
+- **Critical gap:** generation opt-in is not operational. Execution preferences and DRAFT/AUTOFILL/SUBMIT consent records are persisted, but no generation policy/orchestrator consumes them. AUTONOMOUS execution preference must not be treated as permission for automatic document generation.
+- **Other gap:** Chrome extension is popup-based; no side panel/overlay. CV uploads are stored and validated but are not parsed into profile facts. Materials have claims/warnings/review state but no explicit version/profile provenance fields.
+- **Architecture finding:** package-oriented modular monolith with DDD/ports-adapters intent; several services still depend directly on concrete SQLite persistence and route composition is concentrated in \`apps/api/src/server.ts\`. Do not create a parallel preparation backend or duplicate job/material/application lifecycle.
+- **Production limits:** SQLite, API-process outbox worker and local CV filesystem remain single-node/development-oriented; no production PostgreSQL adapter or distributed queue was found. 10,000 requests/minute is not verified.
+- **Documentation drift recorded:** Instant Apply status text and the consolidated project status predate the audited main head/IA-3 work and need reconciliation before M1 implementation.
+- **M0 status: COMPLETE.** No runtime code or schema changed and no local tests were run as part of this documentation-only audit. See the audit for detailed evidence, reuse map, limitations and M1 entry criteria.
+- **Next step:** M1 design/contract work: candidate-profile aggregate and migration/backfill, per-job profile selection/version pinning, generation opt-in and budget enforcement, material provenance/versioning, and extension overlay contract.
+
+## M4.1 — PostgreSQL foundation progress (2026-11-27)
+
+- User explicitly chose PostgreSQL running in Docker first.
+- PostgreSQL 18 Docker Compose service is being added with a named persistent volume, health check, loopback-only port binding, and a baseline schema derived from SQLite migrations 001–012.
+- Use Postgres.js 4.1.1 (ESM, zero runtime dependencies) for the async PostgreSQL client. The app currently makes synchronous SQLite calls directly across services and routes; do not attempt a sync compatibility shim or spawn psql for request handling.
+- M4.1 is foundation only. The API is still SQLite-backed until M4.2 ports services and route handlers to asynchronous query/transaction contracts and adds full PostgreSQL integration coverage.
+- Docker local password fallback is development-only. Never use it in shared or production environments. DATABASE_URL must be provided via an ignored local .env file or secret manager.
+- CI run #45952500407 passed on Node 24, Node 26, Chromium browser E2E and PostgreSQL integration. It verified PostgreSQL 18 startup, baseline migration, parameterized query, transaction rollback and candidate-profile schema presence.
+
+
+## M4.2a — Async persistence port progress (2026-11-27)
+
+- Added packages/persistence/src/database-port.ts with QueryExecutor and DatabasePort async contracts.
+- PostgresDatabase and SqliteStore now implement the same async query/queryOne/execute/executeScript/transaction port. SQLite serializes async transactions with a FIFO promise lock to avoid interleaving work on its single connection.
+- Added tests/persistence-port.test.ts for parameter binding, transaction commit and rollback.
+- Domain services and server handlers still use the original synchronous SQLite calls; M4.2b must migrate those call sites and tests before PostgreSQL can be selected by the API.
+
+
+## M4.2a verification (2026-11-27)
+
+- CI run #45952970197 passed: Node 24 and 26 full tests/typecheck/project checks, PostgreSQL 18 baseline migration and adapter integration, and Chromium Instant Apply browser E2E.
+- Corrected the PostgreSQL 18 Docker named-volume mount to /var/lib/postgresql (the official image changed PGDATA and VOLUME paths in v18). Keep this path for PostgreSQL 18+; do not revert it to the pre-v18 /var/lib/postgresql/data mount.
+- M4.2b remains open: migrate existing domain services and HTTP handlers off synchronous direct SQLite calls before enabling PostgreSQL for the API.
