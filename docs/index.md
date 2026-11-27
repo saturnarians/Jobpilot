@@ -26,7 +26,7 @@ Every agent must follow this sequence:
    - `docs/automation-safety.md` for application automation safety policy.
    - `docs/job-collection-engine.md` for job-source policy and collector behavior.
    - `docs/llm-strategy.md` for optional LLM usage boundaries and cost controls.
-11. **Feature-specific design:** for Instant Apply, read `docs/instant-apply.md`, `docs/instant-apply-security.md`, and `docs/phases/instant-apply.md` before changing intake, extraction, extension, materials or execution behavior. For the Chrome client, also read `apps/extension/README.md` and verify the configured `JOBPILOT_EXTENSION_ID`.
+11. **Feature-specific design:** for Instant Apply, read `docs/instant-apply.md`, `docs/instant-apply-security.md`, and `docs/phases/instant-apply.md` before changing intake, extraction, extension, materials or execution behavior. For the URL-prefix job preparation feature, first read `docs/features/job-preparation/M0-capability-audit.md` to understand the existing reuse boundaries and gaps. For the Chrome client, also read `apps/extension/README.md` and verify the configured `JOBPILOT_EXTENSION_ID`.
 12. **Relevant operational documents:** the appropriate documents under `docs/operations/` or security review documents.
 13. **Actual implementation and tests:** inspect source files and test scripts before concluding that a documented or planned capability exists.
 
@@ -42,6 +42,7 @@ Every agent must follow this sequence:
 | [`docs/competitor-evaluation.md`](competitor-evaluation.md) | Internal competitor comparison, reliability lessons, adapter controls, and evidence caveats |
 | [`docs/local-development.md`](local-development.md) | Docker Compose, synthetic fixtures, mock services, and local verification |
 | [`docs/PRD.md`](PRD.md) | Canonical JobPilot platform product requirements |
+| [`docs/features/job-preparation/M0-capability-audit.md`](features/job-preparation/M0-capability-audit.md) | Verified M0 repository capability map and reuse/gap decisions for URL-prefix job preparation |
 | [`docs/internal/readiness/PRD.md`](internal/readiness/PRD.md) | Internal Launch Readiness Registry PRD |
 | [`docs/product/execution-modes.md`](product/execution-modes.md) | Accepted user-facing execution modes and their enforcement precedence |
 | [`docs/product/execution-schema.md`](product/execution-schema.md) | Proposed hybrid execution domain contracts; not implemented persistence |
