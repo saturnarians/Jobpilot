@@ -36,7 +36,7 @@ test('profile versions and session snapshots are immutable; only confirmed prese
   const store = new SqliteStore(':memory:');
   try {
     const auth = new AuthService(store);
-    const account = auth.register('snapshot-owner@example.test','correct-horse-battery-51');
+    const account = await auth.register('snapshot-owner@example.test','correct-horse-battery-51');
     const factId = addFact(store,account.userId,account.tenantId,'experience','Built internal dashboards');
     const profiles = new CandidateProfileService(store);
     const profile = profiles.create(account.userId,account.tenantId,{name:'Business Analyst',facts:[{factId,presentationOverride:'Translated operational needs into dashboard requirements'}],cvDocumentIds:[]});
@@ -67,7 +67,7 @@ test('generation requires global opt-in, per-job allowlist, expiry/revocation an
   const store = new SqliteStore(':memory:');
   try {
     const auth = new AuthService(store);
-    const account = auth.register('generation-owner@example.test','correct-horse-battery-52');
+    const account = await auth.register('generation-owner@example.test','correct-horse-battery-52');
     const factId = addFact(store,account.userId,account.tenantId,'skills','SQL');
     const profiles = new CandidateProfileService(store);
     const profile = profiles.create(account.userId,account.tenantId,{name:'Data Analyst',facts:[{factId}],cvDocumentIds:[]});
