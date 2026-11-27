@@ -1,25 +1,5 @@
 name: jobpilot
 services:
-  # Local PostgreSQL foundation for M4. The API remains on SQLite until the async port migration is complete.
-  postgres:
-    image: postgres:18-alpine
-    restart: unless-stopped
-    environment:
-      POSTGRES_DB: ${POSTGRES_DB:-jobpilot}
-      POSTGRES_USER: ${POSTGRES_USER:-jobpilot}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-jobpilot_local_only}
-    ports:
-      - "127.0.0.1:5432:5432"
-    volumes:
-      - jobpilot_postgres:/var/lib/postgresql
-      - ./packages/persistence/postgres/001_baseline.sql:/docker-entrypoint-initdb.d/001_baseline.sql:ro
-    healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER} -d ${POSTGRES_DB}"]
-      interval: 5s
-      timeout: 3s
-      retries: 12
-    security_opt: [no-new-privileges:true]
-
   api:
     build: .
     init: true
@@ -82,6 +62,5 @@ services:
         condition: service_healthy
 
 volumes:
-  jobpilot_postgres:
   jobpilot_data:
   jobpilot_cvs:
