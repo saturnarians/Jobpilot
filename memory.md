@@ -1,6 +1,6 @@
 # JobPilot Project Memory
 
-Last updated: 2026-11-27 (single-instance SQLite decision accepted; documentation and Compose aligned)
+Last updated: 2026-11-27 (M4.3 separate-process worker implementation in progress)
 
 ## 2026-11-27 — URL-driven Job Preparation M1–M3 implementation
 
@@ -646,3 +646,17 @@ This work is being continued in `/mnt/data/jobpilot-git-work`, cloned from the e
 - Preserved ADR-0002: SQLite remains the initial database, one API process owns its durable private database file, and no scale-out or PostgreSQL cutover is included. Updated `docs/PROJECT_STATUS.md`, `docs/index.md`, and `PHASES.md` to align the roadmap with this decision.
 - **Verification status:** CI run #565 passed on head `4cb5b800e07786ee9aa0f2fbf6d402a39ba64427`: Node 24 and 26 each passed 83 tests with 0 failures and 1 skip, TypeScript checks and project checks; Chromium Instant Apply browser acceptance passed; PostgreSQL adapter/schema integration passed; and the SQLite backup/restore compatibility test passed. Tenant-isolation, concurrent-budget, rollback and architecture-boundary tests passed. This is code-level and local backup/restore evidence only; it does not establish production backup durability, load capacity or production readiness.
 - **Next action:** inspect PR #17 checks, fix any compile/test failures, rerun CI, then review the complete diff before marking the PR ready. Do not merge without the user's explicit instruction.
+
+
+## 2026-11-27 — M4.3 separate-process SQLite worker implementation
+
+- **Branch:** `feat/m4-3-sqlite-worker-process`, based on main commit `8a2c07a5c70c30b023b9137d52af966eb064acb0` (M4.2c PR #17 merge).
+- **Accepted architecture:** one API process plus a separate Instant Apply worker process on the same host, sharing the same durable local SQLite file. The API remains single-instance; no SQLite network filesystem, multi-host worker, Redis, Kafka or PostgreSQL runtime.
+- Added `apps/worker/src/main.ts` and `pnpm worker`. Production API requests only commit the outbox row; worker process polls and executes queued extraction tasks. Existing inline execution is now explicitly test-only for legacy HTTP/browser harnesses.
+- Added SQLite migration 013 for `lease_owner`, `max_attempts`, `last_error_code` and `dead_lettered_at`; updated the dormant PostgreSQL baseline shape for schema parity.
+- Queue claims use transactionally serialized SQLite writes, lease expiry and a per-worker lease-owner fencing token. A stale worker cannot acknowledge a task after another worker reclaims it.
+- Added bounded exponential retry with jitter (five attempts by default, one-second base, fifteen-minute maximum delay), terminal dead-letter state and owner-authorized manual retry reset. Processing semantics are at-least-once, not exactly-once.
+- Hardened SQLite `applyOnce` and `rebuildOnce` to re-check migration state after acquiring `BEGIN IMMEDIATE`, preventing two processes starting together from applying the same migration twice.
+- Added `tests/instant-apply-worker.test.ts` for independent-connection claim exclusion, transient retry, dead-letter/manual recovery and a real child worker process consuming a queue item created by the parent process.
+- Updated ADR-0002, README, `docs/index.md`, `PHASES.md`, `docs/PROJECT_STATUS.md` and the production runbook. The same-host shared database constraint and remaining operational gates are explicit.
+- **Verification status:** pending. GitHub CI has not yet reported on this branch. Do not claim the tests/typecheck/project check or process-level recovery are passing until the CI run is inspected. Production backup/restore, queue-age monitoring, process supervision, load/soak and 10k requests/minute capacity remain unverified.
