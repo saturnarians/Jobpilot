@@ -63,6 +63,12 @@ Every agent must follow this sequence:
 | [`docs/DB.md`](DB.md) | **Internal Launch Readiness Registry database design only** |
 | [`docs/product/execution-schema.md`](product/execution-schema.md) | Proposed application execution domain schema; inspect existing tables before implementation |
 | [`docs/instant-apply.md`](instant-apply.md) | Instant Apply workflow, launcher/extension, extraction, matching, materials and proposed APIs |
+| [`docs/features/job-preparation/architecture.md`](features/job-preparation/architecture.md) | M1 architecture decisions, module boundaries, entry flows and scale posture |
+| [`docs/features/job-preparation/domain-model.md`](features/job-preparation/domain-model.md) | Shared facts, candidate profiles, profile versions and immutable preparation snapshots |
+| [`docs/features/job-preparation/generation-policy.md`](features/job-preparation/generation-policy.md) | Disabled-by-default generation, per-job consent, allowlists, budgets and revocation |
+| [`docs/features/job-preparation/api-contract.md`](features/job-preparation/api-contract.md) | Candidate-profile and generation API contracts |
+| [`docs/features/job-preparation/database-migration-plan.md`](features/job-preparation/database-migration-plan.md) | Migration 012, data preservation and PostgreSQL porting boundary |
+| [`docs/features/job-preparation/test-matrix.md`](features/job-preparation/test-matrix.md) | M1–M3 acceptance and verification matrix |
 | [`docs/instant-apply-security.md`](instant-apply-security.md) | Instant Apply threat model, SSRF, extension, tenancy, consent and security verification |
 | [`docs/phases/instant-apply.md`](phases/instant-apply.md) | Instant Apply phases, acceptance matrix and evidence-based exit criteria |
 | [`docs/instant-apply-network-acceptance.md`](instant-apply-network-acceptance.md) | Blocking hermetic HTTPS CI harness and non-blocking public-page staging probes |

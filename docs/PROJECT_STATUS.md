@@ -1,13 +1,13 @@
 # JobPilot — Authoritative Project Status
 
-**Last reconciled:** 2026-11-26  
+**Last reconciled:** 2026-11-27  
 **Status owner:** Engineering  
 **Release posture:** Not approved for public production  
-**Active branch:** `main`  
+**Active development branch:** `feat/job-preparation-m1-m3` (based on M0 audit PR #12 head `fe055450d2ba3b642bf53fec4e668a06fed960cf`); **main base:** `ee0ecd8ff5a045b8ced04d035f65072b6fc829a9`  
 **Merged IA-1 PR:** [#5 — Instant Apply URL Launcher](https://github.com/saturnarians/Jobpilot/pull/5) (merge commit `5f51b6304fc5541ae1f08614262af90bf5649b01`)  
 **Merged IA-2 PR:** [#6 — Chrome extension](https://github.com/saturnarians/Jobpilot/pull/6) (merged 2026-11-26; merge commit `e196c15c72ded649cf1caf3de578a2120fd6dbfe`)
 
-> This file is the authoritative **current-status snapshot**. It does not replace detailed product requirements, architecture decisions, API contracts, phase exit criteria, security policy, or the historical progress journal. When this snapshot conflicts with an older status sentence elsewhere, use the evidence and authority rules below, then reconcile the stale document.
+> M0 audit PR #12 is still open and unmerged. M1–M3 work is being developed on `feat/job-preparation-m1-m3`; its verification is pending until branch CI completes. The source changes in this branch must not be described as merged or production-ready.\n\n> This file is the authoritative **current-status snapshot**. It does not replace detailed product requirements, architecture decisions, API contracts, phase exit criteria, security policy, or the historical progress journal. When this snapshot conflicts with an older status sentence elsewhere, use the evidence and authority rules below, then reconcile the stale document.
 
 ## 1. How to read status
 
@@ -74,6 +74,17 @@ Important limits:
 - The `manual-web` adapter is `USER_GUIDED_ONLY` and `supportsSubmit: false`; no automated ATS submission is available.
 - Stored `AUTONOMOUS` preference is not operational permission and does not activate automation.
 
+## 3A. URL-driven Job Preparation M1–M3 (active branch)
+
+| Milestone | Status | Evidence / remaining gate |
+|---|---|---|
+| M0 — capability audit | Complete in PR #12 branch | Repository reuse map, critical gaps, production constraints and docs drift recorded in `docs/features/job-preparation/M0-capability-audit.md`; PR #12 remains open. |
+| M1 — domain/API/database design | Implemented in this branch | Architecture, domain model, generation policy, API contract, migration plan and test matrix added under `docs/features/job-preparation/`. Review and CI pending. |
+| M2 — backend | Implemented in this branch | Migration 012, CandidateProfileService, explicit profile selection/snapshots, generation preference/consent and provenance fields added. Automated tests added; CI pending. |
+| M3 — experience | Implemented in this branch | `/launch?url=` analysis-first, `/prepare?url=` instant-preparation alias, profile/generation controls on the session page, and Chrome side panel reusing the existing PKCE/capture client. Browser/Chrome smoke test and CI pending. |
+
+Design decisions: shared canonical fact library; per-profile fact/CV selection; confirmed profile-specific presentation; immutable profile versions and session snapshots; no implicit profile selection; generation disabled by default and user-triggered only after per-job consent; no employer submission. The feature remains a modular monolith. PostgreSQL, independent workers, private object storage and the 10k requests/minute capacity objective remain separate production-readiness gates.
+
 ## 4. Instant Apply status
 
 The detailed feature design and acceptance matrix live in `docs/instant-apply.md`, `docs/instant-apply-security.md`, `docs/phases/instant-apply.md`, and [`docs/instant-apply-network-acceptance.md`](instant-apply-network-acceptance.md).
@@ -81,14 +92,14 @@ The detailed feature design and acceptance matrix live in `docs/instant-apply.md
 | Phase | Status | Remaining work |
 |---|---|---|
 | IA-0 — Foundation/contracts | **Partially complete** | CI, lockfile, native SQLite and Node 24/26 matrix are resolved. Finish contract reconciliation and keep docs aligned with actual source. |
-| IA-1 — Secure URL intake/launcher | **Merged to main** | Pre-merge acceptance passed in run #320. Fix and reverify the post-merge Chromium harness failure from run #332. |
-| IA-2 — Extraction/extension | **Implemented on feature branch; verification pending** | Backend one-time PKCE code exchange, 15-minute scoped token, MV3 popup, active-tab capture, explicit confirmation and bounded snapshot intake are added. Draft PR #6 is open and GitHub reports it mergeable with no base-branch conflict. CI #410 is green; manual Chrome smoke test and review remain. |
-| IA-3 — Matching/materials | **Existing baseline; IA workflow not implemented** | Orchestrate existing matching/profile/CV/material services; add evidence states, provenance and reviewed output within the Instant Apply session. |
+| IA-1 — Secure URL intake/launcher | **Merged to main** | Authenticated URL launcher, intake/session APIs, SQLite outbox and bounded public HTTPS extraction are on main. Main CI run #458 passed; the historical Chromium harness failure was subsequently resolved. |
+| IA-2 — Extraction/extension | **Merged to main** | PKCE one-time authorization, scoped short-lived extension token, MV3 capture client and bounded snapshot intake are merged through PR #6. Manual Chrome smoke test passed after follow-up fixes; verify the remaining post-disconnect storage check before release. |
+| IA-3 — Matching/materials | **Baseline implemented on main; profile-aware M1–M3 in active branch** | Main includes explainable matching, requirement evidence, tailored CV/cover-letter/screening drafts, material review and guided handoff. The active M1–M3 branch adds explicit candidate profiles, immutable snapshots, generation consent/budgets and provenance. |
 | IA-4 — Guided/assisted execution | **Partially implemented** | Existing user-guided preparation and preference/consent persistence exist. Backend policy evaluation, execution orchestrator, durable lifecycle/audit events, pause/cancel/revocation and safe assisted prefill remain. |
 | IA-5 — Authorized ATS | **Not started** | Select one provider only after permission and interface review; implement and verify a narrowly scoped adapter. |
 | IA-6 — Production/capacity | **Not started as a complete release slice** | PostgreSQL, durable independent workers, private object storage, distributed limits, security/operational review and measured capacity. |
 
-### IA-1 implementation merged to main
+**Status correction (2026-11-27):** The detailed historical IA-2 branch notes below predate PR #6/#7 follow-up merges. Use the table above and the M1–M3 feature documents for current status.\n\n### IA-1 implementation merged to main
 
 - `/login`, `/launch` (including `?url=` prefill) and an owner-scoped session review page.
 - Authenticated, tenant-scoped intake/session/retry/cancel API routes.

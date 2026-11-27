@@ -1,6 +1,21 @@
 # JobPilot Project Memory
 
-Last updated: 2026-11-27 (URL-prefix Job Preparation M0 audit complete; main CI run #458 passed; M1 design not started)
+Last updated: 2026-11-27 (M0 audit complete; M1–M3 implementation branch created; branch verification pending)
+
+## 2026-11-27 — URL-driven Job Preparation M1–M3 implementation
+
+- **Branch:** `feat/job-preparation-m1-m3`, based on M0 audit PR #12 head `fe055450d2ba3b642bf53fec4e668a06fed960cf`; base main commit was `ee0ecd8ff5a045b8ced04d035f65072b6fc829a9`.
+- **M1 decisions:** selected the Shared Fact Library model. Candidate profiles select shared facts and private CV metadata. Profile-specific presentation overrides remain separate from canonical facts and require candidate confirmation. Every URL-driven preparation session explicitly selects a profile and pins an immutable profile/version snapshot. Generation is disabled by default; enabling it does not auto-generate. A session-specific consent allowlists material types, expiry and count. Employer submission remains manual.
+- **M1 docs added:** `docs/features/job-preparation/architecture.md`, `domain-model.md`, `generation-policy.md`, `api-contract.md`, `database-migration-plan.md`, and `test-matrix.md`. `docs/index.md`, `docs/PRD.md`, `docs/api_contract.md`, `docs/PROJECT_STATUS.md`, and `docs/instant-apply.md` updated to route agents and distinguish current branch implementation from production readiness.
+- **M2 code added:** migration `012_candidate_profiles_and_generation.sql`; `packages/candidate-profiles/src/candidate-profile-service.ts`; guarded migration execution in `SqliteStore`; candidate-profile CRUD, profile selection, immutable session snapshots, generation preference/consent, per-material allowlist/budget checks and generated-material provenance fields in the API.
+- Existing profile facts and CV bytes are not duplicated. Existing sessions are not assigned a default profile. Fact edits refresh profile versions, but previously selected session snapshots remain unchanged. Re-selecting a profile clears requirement answers and revokes per-job generation consent.
+- **M3 code added:** `/prepare?url=` instant-preparation alias; profile selection, profile creation, shared-fact/CV association, profile presentation, matching, evidence, generation-consent and review controls in the existing session page; Manifest V3 Chrome side panel reuses the existing PKCE/capture client rather than forking auth.
+- **Tests added/updated:** `tests/candidate-profiles.test.ts`, `tests/extension-sidepanel.test.ts`, and `tests/api.integration.test.ts` for profile selection, snapshot immutability, generation gates and side-panel wiring.
+- Employer handoff rejects a material if its profile ID/version differs from the currently selected session snapshot; the candidate must regenerate and review materials after changing profiles.
+- CV documents are attached as private metadata only; the current deterministic tailored-CV generator does not parse CV bytes, so no source CV is falsely attributed to generated content.
+- Material persistence rechecks generation preference, active consent, profile version, material allowlist and count inside the same SQLite write transaction; this prevents concurrent requests from exceeding the per-job material count. Idempotency-key deduplication for repeated generation requests remains a follow-up.
+- **Verification status:** not yet run locally through the GitHub connector. No CI pass, browser E2E pass, Chrome manual smoke pass, PostgreSQL adapter or 10k requests/minute capacity claim is made. Trigger and inspect branch CI before merge; manually test the unpacked extension side panel after loading it in Chrome.
+- **Known scope boundary:** M1–M3 covers URL-driven Instant Apply preparation. Existing feed-job material generation has not yet been migrated to the explicit profile/generation-consent workflow; the API contract calls this out. Production readiness items in `Stack And APIs Planning.txt` remain separate.
 
 ## 2026-11-26 — Node.js runtime support policy
 

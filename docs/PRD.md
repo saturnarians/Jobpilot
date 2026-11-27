@@ -1,7 +1,7 @@
 # JobPilot Product Requirements Document
 
 **Status:** Canonical platform PRD baseline
-**Last updated:** 2026-11-20
+**Last updated:** 2026-11-27
 **Initial market:** Nigeria and global remote opportunities
 
 ## 1. Vision and positioning
@@ -68,7 +68,10 @@ Job seekers face fragmented job sources, stale or duplicate listings, unclear el
 Candidate searches/browses jobs, filters by role/location/work mode, opens a listing with attribution/freshness, requests a match assessment and sees matching signals and missing evidence. Scores are advisory, not hiring probabilities.
 
 ### Prepare an application
-Candidate saves a job; JobPilot drafts materials from approved profile facts; candidate reviews claims/warnings; candidate explicitly consents to preparation; JobPilot creates or reuses an application and provides the employer URL. Current manual-web behavior leaves form completion and submission to the candidate.
+Candidate saves a job or starts from a URL; JobPilot extracts and analyses the listing; candidate explicitly selects a named career profile; matching and evidence use only the selected profile snapshot; document generation requires a global opt-in and per-job consent; candidate reviews claims/warnings; JobPilot provides a guided employer handoff. Current manual-web behavior leaves form completion and submission to the candidate.
+
+### Candidate profiles and shared facts
+Candidate facts remain in one canonical, user/tenant-scoped library. A candidate can create multiple career profiles (for example, Frontend Developer, Business Analyst or Customer Success), each selecting facts and private CV documents from that library. Profiles may provide role-specific presentation overrides, but the canonical fact remains unchanged and an override must be explicitly confirmed before it can be used. Each profile update creates an immutable version. A preparation session must select one profile explicitly and pins its version and fact/CV metadata; no profile is silently selected or substituted. Historical sessions and materials retain the exact snapshot used.
 
 ### Manage execution preference and consent
 Candidate reads the execution mode (first-use default APPROVAL_REQUIRED), chooses MANUAL, APPROVAL_REQUIRED or AUTONOMOUS, and separately grants consent for DRAFT, AUTOFILL or SUBMIT with optional target and expiry. Candidate can inspect and revoke consent. Preferences and consent records do not themselves enable an integration or authorize external side effects. Until policy enforcement and verified adapters exist, actual behavior remains user-guided.
@@ -94,6 +97,10 @@ JobPilot identifies recurring role requirements, compares them with candidate ev
 | FR-12 | Provide user-reviewed form autofill through verified adapters | P2 | Not implemented |
 | FR-13 | Permit bounded autonomy only for authorized verified adapters | P2 | Not implemented |
 | FR-14 | Track career skill gaps and application outcomes | P2 | Not implemented |
+| FR-15 | Maintain multiple candidate profiles over one shared fact library | P1 | Implemented in the M1–M3 branch; verification pending |
+| FR-16 | Pin a versioned profile snapshot to each URL-driven preparation session | P1 | Implemented in the M1–M3 branch; verification pending |
+| FR-17 | Enforce disabled-by-default generation and per-job material consent/budgets | P1 | Implemented in the M1–M3 branch; verification pending |
+| FR-18 | Provide analysis-first, instant-preparation and Chrome side-panel entry experiences | P1 | Implemented in the M1–M3 branch; verification pending |
 
 ## 8. Hybrid execution policy
 

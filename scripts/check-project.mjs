@@ -3,8 +3,8 @@ import { join } from 'node:path';
 
 const required = [
   'README.md', 'PHASES.md', 'memory.md', 'package.json', 'pnpm-workspace.yaml',
-  'apps/extension/manifest.json', 'apps/extension/popup.html', 'apps/extension/popup.css', 'apps/extension/popup.js', 'apps/extension/README.md',
-  'packages/identity/src/extension-auth-service.ts', 'packages/persistence/migrations/006_extension_authorization.sql',
+  'apps/extension/manifest.json', 'apps/extension/popup.html', 'apps/extension/popup.css', 'apps/extension/popup.js', 'apps/extension/README.md', 'apps/extension/sidepanel.html', 'apps/extension/sidepanel.css', 'apps/extension/sidepanel.js', 'apps/extension/background.js',
+  'packages/identity/src/extension-auth-service.ts', 'packages/candidate-profiles/src/candidate-profile-service.ts', 'packages/persistence/migrations/012_candidate_profiles_and_generation.sql', 'tests/candidate-profiles.test.ts', 'tests/extension-sidepanel.test.ts', 'packages/persistence/migrations/006_extension_authorization.sql',
   'packages/persistence/migrations/007_instant_apply_snapshots.sql', 'tests/extension-auth-and-snapshot.test.ts', 'tests/extension-api.integration.test.ts',
   'apps/api/src/server.ts', 'apps/api/src/instant-apply-pages.ts', 'packages/contracts/src/application.ts',
   'packages/extraction/src/public-job-fetch.ts', 'packages/extraction/src/job-posting-extractor.ts',
@@ -28,9 +28,14 @@ if (missing.length) {
 } else {
   const manifest = JSON.parse(await readFile(join(root, 'apps/extension/manifest.json'), 'utf8'));
   const popupSource = await readFile(join(root, 'apps/extension/popup.js'), 'utf8');
-  const requiredPermissions = ['activeTab', 'scripting', 'storage', 'identity'];
+  const sidepanelSource = await readFile(join(root, 'apps/extension/sidepanel.js'), 'utf8');
+  const requiredPermissions = ['activeTab', 'scripting', 'storage', 'identity', 'sidePanel'];
   if (manifest.manifest_version !== 3 || requiredPermissions.some((permission) => !manifest.permissions.includes(permission))) {
     console.error('The JobPilot extension must use Manifest V3 and the reviewed minimum permissions.');
+    process.exitCode = 1;
+  }
+  if (!sidepanelSource.includes("import './popup.js'")) {
+    console.error('The side panel must reuse the existing PKCE/capture client rather than fork authentication.');
     process.exitCode = 1;
   }
   if (!popupSource.includes('chrome.storage.session') || /chrome\.storage\.(local|sync)/.test(popupSource)) {

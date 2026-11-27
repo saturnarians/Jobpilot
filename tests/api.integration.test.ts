@@ -42,6 +42,12 @@ test('HTTP API completes Phase 1 identity, tenant isolation, profile, CV and per
     }
     assert.equal(healthy, true, `API did not become healthy. ${stderr}`);
     assert.equal((await fetch(`${base}/ready`)).status, 200);
+    const analysisLauncher = await fetch(`${base}/launch?url=https%3A%2F%2Fexample.com%2Fjobs%2Fanalysis`);
+    assert.equal(analysisLauncher.status, 200);
+    assert.match(await analysisLauncher.text(), /Start with job analysis/);
+    const instantLauncher = await fetch(`${base}/prepare?url=https%3A%2F%2Fexample.com%2Fjobs%2Finstant`);
+    assert.equal(instantLauncher.status, 200);
+    assert.match(await instantLauncher.text(), /Instant preparation/);
 
     const request = async (path: string, options: { method?: string; body?: unknown; cookie?: string; headers?: Record<string, string> } = {}) => {
       const isBuffer = Buffer.isBuffer(options.body);
@@ -193,6 +199,24 @@ test('HTTP API completes Phase 1 identity, tenant isolation, profile, CV and per
     assert.equal((await request('/api/v1/materials', { cookie })).data.data.length, 1);
     assert.equal((await request(`/api/v1/materials/${draft.data.data.id}/review`, { method: 'PATCH', cookie, body: { status: 'APPROVED' } })).data.data.reviewStatus, 'APPROVED');
 
+    // M1/M2: profile selection and generation permission are explicit prerequisites.
+    const sharedFactId = fact.data.data.id;
+    const profileCreated = await request('/api/v1/candidate-profiles', { method: 'POST', cookie, body: {
+      name: 'Software Engineer', facts: [{ factId: sharedFactId }], cvDocumentIds: [],
+    } });
+    assert.equal(profileCreated.status, 201);
+    const profileId = profileCreated.data.data.id;
+    assert.equal((await request('/api/v1/instant-apply/sessions/'+instantSessionId+'/match', { method: 'POST', cookie, body: {} })).data.error.code, 'PROFILE_REQUIRED');
+    const selectedProfile = await request('/api/v1/instant-apply/sessions/'+instantSessionId+'/profile', { method: 'POST', cookie, body: { profileId } });
+    assert.equal(selectedProfile.status, 200);
+    assert.equal(selectedProfile.data.data.profileVersion, 1);
+    assert.equal((await request('/api/v1/generation-preference', { cookie })).data.data.enabled, false);
+    assert.equal((await request('/api/v1/generation-preference', { method: 'PATCH', cookie, body: { enabled: true, maxMaterialsPerJob: 5 } })).data.data.enabled, true);
+    assert.equal((await request('/api/v1/instant-apply/sessions/'+instantSessionId+'/draft-materials', { method: 'POST', cookie })).status, 403);
+    const generationConsent = await request('/api/v1/instant-apply/sessions/'+instantSessionId+'/generation-consent', { method: 'POST', cookie,
+      body: { materialTypes: ['COVER_LETTER','TAILORED_CV','SCREENING_ANSWERS'], maxMaterials: 5 } });
+    assert.equal(generationConsent.status, 201);
+
     // IA-3a: Instant Apply sessions reuse matching and the materials review store.
     const sessionMatch = await request(`/api/v1/instant-apply/sessions/${instantSessionId}/match`, {
       method: 'POST', cookie, body: { keywords: ['typescript', 'systems'], preferredWorkModes: ['REMOTE'] },
@@ -206,16 +230,22 @@ test('HTTP API completes Phase 1 identity, tenant isolation, profile, CV and per
     assert.equal(sessionDraft.status, 201);
     assert.equal(sessionDraft.data.data.instantApplySessionId, instantSessionId);
     assert.equal(sessionDraft.data.data.status, 'NEEDS_USER_REVIEW');
+    assert.equal(sessionDraft.data.data.profileId, profileId);
+    assert.equal(sessionDraft.data.data.profileVersion, 1);
+    assert.ok(sessionDraft.data.data.generationConsentId);
+    assert.deepEqual(sessionDraft.data.data.sourceFactIds, []);
     assert.match(sessionDraft.data.data.coverLetter, /Fixture Platform Engineer opportunity at Fixture Systems Ltd/);
     const materialsAfterSessionDraft = (await request('/api/v1/materials', { cookie })).data.data;
     assert.equal(materialsAfterSessionDraft.length, 2);
     assert.equal(materialsAfterSessionDraft.find((item: any) => item.id === sessionDraft.data.data.id).instantApplySessionId, instantSessionId);
+    assert.equal(materialsAfterSessionDraft.find((item: any) => item.id === sessionDraft.data.data.id).profileId, profileId);
+    assert.deepEqual(materialsAfterSessionDraft.find((item: any) => item.id === sessionDraft.data.data.id).sourceFactIds, []);
     assert.equal((await request(`/api/v1/materials/${sessionDraft.data.data.id}/review`, { method: 'PATCH', cookie, body: { status: 'APPROVED' } })).status, 200);
     assert.equal((await request(`/api/v1/instant-apply/sessions/${cancelSessionId}/match`, { method: 'POST', cookie, body: {} })).status, 409, 'cancelled sessions have no job to match');
 
     // IA-3b: requirement checklist, user-confirmed facts and evidence-limited drafts.
     const requirementsUrl = `/api/v1/instant-apply/sessions/${instantSessionId}/requirements`;
-    const factId = fact.data.data.id;
+    const factId = sharedFactId;
     const listed = await request(requirementsUrl, { cookie });
     assert.equal(listed.status, 200);
     assert.deepEqual(listed.data.data.map((item: any) => item.text), ['TypeScript services in production', 'Experience with on-call rotations']);
@@ -225,15 +255,29 @@ test('HTTP API completes Phase 1 identity, tenant isolation, profile, CV and per
     assert.equal(linkedUnconfirmed.status, 200);
     assert.equal(linkedUnconfirmed.data.data.state, 'NOT_EVIDENCED', 'a linked but unconfirmed fact is not yet evidence');
     assert.equal((await request(`/api/v1/profile/facts/${factId}/confirm`, { method: 'POST', cookie })).data.data.verified, 1);
-    assert.equal((await request(requirementsUrl, { cookie })).data.data[0].state, 'VERIFIED_MATCH');
+    await request(`/api/v1/instant-apply/sessions/${instantSessionId}/profile`, { method: 'POST', cookie, body: { profileId } });
+    await request(`/api/v1/instant-apply/sessions/${instantSessionId}/generation-consent`, { method: 'POST', cookie,
+      body: { materialTypes: ['COVER_LETTER','TAILORED_CV','SCREENING_ANSWERS'], maxMaterials: 5 } });
+    const linkedConfirmed = await request(`${requirementsUrl}/0`, { method: 'PUT', cookie, body: { status: 'HAVE', factId } });
+    assert.equal(linkedConfirmed.data.data.state, 'VERIFIED_MATCH');
+
     assert.equal((await request(`${requirementsUrl}/1`, { method: 'PUT', cookie, body: { status: 'GAP' } })).data.data.state, 'CONFIRMED_GAP');
     assert.equal((await request(`${requirementsUrl}/1`, { method: 'PUT', cookie, body: { status: 'HAVE', factId: 'someone-elses-fact' } })).status, 400);
     assert.equal((await request(`${requirementsUrl}/5`, { method: 'PUT', cookie, body: { status: 'GAP' } })).status, 400);
     const evidenceDraft = await request(`/api/v1/instant-apply/sessions/${instantSessionId}/draft-materials`, { method: 'POST', cookie });
     assert.equal(evidenceDraft.status, 201);
     assert.deepEqual(evidenceDraft.data.data.claims.map((claim: any) => claim.key), ['skills'], 'session drafts claim only facts linked to a requirement');
+    assert.deepEqual(evidenceDraft.data.data.sourceFactIds, [factId]);
+    const persistedEvidenceDraft = (await request('/api/v1/materials', { cookie })).data.data.find((item: any) => item.id === evidenceDraft.data.data.id);
+    assert.deepEqual(persistedEvidenceDraft.sourceFactIds, [factId]);
+    assert.equal(persistedEvidenceDraft.profileVersion, 2);
     await request('/api/v1/profile/facts', { method: 'POST', cookie, body: { key: 'skills', value: 'TypeScript, Node.js' } });
-    assert.equal((await request(requirementsUrl, { cookie })).data.data[0].state, 'NOT_EVIDENCED', 'editing a fact resets its confirmation');
+    assert.equal((await request(requirementsUrl, { cookie })).data.data[0].state, 'VERIFIED_MATCH', 'an existing session keeps its immutable confirmed profile snapshot');
+    await request(`/api/v1/instant-apply/sessions/${instantSessionId}/profile`, { method: 'POST', cookie, body: { profileId } });
+    await request(`/api/v1/instant-apply/sessions/${instantSessionId}/generation-consent`, { method: 'POST', cookie,
+      body: { materialTypes: ['COVER_LETTER','TAILORED_CV','SCREENING_ANSWERS'], maxMaterials: 5 } });
+    const refreshedRequirement = await request(`${requirementsUrl}/0`, { method: 'PUT', cookie, body: { status: 'HAVE', factId } });
+    assert.equal(refreshedRequirement.data.data.state, 'NOT_EVIDENCED', 'a newly selected profile version reflects the edited, unconfirmed fact');
     assert.equal((await request(`${requirementsUrl}/1`, { method: 'PUT', cookie, body: { status: null } })).data.data.status, null);
 
     // IA-3c: tailored CV and screening answers draw only on linked facts; sensitive questions ask the user.
@@ -266,7 +310,10 @@ test('HTTP API completes Phase 1 identity, tenant isolation, profile, CV and per
     assert.deepEqual(blocked.data.error.details.materialIds, [cvId]);
     assert.equal((await handoff({ consent: true, materialIds: [draft.data.data.id] })).status, 404, 'a feed-job draft cannot be used for this session');
     assert.equal((await request(`/api/v1/materials/${cvId}/review`, { method: 'PATCH', cookie, body: { status: 'APPROVED' } })).status, 200);
-    const sessionHandoff = await handoff({ consent: true, materialIds: [sessionDraft.data.data.id, cvId] });
+    const staleProfileHandoff = await handoff({ consent: true, materialIds: [sessionDraft.data.data.id] });
+    assert.equal(staleProfileHandoff.status, 409);
+    assert.equal(staleProfileHandoff.data.error.code, 'PROFILE_VERSION_MISMATCH', 'drafts from an older profile snapshot cannot be mixed into a newer preparation');
+    const sessionHandoff = await handoff({ consent: true, materialIds: [cvId] });
     assert.equal(sessionHandoff.status, 200);
     assert.equal(sessionHandoff.data.data.applyUrl, 'https://example.com/jobs/success');
     assert.equal(sessionHandoff.data.data.automatedSubmission, false);

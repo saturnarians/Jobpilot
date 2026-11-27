@@ -1,5 +1,7 @@
 # Instant Apply — Phase Plan
 
+> **Status note (2026-11-27):** This phase plan contains historical implementation sequencing. IA-1 and IA-2 are merged to main, IA-3a–IA-3d baseline code exists on main, and profile-aware URL preparation is tracked in `docs/features/job-preparation/` on `feat/job-preparation-m1-m3`. Use `docs/PROJECT_STATUS.md` for current status; do not treat older phase labels below as current source evidence.
+
 **Status (2026-11-26):** IA-1 is merged to `main` by PR #5 at merge commit `5f51b6304fc5541ae1f08614262af90bf5649b01`. Pre-merge acceptance run #320 passed Node 24/26 and browser E2E. Post-merge CI run #332 passed both Node test matrices but its Chromium browser job failed waiting for an initial DevTools page target; the final fix is verified by IA-2 branch CI run #410 on Node 24/26 and Chromium E2E; it reads Chromium's dynamic `DevToolsActivePort` and creates the page through browser-level CDP. IA-2 implementation is in progress on that branch; CI verification is pending. See [`docs/PROJECT_STATUS.md`](../PROJECT_STATUS.md) and the latest `memory.md` entry.
 **Architecture:** Modular monolith; URL launcher and browser extension; hybrid execution with guided mode by default.
 **Capacity goal:** 10,000 API requests/minute, to be validated with a representative workload rather than assumed.

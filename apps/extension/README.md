@@ -1,4 +1,4 @@
-# JobPilot Chrome Extension (IA-2)
+# JobPilot Chrome Extension (IA-2 / M3)
 
 Manifest V3 extension. The extension owns browser interaction; JobPilot owns identity, authorization, intake, extraction, persistence and session lifecycle.
 
@@ -8,7 +8,7 @@ Manifest V3 extension. The extension owns browser interaction; JobPilot owns ide
 2. Open `chrome://extensions`, enable Developer mode and choose **Load unpacked**.
 3. Select this `apps/extension` directory and copy its generated extension ID.
 4. Start the API with `JOBPILOT_EXTENSION_ID=<copied-extension-id>`.
-5. Open the extension popup, keep the server origin as `http://127.0.0.1:3000`, choose **Connect account** to grant the optional host permission, then click **Continue to JobPilot** to launch the interactive sign-in/approval flow.
+5. Click the JobPilot extension action to open the side panel. Keep the server origin as `http://127.0.0.1:3000`, choose **Connect account** to grant the optional host permission, then click **Continue to JobPilot** to launch the interactive sign-in/approval flow.
 6. Sign in to JobPilot and explicitly authorize the requested Instant Apply permissions.
 7. Open a public HTTPS job page, capture it, review the snapshot, and check the consent box before sending.
 
@@ -16,7 +16,8 @@ For production, first add the reviewed HTTPS JobPilot origin to `TRUSTED_API_ORI
 
 ## Security and behavior
 
-- Uses `activeTab` and `scripting` only after the user opens the popup and chooses capture.
+- Opens a Manifest V3 side panel from the extension action. The panel reuses `popup.js` as its capture/authentication client; there is no second token or intake implementation.
+- Uses `activeTab` and `scripting` only after the user opens the side panel and chooses capture.
 - Requests optional host access for the exact JobPilot server origin; it does not ask for access to job-site origins.
 - Reads bounded visible page text and at most two bounded JSON-LD blocks. It removes common credential-like query parameters and URL fragments before persisting the source URL. It does not read cookies, passwords, browser history or unrelated tabs.
 - Requires a review and explicit confirmation before sending the snapshot.
@@ -25,4 +26,4 @@ For production, first add the reviewed HTTPS JobPilot origin to `TRUSTED_API_ORI
 - Uses only `instant_apply:intake:create` and `instant_apply:sessions:read`. It cannot read CVs, profiles, applications or perform retries, cancellation, autofill or submission.
 - The API validates the snapshot again and routes it through the existing Instant Apply session/outbox service. The bounded snapshot is deleted after successful extraction or cancellation.
 
-The extension is a client adapter, not a separate backend or application lifecycle.
+The side panel is a client adapter, not a separate backend or application lifecycle. It does not have access to candidate profiles, CVs, generation or employer submission.

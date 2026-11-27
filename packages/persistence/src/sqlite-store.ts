@@ -46,6 +46,7 @@ export class SqliteStore {
     this.rebuildOnce(9, 'generated_materials', '009_materials_instant_apply_link.sql');
     this.db.exec(readFileSync(new URL('../migrations/010_instant_apply_requirement_answers.sql', import.meta.url), 'utf8'));
     this.rebuildOnce(11, 'generated_materials', '011_material_types.sql');
+    this.applyOnce(12, '012_candidate_profiles_and_generation.sql');
     // Lightweight forward migration for databases created by earlier JobPilot phase builds.
     this.ensureColumn('users', 'email_verified_at', 'TEXT');
     this.ensureColumn('cv_documents', 'scan_status', "TEXT NOT NULL DEFAULT 'PENDING'");
@@ -82,6 +83,16 @@ export class SqliteStore {
   private ensureColumn(table: string, column: string, definition: string): void {
     const columns = this.db.prepare(`PRAGMA table_info(${table})`).all() as Array<{ name: string }>;
     if (!columns.some((item) => item.name === column)) this.db.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${definition}`);
+  }
+
+  // Forward migrations with ALTER TABLE are applied once under a write lock.
+  private applyOnce(version: number, migration: string): void {
+    if (this.db.prepare('SELECT 1 FROM schema_migrations WHERE version = ?').get(version)) return;
+    this.db.exec('BEGIN IMMEDIATE');
+    try {
+      this.db.exec(readFileSync(new URL(`../migrations/${migration}`, import.meta.url), 'utf8'));
+      this.db.exec('COMMIT');
+    } catch (error) { try { this.db.exec('ROLLBACK'); } catch {} throw error; }
   }
 
   // Table-rebuild migrations are not idempotent, so they run only until they record their schema_migrations version.

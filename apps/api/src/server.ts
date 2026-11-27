@@ -11,6 +11,7 @@ import { OutcomeError, OutcomeService } from '../../../packages/outcomes/src/out
 import { isApplicationOutcomeType } from '../../../packages/contracts/src/outcomes.ts';
 import { createHash, timingSafeEqual } from 'node:crypto';
 import { ExecutionSettingsError, ExecutionSettingsService } from '../../../packages/execution/src/execution-settings.ts';
+import { CandidateProfileError, CandidateProfileService } from '../../../packages/candidate-profiles/src/candidate-profile-service.ts';
 import { InstantApplyError, InstantApplyService } from '../../../packages/instant-apply/src/instant-apply-service.ts';
 import { ExtensionAuthError, ExtensionAuthService, EXTENSION_SCOPES } from '../../../packages/identity/src/extension-auth-service.ts';
 import { renderExtensionAuthorizePage, renderLauncherPage, renderLoginPage, renderSessionPage } from './instant-apply-pages.ts';
@@ -22,6 +23,7 @@ const extensionAuth = new ExtensionAuthService(store);
 const cvStorage = new CvStorageService(store);
 const outcomeService = new OutcomeService(store);
 const executionSettings = new ExecutionSettingsService(store);
+const candidateProfiles = new CandidateProfileService(store);
 
 // The fixture adapter is available only to explicit NODE_ENV=test integration runs.
 // It is pinned to example.com and never changes production URL validation or fetching.
@@ -133,13 +135,13 @@ const server = createServer(async (request, response) => {
     const page = renderExtensionAuthorizePage({ extensionId, redirectUri, state, codeChallenge, nonce, scopes });
     return sendHtml(response, page.html, page.nonce);
   }
-  if (method === 'GET' && url.pathname === '/launch') {
-    const page = renderLauncherPage(url.searchParams.get('url') ?? '');
+  if (method === 'GET' && (url.pathname === '/launch' || url.pathname === '/prepare')) {
+    const page = renderLauncherPage(url.searchParams.get('url') ?? '', url.pathname === '/prepare' ? 'instant' : 'analysis');
     return sendHtml(response, page.html, page.nonce);
   }
   const reviewPageMatch = url.pathname.match(/^\/instant-apply\/sessions\/([0-9a-f-]{36})$/i);
   if (method === 'GET' && reviewPageMatch) {
-    const page = renderSessionPage(reviewPageMatch[1]);
+    const page = renderSessionPage(reviewPageMatch[1], url.searchParams.get('mode') === 'instant' ? 'instant' : 'analysis');
     return sendHtml(response, page.html, page.nonce);
   }
 
@@ -340,15 +342,22 @@ const server = createServer(async (request, response) => {
         location: session.job.location, description: session.job.description,
         workMode: /\bremote\b/i.test(session.job.location ?? '') ? 'REMOTE' as const : 'UNKNOWN' as const,
       };
-      const facts = loadProfileFacts(userId, tenantId);
-      if (instantSessionPrep[2] === 'match') return send(response, 200, { data: { ...scoreJob(job, facts, readMatchPreferences(await readJson(request))), jobId: null, instantApplySessionId: session.id } });
+      const profileSnapshot = candidateProfiles.getSessionProfile(userId, tenantId, session.id);
+      if (!profileSnapshot) return send(response, 409, { error: { code: 'PROFILE_REQUIRED', message: 'Select a candidate profile for this job before matching or drafting.' } });
+      const facts = candidateProfiles.getSessionFacts(userId, tenantId, session.id);
+      if (instantSessionPrep[2] === 'match') return send(response, 200, { data: { ...scoreJob(job, facts, readMatchPreferences(await readJson(request))), jobId: null, instantApplySessionId: session.id, candidateProfileId: profileSnapshot.profileId, candidateProfileVersion: profileSnapshot.version } });
       if (!rateLimit(response, `instant-apply-draft:${tenantId}:${userId}`, 10, 60_000)) return;
-      // IA-3b/c: session drafts may claim only facts the user linked to one of this job's requirements.
+      // A draft requires a global opt-in and a live per-job allowlist/budget.
+      const materialType = instantSessionPrep[2] === 'tailored-cv' ? 'TAILORED_CV' : instantSessionPrep[2] === 'screening-answers' ? 'SCREENING_ANSWERS' : 'COVER_LETTER';
+      const generationConsent = candidateProfiles.assertCanGenerate(userId, tenantId, session.id, materialType);
       const assessments = assessSessionRequirements(session, facts, userId, tenantId);
       const link = { instantApplySessionId: session.id };
+      const provenance = { profileId: profileSnapshot.profileId, profileVersion: profileSnapshot.version, generationConsentId: generationConsent.id,
+        sourceFactIds: assessments.filter((item) => item.status === 'HAVE' && item.factId).map((item) => item.factId!) ,
+        sourceCvDocumentId: null }; // CV bytes are not parsed by this feature; do not claim they were used.
       if (instantSessionPrep[2] === 'tailored-cv') {
         const cv = draftTailoredCv(job, assessments, facts);
-        return send(response, 201, { data: saveMaterial(userId, tenantId, link, 'TAILORED_CV', cv.content, cv) });
+        return send(response, 201, { data: saveMaterial(userId, tenantId, link, 'TAILORED_CV', cv.content, cv, provenance) });
       }
       if (instantSessionPrep[2] === 'screening-answers') {
         const body = await readJson(request);
@@ -357,11 +366,11 @@ const server = createServer(async (request, response) => {
           return send(response, 400, { error: { code: 'VALIDATION', message: 'Provide 1 to 15 questions, each up to 500 characters.' } });
         }
         const screening = draftScreeningAnswers(questions, assessments, facts);
-        return send(response, 201, { data: saveMaterial(userId, tenantId, link, 'SCREENING_ANSWERS', screening.content, screening) });
+        return send(response, 201, { data: saveMaterial(userId, tenantId, link, 'SCREENING_ANSWERS', screening.content, screening, provenance) });
       }
       const linked = new Set(assessments.filter((item) => item.status === 'HAVE' && item.factId).map((item) => item.factId));
       const draft = draftApplicationMaterials(job, facts.filter((fact) => linked.has(fact.id)));
-      return send(response, 201, { data: saveMaterial(userId, tenantId, link, 'COVER_LETTER', draft.coverLetter, draft) });
+      return send(response, 201, { data: saveMaterial(userId, tenantId, link, 'COVER_LETTER', draft.coverLetter, draft, provenance) });
     }
 
     const requirementRoute = url.pathname.match(/^\/api\/v1\/instant-apply\/sessions\/([0-9a-f-]{36})\/requirements(?:\/(\d{1,2}))?$/i);
@@ -370,7 +379,7 @@ const server = createServer(async (request, response) => {
       const session = instantApply.getSession(requirementRoute[1], userId, tenantId);
       if (!session) return send(response, 404, { error: { code: 'NOT_FOUND', message: 'Intake session not found.' } });
       if (session.status !== 'EXTRACTED' || !session.job) return send(response, 409, { error: { code: 'CONFLICT', message: 'Requirements are available after extraction completes.' } });
-      const facts = loadProfileFacts(userId, tenantId);
+      const facts = candidateProfiles.getSessionFacts(userId, tenantId, session.id);
       if (method === 'GET') return send(response, 200, { data: assessSessionRequirements(session, facts, userId, tenantId) });
       const index = Number(requirementRoute[2]);
       const requirements = session.job.requirements ?? [];
@@ -419,6 +428,56 @@ const server = createServer(async (request, response) => {
       }
     }
 
+    const candidateTenantId = tenantId ?? '';
+    const candidateProfilePath = url.pathname.startsWith('/api/v1/candidate-profiles')
+      || url.pathname === '/api/v1/generation-preference'
+      || /^\/api\/v1\/instant-apply\/sessions\/[0-9a-f-]{36}\/(profile|generation-consent)/i.test(url.pathname);
+    if (candidateProfilePath && !candidateTenantId) {
+      return send(response, 403, { error: { code: 'AUTH_REQUIRED', message: 'Candidate profiles require an authenticated tenant session.' } });
+    }
+    if (candidateProfilePath && method !== 'GET' && !rateLimit(response, `candidate-profile-write:${candidateTenantId}:${userId}`, 30, 60_000)) return;
+    // Candidate profiles select facts/CVs from the shared library; no profile is chosen implicitly.
+    if (url.pathname === '/api/v1/candidate-profiles' && method === 'GET') {
+      return send(response, 200, { data: candidateProfiles.list(userId, candidateTenantId) });
+    }
+    if (url.pathname === '/api/v1/candidate-profiles' && method === 'POST') {
+      const body = await readJson(request);
+      return send(response, 201, { data: candidateProfiles.create(userId, candidateTenantId, body) });
+    }
+    const profileRoute = url.pathname.match(/^\/api\/v1\/candidate-profiles\/([^/]+)$/);
+    if (profileRoute && method === 'GET') return send(response, 200, { data: candidateProfiles.get(userId, candidateTenantId, decodeURIComponent(profileRoute[1])) });
+    if (profileRoute && method === 'PATCH') {
+      const body = await readJson(request);
+      return send(response, 200, { data: candidateProfiles.update(userId, candidateTenantId, decodeURIComponent(profileRoute[1]), body) });
+    }
+    const presentationRoute = url.pathname.match(/^\/api\/v1\/candidate-profiles\/([^/]+)\/facts\/([^/]+)\/confirm-presentation$/);
+    if (presentationRoute && method === 'POST') return send(response, 200, { data: candidateProfiles.confirmPresentation(userId, candidateTenantId, decodeURIComponent(presentationRoute[1]), decodeURIComponent(presentationRoute[2])) });
+
+    if (url.pathname === '/api/v1/generation-preference' && method === 'GET') return send(response, 200, { data: candidateProfiles.getGenerationPreference(userId, candidateTenantId) });
+    if (url.pathname === '/api/v1/generation-preference' && method === 'PATCH') {
+      const body = await readJson(request);
+      return send(response, 200, { data: candidateProfiles.setGenerationPreference(userId, candidateTenantId, body) });
+    }
+    const sessionProfileRoute = url.pathname.match(/^\/api\/v1\/instant-apply\/sessions\/([0-9a-f-]{36})\/profile$/i);
+    if (sessionProfileRoute && method === 'GET') {
+      const snapshot = candidateProfiles.getSessionProfile(userId, candidateTenantId, sessionProfileRoute[1]);
+      if (!snapshot) return send(response, 404, { error: { code: 'NOT_FOUND', message: 'No candidate profile has been selected for this session.' } });
+      return send(response, 200, { data: snapshot });
+    }
+    if (sessionProfileRoute && method === 'POST') {
+      const body = await readJson(request);
+      return send(response, 200, { data: candidateProfiles.selectForSession(userId, candidateTenantId, sessionProfileRoute[1], cleanText(body.profileId, 'profileId', 80)) });
+    }
+    const generationConsentRoute = url.pathname.match(/^\/api\/v1\/instant-apply\/sessions\/([0-9a-f-]{36})\/generation-consent(?:\/(revoke))?$/i);
+    if (generationConsentRoute && method === 'GET') return send(response, 200, { data: candidateProfiles.getGenerationConsent(userId, candidateTenantId, generationConsentRoute[1]) });
+    if (generationConsentRoute && method === 'POST' && generationConsentRoute[2] === 'revoke') {
+      return send(response, 200, { data: candidateProfiles.revokeGenerationConsent(userId, candidateTenantId, generationConsentRoute[1]) });
+    }
+    if (generationConsentRoute && method === 'POST') {
+      const body = await readJson(request);
+      return send(response, 201, { data: candidateProfiles.grantGenerationConsent(userId, candidateTenantId, generationConsentRoute[1], body) });
+    }
+
     if (method === 'GET' && url.pathname === '/api/v1/profile/facts') {
       if (!tenantId) return send(response, 403, { error: { code: 'AUTH_REQUIRED', message: 'Profile facts require an authenticated account.' } });
       const rows = store.db.prepare(`SELECT id, fact_key AS key, fact_value AS value, source, verified, created_at AS createdAt, updated_at AS updatedAt
@@ -439,7 +498,8 @@ const server = createServer(async (request, response) => {
         ON CONFLICT(user_id, fact_key) DO UPDATE SET fact_value = excluded.fact_value, source = excluded.source, verified = 0, updated_at = excluded.updated_at`)
         .run(id, userId, tenantId, key, value, source, now, now);
       const row = store.db.prepare(`SELECT id, fact_key AS key, fact_value AS value, source, verified, created_at AS createdAt, updated_at AS updatedAt
-        FROM profile_facts WHERE user_id = ? AND tenant_id = ? AND fact_key = ?`).get(userId, tenantId, key);
+        FROM profile_facts WHERE user_id = ? AND tenant_id = ? AND fact_key = ?`).get(userId, tenantId, key) as {id:string}|undefined;
+      if (row) candidateProfiles.refreshProfilesForFact(userId,tenantId,row.id,true);
       return send(response, 201, { data: row });
     }
 
@@ -454,9 +514,13 @@ const server = createServer(async (request, response) => {
       if (body.consent !== true) return send(response, 400, { error: { code: 'CONSENT_REQUIRED', message: 'Confirm that you will review and submit the application yourself on the employer site.' } });
       const materialIds = Array.isArray(body.materialIds) ? [...new Set(body.materialIds.filter((item): item is string => typeof item === 'string'))] : [];
       if (!materialIds.length || materialIds.length > 10) return send(response, 400, { error: { code: 'VALIDATION', message: 'Choose 1 to 10 approved drafts to take to the employer site.' } });
-      const materials = store.db.prepare(`SELECT id, review_status AS reviewStatus FROM generated_materials
-        WHERE instant_apply_session_id=? AND user_id=? AND tenant_id=? AND id IN (${materialIds.map(() => '?').join(',')})`).all(session.id, userId, tenantId, ...materialIds) as Array<{ id: string; reviewStatus: string }>;
+      const materials = store.db.prepare(`SELECT id, review_status AS reviewStatus,profile_id AS profileId,profile_version AS profileVersion FROM generated_materials
+        WHERE instant_apply_session_id=? AND user_id=? AND tenant_id=? AND id IN (${materialIds.map(() => '?').join(',')})`).all(session.id, userId, tenantId, ...materialIds) as Array<{ id: string; reviewStatus: string; profileId: string | null; profileVersion: number | null }>;
       if (materials.length !== materialIds.length) return send(response, 404, { error: { code: 'NOT_FOUND', message: 'One or more drafts were not found for this job.' } });
+      const selectedProfile = candidateProfiles.getSessionProfile(userId,tenantId,session.id);
+      if (!selectedProfile) return send(response, 409, { error: { code: 'PROFILE_REQUIRED', message: 'Select a candidate profile before using generated materials.' } });
+      const staleProfileMaterials = materials.filter((material) => material.profileId !== selectedProfile.profileId || material.profileVersion !== selectedProfile.version).map((material) => material.id);
+      if (staleProfileMaterials.length) return send(response, 409, { error: { code: 'PROFILE_VERSION_MISMATCH', message: 'These drafts were generated from an older profile version. Regenerate them using the currently selected profile before handoff.', details: { materialIds: staleProfileMaterials } } });
       const unapproved = materials.filter((material) => material.reviewStatus !== 'APPROVED').map((material) => material.id);
       if (unapproved.length) return send(response, 409, { error: { code: 'MATERIALS_NOT_APPROVED', message: 'Approve every draft you take to the employer site first.', details: { materialIds: unapproved } } });
       const application = service.create({ userId, jobTitle: session.job.title ?? 'Untitled role', companyName: session.job.company ?? 'Unknown employer' }, `instant-apply:${session.id}`, tenantId);
@@ -474,6 +538,7 @@ const server = createServer(async (request, response) => {
       const factId = decodeURIComponent(confirmFact[1]);
       const result = store.db.prepare('UPDATE profile_facts SET verified=1, updated_at=? WHERE id=? AND user_id=? AND tenant_id=?').run(new Date().toISOString(), factId, userId, tenantId);
       if (!result.changes) return send(response, 404, { error: { code: 'NOT_FOUND', message: 'Profile fact not found.' } });
+      candidateProfiles.refreshProfilesForFact(userId,tenantId,factId);
       return send(response, 200, { data: store.db.prepare(`SELECT id, fact_key AS key, fact_value AS value, source, verified, created_at AS createdAt, updated_at AS updatedAt
         FROM profile_facts WHERE id = ?`).get(factId) });
     }
@@ -495,7 +560,9 @@ const server = createServer(async (request, response) => {
     const cvDelete = url.pathname.match(/^\/api\/v1\/profile\/cv\/([^/]+)$/);
     if (cvDelete && method === 'DELETE') {
       if (!tenantId) return send(response, 403, { error: { code: 'AUTH_REQUIRED', message: 'CV documents require an authenticated account.' } });
-      cvStorage.delete(userId, tenantId, decodeURIComponent(cvDelete[1]));
+      const documentId = decodeURIComponent(cvDelete[1]);
+      candidateProfiles.refreshProfilesForCvDocument(userId,tenantId,documentId);
+      cvStorage.delete(userId, tenantId, documentId);
       return send(response, 200, { data: { deleted: true } });
     }
 
@@ -614,8 +681,11 @@ const server = createServer(async (request, response) => {
     if (url.pathname === '/api/v1/materials' && method === 'GET') {
       if (!tenantId) return send(response, 403, { error: { code: 'AUTH_REQUIRED', message: 'Materials require an authenticated account.' } });
       const rows = store.db.prepare(`SELECT id,job_id AS jobId,instant_apply_session_id AS instantApplySessionId,material_type AS type,content,claims_json AS claimsJson,warnings_json AS warningsJson,
-        review_status AS reviewStatus,created_at AS createdAt,updated_at AS updatedAt FROM generated_materials WHERE user_id=? AND tenant_id=? ORDER BY updated_at DESC LIMIT 100`).all(userId,tenantId) as any[];
-      return send(response, 200, { data: rows.map((row) => ({ ...row, claims: JSON.parse(row.claimsJson), warnings: JSON.parse(row.warningsJson), claimsJson: undefined, warningsJson: undefined })) });
+        review_status AS reviewStatus,profile_id AS profileId,profile_version AS profileVersion,generation_consent_id AS generationConsentId,
+        material_version AS materialVersion,source_fact_ids_json AS sourceFactIdsJson,source_cv_document_id AS sourceCvDocumentId,
+        created_at AS createdAt,updated_at AS updatedAt FROM generated_materials WHERE user_id=? AND tenant_id=? ORDER BY updated_at DESC LIMIT 100`).all(userId,tenantId) as any[];
+      return send(response, 200, { data: rows.map((row) => ({ ...row, claims: JSON.parse(row.claimsJson), warnings: JSON.parse(row.warningsJson),
+        sourceFactIds: JSON.parse(row.sourceFactIdsJson), claimsJson: undefined, warningsJson: undefined, sourceFactIdsJson: undefined })) });
     }
 
     const materialReview = url.pathname.match(/^\/api\/v1\/materials\/([^/]+)\/review$/);
@@ -717,6 +787,11 @@ const server = createServer(async (request, response) => {
       const status = error.code === 'NOT_FOUND' ? 404 : error.code === 'CONFLICT' ? 409 : 400;
       return send(response, status, { error: { code: error.code, message: error.message } });
     }
+    if (error instanceof CandidateProfileError) {
+      const status = error.code === 'NOT_FOUND' ? 404 : error.code === 'VALIDATION' ? 400
+        : error.code === 'GENERATION_DISABLED' || error.code === 'CONSENT_REQUIRED' ? 403 : 409;
+      return send(response, status, { error: { code: error.code, message: error.message } });
+    }
     if (error instanceof ExecutionSettingsError) {
       return send(response, error.code === 'NOT_FOUND' ? 404 : 400, { error: { code: error.code, message: error.message } });
     }
@@ -762,11 +837,45 @@ function readMatchPreferences(body: Record<string, unknown>) {
   return { keywords: strings(body.keywords, 30), preferredLocations: strings(body.preferredLocations, 10), preferredWorkModes: strings(body.preferredWorkModes, 4) };
 }
 function saveMaterial<T extends { claims: unknown[]; warnings: string[] }>(userId: string, tenantId: string, link: { jobId?: string; instantApplySessionId?: string },
-  type: 'COVER_LETTER' | 'TAILORED_CV' | 'SCREENING_ANSWERS', content: string, draft: T) {
+  type: 'COVER_LETTER' | 'TAILORED_CV' | 'SCREENING_ANSWERS', content: string, draft: T,
+  provenance?: { profileId: string; profileVersion: number; generationConsentId: string; sourceFactIds: string[]; sourceCvDocumentId: string | null }) {
   const id = cryptoRandomId(); const now = new Date().toISOString();
-  store.db.prepare(`INSERT INTO generated_materials(id,user_id,tenant_id,job_id,instant_apply_session_id,material_type,content,claims_json,warnings_json,review_status,created_at,updated_at)
-    VALUES(?,?,?,?,?,?,?,?,?,?,?,?)`).run(id,userId,tenantId,link.jobId ?? null,link.instantApplySessionId ?? null,type,content,JSON.stringify(draft.claims),JSON.stringify(draft.warnings),'NEEDS_USER_REVIEW',now,now);
-  return { id, type, status: 'NEEDS_USER_REVIEW' as const, ...draft, jobId: link.jobId ?? null, instantApplySessionId: link.instantApplySessionId ?? null };
+  const insert = () => store.db.prepare(`INSERT INTO generated_materials(id,user_id,tenant_id,job_id,instant_apply_session_id,material_type,content,claims_json,warnings_json,review_status,
+    profile_id,profile_version,generation_consent_id,material_version,source_fact_ids_json,source_cv_document_id,created_at,updated_at)
+    VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,1,?,?,?,?)`).run(id,userId,tenantId,link.jobId ?? null,link.instantApplySessionId ?? null,type,content,JSON.stringify(draft.claims),JSON.stringify(draft.warnings),'NEEDS_USER_REVIEW',
+      provenance?.profileId ?? null,provenance?.profileVersion ?? null,provenance?.generationConsentId ?? null,JSON.stringify(provenance?.sourceFactIds ?? []),provenance?.sourceCvDocumentId ?? null,now,now);
+
+  if (provenance) {
+    if (!link.instantApplySessionId) throw new CandidateProfileError('VALIDATION','Generation provenance requires an Instant Apply session.');
+    // Recheck consent and consume the material budget in the same write transaction as persistence.
+    // This prevents concurrent requests or a mid-flight revocation from exceeding the approved limit.
+    store.db.exec('BEGIN IMMEDIATE');
+    try {
+      const consent = store.db.prepare(`SELECT c.material_types_json AS materialTypesJson,c.max_materials AS maxMaterials,c.revoked_at AS revokedAt,
+        c.expires_at AS expiresAt,c.session_id AS sessionId,c.profile_id AS profileId,c.profile_version AS profileVersion,
+        s.candidate_profile_id AS selectedProfileId,s.candidate_profile_version AS selectedProfileVersion,g.enabled
+        FROM generation_consents c JOIN instant_apply_sessions s ON s.id=c.session_id AND s.user_id=c.user_id AND s.tenant_id=c.tenant_id
+        LEFT JOIN generation_preferences g ON g.user_id=c.user_id AND g.tenant_id=c.tenant_id
+        WHERE c.id=? AND c.user_id=? AND c.tenant_id=? AND c.session_id=?`)
+        .get(provenance.generationConsentId,userId,tenantId,link.instantApplySessionId) as any;
+      if (!consent || !consent.enabled) throw new CandidateProfileError('GENERATION_DISABLED','Document generation is disabled in your settings.');
+      if (consent.revokedAt || Date.parse(consent.expiresAt)<=Date.now() || consent.profileId!==provenance.profileId
+        || consent.profileVersion!==provenance.profileVersion || consent.selectedProfileId!==provenance.profileId
+        || consent.selectedProfileVersion!==provenance.profileVersion
+        || !(JSON.parse(consent.materialTypesJson) as string[]).includes(type)) {
+        throw new CandidateProfileError('CONSENT_REQUIRED','Generation permission changed or does not include this material type.');
+      }
+      const count=store.db.prepare('SELECT COUNT(*) AS count FROM generated_materials WHERE generation_consent_id=?').get(provenance.generationConsentId) as {count:number};
+      if(count.count>=consent.maxMaterials) throw new CandidateProfileError('BUDGET_EXHAUSTED','This job has reached its approved document-generation limit.');
+      insert();
+      store.db.exec('COMMIT');
+    } catch(error) { try { store.db.exec('ROLLBACK'); } catch {} throw error; }
+  } else {
+    insert();
+  }
+  return { id, type, status: 'NEEDS_USER_REVIEW' as const, ...draft, jobId: link.jobId ?? null, instantApplySessionId: link.instantApplySessionId ?? null,
+    profileId: provenance?.profileId ?? null, profileVersion: provenance?.profileVersion ?? null,
+    generationConsentId: provenance?.generationConsentId ?? null, materialVersion: 1, sourceFactIds: provenance?.sourceFactIds ?? [], sourceCvDocumentId: provenance?.sourceCvDocumentId ?? null };
 }
 function boundedInteger(value: string | null, fallback: number, min: number, max: number): number {
   if (value === null || value.trim() === '') return fallback;
