@@ -191,7 +191,7 @@ class SqliteTransactionExecutor implements QueryExecutor {
 
 function prepareSqliteQuery(statement: string, parameters: readonly unknown[]): { statement: string; parameters: unknown[] } {
   const values: unknown[] = [];
-  const sqliteStatement = statement.replace(/\s+FOR UPDATE\b/gi, '').replace(/\$(\d+)/g, (_placeholder, index: string) => {
+  const sqliteStatement = statement.replace(/\s+FOR UPDATE(?:\s+OF\s+[a-zA-Z_][\w]*)?\b/gi, '').replace(/\$(\d+)/g, (_placeholder, index: string) => {
     const parameterIndex = Number(index) - 1;
     if (parameterIndex < 0 || parameterIndex >= parameters.length) {
       throw new Error('SQL placeholder has no matching parameter.');

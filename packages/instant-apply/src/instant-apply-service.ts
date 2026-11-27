@@ -158,7 +158,7 @@ export class InstantApplyService {
         FROM instant_apply_outbox o JOIN instant_apply_sessions s ON s.id=o.session_id
         LEFT JOIN instant_apply_snapshots p ON p.session_id=s.id
         WHERE (o.status='PENDING' AND o.available_at<=$1) OR (o.status='PROCESSING' AND o.lease_until<=$1)
-        ORDER BY o.created_at LIMIT 1 FOR UPDATE`,[nowIso]);
+        ORDER BY o.created_at LIMIT 1 FOR UPDATE OF o`,[nowIso]);
       if(!row)return null;
       const changed=await tx.execute(`UPDATE instant_apply_outbox SET status='PROCESSING',attempts=attempts+1,lease_until=$1,updated_at=$2
         WHERE id=$3 AND status IN ('PENDING','PROCESSING')`,[leaseUntil,nowIso,row.outboxId]);
