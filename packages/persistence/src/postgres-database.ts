@@ -77,7 +77,7 @@ export class PostgresDatabase extends PostgresExecutor implements DatabasePort {
       VALUES($1,$2,1) ON CONFLICT(bucket_key) DO UPDATE SET
       window_started_at=CASE WHEN $2-rate_limit_buckets.window_started_at >= $3 THEN $2 ELSE rate_limit_buckets.window_started_at END,
       request_count=CASE WHEN $2-rate_limit_buckets.window_started_at >= $3 THEN 1
-        WHEN rate_limit_buckets.request_count < $4 THEN rate_limit_buckets.request_count+1
+        WHEN rate_limit_buckets.request_count <= $4 THEN rate_limit_buckets.request_count+1
         ELSE rate_limit_buckets.request_count END
       RETURNING request_count AS "requestCount"`, [key,now,windowMs,limit]);
     return Number(row?.requestCount ?? limit + 1) <= limit;
