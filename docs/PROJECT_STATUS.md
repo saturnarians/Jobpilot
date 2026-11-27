@@ -257,7 +257,7 @@ The next contributor/agent must:
 - Remaining IA-2 validation: manual unpacked Chrome test. Extension currently trusts only `http://127.0.0.1:3000` and `http://localhost:3000`; production distribution requires a reviewed HTTPS origin added to `TRUSTED_API_ORIGINS`, exact optional host permission in the manifest, production extension ID, privacy/permission review and store review.
 - Do not claim public production readiness or 10k requests/minute capacity. Production gates remain PostgreSQL, independent durable workers, private object storage, real email and ClamAV, backups/restore, monitoring, security/accessibility review, load/soak/failure tests.
 
-## M4 — PostgreSQL foundation (M4.1 complete; M4.2 next)
+## M4 — PostgreSQL foundation (M4.1 and M4.2a complete; M4.2b next)
 
 - **Completed and CI-verified:** Docker Compose provisions PostgreSQL 18 locally with a persistent volume, health check, localhost-only port binding and a baseline schema derived from SQLite migrations 001–012.
 - Added the Postgres.js 4.1.1 driver, an asynchronous query/transaction adapter, a version-12 baseline migration runner, and a PostgreSQL integration test job in CI. Run #45952500407 passed on Node 24, Node 26, Chromium browser E2E and PostgreSQL integration.
@@ -270,4 +270,4 @@ The next contributor/agent must:
 
 - Added the shared DatabasePort and QueryExecutor contracts with async query, queryOne, execute, executeScript and transaction operations.
 - Both PostgresDatabase and SqliteStore implement the same port. SQLite serializes async transactions to protect its single connection while services are converted.
-- Added a SQLite adapter test for parameter binding, transaction commit and rollback. Existing domain services and API routes have not yet been converted; the API still uses its original direct SQLite API.
+- Added a SQLite adapter test for parameter binding, transaction commit and rollback. CI run #45952970197 passed on Node 24/26, PostgreSQL 18 integration, and Chromium browser E2E. Existing domain services and API routes have not yet been converted; the API still uses its original direct SQLite API.

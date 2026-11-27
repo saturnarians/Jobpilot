@@ -534,3 +534,10 @@ This work is being continued in `/mnt/data/jobpilot-git-work`, cloned from the e
 - PostgresDatabase and SqliteStore now implement the same async query/queryOne/execute/executeScript/transaction port. SQLite serializes async transactions with a FIFO promise lock to avoid interleaving work on its single connection.
 - Added tests/persistence-port.test.ts for parameter binding, transaction commit and rollback.
 - Domain services and server handlers still use the original synchronous SQLite calls; M4.2b must migrate those call sites and tests before PostgreSQL can be selected by the API.
+
+
+## M4.2a verification (2026-11-27)
+
+- CI run #45952970197 passed: Node 24 and 26 full tests/typecheck/project checks, PostgreSQL 18 baseline migration and adapter integration, and Chromium Instant Apply browser E2E.
+- Corrected the PostgreSQL 18 Docker named-volume mount to /var/lib/postgresql (the official image changed PGDATA and VOLUME paths in v18). Keep this path for PostgreSQL 18+; do not revert it to the pre-v18 /var/lib/postgresql/data mount.
+- M4.2b remains open: migrate existing domain services and HTTP handlers off synchronous direct SQLite calls before enabling PostgreSQL for the API.
