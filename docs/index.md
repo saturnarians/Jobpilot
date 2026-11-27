@@ -5,7 +5,7 @@
 **Product:** JobPilot — trusted job-search automation for Nigeria-first candidates and eligible global remote roles; north-star metric: interviews earned per 100 applications.  
 **Package manager:** pnpm 10.18.3.  
 **Runtime baseline:** Node.js 24+; supported CI matrix: Node.js 24 and 26.  
-**Database/deployment decision:** Single API instance with SQLite on durable private storage; do not share the SQLite file across replicas. See `docs/adr/0002-single-instance-sqlite.md`.
+**Database/deployment decision:** One API instance plus a separate same-host worker process, both using the same SQLite file on durable private storage; do not share the file across hosts or API replicas. See `docs/adr/0002-single-instance-sqlite.md`.
 **Current release posture:** Not approved for public production. Read [`docs/PROJECT_STATUS.md`](PROJECT_STATUS.md) for the consolidated current snapshot, then use the detailed phase plans and `memory.md` evidence. Never infer completion from the presence of files.
 
 ## 1. Start here: required reading order
@@ -191,3 +191,12 @@ Do not guess silently. Record the conflict, the affected files/behavior, the ris
 - HTTP-facing repository boundary: `packages/persistence/src/api-persistence.ts`.
 - M4 API-boundary implementation and verification tracking: [PR #17](https://github.com/saturnarians/Jobpilot/pull/17) and `docs/PROJECT_STATUS.md`.
 - PostgreSQL adapter, local setup and baseline schema are deferred future-scale references only: `docs/operations/postgres-migration-plan.md`, `docs/operations/postgres-local-development.md`, `packages/persistence/postgres/001_baseline.sql`.
+
+
+## M4.3 — Separate-process worker and SQLite outbox
+
+- Read the amended deployment decision in docs/adr/0002-single-instance-sqlite.md before changing worker placement or database topology.
+- Worker entry point: apps/worker/src/main.ts; start with pnpm worker.
+- Durable queue and retry/lease state: packages/instant-apply/src/instant-apply-service.ts plus migration packages/persistence/migrations/013_instant_apply_worker_queue.sql.
+- API and worker must use the same JOBPILOT_DB_PATH on the same host. Never place SQLite on a network filesystem or run the worker on a different host.
+- M4.3 acceptance tests: tests/instant-apply-worker.test.ts; current status and evidence are recorded in docs/PROJECT_STATUS.md and memory.md.
