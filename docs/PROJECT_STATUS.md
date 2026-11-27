@@ -3,11 +3,11 @@
 **Last reconciled:** 2026-11-27  
 **Status owner:** Engineering  
 **Release posture:** Not approved for public production  
-**Active development branch:** `feat/job-preparation-m1-m3` (based on M0 audit PR #12 head `fe055450d2ba3b642bf53fec4e668a06fed960cf`); **main base:** `ee0ecd8ff5a045b8ced04d035f65072b6fc829a9`  
+**Active development branch:** `feat/m4-3-sqlite-worker-process`; **main base:** `8a2c07a5c70c30b023b9137d52af966eb064acb0`  
 **Merged IA-1 PR:** [#5 — Instant Apply URL Launcher](https://github.com/saturnarians/Jobpilot/pull/5) (merge commit `5f51b6304fc5541ae1f08614262af90bf5649b01`)  
 **Merged IA-2 PR:** [#6 — Chrome extension](https://github.com/saturnarians/Jobpilot/pull/6) (merged 2026-11-26; merge commit `e196c15c72ded649cf1caf3de578a2120fd6dbfe`)
 
-> M0 audit PR #12 is still open and unmerged. M1–M3 work is being developed on `feat/job-preparation-m1-m3`; its verification is pending until branch CI completes. The source changes in this branch must not be described as merged or production-ready.\n\n> This file is the authoritative **current-status snapshot**. It does not replace detailed product requirements, architecture decisions, API contracts, phase exit criteria, security policy, or the historical progress journal. When this snapshot conflicts with an older status sentence elsewhere, use the evidence and authority rules below, then reconcile the stale document.
+> M4.3 is being implemented on `feat/m4-3-sqlite-worker-process`. Treat code as implemented but unverified until the branch CI and separate-process acceptance tests pass. This file is the authoritative **current-status snapshot**. It does not replace detailed product requirements, architecture decisions, API contracts, phase exit criteria, security policy, or the historical progress journal. When this snapshot conflicts with an older status sentence elsewhere, use the evidence and authority rules below, then reconcile the stale document.
 
 ## 1. How to read status
 
@@ -26,7 +26,7 @@ A feature or phase may be marked complete only when its own exit criteria are sa
 
 JobPilot has a working foundation for identity and tenancy, profile/CV data, job APIs and collection infrastructure, explainable matching, draft materials, application tracking, and user-guided application preparation. Instant Apply IA-1 and IA-2 are merged to `main`. IA-2 passed a manual Chrome smoke test once the fixes in PR #7 were applied (post-Disconnect storage check still to confirm); production distribution and platform readiness are separate release gates.
 
-The project is **not production-ready**. The largest remaining gates are an approved live job source, real email and malware-scanner verification, complete Instant Apply acceptance, durable single-instance SQLite operations, private file backup/recovery, and release security/performance testing. PostgreSQL and multi-instance deployment are deferred under ADR-0002.
+The project is **not production-ready**. The largest remaining gates are an approved live job source, real email and malware-scanner verification, complete Instant Apply acceptance, durable single-host SQLite operations with a separate worker, private file backup/recovery, and release security/performance testing. PostgreSQL and multi-host deployment are deferred under ADR-0002.
 
 | Workstream | Current status | What remains |
 |---|---|---|
@@ -37,7 +37,8 @@ The project is **not production-ready**. The largest remaining gates are an appr
 | Application preparation | **User-guided workflow implemented** | Execution policy/orchestration, pause/cancel and assisted prefill remain incomplete. |
 | Instant Apply IA-1 | **Merged; pre-merge acceptance evidence passed** | PR #5 merged to `main` at `5f51b6304fc5541ae1f08614262af90bf5649b01`. CI #320 passed the acceptance suite before merge; post-merge CI #332 exposed the Chromium page-target harness issue described above. |
 | Instant Apply IA-2 | **Merged; automated verification passed** | PR #6 merged at `e196c15c72ded649cf1caf3de578a2120fd6dbfe`. Main CI run #433 passed. Manual Chrome smoke test passed with PR #7 fixes; post-Disconnect storage check still to confirm. Remaining: production origin, extension ID, privacy and store review before distribution. |
-| Production infrastructure | **Not production-ready** | Verify single-instance SQLite production configuration, durable storage, coordinated database/file backups, monitoring, recovery and deployment. PostgreSQL and horizontal API scaling are deferred. |
+| M4.3 separate worker | **In progress** | Standalone worker, SQLite lease fencing, bounded retries/dead-lettering and process-level tests are implemented on this branch; CI and process acceptance are not yet verified. |
+| Production infrastructure | **Not production-ready** | Verify single-host SQLite + API/worker process configuration, durable storage, coordinated database/file backups, monitoring, recovery and deployment. PostgreSQL and horizontal API scaling are deferred. |
 | Release certification | **Not started / incomplete** | Security, privacy, accessibility, load/soak, failure-recovery and rollback evidence. |
 
 ## 3. Verified progress and evidence
@@ -121,7 +122,7 @@ The detailed feature design and acceptance matrix live in `docs/instant-apply.md
 
 ### IA-1 operational limitations and evidence
 
-- The current outbox executor runs inside the API process and SQLite is single-node oriented; it is not a horizontally scalable production queue.
+- Historical IA-1 implementation executed the outbox in the API process. M4.3 moves production execution to a separate same-host worker process while retaining SQLite; this is not a horizontally scalable or multi-host queue.
 - Historical automated CI run #222 passed on Node 24/26 for commit `545eb48997b90a12dfb8ee020112481775880d6`; it predates the new HTTPS harness and must not be used as evidence that the harness passes.
 - `scripts/instant-apply-browser-e2e.mjs` passed in CI run #320 on Node 24/26, covering login, consent enforcement, launcher submission, extraction failure, progress and session review.
 - The hermetic HTTPS acceptance harness passed on Node 24/26 in run #320. It exercises trusted/untrusted TLS, redirects, unsafe/private redirect rejection, redirect loops, DNS rebinding rejection before connection, response type/streamed size limits, timeouts and JSON-LD extraction through the real Node HTTPS client.
@@ -184,7 +185,7 @@ The detailed feature design and acceptance matrix live in `docs/instant-apply.md
 3. **Complete IA-3/IA-4:** connect existing matching/materials and execution services; preserve truthful claim provenance and human approval.
 4. **Authorize one live job source:** prove live discovery end-to-end before adding more sources or collectors.
 5. **Verify real external services:** email provider and ClamAV.
-6. **Verify the initial production foundation:** durable single-instance SQLite, backup/restore, job recovery, private CV storage, real email/ClamAV and observability. Revisit PostgreSQL, shared object storage and independent workers only when ADR-0002 triggers are met.
+6. **Verify the initial production foundation:** one API plus same-host worker using durable single-instance SQLite, backup/restore, job recovery, private CV storage, real email/ClamAV and observability. Revisit PostgreSQL, shared object storage and multi-host workers only when ADR-0002 triggers are met.
 7. **Certify release:** security, privacy, accessibility, load/soak, recovery, deployment and rollback.
 
 This order is a recommended dependency path, not a claim that all tasks are independent. Revisit it if a documented dependency or risk changes.
@@ -194,7 +195,7 @@ This order is a recommended dependency path, not a claim that all tasks are inde
 - Keep the current modular monolith with feature modules, DDD boundaries and ports/adapters. Do not split into microservices without measured need.
 - Reuse existing identity, tenancy, profile, CV, job, application, matching, material and execution records. Avoid duplicate lifecycle models.
 - Use SQLite for the accepted initial single-instance production deployment. PostgreSQL is a deferred option for a reviewed multi-instance scale-out decision; never share a SQLite file across replicas.
-- Design for tenant isolation, bounded resource use, idempotency, observability and independently scalable workers.
+- Design for tenant isolation, bounded resource use, idempotency, observability and separately supervised same-host worker processes; measure before increasing worker concurrency.
 - Human approval remains the default for consequential application actions.
 - Do not invent candidate facts or treat missing evidence as a confirmed gap.
 - Do not claim a source, ATS, service, scale target or production deployment is verified without evidence.
@@ -344,3 +345,18 @@ The next contributor/agent must:
 - Added `tests/api-persistence.test.ts` for cross-user/tenant reads and writes, rollback on a failed insert, and concurrent material-budget enforcement. Added `tests/architecture-boundaries.test.ts` to prevent direct database access from returning to API source.
 - **Decision preserved:** SQLite remains the initial production database with one API instance. No database cutover, multi-instance deployment, schema migration or API contract change is included.
 - **Verification:** CI run #565 passed on head `4cb5b800e07786ee9aa0f2fbf6d402a39ba64427`: Node 24 and 26 each passed the full test suite (83 passed, 0 failed, 1 skipped), TypeScript checks and project checks; the Instant Apply Chromium browser acceptance passed; the PostgreSQL adapter/schema integration job passed; and the added SQLite backup/restore compatibility test passed. The new tenant-isolation, concurrent-budget, rollback and architecture-boundary tests are included in that suite. This verifies the code and local SQLite backup/restore behavior, not production storage durability, real backup retention, load capacity or production deployment.
+
+
+## 2026-11-27 — M4.3 separate-process SQLite worker (implementation in progress)
+
+**Status: In progress.** Code and documentation are committed to `feat/m4-3-sqlite-worker-process`; CI and separate-process acceptance evidence have not yet been observed. Do not mark M4.3 verified or production-ready until the required gates pass.
+
+- Accepted architecture: one API process and a separate Instant Apply worker process on the same host, sharing the same SQLite database file on durable local storage. No API replicas, multi-host worker, network filesystem, Redis or Kafka.
+- Added `apps/worker/src/main.ts` and `pnpm worker`. Production API handlers persist intake/retry state but do not execute queue work. The in-process executor remains enabled only in `NODE_ENV=test` for existing HTTP test harness compatibility.
+- Added migration 013 with lease owner, maximum attempts, safe error code and dead-letter timestamp fields. New jobs persist the configured attempt budget.
+- Reworked queue claims and completion around a lease-owner fencing token. A stale worker cannot complete an item after another worker has reclaimed its expired lease.
+- Added bounded exponential retry with jitter (default maximum five attempts, one-second base, fifteen-minute cap), terminal dead-letter state and owner-authorized retry reset. Delivery remains at-least-once; handlers must be idempotent.
+- Hardened SQLite startup migration locking by checking migration versions again after acquiring `BEGIN IMMEDIATE`, avoiding duplicate additive/rebuild migrations when API and worker start concurrently.
+- Added worker tests for independent-connection claim exclusion, transient retry, dead-letter/manual recovery and a standalone worker process consuming work written by another process.
+- Updated ADR-0002, README, engineering index, phase plan and production runbook to document same-host process isolation and the shared local SQLite path.
+- **Verification pending:** Node 24/26 CI, all tests, TypeScript, project checks, worker process test, PostgreSQL baseline compatibility check, and operational deployment/restore/queue monitoring evidence. No throughput or 10,000 requests/minute claim is made.
