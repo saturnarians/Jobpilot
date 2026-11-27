@@ -13,7 +13,8 @@ export class ApplicationError extends Error {
 
 /** Tenant-scoped application persistence; all I/O is asynchronous for PostgreSQL compatibility. */
 export class ApplicationService {
-  constructor(private readonly database: DatabasePort) {}
+  private readonly database: DatabasePort;
+  constructor(database: DatabasePort) { this.database = database; }
 
   async create(input: CreateApplicationInput, idempotencyKey?: string, tenantId?: string): Promise<JobApplication> {
     const userId = cleanRequired(input.userId, 'userId');

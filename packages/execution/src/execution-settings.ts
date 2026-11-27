@@ -22,7 +22,8 @@ interface ExecutionPreference {
 
 /** Tenant-scoped execution preferences and consent, backed by the async persistence port. */
 export class ExecutionSettingsService {
-  constructor(private readonly database: DatabasePort) {}
+  private readonly database: DatabasePort;
+  constructor(database: DatabasePort) { this.database = database; }
 
   async getPreference(userId: string, tenantId: string): Promise<ExecutionPreference> {
     const row = await this.database.queryOne<ExecutionPreference>(
