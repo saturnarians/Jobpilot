@@ -73,7 +73,7 @@ test('transient extraction failures use bounded exponential retry before succeed
     },
   });
   try {
-    const created = await ctx.intake('retry');
+    const created = await retrying.createIntake(ctx.account.userId, ctx.account.tenantId, 'https://jobs.example.test/retry', 'worker-retry', '1');
     assert.equal(await retrying.processOne('retry-worker'), true);
     const queued = ctx.store.db.prepare('SELECT status,attempts,available_at FROM instant_apply_outbox WHERE session_id=?').get(created.session.id) as any;
     assert.equal(queued.status, 'PENDING');
@@ -105,7 +105,7 @@ test('exhausted jobs are dead-lettered and an owner-authorized retry resets the 
     },
   });
   try {
-    const created = await ctx.intake('poison');
+    const created = await worker.createIntake(ctx.account.userId, ctx.account.tenantId, 'https://jobs.example.test/poison', 'worker-poison', '1');
     await worker.processOne('deadletter-worker');
     await delay(120);
     await worker.processOne('deadletter-worker');
