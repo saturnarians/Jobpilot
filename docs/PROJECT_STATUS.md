@@ -26,7 +26,7 @@ A feature or phase may be marked complete only when its own exit criteria are sa
 
 JobPilot has a working foundation for identity and tenancy, profile/CV data, job APIs and collection infrastructure, explainable matching, draft materials, application tracking, and user-guided application preparation. Instant Apply IA-1 and IA-2 are merged to `main`. IA-2 passed a manual Chrome smoke test once the fixes in PR #7 were applied (post-Disconnect storage check still to confirm); production distribution and platform readiness are separate release gates.
 
-The project is **not production-ready**. The largest remaining gates are an approved live job source, real email and malware-scanner verification, complete Instant Apply acceptance and extension work, production persistence/storage/workers, and release security/performance testing.
+The project is **not production-ready**. The largest remaining gates are an approved live job source, real email and malware-scanner verification, complete Instant Apply acceptance, durable single-instance SQLite operations, private file backup/recovery, and release security/performance testing. PostgreSQL and multi-instance deployment are deferred under ADR-0002.
 
 | Workstream | Current status | What remains |
 |---|---|---|
@@ -37,7 +37,7 @@ The project is **not production-ready**. The largest remaining gates are an appr
 | Application preparation | **User-guided workflow implemented** | Execution policy/orchestration, pause/cancel and assisted prefill remain incomplete. |
 | Instant Apply IA-1 | **Merged; pre-merge acceptance evidence passed** | PR #5 merged to `main` at `5f51b6304fc5541ae1f08614262af90bf5649b01`. CI #320 passed the acceptance suite before merge; post-merge CI #332 exposed the Chromium page-target harness issue described above. |
 | Instant Apply IA-2 | **Merged; automated verification passed** | PR #6 merged at `e196c15c72ded649cf1caf3de578a2120fd6dbfe`. Main CI run #433 passed. Manual Chrome smoke test passed with PR #7 fixes; post-Disconnect storage check still to confirm. Remaining: production origin, extension ID, privacy and store review before distribution. |
-| Production infrastructure | **Not production-ready** | PostgreSQL, scalable workers, private object storage, backups, monitoring and deployment. |
+| Production infrastructure | **Not production-ready** | Verify single-instance SQLite production configuration, durable storage, coordinated database/file backups, monitoring, recovery and deployment. PostgreSQL and horizontal API scaling are deferred. |
 | Release certification | **Not started / incomplete** | Security, privacy, accessibility, load/soak, failure-recovery and rollback evidence. |
 
 ## 3. Verified progress and evidence
@@ -152,11 +152,11 @@ The detailed feature design and acceptance matrix live in `docs/instant-apply.md
 
 ### C. Database, storage and background processing
 
-- Implement PostgreSQL persistence and reviewed migrations; test transaction semantics and tenant isolation.
-- Implement private object storage for CVs and generated documents, with authorized upload/download/delete and retention.
-- Move queue execution out of the API process to durable, independently scalable workers; define retry limits, leases, dead-letter handling, idempotency and recovery.
-- Add distributed tenant-aware quotas, concurrency fairness and provider cost controls.
-- Configure encrypted off-instance backups and prove restore against agreed RPO/RTO.
+- Complete and verify the selected single-instance SQLite runtime: native production driver, persistent private volume, WAL, bounded busy timeout, short transactions and one API instance only.
+- Remove remaining direct synchronous SQLite queries from API handlers and finish the async persistence boundary where it improves correctness; this is an engineering-quality task, not a reason to switch databases.
+- Implement coordinated private backups for the SQLite database and CV files; encrypt off-instance copies and prove restore against agreed RPO/RTO.
+- Verify persisted background-job recovery after API restart. Independent workers, distributed queues and private shared object storage are deferred until measured workload/availability needs justify them.
+- Continue tenant-aware quotas, concurrency fairness, idempotency and provider cost controls.
 
 ### D. Application workflow and automation
 
@@ -257,13 +257,12 @@ The next contributor/agent must:
 - Remaining IA-2 validation: manual unpacked Chrome test. Extension currently trusts only `http://127.0.0.1:3000` and `http://localhost:3000`; production distribution requires a reviewed HTTPS origin added to `TRUSTED_API_ORIGINS`, exact optional host permission in the manifest, production extension ID, privacy/permission review and store review.
 - Do not claim public production readiness or 10k requests/minute capacity. Production gates remain PostgreSQL, independent durable workers, private object storage, real email and ClamAV, backups/restore, monitoring, security/accessibility review, load/soak/failure tests.
 
-## M4 — PostgreSQL foundation (M4.1 and M4.2a complete; M4.2b next)
+## M4 — Async persistence and experimental PostgreSQL adapter (PostgreSQL deployment deferred)
 
-- **Completed and CI-verified:** Docker Compose provisions PostgreSQL 18 locally with a persistent volume, health check, localhost-only port binding and a baseline schema derived from SQLite migrations 001–012.
-- Added the Postgres.js 4.1.1 driver, an asynchronous query/transaction adapter, a version-12 baseline migration runner, and a PostgreSQL integration test job in CI. Run #45952500407 passed on Node 24, Node 26, Chromium browser E2E and PostgreSQL integration.
-- The API still uses SQLite at this stage. The existing services are synchronous and directly coupled to SQLite; M4.2 must migrate those service methods and API handlers to the asynchronous persistence port before switching DATABASE_URL on for the application.
-- M4.1 is infrastructure and adapter foundation, not a claim that the full application is running on PostgreSQL.
-- Remaining M4 work: async persistence port and service migration; PostgreSQL concurrency/tenant-isolation tests; durable workers; private shared CV object storage; migrate feed-job preparation to profile/consent enforcement; security review and load/restore drills.
+- Historical work added a PostgreSQL adapter, baseline schema and integration coverage. This is retained as experimental future scale-out work; PostgreSQL is not the selected runtime or a current production prerequisite.
+- The local Compose PostgreSQL service has been removed so the default development stack matches the accepted SQLite deployment decision. Existing PostgreSQL adapter artifacts are dormant and must not be mistaken for a fully migrated application.
+- SQLite remains the active API database. The async DatabasePort work can continue to reduce synchronous coupling and improve testability, but there is no plan to switch DATABASE_URL or deploy PostgreSQL now.
+- No claim is made that the full application is PostgreSQL-ready. Remaining engineering work is to finish the SQLite persistence boundary, remove direct API SQL, prove tenant isolation/idempotency/transaction behavior, and complete durable single-instance operations. PostgreSQL concurrency/cutover work is deferred until ADR-0002 revisit triggers are met.
 
 
 ### M4.2a — Async persistence port
