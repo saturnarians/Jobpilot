@@ -60,7 +60,7 @@ test('extension authorization stores only a hashed one-time code and exchanges i
   } finally { ctx.cleanup(); }
 });
 
-test('extension code rejects wrong nonce, client and PKCE verifier without consuming the valid code', () => {
+test('extension code rejects wrong nonce, client and PKCE verifier without consuming the valid code', async () => {
   const ctx = setup();
   try {
     const { verifier, challenge } = pkce();
@@ -78,7 +78,7 @@ test('extension code rejects wrong nonce, client and PKCE verifier without consu
   } finally { ctx.cleanup(); }
 });
 
-test('extension authorization rejects scope escalation and expired codes', () => {
+test('extension authorization rejects scope escalation and expired codes', async () => {
   const ctx = setup();
   try {
     const { verifier, challenge } = pkce();
@@ -98,7 +98,7 @@ test('extension authorization rejects scope escalation and expired codes', () =>
   } finally { ctx.cleanup(); }
 });
 
-test('password reset revokes issued extension access tokens', () => {
+test('password reset revokes issued extension access tokens', async () => {
   const ctx = setup();
   try {
     const { verifier, challenge } = pkce();

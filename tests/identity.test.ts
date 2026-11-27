@@ -24,7 +24,7 @@ test('registration creates an isolated user and tenant', async () => {
   } finally { ctx.cleanup(); }
 });
 
-test('weak passwords and malformed emails are rejected', () => {
+test('weak passwords and malformed emails are rejected', async () => {
   const ctx = setup();
   try {
     await assert.rejects(async () => ctx.auth.register('not-an-email', 'correct-horse-battery-42'), IdentityError);
@@ -32,7 +32,7 @@ test('weak passwords and malformed emails are rejected', () => {
   } finally { ctx.cleanup(); }
 });
 
-test('duplicate email is rejected without creating a second account', () => {
+test('duplicate email is rejected without creating a second account', async () => {
   const ctx = setup();
   try {
     await ctx.auth.register('person@example.com', 'correct-horse-battery-42');
@@ -41,7 +41,7 @@ test('duplicate email is rejected without creating a second account', () => {
   } finally { ctx.cleanup(); }
 });
 
-test('login returns an opaque session token, and only its hash is persisted', () => {
+test('login returns an opaque session token, and only its hash is persisted', async () => {
   const ctx = setup();
   try {
     const account = await ctx.auth.register('person@example.com', 'correct-horse-battery-42');
@@ -55,7 +55,7 @@ test('login returns an opaque session token, and only its hash is persisted', ()
   } finally { ctx.cleanup(); }
 });
 
-test('invalid credentials do not disclose whether an email exists', () => {
+test('invalid credentials do not disclose whether an email exists', async () => {
   const ctx = setup();
   try {
     const account = await ctx.auth.register('person@example.com', 'correct-horse-battery-42');
@@ -65,7 +65,7 @@ test('invalid credentials do not disclose whether an email exists', () => {
   } finally { ctx.cleanup(); }
 });
 
-test('email must be verified before login and verification tokens are single-use', () => {
+test('email must be verified before login and verification tokens are single-use', async () => {
   const ctx = setup();
   try {
     const account = await ctx.auth.register('person@example.com', 'correct-horse-battery-42');
@@ -76,7 +76,7 @@ test('email must be verified before login and verification tokens are single-use
   } finally { ctx.cleanup(); }
 });
 
-test('password reset revokes all existing sessions', () => {
+test('password reset revokes all existing sessions', async () => {
   const ctx = setup();
   try {
     const account = await ctx.auth.register('person@example.com', 'correct-horse-battery-42');
@@ -91,7 +91,7 @@ test('password reset revokes all existing sessions', () => {
   } finally { ctx.cleanup(); }
 });
 
-test('session renewal rotates the opaque token and invalidates the old token', () => {
+test('session renewal rotates the opaque token and invalidates the old token', async () => {
   const ctx = setup();
   try {
     const account = await ctx.auth.register('person@example.com', 'correct-horse-battery-42');
@@ -105,7 +105,7 @@ test('session renewal rotates the opaque token and invalidates the old token', (
   } finally { ctx.cleanup(); }
 });
 
-test('logout invalidates a session', () => {
+test('logout invalidates a session', async () => {
   const ctx = setup();
   try {
     const account = await ctx.auth.register('person@example.com', 'correct-horse-battery-42');

@@ -37,7 +37,7 @@ test('automatically records only high-confidence non-ambiguous outcomes', async 
   } finally { ctx.cleanup(); }
 });
 
-test('processing the same provider message twice is idempotent and conflicting detections fail loudly', () => {
+test('processing the same provider message twice is idempotent and conflicting detections fail loudly', async () => {
   const ctx = setup();
   try {
     const first = ctx.outcomes.detect(detection(ctx));
@@ -47,7 +47,7 @@ test('processing the same provider message twice is idempotent and conflicting d
   } finally { ctx.cleanup(); }
 });
 
-test('outcome records are scoped to the owner and tenant', () => {
+test('outcome records are scoped to the owner and tenant', async () => {
   const ctx = setup();
   try {
     assert.throws(() => ctx.outcomes.detect(detection(ctx, { userId: ctx.second.userId, tenantId: ctx.second.tenantId })), (error: unknown) => error instanceof OutcomeError && error.code === 'NOT_FOUND');
@@ -58,7 +58,7 @@ test('outcome records are scoped to the owner and tenant', () => {
   } finally { ctx.cleanup(); }
 });
 
-test('corrections relink only to owned applications and create audit events', () => {
+test('corrections relink only to owned applications and create audit events', async () => {
   const ctx = setup();
   try {
     const secondApp = await new ApplicationService(ctx.store).create({ userId: ctx.first.userId, jobTitle: 'Designer', companyName: 'Other Co' }, undefined, ctx.first.tenantId);
@@ -73,7 +73,7 @@ test('corrections relink only to owned applications and create audit events', ()
   } finally { ctx.cleanup(); }
 });
 
-test('ambiguous and malformed detections do not silently record', () => {
+test('ambiguous and malformed detections do not silently record', async () => {
   const ctx = setup();
   try {
     assert.throws(() => ctx.outcomes.detect(detection(ctx, { confidence: 2 })), (error: unknown) => error instanceof OutcomeError && error.code === 'VALIDATION');
