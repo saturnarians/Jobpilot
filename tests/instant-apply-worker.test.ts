@@ -66,6 +66,85 @@ test('a second independent SQLite connection respects an active worker lease', a
   }
 });
 
+test('expired worker leases are reclaimed and exhausted crashed jobs are dead-lettered', async () => {
+  const ctx = await setup('jobpilot-worker-lease-expiry-');
+  const worker = new InstantApplyService(ctx.store, { validateUrl: async (value) => new URL(value), maxAttempts: 3, extract: extractor });
+  try {
+    const recovered = await worker.createIntake(ctx.account.userId, ctx.account.tenantId, 'https://jobs.example.test/recover', 'worker-recover', '1');
+    const expiredAt = new Date(Date.now() - 1_000).toISOString();
+    ctx.store.db.prepare(`UPDATE instant_apply_outbox SET status='PROCESSING',attempts=1,lease_owner='crashed-worker:old',
+      lease_until=?,updated_at=? WHERE session_id=?`).run(expiredAt, expiredAt, recovered.session.id);
+    ctx.store.db.prepare(`UPDATE instant_apply_sessions SET status='PROCESSING',updated_at=? WHERE id=?`).run(expiredAt, recovered.session.id);
+
+    assert.equal(await worker.processOne('replacement-worker'), true);
+    assert.equal((await worker.getSession(recovered.session.id, ctx.account.userId, ctx.account.tenantId))?.status, 'EXTRACTED');
+    assert.equal(ctx.store.db.prepare('SELECT attempts FROM instant_apply_outbox WHERE session_id=?').get(recovered.session.id)?.attempts, 2);
+
+    const exhausted = await worker.createIntake(ctx.account.userId, ctx.account.tenantId, 'https://jobs.example.test/exhausted', 'worker-exhausted', '1');
+    ctx.store.db.prepare(`UPDATE instant_apply_outbox SET status='PROCESSING',attempts=max_attempts,
+      lease_owner='crashed-worker:last',lease_until=?,updated_at=? WHERE session_id=?`).run(expiredAt, expiredAt, exhausted.session.id);
+    ctx.store.db.prepare(`UPDATE instant_apply_sessions SET status='PROCESSING',updated_at=? WHERE id=?`).run(expiredAt, exhausted.session.id);
+
+    assert.equal(await worker.processOne('replacement-worker'), false);
+    const dead = ctx.store.db.prepare('SELECT status,dead_lettered_at FROM instant_apply_outbox WHERE session_id=?').get(exhausted.session.id) as any;
+    assert.equal(dead.status, 'FAILED');
+    assert.ok(dead.dead_lettered_at);
+    assert.equal((await worker.getSession(exhausted.session.id, ctx.account.userId, ctx.account.tenantId))?.status, 'FAILED');
+  } finally {
+    ctx.store.close();
+    rmSync(ctx.directory, { recursive: true, force: true });
+  }
+});
+
+test('a stale worker cannot overwrite the result after another worker reclaims its lease', async () => {
+  const ctx = await setup('jobpilot-worker-fencing-');
+  const secondStore = new SqliteStore(ctx.databasePath);
+  let extractionStarted!: () => void;
+  let releaseExtraction!: () => void;
+  const started = new Promise<void>((resolve) => { extractionStarted = resolve; });
+  const gate = new Promise<void>((resolve) => { releaseExtraction = resolve; });
+  const staleWorker = new InstantApplyService(ctx.store, {
+    validateUrl: async (value) => new URL(value),
+    extract: async (url) => {
+      extractionStarted();
+      await gate;
+      const result = await extractor(url);
+      return { ...result, job: { ...result.job, title: 'Stale worker result' } };
+    },
+  });
+  const replacementWorker = new InstantApplyService(secondStore, {
+    validateUrl: async (value) => new URL(value),
+    extract: async (url) => {
+      const result = await extractor(url);
+      return { ...result, job: { ...result.job, title: 'Replacement worker result' } };
+    },
+  });
+  try {
+    const created = await ctx.intake('fencing');
+    const staleRun = staleWorker.processOne('worker-stale', 5_000);
+    await started;
+    const expiredAt = new Date(Date.now() - 1_000).toISOString();
+    ctx.store.db.prepare('UPDATE instant_apply_outbox SET lease_until=?,updated_at=? WHERE session_id=?')
+      .run(expiredAt, expiredAt, created.session.id);
+    assert.equal(await replacementWorker.processOne('worker-replacement', 5_000), true);
+    releaseExtraction();
+    assert.equal(await staleRun, true);
+
+    const session = await ctx.service.getSession(created.session.id, ctx.account.userId, ctx.account.tenantId);
+    assert.equal(session?.status, 'EXTRACTED');
+    assert.equal(session?.job?.title, 'Replacement worker result');
+    const outbox = ctx.store.db.prepare('SELECT status,attempts,lease_owner FROM instant_apply_outbox WHERE session_id=?').get(created.session.id) as any;
+    assert.equal(outbox.status, 'COMPLETED');
+    assert.equal(outbox.attempts, 2);
+    assert.equal(outbox.lease_owner, null);
+  } finally {
+    releaseExtraction?.();
+    secondStore.close();
+    ctx.store.close();
+    rmSync(ctx.directory, { recursive: true, force: true });
+  }
+});
+
 test('transient extraction failures use bounded exponential retry before succeeding', async () => {
   const ctx = await setup('jobpilot-worker-retry-');
   let attempts = 0;
