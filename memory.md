@@ -584,3 +584,11 @@ This work is being continued in `/mnt/data/jobpilot-git-work`, cloned from the e
 - Upload validates file signature/size, writes the private file, runs ClamAV in production, then inserts metadata. If scanning or metadata insertion fails, the file is removed best-effort. Scanner-unavailable and infected states remain distinct.
 - Delete reads the tenant-scoped storage key, deletes metadata, then unlinks the private file. File cleanup remains best-effort because database and filesystem operations cannot share one atomic transaction.
 - API handlers and CV storage tests now await these methods. CandidateProfileService still needs migration; its CV association/version refresh remains a SQLite dependency until then.
+
+
+## M4.2b progress — OutcomeService (2026-11-27)
+
+- Migrated `OutcomeService` to the shared async DatabasePort. Detection, tenant-scoped idempotency, list, correction, dismissal, deletion and audit inserts now use parameterized asynchronous queries.
+- Detection and every correction/dismissal/deletion plus its audit record execute in one transaction. Mutations lock the target outcome row in PostgreSQL with `FOR UPDATE`; SQLite strips the lock clause while its serialized `BEGIN IMMEDIATE` transaction protects the same invariant.
+- Updated API outcome handlers and outcome tests to await service operations.
+- Remaining: CandidateProfileService, InstantApplyService, rate-limit consumption, jobs/saved jobs/generated-material route SQL and other direct synchronous SQLite calls in the API.

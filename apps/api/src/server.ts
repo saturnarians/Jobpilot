@@ -714,7 +714,7 @@ const server = createServer(async (request, response) => {
     // must call OutcomeService from a trusted server-side adapter, never a browser.
     if (url.pathname === '/api/v1/outcomes' && method === 'GET') {
       if (!tenantId) return send(response, 403, { error: { code: 'AUTH_REQUIRED', message: 'Outcome events require an authenticated account.' } });
-      return send(response, 200, { data: outcomeService.listForUser(userId, tenantId) });
+      return send(response, 200, { data: await outcomeService.listForUser(userId, tenantId) });
     }
 
     const outcomeMatch = url.pathname.match(/^\/api\/v1\/outcomes\/([^/]+)$/);
@@ -727,7 +727,7 @@ const server = createServer(async (request, response) => {
       if (body.applicationId !== undefined && typeof body.applicationId !== 'string') {
         return send(response, 400, { error: { code: 'VALIDATION', message: 'applicationId must be a string when supplied.' } });
       }
-      const event = outcomeService.correct(decodeURIComponent(outcomeMatch[1]), userId, tenantId, {
+      const event = await outcomeService.correct(decodeURIComponent(outcomeMatch[1]), userId, tenantId, {
         outcomeType: body.outcomeType,
         ...(typeof body.applicationId === 'string' ? { applicationId: body.applicationId } : {}),
         reason: typeof body.reason === 'string' ? body.reason : '',
@@ -739,14 +739,14 @@ const server = createServer(async (request, response) => {
     if (outcomeDismissMatch && method === 'POST') {
       if (!tenantId) return send(response, 403, { error: { code: 'AUTH_REQUIRED', message: 'Outcome updates require an authenticated account.' } });
       const body = await readJson(request);
-      outcomeService.dismiss(decodeURIComponent(outcomeDismissMatch[1]), userId, tenantId, typeof body.reason === 'string' ? body.reason : '');
+      await outcomeService.dismiss(decodeURIComponent(outcomeDismissMatch[1]), userId, tenantId, typeof body.reason === 'string' ? body.reason : '');
       return send(response, 200, { data: { dismissed: true } });
     }
 
     if (outcomeMatch && method === 'DELETE') {
       if (!tenantId) return send(response, 403, { error: { code: 'AUTH_REQUIRED', message: 'Outcome deletion requires an authenticated account.' } });
       const body = await readJson(request);
-      outcomeService.delete(decodeURIComponent(outcomeMatch[1]), userId, tenantId, typeof body.reason === 'string' ? body.reason : '');
+      await outcomeService.delete(decodeURIComponent(outcomeMatch[1]), userId, tenantId, typeof body.reason === 'string' ? body.reason : '');
       return send(response, 200, { data: { deleted: true } });
     }
 

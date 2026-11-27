@@ -307,3 +307,10 @@ The next contributor/agent must:
 - Migrated CV metadata list/upload/delete operations to async DatabasePort queries and parameterized statements. File bytes remain in the existing private filesystem adapter; object storage is a separate M4.3 concern.
 - Scanner failures are now mapped separately from database failures; an upload removes its temporary file if scanning or metadata persistence fails.
 - API handlers and CV-storage tests now await the asynchronous operations. CandidateProfileService and its CV association/version refresh remain SQLite-bound until that service migrates.
+
+
+### M4.2b — Outcome service migration slice
+
+- Migrated outcome detection, idempotency lookup, owner/tenant listing, correction, dismissal, deletion and audit-event writes to async DatabasePort operations.
+- Each state change and its audit record now share a transaction; correction/dismissal/deletion lock the outcome row in PostgreSQL to serialize competing updates.
+- API handlers and outcome tests now await the asynchronous service. CandidateProfileService, InstantApplyService and direct API SQL remain outstanding.
