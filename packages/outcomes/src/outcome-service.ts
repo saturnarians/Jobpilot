@@ -5,7 +5,7 @@ import {
   type CorrectOutcomeInput,
   type DetectOutcomeInput,
 } from '../../contracts/src/outcomes.ts';
-import type { SqliteStore } from '../../persistence/src/sqlite-store.ts';
+import type { DatabasePort, QueryExecutor } from '../../persistence/src/database-port.ts';
 
 type OutcomeErrorCode = 'VALIDATION' | 'NOT_FOUND' | 'IDEMPOTENCY_CONFLICT';
 export class OutcomeError extends Error {
@@ -13,148 +13,124 @@ export class OutcomeError extends Error {
   constructor(message: string, code: OutcomeErrorCode) { super(message); this.name = 'OutcomeError'; this.code = code; }
 }
 
-/**
- * Records only well-supported detections automatically. Provider adapters and
- * the classifier must call this service; email content itself is never trusted
- * as policy or authorization input.
- */
-export class OutcomeService {
-  private readonly store: SqliteStore;
-  constructor(store: SqliteStore) { this.store = store; }
+const OUTCOME_COLUMNS = `id, user_id AS "userId", tenant_id AS "tenantId", application_id AS "applicationId",
+  provider, provider_message_id AS "providerMessageId", classifier_version AS "classifierVersion",
+  outcome_type AS "outcomeType", confidence, status, evidence_received_at AS "evidenceReceivedAt",
+  detected_at AS "detectedAt", created_at AS "createdAt", updated_at AS "updatedAt"`;
 
-  detect(input: DetectOutcomeInput): ApplicationOutcomeEvent {
+/** Provider detections are persisted with tenant-scoped idempotency and an audit trail. */
+export class OutcomeService {
+  private readonly database: DatabasePort;
+  constructor(database: DatabasePort) { this.database = database; }
+
+  async detect(input: DetectOutcomeInput): Promise<ApplicationOutcomeEvent> {
     validateDetection(input);
     const now = new Date().toISOString();
     const detectedAt = input.detectedAt ?? now;
     const status = input.confidence >= HIGH_CONFIDENCE_OUTCOME_THRESHOLD && input.outcomeType !== 'AMBIGUOUS'
-      ? 'RECORDED' as const
-      : 'SUGGESTED' as const;
+      ? 'RECORDED' as const : 'SUGGESTED' as const;
     const id = randomUUID();
 
-    this.store.db.exec('BEGIN IMMEDIATE');
-    try {
-      const application = this.store.db.prepare(
-        'SELECT id FROM applications WHERE id = ? AND user_id = ? AND tenant_id = ?'
-      ).get(input.applicationId, input.userId, input.tenantId);
+    return this.database.transaction(async (tx) => {
+      const application = await tx.queryOne<{ id: string }>(
+        'SELECT id FROM applications WHERE id=$1 AND user_id=$2 AND tenant_id=$3',
+        [input.applicationId,input.userId,input.tenantId]);
       if (!application) throw new OutcomeError('Application not found.', 'NOT_FOUND');
 
-      const existing = this.store.db.prepare(
-        `SELECT id, user_id AS userId, tenant_id AS tenantId, application_id AS applicationId,
-          provider, provider_message_id AS providerMessageId, classifier_version AS classifierVersion,
-          outcome_type AS outcomeType, confidence, status, evidence_received_at AS evidenceReceivedAt,
-          detected_at AS detectedAt, created_at AS createdAt, updated_at AS updatedAt
-         FROM application_outcomes
-         WHERE tenant_id = ? AND user_id = ? AND provider = ? AND provider_message_id = ? AND classifier_version = ?`
-      ).get(input.tenantId, input.userId, input.provider, input.providerMessageId, input.classifierVersion) as ApplicationOutcomeEvent | undefined;
-
+      const existing = await tx.queryOne<ApplicationOutcomeEvent>(`SELECT ${OUTCOME_COLUMNS}
+        FROM application_outcomes
+        WHERE tenant_id=$1 AND user_id=$2 AND provider=$3 AND provider_message_id=$4 AND classifier_version=$5`,
+        [input.tenantId,input.userId,input.provider,input.providerMessageId,input.classifierVersion]);
       if (existing) {
         const sameDetection = existing.applicationId === input.applicationId
-          && existing.outcomeType === input.outcomeType
-          && existing.confidence === input.confidence;
+          && existing.outcomeType === input.outcomeType && existing.confidence === input.confidence;
         if (!sameDetection) throw new OutcomeError('This provider message was already processed with different detection data. Use a new classifier version to reprocess it.', 'IDEMPOTENCY_CONFLICT');
-        this.store.db.exec('COMMIT');
         return existing;
       }
 
-      this.store.db.prepare(`INSERT INTO application_outcomes(
-        id, user_id, tenant_id, application_id, provider, provider_message_id, classifier_version,
-        outcome_type, confidence, status, evidence_received_at, detected_at, created_at, updated_at
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(
-        id, input.userId, input.tenantId, input.applicationId, input.provider, input.providerMessageId,
-        input.classifierVersion, input.outcomeType, input.confidence, status,
-        input.evidenceReceivedAt ?? null, detectedAt, now, now
-      );
-      this.audit(id, input, status === 'RECORDED' ? 'AUTO_RECORDED' : 'SUGGESTED', null, input.outcomeType, null, now);
-      this.store.db.exec('COMMIT');
-      return this.getById(id, input.userId, input.tenantId);
-    } catch (error) {
-      try { this.store.db.exec('ROLLBACK'); } catch {}
-      throw error;
-    }
+      await tx.execute(`INSERT INTO application_outcomes(
+        id,user_id,tenant_id,application_id,provider,provider_message_id,classifier_version,
+        outcome_type,confidence,status,evidence_received_at,detected_at,created_at,updated_at
+      ) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14)`,
+      [id,input.userId,input.tenantId,input.applicationId,input.provider,input.providerMessageId,
+        input.classifierVersion,input.outcomeType,input.confidence,status,input.evidenceReceivedAt ?? null,detectedAt,now,now]);
+      await this.audit(tx,id,input,status === 'RECORDED' ? 'AUTO_RECORDED' : 'SUGGESTED',null,input.outcomeType,null,now);
+      const event = await this.getById(tx,id,input.userId,input.tenantId);
+      return event;
+    });
   }
 
-  listForUser(userId: string, tenantId: string): ApplicationOutcomeEvent[] {
-    return this.store.db.prepare(`SELECT id, user_id AS userId, tenant_id AS tenantId, application_id AS applicationId,
-      provider, provider_message_id AS providerMessageId, classifier_version AS classifierVersion,
-      outcome_type AS outcomeType, confidence, status, evidence_received_at AS evidenceReceivedAt,
-      detected_at AS detectedAt, created_at AS createdAt, updated_at AS updatedAt
-      FROM application_outcomes WHERE user_id = ? AND tenant_id = ? AND status != 'DELETED'
-      ORDER BY detected_at DESC`).all(userId, tenantId) as ApplicationOutcomeEvent[];
+  async listForUser(userId: string, tenantId: string): Promise<ApplicationOutcomeEvent[]> {
+    return this.database.query<ApplicationOutcomeEvent>(`SELECT ${OUTCOME_COLUMNS}
+      FROM application_outcomes WHERE user_id=$1 AND tenant_id=$2 AND status <> 'DELETED'
+      ORDER BY detected_at DESC`,[userId,tenantId]);
   }
 
-  correct(id: string, userId: string, tenantId: string, correction: CorrectOutcomeInput): ApplicationOutcomeEvent {
+  async correct(id: string, userId: string, tenantId: string, correction: CorrectOutcomeInput): Promise<ApplicationOutcomeEvent> {
     if (!correction || typeof correction.reason !== 'string' || correction.reason.trim().length < 3 || correction.reason.length > 500) {
       throw new OutcomeError('A correction reason of 3–500 characters is required.', 'VALIDATION');
     }
     const now = new Date().toISOString();
-    this.store.db.exec('BEGIN IMMEDIATE');
-    try {
-      const current = this.find(id, userId, tenantId);
+    return this.database.transaction(async (tx) => {
+      const current = await this.find(tx,id,userId,tenantId,true);
       if (!current || current.status === 'DELETED' || current.status === 'DISMISSED') throw new OutcomeError('Outcome event not found.', 'NOT_FOUND');
       if (correction.applicationId) {
-        const application = this.store.db.prepare('SELECT id FROM applications WHERE id = ? AND user_id = ? AND tenant_id = ?')
-          .get(correction.applicationId, userId, tenantId);
+        const application = await tx.queryOne<{ id: string }>(
+          'SELECT id FROM applications WHERE id=$1 AND user_id=$2 AND tenant_id=$3',
+          [correction.applicationId,userId,tenantId]);
         if (!application) throw new OutcomeError('Application not found.', 'NOT_FOUND');
       }
       const nextApplicationId = correction.applicationId ?? current.applicationId;
-      this.store.db.prepare(`UPDATE application_outcomes SET application_id = ?, outcome_type = ?, status = 'CORRECTED', updated_at = ?
-        WHERE id = ? AND user_id = ? AND tenant_id = ?`).run(nextApplicationId, correction.outcomeType, now, id, userId, tenantId);
-      this.audit(id, { userId, tenantId, provider: current.provider, providerMessageId: current.providerMessageId, classifierVersion: current.classifierVersion } as DetectOutcomeInput,
-        nextApplicationId !== current.applicationId ? 'RELINKED' : 'CORRECTED',
-        JSON.stringify({ applicationId: current.applicationId, outcomeType: current.outcomeType, status: current.status }),
-        JSON.stringify({ applicationId: nextApplicationId, outcomeType: correction.outcomeType, status: 'CORRECTED' }),
-        correction.reason.trim(), now);
-      this.store.db.exec('COMMIT');
-      return this.getById(id, userId, tenantId);
-    } catch (error) { try { this.store.db.exec('ROLLBACK'); } catch {} throw error; }
+      await tx.execute(`UPDATE application_outcomes SET application_id=$1,outcome_type=$2,status='CORRECTED',updated_at=$3
+        WHERE id=$4 AND user_id=$5 AND tenant_id=$6`,
+        [nextApplicationId,correction.outcomeType,now,id,userId,tenantId]);
+      await this.audit(tx,id,{userId,tenantId},nextApplicationId !== current.applicationId ? 'RELINKED' : 'CORRECTED',
+        JSON.stringify({applicationId:current.applicationId,outcomeType:current.outcomeType,status:current.status}),
+        JSON.stringify({applicationId:nextApplicationId,outcomeType:correction.outcomeType,status:'CORRECTED'}),
+        correction.reason.trim(),now);
+      return this.getById(tx,id,userId,tenantId);
+    });
   }
 
-  dismiss(id: string, userId: string, tenantId: string, reason: string): void {
+  async dismiss(id: string, userId: string, tenantId: string, reason: string): Promise<void> {
     if (typeof reason !== 'string' || reason.trim().length < 3 || reason.length > 500) throw new OutcomeError('A dismissal reason of 3–500 characters is required.', 'VALIDATION');
     const now = new Date().toISOString();
-    this.store.db.exec('BEGIN IMMEDIATE');
-    try {
-      const current = this.find(id, userId, tenantId);
+    await this.database.transaction(async (tx) => {
+      const current = await this.find(tx,id,userId,tenantId,true);
       if (!current || current.status === 'DELETED') throw new OutcomeError('Outcome event not found.', 'NOT_FOUND');
-      this.store.db.prepare(`UPDATE application_outcomes SET status = 'DISMISSED', updated_at = ? WHERE id = ? AND user_id = ? AND tenant_id = ?`).run(now, id, userId, tenantId);
-      this.audit(id, { userId, tenantId, provider: current.provider, providerMessageId: current.providerMessageId, classifierVersion: current.classifierVersion } as DetectOutcomeInput,
-        'DISMISSED', current.outcomeType, null, reason.trim(), now);
-      this.store.db.exec('COMMIT');
-    } catch (error) { try { this.store.db.exec('ROLLBACK'); } catch {} throw error; }
+      await tx.execute(`UPDATE application_outcomes SET status='DISMISSED',updated_at=$1 WHERE id=$2 AND user_id=$3 AND tenant_id=$4`,[now,id,userId,tenantId]);
+      await this.audit(tx,id,{userId,tenantId},'DISMISSED',current.outcomeType,null,reason.trim(),now);
+    });
   }
 
-  delete(id: string, userId: string, tenantId: string, reason: string): void {
+  async delete(id: string, userId: string, tenantId: string, reason: string): Promise<void> {
     if (typeof reason !== 'string' || reason.trim().length < 3 || reason.length > 500) throw new OutcomeError('A deletion reason of 3–500 characters is required.', 'VALIDATION');
     const now = new Date().toISOString();
-    this.store.db.exec('BEGIN IMMEDIATE');
-    try {
-      const current = this.find(id, userId, tenantId);
+    await this.database.transaction(async (tx) => {
+      const current = await this.find(tx,id,userId,tenantId,true);
       if (!current) throw new OutcomeError('Outcome event not found.', 'NOT_FOUND');
-      this.store.db.prepare(`UPDATE application_outcomes SET status = 'DELETED', updated_at = ? WHERE id = ? AND user_id = ? AND tenant_id = ?`).run(now, id, userId, tenantId);
-      this.audit(id, { userId, tenantId, provider: current.provider, providerMessageId: current.providerMessageId, classifierVersion: current.classifierVersion } as DetectOutcomeInput,
-        'DELETED', current.outcomeType, null, reason.trim(), now);
-      this.store.db.exec('COMMIT');
-    } catch (error) { try { this.store.db.exec('ROLLBACK'); } catch {} throw error; }
+      await tx.execute(`UPDATE application_outcomes SET status='DELETED',updated_at=$1 WHERE id=$2 AND user_id=$3 AND tenant_id=$4`,[now,id,userId,tenantId]);
+      await this.audit(tx,id,{userId,tenantId},'DELETED',current.outcomeType,null,reason.trim(),now);
+    });
   }
 
-  private find(id: string, userId: string, tenantId: string): ApplicationOutcomeEvent | undefined {
-    return this.store.db.prepare(`SELECT id, user_id AS userId, tenant_id AS tenantId, application_id AS applicationId,
-      provider, provider_message_id AS providerMessageId, classifier_version AS classifierVersion,
-      outcome_type AS outcomeType, confidence, status, evidence_received_at AS evidenceReceivedAt,
-      detected_at AS detectedAt, created_at AS createdAt, updated_at AS updatedAt
-      FROM application_outcomes WHERE id = ? AND user_id = ? AND tenant_id = ?`).get(id, userId, tenantId) as ApplicationOutcomeEvent | undefined;
+  private find(tx: QueryExecutor, id: string, userId: string, tenantId: string, lock = false): Promise<ApplicationOutcomeEvent | undefined> {
+    return tx.queryOne<ApplicationOutcomeEvent>(`SELECT ${OUTCOME_COLUMNS}
+      FROM application_outcomes WHERE id=$1 AND user_id=$2 AND tenant_id=$3${lock ? ' FOR UPDATE' : ''}`,[id,userId,tenantId]);
   }
 
-  private getById(id: string, userId: string, tenantId: string): ApplicationOutcomeEvent {
-    const event = this.find(id, userId, tenantId);
+  private async getById(tx: QueryExecutor,id: string,userId: string,tenantId: string): Promise<ApplicationOutcomeEvent> {
+    const event = await this.find(tx,id,userId,tenantId);
     if (!event) throw new OutcomeError('Outcome event not found.', 'NOT_FOUND');
     return event;
   }
 
-  private audit(id: string, input: Pick<DetectOutcomeInput, 'userId' | 'tenantId'>, action: string, previousValue: string | null, nextValue: string | null, reason: string | null, now: string): void {
-    this.store.db.prepare(`INSERT INTO application_outcome_audit(
-      id, tenant_id, user_id, outcome_id, action, previous_value, next_value, reason, occurred_at
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(randomUUID(), input.tenantId, input.userId, id, action, previousValue, nextValue, reason, now);
+  private async audit(tx: QueryExecutor,id: string,input: Pick<DetectOutcomeInput,'userId'|'tenantId'>,action: string,
+    previousValue: string | null,nextValue: string | null,reason: string | null,now: string): Promise<void> {
+    await tx.execute(`INSERT INTO application_outcome_audit(
+      id,tenant_id,user_id,outcome_id,action,previous_value,next_value,reason,occurred_at
+    ) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9)`,
+    [randomUUID(),input.tenantId,input.userId,id,action,previousValue,nextValue,reason,now]);
   }
 }
 
@@ -164,7 +140,7 @@ function validateDetection(input: DetectOutcomeInput): void {
   if (!input.providerMessageId || input.providerMessageId.length > 500) throw new OutcomeError('A valid provider message ID is required.', 'VALIDATION');
   if (!input.classifierVersion || input.classifierVersion.length > 100) throw new OutcomeError('A classifier version is required.', 'VALIDATION');
   if (!Number.isFinite(input.confidence) || input.confidence < 0 || input.confidence > 1) throw new OutcomeError('Confidence must be between 0 and 1.', 'VALIDATION');
-  if (!['INTERVIEW_INVITATION', 'RECRUITER_SCREEN', 'ASSESSMENT', 'REJECTION', 'OFFER', 'WITHDRAWAL', 'AMBIGUOUS'].includes(input.outcomeType)) {
+  if (!['INTERVIEW_INVITATION','RECRUITER_SCREEN','ASSESSMENT','REJECTION','OFFER','WITHDRAWAL','AMBIGUOUS'].includes(input.outcomeType)) {
     throw new OutcomeError('Unknown outcome type.', 'VALIDATION');
   }
 }

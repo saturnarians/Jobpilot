@@ -64,33 +64,38 @@ export class SqliteStore implements DatabasePort {
     this.db.prepare('DELETE FROM rate_limit_buckets WHERE window_started_at < ?').run(Date.now() - 24 * 60 * 60_000);
   }
 
-  consumeRateLimit(key: string, limit: number, windowMs: number, now = Date.now()): boolean {
-    this.db.exec('BEGIN IMMEDIATE');
-    try {
-      const row = this.db.prepare('SELECT window_started_at AS started, request_count AS count FROM rate_limit_buckets WHERE bucket_key = ?').get(key) as { started: number; count: number } | undefined;
-      if (!row || now - row.started >= windowMs) {
-        this.db.prepare("INSERT INTO rate_limit_buckets(bucket_key, window_started_at, request_count) VALUES (?, ?, 1) ON CONFLICT(bucket_key) DO UPDATE SET window_started_at = excluded.window_started_at, request_count = 1").run(key, now);
-        this.db.exec('COMMIT');
+  async consumeRateLimit(key: string, limit: number, windowMs: number, now = Date.now()): Promise<boolean> {
+    return this.transaction(async (tx) => {
+      const row = await tx.queryOne<{ started: number; count: number }>(
+        'SELECT window_started_at AS started, request_count AS count FROM rate_limit_buckets WHERE bucket_key = $1',
+        [key],
+      );
+      if (!row || now - Number(row.started) >= windowMs) {
+        await tx.execute(`INSERT INTO rate_limit_buckets(bucket_key,window_started_at,request_count)
+          VALUES($1,$2,1) ON CONFLICT(bucket_key) DO UPDATE SET
+          window_started_at=excluded.window_started_at,request_count=1`, [key,now]);
         return true;
       }
-      if (row.count >= limit) { this.db.exec('COMMIT'); return false; }
-      this.db.prepare('UPDATE rate_limit_buckets SET request_count = request_count + 1 WHERE bucket_key = ?').run(key);
-      this.db.exec('COMMIT');
+      if (Number(row.count) >= limit) return false;
+      await tx.execute('UPDATE rate_limit_buckets SET request_count=request_count+1 WHERE bucket_key=$1',[key]);
       return true;
-    } catch (error) { try { this.db.exec('ROLLBACK'); } catch {} throw error; }
+    });
   }
 
-  async query<Row extends Record<string, unknown> = Record<string, unknown>>(statement: string, parameters: readonly unknown[] = []): Promise<Row[]> {
-    return this.withLock(() => this.db.prepare(toSqlitePlaceholders(statement)).all(...parameters) as Row[]);
+  async query<Row extends object = Record<string, unknown>>(statement: string, parameters: readonly unknown[] = []): Promise<Row[]> {
+    const prepared = prepareSqliteQuery(statement, parameters);
+    return this.withLock(() => this.db.prepare(prepared.statement).all(...prepared.parameters) as Row[]);
   }
 
-  async queryOne<Row extends Record<string, unknown> = Record<string, unknown>>(statement: string, parameters: readonly unknown[] = []): Promise<Row | undefined> {
-    return this.withLock(() => this.db.prepare(toSqlitePlaceholders(statement)).get(...parameters) as Row | undefined);
+  async queryOne<Row extends object = Record<string, unknown>>(statement: string, parameters: readonly unknown[] = []): Promise<Row | undefined> {
+    const prepared = prepareSqliteQuery(statement, parameters);
+    return this.withLock(() => this.db.prepare(prepared.statement).get(...prepared.parameters) as Row | undefined);
   }
 
   async execute(statement: string, parameters: readonly unknown[] = []): Promise<ExecuteResult> {
     return this.withLock(() => {
-      const result = this.db.prepare(toSqlitePlaceholders(statement)).run(...parameters) as { changes: number };
+      const prepared = prepareSqliteQuery(statement, parameters);
+      const result = this.db.prepare(prepared.statement).run(...prepared.parameters) as { changes: number };
       return { changes: Number(result.changes) };
     });
   }
@@ -163,16 +168,19 @@ class SqliteTransactionExecutor implements QueryExecutor {
     this.db = db;
   }
 
-  async query<Row extends Record<string, unknown> = Record<string, unknown>>(statement: string, parameters: readonly unknown[] = []): Promise<Row[]> {
-    return this.db.prepare(toSqlitePlaceholders(statement)).all(...parameters) as Row[];
+  async query<Row extends object = Record<string, unknown>>(statement: string, parameters: readonly unknown[] = []): Promise<Row[]> {
+    const prepared = prepareSqliteQuery(statement, parameters);
+    return this.db.prepare(prepared.statement).all(...prepared.parameters) as Row[];
   }
 
-  async queryOne<Row extends Record<string, unknown> = Record<string, unknown>>(statement: string, parameters: readonly unknown[] = []): Promise<Row | undefined> {
-    return this.db.prepare(toSqlitePlaceholders(statement)).get(...parameters) as Row | undefined;
+  async queryOne<Row extends object = Record<string, unknown>>(statement: string, parameters: readonly unknown[] = []): Promise<Row | undefined> {
+    const prepared = prepareSqliteQuery(statement, parameters);
+    return this.db.prepare(prepared.statement).get(...prepared.parameters) as Row | undefined;
   }
 
   async execute(statement: string, parameters: readonly unknown[] = []): Promise<ExecuteResult> {
-    const result = this.db.prepare(toSqlitePlaceholders(statement)).run(...parameters) as { changes: number };
+    const prepared = prepareSqliteQuery(statement, parameters);
+    const result = this.db.prepare(prepared.statement).run(...prepared.parameters) as { changes: number };
     return { changes: Number(result.changes) };
   }
 
@@ -181,6 +189,18 @@ class SqliteTransactionExecutor implements QueryExecutor {
   }
 }
 
-function toSqlitePlaceholders(statement: string): string {
-  return statement.replace(/\$\d+/g, '?');
+function prepareSqliteQuery(statement: string, parameters: readonly unknown[]): { statement: string; parameters: unknown[] } {
+  const values: unknown[] = [];
+  const sqliteStatement = statement.replace(/\s+FOR UPDATE(?:\s+OF\s+[a-zA-Z_][\w]*)?\b/gi, '').replace(/\$(\d+)/g, (_placeholder, index: string) => {
+    const parameterIndex = Number(index) - 1;
+    if (parameterIndex < 0 || parameterIndex >= parameters.length) {
+      throw new Error('SQL placeholder has no matching parameter.');
+    }
+    values.push(parameters[parameterIndex]);
+    return '?';
+  });
+  return {
+    statement: sqliteStatement,
+    parameters: values.map((value) => typeof value === 'boolean' ? Number(value) : value),
+  };
 }

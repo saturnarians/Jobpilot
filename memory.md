@@ -1,6 +1,6 @@
 # JobPilot Project Memory
 
-Last updated: 2026-11-27 (M0 audit complete; M1–M3 implementation branch created; branch verification pending)
+Last updated: 2026-11-27 (single-instance SQLite decision accepted; documentation and Compose aligned)
 
 ## 2026-11-27 — URL-driven Job Preparation M1–M3 implementation
 
@@ -541,3 +541,87 @@ This work is being continued in `/mnt/data/jobpilot-git-work`, cloned from the e
 - CI run #45952970197 passed: Node 24 and 26 full tests/typecheck/project checks, PostgreSQL 18 baseline migration and adapter integration, and Chromium Instant Apply browser E2E.
 - Corrected the PostgreSQL 18 Docker named-volume mount to /var/lib/postgresql (the official image changed PGDATA and VOLUME paths in v18). Keep this path for PostgreSQL 18+; do not revert it to the pre-v18 /var/lib/postgresql/data mount.
 - M4.2b remains open: migrate existing domain services and HTTP handlers off synchronous direct SQLite calls before enabling PostgreSQL for the API.
+
+
+## M4.2b progress — ApplicationService (2026-11-27)
+
+- `packages/applications/src/application-service.ts` now depends on the async `DatabasePort`, not `SqliteStore` or direct SQLite statements.
+- Converted create/idempotency, list, get and status transition operations to async parameterized queries. Create and transitions run in database transactions; PostgreSQL transition uses `SELECT ... FOR UPDATE` to avoid concurrent invalid status transitions.
+- API handlers now await application service calls; persistence tests were updated to async and retain owner/tenant isolation and idempotency assertions.
+- SQLite adapter strips `FOR UPDATE` because SQLite uses serialized `BEGIN IMMEDIATE` transactions; `$1..$n` placeholders remain portable and are converted to SQLite `?` placeholders.
+- M4.2b is not complete: identity, extension auth, candidate profiles, CV metadata, outcomes, execution settings, Instant Apply and raw SQL in API routes still use synchronous SQLite calls.
+
+
+## M4.2b progress — ExecutionSettingsService (2026-11-27)
+
+- Migrated `ExecutionSettingsService` to async `DatabasePort` operations for preference reads/upserts and consent grant/list/revoke.
+- Revoke is transaction-scoped and returns the persisted revoked record; repeated revocation fails closed with NOT_FOUND.
+- Updated execution settings API handlers to await service calls. Added `tests/execution-settings-persistence.test.ts` for default mode, tenant isolation, invalid mode, consent lifecycle and repeated-revoke behavior.
+- Relaxed persistence-port row generics from `Record<string, unknown>` to `object`, allowing typed domain row interfaces without artificial index signatures.
+- Still pending: identity, extension auth, candidate profiles, CV metadata, outcomes, Instant Apply, rate limits, jobs/saved jobs/generated materials and all raw SQL in API handlers.
+
+
+## M4.2b progress — AuthService (2026-11-27)
+
+- Migrated `AuthService` from concrete synchronous `SqliteStore` calls to async `DatabasePort` queries and transactions.
+- Registration creates tenant, user and verification token atomically. Email verification, password reset, session rotation and token lifecycle use transaction boundaries; session lookups and logout are async.
+- Login normalizes email to lowercase and keeps the dummy scrypt verification for unknown accounts. Duplicate email errors normalize PostgreSQL SQLSTATE 23505 and SQLite unique-constraint errors to `EMAIL_TAKEN`.
+- Updated API authentication handlers and affected tests to await AuthService methods, including identity, application, candidate-profile, CV, Instant Apply and extension-auth fixtures.
+- The application API is still SQLite-backed because the other synchronous services and raw SQL routes have not yet migrated; no PostgreSQL cutover is claimed.
+
+
+## M4.2b progress — ExtensionAuthService (2026-11-27)
+
+- Migrated `ExtensionAuthService` to async DatabasePort operations for one-time authorization-code issuance, PKCE exchange, token resolution, token revocation and user-wide credential revocation.
+- PKCE exchange locks the code row (`FOR UPDATE`), checks expiry/client/redirect/nonce/challenge, atomically marks the code consumed and issues the scoped access token in the same transaction. This preserves replay resistance under concurrent exchanges.
+- API handlers now await extension-auth operations. Existing hashed credentials, short token TTL and exact extension-ID binding are preserved.
+- Remaining synchronous persistence includes candidate profiles, CV metadata, outcomes, Instant Apply, rate limiting, job/saved-job/generated-material routes and other raw SQL in the API. PostgreSQL is still not wired into API composition.
+
+
+## M4.2b progress — CV metadata persistence (2026-11-27)
+
+- Migrated `CvStorageService` metadata list/upload/delete to `DatabasePort` async operations. File bytes remain private filesystem objects; no object-storage provider or shared-volume guarantee is introduced here.
+- Upload validates file signature/size, writes the private file, runs ClamAV in production, then inserts metadata. If scanning or metadata insertion fails, the file is removed best-effort. Scanner-unavailable and infected states remain distinct.
+- Delete reads the tenant-scoped storage key, deletes metadata, then unlinks the private file. File cleanup remains best-effort because database and filesystem operations cannot share one atomic transaction.
+- API handlers and CV storage tests now await these methods. CandidateProfileService still needs migration; its CV association/version refresh remains a SQLite dependency until then.
+
+
+## M4.2b progress — OutcomeService (2026-11-27)
+
+- Migrated `OutcomeService` to the shared async DatabasePort. Detection, tenant-scoped idempotency, list, correction, dismissal, deletion and audit inserts now use parameterized asynchronous queries.
+- Detection and every correction/dismissal/deletion plus its audit record execute in one transaction. Mutations lock the target outcome row in PostgreSQL with `FOR UPDATE`; SQLite strips the lock clause while its serialized `BEGIN IMMEDIATE` transaction protects the same invariant.
+- Updated API outcome handlers and outcome tests to await service operations.
+- Remaining: CandidateProfileService, InstantApplyService, rate-limit consumption, jobs/saved jobs/generated-material route SQL and other direct synchronous SQLite calls in the API.
+
+
+## M4.2b progress — CandidateProfileService (2026-11-27)
+
+- Migrated `CandidateProfileService` to async `DatabasePort` for list/get/create/update, shared-fact/CV association, immutable version snapshots, profile presentation confirmation, session profile selection/snapshots, generation preferences and per-job generation consent/budget checks.
+- Profile writes and version snapshots share transactions. Session selection locks the intake session and atomically updates the selected profile snapshot, clears requirement answers and revokes previous generation grants. Consent grant locks the session and checks the selected snapshot before persisting the grant.
+- PostgreSQL unique violations (23505) and SQLite unique errors map to the existing profile conflict domain error. SQLite continues to adapt `$n` placeholders and strips `FOR UPDATE` while using serialized `BEGIN IMMEDIATE` transactions.
+- API handlers and CandidateProfileService tests now await these operations. InstantApplyService, raw API SQL, rate-limit consumption, job/saved-job/generated-material writes and production DB composition remain outstanding.
+
+
+## M4.2b progress — Rate limiting (2026-11-27)
+
+- Added `consumeRateLimit` to DatabasePort. SQLite executes the bucket read/reset/increment inside the adapter's serialized transaction; PostgreSQL uses a single atomic `INSERT ... ON CONFLICT DO UPDATE ... RETURNING` statement to avoid race-prone read/modify/write sequences.
+- Converted the API rate-limit helper and all its call sites to await the async port. Added integration assertions for first/second/over-limit/window-reset behavior in both SQLite and PostgreSQL test paths.
+- InstantApplyService/outbox and remaining direct route SQL are still SQLite-specific; PostgreSQL API composition is not enabled yet.
+
+
+## M4.2b progress — InstantApplyService (2026-11-27)
+
+- Migrated `InstantApplyService` to async DatabasePort for intake creation/idempotency, session reads, cancel/retry, outbox claiming, lease renewal/attempt tracking, extraction completion/failure and snapshot cleanup.
+- Intake and idempotency records are written in one transaction. Concurrent duplicate requests use the unique idempotency key as the arbiter and re-read the existing session when payload hashes match.
+- Outbox claims lock the selected row with `FOR UPDATE`; the claim and session transition to PROCESSING share a transaction. PostgreSQL provides row locking; SQLite serializes its single-connection transactions.
+- API handlers and Instant Apply tests now await the service. The worker loop remains in-process and guarded per API process; M4.3 must externalize execution, add operational retry/backoff/dead-letter handling and ensure independent worker deployment.
+- Remaining M4.2b work: direct SQL in API handlers for requirement answers/material persistence/jobs/saved jobs, production database composition and full PostgreSQL end-to-end API tests.
+
+## 2026-11-27 — Single-instance SQLite deployment decision
+
+- **Accepted:** ADR-0002 selects one JobPilot API instance using SQLite as the primary database for the initial deployment. PostgreSQL and horizontal API scaling are deferred until measured workload, availability, storage or operational requirements justify revisiting the decision.
+- The SQLite database must live on durable private persistent block storage. One API process owns the database; never share the file across replicas or place it on a network filesystem.
+- Production must use the supported native SQLite driver. Configure and verify WAL mode and a bounded busy timeout; keep write transactions short and avoid network calls inside transactions.
+- Tenant isolation, idempotency, transaction safety, durable background-job recovery, coordinated database/CV backups and restore testing remain mandatory.
+- Updated the platform architecture, production runbook, agent index, phase plan, project status and deferred PostgreSQL migration reference. Removed the unused PostgreSQL service and volume from the default Docker Compose stack; PostgreSQL adapter artifacts remain experimental future-scale work.
+- **Verification status:** documentation and Compose configuration updated on `feat/jobpilot-gate1-engineering-completion`. No application code migration, Docker Compose run, local tests, load test or production deployment was performed as part of this decision change. Validate the Compose stack and the documented SQLite runtime settings in an executable workspace before marking the deployment gate verified.

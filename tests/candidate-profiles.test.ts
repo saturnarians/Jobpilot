@@ -18,11 +18,11 @@ test('shared facts can belong to multiple profiles without duplicating canonical
   const store = new SqliteStore(':memory:');
   try {
     const auth = new AuthService(store);
-    const account = auth.register('profile-owner@example.test','correct-horse-battery-50');
+    const account = await auth.register('profile-owner@example.test','correct-horse-battery-50');
     const factId = addFact(store,account.userId,account.tenantId,'skills','TypeScript, Node.js');
     const profiles = new CandidateProfileService(store);
-    const frontend = profiles.create(account.userId,account.tenantId,{name:'Frontend Engineer',facts:[{factId}],cvDocumentIds:[]});
-    const backend = profiles.create(account.userId,account.tenantId,{name:'Backend Engineer',facts:[{factId,presentationOverride:'Built typed Node.js API services'}],cvDocumentIds:[]});
+    const frontend = await profiles.create(account.userId,account.tenantId,{name:'Frontend Engineer',facts:[{factId}],cvDocumentIds:[]});
+    const backend = await profiles.create(account.userId,account.tenantId,{name:'Backend Engineer',facts:[{factId,presentationOverride:'Built typed Node.js API services'}],cvDocumentIds:[]});
     assert.equal(frontend.facts.length,1);
     assert.equal(backend.facts.length,1);
     assert.equal(backend.facts[0].canonicalValue,'TypeScript, Node.js');
@@ -36,13 +36,13 @@ test('profile versions and session snapshots are immutable; only confirmed prese
   const store = new SqliteStore(':memory:');
   try {
     const auth = new AuthService(store);
-    const account = auth.register('snapshot-owner@example.test','correct-horse-battery-51');
+    const account = await auth.register('snapshot-owner@example.test','correct-horse-battery-51');
     const factId = addFact(store,account.userId,account.tenantId,'experience','Built internal dashboards');
     const profiles = new CandidateProfileService(store);
-    const profile = profiles.create(account.userId,account.tenantId,{name:'Business Analyst',facts:[{factId,presentationOverride:'Translated operational needs into dashboard requirements'}],cvDocumentIds:[]});
+    const profile = await profiles.create(account.userId,account.tenantId,{name:'Business Analyst',facts:[{factId,presentationOverride:'Translated operational needs into dashboard requirements'}],cvDocumentIds:[]});
     const firstVersion = profile.version;
-    profiles.confirmPresentation(account.userId,account.tenantId,profile.id,factId);
-    const confirmed = profiles.get(account.userId,account.tenantId,profile.id);
+    await profiles.confirmPresentation(account.userId,account.tenantId,profile.id,factId);
+    const confirmed = await profiles.get(account.userId,account.tenantId,profile.id);
     assert.equal(confirmed.version,firstVersion+1);
     assert.equal(confirmed.facts[0].presentationVerified,true);
 
@@ -52,14 +52,14 @@ test('profile versions and session snapshots are immutable; only confirmed prese
     });
     const intake=await instant.createIntake(account.userId,account.tenantId,'https://jobs.example.test/analyst','profile-snapshot-1','1');
     await instant.processPending();
-    const selected=profiles.selectForSession(account.userId,account.tenantId,intake.session.id,profile.id);
+    const selected=await profiles.selectForSession(account.userId,account.tenantId,intake.session.id,profile.id);
     assert.equal(selected.profileVersion,confirmed.version);
-    assert.equal(profiles.getSessionFacts(account.userId,account.tenantId,intake.session.id)[0].value,'Translated operational needs into dashboard requirements');
+    assert.equal((await profiles.getSessionFacts(account.userId,account.tenantId,intake.session.id))[0].value,'Translated operational needs into dashboard requirements');
 
-    profiles.update(account.userId,account.tenantId,profile.id,{facts:[]});
-    assert.equal(profiles.get(account.userId,account.tenantId,profile.id).facts.length,0);
-    assert.equal(profiles.getSessionFacts(account.userId,account.tenantId,intake.session.id).length,1,'a previous job keeps its exact fact snapshot');
-    assert.equal(profiles.getSessionProfile(account.userId,account.tenantId,intake.session.id)?.version,confirmed.version);
+    await profiles.update(account.userId,account.tenantId,profile.id,{facts:[]});
+    assert.equal((await profiles.get(account.userId,account.tenantId,profile.id)).facts.length,0);
+    assert.equal((await profiles.getSessionFacts(account.userId,account.tenantId,intake.session.id)).length,1,'a previous job keeps its exact fact snapshot');
+    assert.equal((await profiles.getSessionProfile(account.userId,account.tenantId,intake.session.id))?.version,confirmed.version);
   } finally { store.close(); }
 });
 
@@ -67,50 +67,50 @@ test('generation requires global opt-in, per-job allowlist, expiry/revocation an
   const store = new SqliteStore(':memory:');
   try {
     const auth = new AuthService(store);
-    const account = auth.register('generation-owner@example.test','correct-horse-battery-52');
+    const account = await auth.register('generation-owner@example.test','correct-horse-battery-52');
     const factId = addFact(store,account.userId,account.tenantId,'skills','SQL');
     const profiles = new CandidateProfileService(store);
-    const profile = profiles.create(account.userId,account.tenantId,{name:'Data Analyst',facts:[{factId}],cvDocumentIds:[]});
+    const profile = await profiles.create(account.userId,account.tenantId,{name:'Data Analyst',facts:[{factId}],cvDocumentIds:[]});
     const instant = new InstantApplyService(store,{
       validateUrl:async (value)=>new URL(value),
       extract:async (sourceUrl)=>({method:'JSON_LD',contentHash:'generation-test-hash',job:{title:'Analyst',company:'Example',location:'Remote',description:'Use SQL.',employmentType:'FULL_TIME',datePosted:null,requirements:['SQL'],sourceUrl,finalUrl:sourceUrl}})
     });
     const intake=await instant.createIntake(account.userId,account.tenantId,'https://jobs.example.test/data','generation-session-1','1');
     await instant.processPending();
-    profiles.selectForSession(account.userId,account.tenantId,intake.session.id,profile.id);
-    assert.equal(profiles.getGenerationPreference(account.userId,account.tenantId).enabled,false);
-    assert.throws(()=>profiles.assertCanGenerate(account.userId,account.tenantId,intake.session.id,'COVER_LETTER'),
+    await profiles.selectForSession(account.userId,account.tenantId,intake.session.id,profile.id);
+    assert.equal((await profiles.getGenerationPreference(account.userId,account.tenantId)).enabled,false);
+    await assert.rejects(async ()=>profiles.assertCanGenerate(account.userId,account.tenantId,intake.session.id,'COVER_LETTER'),
       (error:unknown)=>error instanceof CandidateProfileError&&error.code==='GENERATION_DISABLED');
-    profiles.setGenerationPreference(account.userId,account.tenantId,{enabled:true,maxMaterialsPerJob:1});
-    const consent=profiles.grantGenerationConsent(account.userId,account.tenantId,intake.session.id,{materialTypes:['COVER_LETTER'],maxMaterials:1});
-    assert.ok(profiles.assertCanGenerate(account.userId,account.tenantId,intake.session.id,'COVER_LETTER'));
-    assert.throws(()=>profiles.assertCanGenerate(account.userId,account.tenantId,intake.session.id,'TAILORED_CV'),
+    await profiles.setGenerationPreference(account.userId,account.tenantId,{enabled:true,maxMaterialsPerJob:1});
+    const consent=await profiles.grantGenerationConsent(account.userId,account.tenantId,intake.session.id,{materialTypes:['COVER_LETTER'],maxMaterials:1});
+    assert.ok(await profiles.assertCanGenerate(account.userId,account.tenantId,intake.session.id,'COVER_LETTER'));
+    await assert.rejects(async ()=>profiles.assertCanGenerate(account.userId,account.tenantId,intake.session.id,'TAILORED_CV'),
       (error:unknown)=>error instanceof CandidateProfileError&&error.code==='CONSENT_REQUIRED');
     const now=new Date().toISOString();
     store.db.prepare(`INSERT INTO generated_materials(id,user_id,tenant_id,instant_apply_session_id,material_type,content,claims_json,warnings_json,review_status,
       profile_id,profile_version,generation_consent_id,material_version,source_fact_ids_json,created_at,updated_at)
       VALUES(?,?,?,?,'COVER_LETTER','draft','[]','[]','NEEDS_USER_REVIEW',?,?,?,1,'[]',?,?)`)
       .run(randomUUID(),account.userId,account.tenantId,intake.session.id,profile.id,consent.profileVersion,consent.id,now,now);
-    assert.throws(()=>profiles.assertCanGenerate(account.userId,account.tenantId,intake.session.id,'COVER_LETTER'),
+    await assert.rejects(async ()=>profiles.assertCanGenerate(account.userId,account.tenantId,intake.session.id,'COVER_LETTER'),
       (error:unknown)=>error instanceof CandidateProfileError&&error.code==='BUDGET_EXHAUSTED');
-    profiles.revokeGenerationConsent(account.userId,account.tenantId,intake.session.id);
-    assert.throws(()=>profiles.assertCanGenerate(account.userId,account.tenantId,intake.session.id,'COVER_LETTER'),
+    await profiles.revokeGenerationConsent(account.userId,account.tenantId,intake.session.id);
+    await assert.rejects(async ()=>profiles.assertCanGenerate(account.userId,account.tenantId,intake.session.id,'COVER_LETTER'),
       (error:unknown)=>error instanceof CandidateProfileError&&error.code==='CONSENT_REQUIRED');
-    profiles.setGenerationPreference(account.userId,account.tenantId,{enabled:false});
-    assert.equal(profiles.getGenerationPreference(account.userId,account.tenantId).enabled,false);
+    await profiles.setGenerationPreference(account.userId,account.tenantId,{enabled:false});
+    assert.equal((await profiles.getGenerationPreference(account.userId,account.tenantId)).enabled,false);
   } finally { store.close(); }
 });
 
-test('profile cannot select another user or tenant fact', () => {
+test('profile cannot select another user or tenant fact', async () => {
   const store = new SqliteStore(':memory:');
   try {
     const auth = new AuthService(store);
-    const owner = auth.register('owner@example.test','correct-horse-battery-53');
-    const other = auth.register('other@example.test','correct-horse-battery-54');
+    const owner = await auth.register('owner@example.test','correct-horse-battery-53');
+    const other = await auth.register('other@example.test','correct-horse-battery-54');
     const otherFact = addFact(store,other.userId,other.tenantId,'employment','Other candidate history');
     const profiles = new CandidateProfileService(store);
-    assert.throws(()=>profiles.create(owner.userId,owner.tenantId,{name:'Invalid profile',facts:[{factId:otherFact}],cvDocumentIds:[]}),
+    await assert.rejects(async ()=>profiles.create(owner.userId,owner.tenantId,{name:'Invalid profile',facts:[{factId:otherFact}],cvDocumentIds:[]}),
       (error:unknown)=>error instanceof CandidateProfileError&&error.code==='VALIDATION');
-    assert.equal(profiles.list(owner.userId,owner.tenantId).length,0);
+    assert.equal((await profiles.list(owner.userId,owner.tenantId)).length,0);
   } finally { store.close(); }
 });

@@ -2,7 +2,7 @@
 
 ## Current deployment posture
 
-**Not approved for public production.** The checked-in API is a single-process, loopback-bound development implementation using SQLite and local CV storage. Production startup intentionally refuses the built-in SQLite fallback. Do not scale this deployment across serverless instances or expose the local filesystem as shared storage.
+**Not approved for public production yet.** The accepted initial deployment model is one JobPilot API instance using SQLite and private persistent local storage. This is a deliberate single-instance architecture, not a multi-instance design. Do not run multiple API replicas against the same SQLite file, put the database on a network filesystem, or deploy it on ephemeral storage. Production startup must use the supported native SQLite driver; the built-in SQLite fallback is for local tests only.
 
 ## Required configuration
 
@@ -10,7 +10,7 @@
 - `APP_ORIGIN` set to the exact HTTPS browser origin
 - `EMAIL_DELIVERY_URL` and `EMAIL_DELIVERY_TOKEN` supplied by a trusted secret manager
 - `CV_STORAGE_DIR` absolute private path; never a public/static directory
-- `JOBPILOT_DB_PATH` points to durable private storage for local validation only
+- `JOBPILOT_DB_PATH` points to a durable, private persistent volume; only one API instance may open this database for application traffic
 - `JOBPILOT_ADMIN_TOKEN` configured only in a secret manager if source health is needed
 - Source-specific collector settings reviewed and injected outside Git; keep source disabled until permission, terms, attribution, quota, and retention are approved
 
@@ -18,7 +18,7 @@ Never echo secret values into logs, bug reports, shell history, or CI output. Ro
 
 ## Release gates
 
-1. Use PostgreSQL and private object storage for any multi-instance deployment. Review and test all schema migrations; SQLite SQL is not directly portable.
+1. Keep the initial deployment to one API instance and one SQLite database file on persistent block storage. Enable and verify WAL mode, configure a bounded busy timeout, keep write transactions short, and never share the database over a network filesystem. Revisit PostgreSQL before introducing multiple API instances.
 2. Run `pnpm install --frozen-lockfile` from a clean checkout and run `pnpm test:all`. Lockfile must be committed.
 3. Validate real email provider delivery, retries, domain authentication, suppression, and monitoring.
 4. Validate real ClamAV scanning with maintained signatures and safe clean/infected fixtures. Production must fail closed on scanner errors.
@@ -37,7 +37,7 @@ For a local SQLite database only:
 node scripts/backup-restore-check.mjs ./.data/jobpilot.sqlite /secure/path/jobpilot-backup.sqlite
 ```
 
-The script creates a SQLite snapshot with `VACUUM INTO`, checks SQLite integrity, copies the snapshot to a temporary restore location, and verifies the restored copy. It does **not** validate encryption at rest, off-site durability, access control, production RPO/RTO, PostgreSQL, or object storage.
+The script creates a SQLite snapshot with `VACUUM INTO`, checks SQLite integrity, copies the snapshot to a temporary restore location, and verifies the restored copy. It does **not** validate encryption at rest, off-site durability, access control, production RPO/RTO, or CV-file backup consistency. Back up the database and associated private files using a coordinated, documented procedure.
 
 ## Incident response outline
 
@@ -50,4 +50,4 @@ The script creates a SQLite snapshot with `VACUUM INTO`, checks SQLite integrity
 
 ## Operational SLOs to agree before launch
 
-No production SLO is claimed yet. Define targets for API availability/latency, collector freshness, email delivery, CV scan time, queue delay, backup RPO/RTO, and incident response. Alert thresholds must be tied to measured baselines rather than invented from this local build.
+No production SLO is claimed yet. Define targets for API availability/latency, collector freshness, email delivery, CV scan time, persisted-job recovery, SQLite busy/lock rates, backup RPO/RTO, and incident response. Alert thresholds must be tied to measured baselines rather than invented from this local build.

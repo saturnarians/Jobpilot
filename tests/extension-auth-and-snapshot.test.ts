@@ -12,11 +12,11 @@ import { InstantApplyError, InstantApplyService } from '../packages/instant-appl
 const EXTENSION_ID = 'abcdefghijklmnopabcdefghijklmnop';
 const REDIRECT_URI = `https://${EXTENSION_ID}.chromiumapp.org/`;
 
-function setup() {
+async function setup() {
   const directory = mkdtempSync(join(tmpdir(), 'jobpilot-ia2-'));
   const store = new SqliteStore(join(directory, 'test.sqlite'));
   const auth = new AuthService(store);
-  const account = auth.register('extension@example.test', 'correct-horse-battery-42');
+  const account = await auth.register('extension@example.test', 'correct-horse-battery-42');
   const extension = new ExtensionAuthService(store, EXTENSION_ID);
   return {
     directory, store, auth, extension, account,
@@ -30,12 +30,12 @@ function pkce() {
   return { verifier, challenge };
 }
 
-test('extension authorization stores only a hashed one-time code and exchanges it once with PKCE', () => {
-  const ctx = setup();
+test('extension authorization stores only a hashed one-time code and exchanges it once with PKCE', async () => {
+  const ctx = await setup();
   try {
     const { verifier, challenge } = pkce();
     const nonce = randomBytes(24).toString('base64url');
-    const issued = ctx.extension.issueAuthorizationCode(ctx.account.userId, ctx.account.tenantId, {
+    const issued = await ctx.extension.issueAuthorizationCode(ctx.account.userId, ctx.account.tenantId, {
       extensionId: EXTENSION_ID, redirectUri: REDIRECT_URI, nonce, codeChallenge: challenge,
       scopes: [...EXTENSION_SCOPES],
     });
@@ -44,82 +44,82 @@ test('extension authorization stores only a hashed one-time code and exchanges i
     assert.equal(row.codeHash, createHash('sha256').update(issued.code).digest('hex'));
     assert.equal(Date.parse(issued.expiresAt) - Date.now() <= 60_000, true);
 
-    const credential = ctx.extension.exchange({
+    const credential = await ctx.extension.exchange({
       code: issued.code, codeVerifier: verifier, extensionId: EXTENSION_ID, redirectUri: REDIRECT_URI, nonce,
     });
     assert.equal(credential.tokenType, 'Bearer');
     assert.deepEqual(credential.scopes, [...EXTENSION_SCOPES]);
     const tokenRow = ctx.store.db.prepare('SELECT token_hash AS tokenHash FROM extension_access_tokens').get() as { tokenHash: string };
     assert.notEqual(tokenRow.tokenHash, credential.accessToken);
-    const principal = ctx.extension.resolveAccessToken(credential.accessToken);
+    const principal = await ctx.extension.resolveAccessToken(credential.accessToken);
     assert.equal(principal?.userId, ctx.account.userId);
     assert.equal(principal?.tenantId, ctx.account.tenantId);
-    assert.throws(() => ctx.extension.exchange({
+    await assert.rejects(async () => ctx.extension.exchange({
       code: issued.code, codeVerifier: verifier, extensionId: EXTENSION_ID, redirectUri: REDIRECT_URI, nonce,
     }), (error: unknown) => error instanceof ExtensionAuthError && error.code === 'AUTH_INVALID');
   } finally { ctx.cleanup(); }
 });
 
-test('extension code rejects wrong nonce, client and PKCE verifier without consuming the valid code', () => {
-  const ctx = setup();
+test('extension code rejects wrong nonce, client and PKCE verifier without consuming the valid code', async () => {
+  const ctx = await setup();
   try {
     const { verifier, challenge } = pkce();
     const nonce = randomBytes(24).toString('base64url');
-    const issued = ctx.extension.issueAuthorizationCode(ctx.account.userId, ctx.account.tenantId, {
+    const issued = await ctx.extension.issueAuthorizationCode(ctx.account.userId, ctx.account.tenantId, {
       extensionId: EXTENSION_ID, redirectUri: REDIRECT_URI, nonce, codeChallenge: challenge,
       scopes: ['instant_apply:intake:create'],
     });
     const exchange = { code: issued.code, codeVerifier: verifier, extensionId: EXTENSION_ID, redirectUri: REDIRECT_URI, nonce };
-    assert.throws(() => ctx.extension.exchange({ ...exchange, nonce: randomBytes(24).toString('base64url') }), ExtensionAuthError);
-    assert.throws(() => ctx.extension.exchange({ ...exchange, extensionId: 'bcdefghijabcdefghijabcdefghijabc' }), ExtensionAuthError);
-    assert.throws(() => ctx.extension.exchange({ ...exchange, codeVerifier: randomBytes(32).toString('base64url') }), ExtensionAuthError);
-    const credential = ctx.extension.exchange(exchange);
+    await assert.rejects(async () => ctx.extension.exchange({ ...exchange, nonce: randomBytes(24).toString('base64url') }), ExtensionAuthError);
+    await assert.rejects(async () => ctx.extension.exchange({ ...exchange, extensionId: 'bcdefghijabcdefghijabcdefghijabc' }), ExtensionAuthError);
+    await assert.rejects(async () => ctx.extension.exchange({ ...exchange, codeVerifier: randomBytes(32).toString('base64url') }), ExtensionAuthError);
+    const credential = await ctx.extension.exchange(exchange);
     assert.deepEqual(credential.scopes, ['instant_apply:intake:create']);
   } finally { ctx.cleanup(); }
 });
 
-test('extension authorization rejects scope escalation and expired codes', () => {
-  const ctx = setup();
+test('extension authorization rejects scope escalation and expired codes', async () => {
+  const ctx = await setup();
   try {
     const { verifier, challenge } = pkce();
     const nonce = randomBytes(24).toString('base64url');
-    assert.throws(() => ctx.extension.issueAuthorizationCode(ctx.account.userId, ctx.account.tenantId, {
+    await assert.rejects(async () => ctx.extension.issueAuthorizationCode(ctx.account.userId, ctx.account.tenantId, {
       extensionId: EXTENSION_ID, redirectUri: REDIRECT_URI, nonce, codeChallenge: challenge,
       scopes: ['admin:*'],
     }), (error: unknown) => error instanceof ExtensionAuthError && error.code === 'SCOPE_INVALID');
-    const issued = ctx.extension.issueAuthorizationCode(ctx.account.userId, ctx.account.tenantId, {
+    const issued = await ctx.extension.issueAuthorizationCode(ctx.account.userId, ctx.account.tenantId, {
       extensionId: EXTENSION_ID, redirectUri: REDIRECT_URI, nonce, codeChallenge: challenge,
       scopes: ['instant_apply:intake:create'],
     });
     ctx.store.db.prepare('UPDATE extension_authorization_codes SET expires_at=?').run(new Date(Date.now() - 1_000).toISOString());
-    assert.throws(() => ctx.extension.exchange({
+    await assert.rejects(async () => ctx.extension.exchange({
       code: issued.code, codeVerifier: verifier, extensionId: EXTENSION_ID, redirectUri: REDIRECT_URI, nonce,
     }), (error: unknown) => error instanceof ExtensionAuthError && error.code === 'AUTH_INVALID');
   } finally { ctx.cleanup(); }
 });
 
-test('password reset revokes issued extension access tokens', () => {
-  const ctx = setup();
+test('password reset revokes issued extension access tokens', async () => {
+  const ctx = await setup();
   try {
     const { verifier, challenge } = pkce();
     const nonce = randomBytes(24).toString('base64url');
-    const issued = ctx.extension.issueAuthorizationCode(ctx.account.userId, ctx.account.tenantId, {
+    const issued = await ctx.extension.issueAuthorizationCode(ctx.account.userId, ctx.account.tenantId, {
       extensionId: EXTENSION_ID, redirectUri: REDIRECT_URI, nonce, codeChallenge: challenge,
       scopes: ['instant_apply:intake:create'],
     });
-    const credential = ctx.extension.exchange({
+    const credential = await ctx.extension.exchange({
       code: issued.code, codeVerifier: verifier, extensionId: EXTENSION_ID, redirectUri: REDIRECT_URI, nonce,
     });
-    assert.ok(ctx.extension.resolveAccessToken(credential.accessToken));
-    const reset = ctx.auth.requestPasswordReset('extension@example.test');
+    assert.ok(await ctx.extension.resolveAccessToken(credential.accessToken));
+    const reset = await ctx.auth.requestPasswordReset('extension@example.test');
     assert.ok(reset);
-    ctx.auth.resetPassword(reset!.token, 'a-new-correct-password-55');
-    assert.equal(ctx.extension.resolveAccessToken(credential.accessToken), null);
+    await ctx.auth.resetPassword(reset!.token, 'a-new-correct-password-55');
+    assert.equal(await ctx.extension.resolveAccessToken(credential.accessToken), null);
   } finally { ctx.cleanup(); }
 });
 
 test('extension snapshot intake uses the shared outbox and JobPosting parser', async () => {
-  const ctx = setup();
+  const ctx = await setup();
   try {
     const snapshot = {
       title: 'Platform Engineer',
@@ -137,7 +137,7 @@ test('extension snapshot intake uses the shared outbox and JobPosting parser', a
     assert.equal(intake.session.status, 'PENDING');
     assert.equal((ctx.store.db.prepare('SELECT COUNT(*) AS count FROM instant_apply_outbox').get() as { count: number }).count, 1);
     await instantApply.processPending();
-    const completed = instantApply.getSession(intake.session.id, ctx.account.userId, ctx.account.tenantId);
+    const completed = await instantApply.getSession(intake.session.id, ctx.account.userId, ctx.account.tenantId);
     assert.equal(completed?.status, 'EXTRACTED');
     assert.equal(completed?.job?.title, 'Platform Engineer');
     assert.equal(completed?.job?.company, 'Acme Systems');
@@ -147,7 +147,7 @@ test('extension snapshot intake uses the shared outbox and JobPosting parser', a
 });
 
 test('extension snapshots are bounded and idempotency includes snapshot content', async () => {
-  const ctx = setup();
+  const ctx = await setup();
   try {
     const instantApply = new InstantApplyService(ctx.store, { validateUrl: async (value) => new URL(value) });
     const base = { title: 'Role', description: null, siteName: null, visibleText: 'Role details', structuredData: [] };

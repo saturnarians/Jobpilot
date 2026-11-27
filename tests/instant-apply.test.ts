@@ -107,8 +107,8 @@ test('intake persists a durable job, enforces idempotency and isolates owners', 
   const store = new SqliteStore(join(directory, 'test.sqlite'));
   try {
     const auth = new AuthService(store);
-    const first = auth.register('first@example.test', 'correct-horse-battery-42');
-    const second = auth.register('second@example.test', 'correct-horse-battery-43');
+    const first = await auth.register('first@example.test', 'correct-horse-battery-42');
+    const second = await auth.register('second@example.test', 'correct-horse-battery-43');
     const extractor = async (sourceUrl: string) => ({
       method: 'JSON_LD' as const,
       contentHash: 'fixture-sha256',
@@ -141,11 +141,11 @@ test('intake persists a durable job, enforces idempotency and isolates owners', 
       extract: extractor,
     });
     await restartedWorker.processPending();
-    const extracted = restartedWorker.getSession(firstIntake.session.id, first.userId, first.tenantId);
+    const extracted = await restartedWorker.getSession(firstIntake.session.id, first.userId, first.tenantId);
     assert.equal(extracted?.status, 'EXTRACTED');
     assert.equal(extracted?.job?.title, 'API Engineer');
     assert.equal(extracted?.contentHash, 'fixture-sha256');
-    assert.equal(service.getSession(firstIntake.session.id, second.userId, second.tenantId), null);
+    assert.equal(await service.getSession(firstIntake.session.id, second.userId, second.tenantId), null);
     assert.equal(store.db.prepare("SELECT status FROM instant_apply_outbox WHERE session_id=?").get(firstIntake.session.id)?.status, 'COMPLETED');
   } finally {
     store.close();

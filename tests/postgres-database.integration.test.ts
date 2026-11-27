@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
 import { PostgresDatabase } from '../packages/persistence/src/postgres-database.ts';
 
 const enabled = Boolean(process.env.DATABASE_URL);
@@ -14,6 +15,13 @@ test('PostgreSQL adapter connects, binds parameters, and runs scoped transaction
       ['parameterized value'],
     );
     assert.equal(rows[0]?.echoed, 'parameterized value');
+
+    const bucket = `integration:${randomUUID()}`;
+    assert.equal(await database.consumeRateLimit(bucket, 2, 60_000, 1_000), true);
+    assert.equal(await database.consumeRateLimit(bucket, 2, 60_000, 1_001), true);
+    assert.equal(await database.consumeRateLimit(bucket, 2, 60_000, 1_002), false);
+    assert.equal(await database.consumeRateLimit(bucket, 2, 60_000, 61_001), true);
+
 
     const transactional = await database.transaction(async (tx) => {
       const result = await tx.query<{ value: number }>('SELECT $1::integer AS value', [42]);

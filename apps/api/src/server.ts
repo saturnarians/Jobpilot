@@ -127,7 +127,7 @@ const server = createServer(async (request, response) => {
       && scopes.every((scope) => EXTENSION_SCOPES.includes(scope as typeof EXTENSION_SCOPES[number]))
       && new Set(scopes).size === scopes.length;
     if (!valid) return send(response, 400, { error: { code: 'VALIDATION', message: 'Extension authorization request is invalid.' } });
-    if (!auth.resolveSession(sessionToken)) {
+    if (!await auth.resolveSession(sessionToken)) {
       response.statusCode = 302;
       response.setHeader('location', `/login?returnTo=${encodeURIComponent(url.pathname + url.search)}`);
       return response.end();
@@ -150,9 +150,9 @@ const server = createServer(async (request, response) => {
     if (requestOrigin !== allowedExtensionOrigin || !allowedExtensionOrigin) {
       return send(response, 403, { error: { code: 'CORS_REJECTED', message: 'Request origin is not allowed.' } });
     }
-    if (!rateLimit(response, `extension-exchange:${ip}`, 10, 60_000)) return;
+    if (!await rateLimit(response, `extension-exchange:${ip}`, 10, 60_000)) return;
     const body = await readJson(request);
-    const issued = extensionAuth.exchange({
+    const issued = await extensionAuth.exchange({
       code: body.code, codeVerifier: body.codeVerifier, extensionId: body.extensionId,
       redirectUri: body.redirectUri, nonce: body.nonce,
     });
@@ -161,12 +161,12 @@ const server = createServer(async (request, response) => {
 
   if (method === 'POST' && url.pathname === '/api/v1/extension/auth/revoke') {
     const token = readBearerToken(request.headers.authorization);
-    const principal = extensionAuth.resolveAccessToken(token);
+    const principal = await extensionAuth.resolveAccessToken(token);
     if (!token || !principal) return send(response, 401, { error: { code: 'AUTH_REQUIRED', message: 'Extension session is invalid.' } });
     if (requestOrigin !== `chrome-extension://${principal.extensionId}`) {
       return send(response, 403, { error: { code: 'CORS_REJECTED', message: 'Request origin is not allowed.' } });
     }
-    extensionAuth.revokeAccessToken(token);
+    await extensionAuth.revokeAccessToken(token);
     return send(response, 200, { data: { revoked: true } });
   }
 
@@ -188,41 +188,41 @@ const server = createServer(async (request, response) => {
   }
 
     if (method === 'POST' && url.pathname === '/api/v1/auth/register') {
-      if (!rateLimit(response, `register:${ip}`, 5, 60 * 60_000)) return;
+      if (!await rateLimit(response, `register:${ip}`, 5, 60 * 60_000)) return;
       const body = await readJson(request);
-      const created = auth.register(body.email, body.password);
+      const created = await auth.register(body.email, body.password);
       await deliverAccountToken('EMAIL_VERIFY', created.verification);
       return send(response, 201, { data: { userId: created.userId, tenantId: created.tenantId, verificationRequired: true,
         ...(!isProduction ? { developmentVerificationToken: created.verification.token } : {}) } });
     }
 
     if (method === 'POST' && url.pathname === '/api/v1/auth/verify-email') {
-      if (!rateLimit(response, `verify:${ip}`, 20, 60 * 60_000)) return;
+      if (!await rateLimit(response, `verify:${ip}`, 20, 60 * 60_000)) return;
       const body = await readJson(request);
-      auth.verifyEmail(body.token);
+      await auth.verifyEmail(body.token);
       return send(response, 200, { data: { verified: true } });
     }
 
     if (method === 'POST' && url.pathname === '/api/v1/auth/verification/resend') {
-      if (!rateLimit(response, `verify-resend:${ip}`, 3, 15 * 60_000)) return;
+      if (!await rateLimit(response, `verify-resend:${ip}`, 3, 15 * 60_000)) return;
       const body = await readJson(request);
-      const issued = auth.requestEmailVerification(body.email);
+      const issued = await auth.requestEmailVerification(body.email);
       if (issued) await deliverAccountToken('EMAIL_VERIFY', issued);
       return send(response, 202, { data: { accepted: true, ...(!isProduction && issued ? { developmentVerificationToken: issued.token } : {}) } });
     }
 
     if (method === 'POST' && url.pathname === '/api/v1/auth/login') {
-      if (!rateLimit(response, `login:${ip}`, 10, 15 * 60_000)) return;
+      if (!await rateLimit(response, `login:${ip}`, 10, 15 * 60_000)) return;
       const body = await readJson(request);
-      const login = auth.login(body.email, body.password);
+      const login = await auth.login(body.email, body.password);
       setSessionCookie(response, login.token, login.expiresAt);
       return send(response, 200, { data: { userId: login.userId, tenantId: login.tenantId, expiresAt: login.expiresAt } });
     }
 
     if (method === 'POST' && url.pathname === '/api/v1/auth/password-reset/request') {
-      if (!rateLimit(response, `password-reset:${ip}`, 5, 15 * 60_000)) return;
+      if (!await rateLimit(response, `password-reset:${ip}`, 5, 15 * 60_000)) return;
       const body = await readJson(request);
-      const issued = auth.requestPasswordReset(body.email);
+      const issued = await auth.requestPasswordReset(body.email);
       if (issued) await deliverAccountToken('PASSWORD_RESET', issued);
       // Always the same public response, regardless of whether the email exists.
       return send(response, 202, { data: { accepted: true,
@@ -230,35 +230,35 @@ const server = createServer(async (request, response) => {
     }
 
     if (method === 'POST' && url.pathname === '/api/v1/auth/password-reset/confirm') {
-      if (!rateLimit(response, `password-reset-confirm:${ip}`, 10, 15 * 60_000)) return;
+      if (!await rateLimit(response, `password-reset-confirm:${ip}`, 10, 15 * 60_000)) return;
       const body = await readJson(request);
-      auth.resetPassword(body.token, body.password);
+      await auth.resetPassword(body.token, body.password);
       return send(response, 200, { data: { passwordReset: true, sessionsRevoked: true } });
     }
 
     if (method === 'POST' && url.pathname === '/api/v1/auth/logout') {
-      const currentSession = auth.resolveSession(sessionToken);
-      if (currentSession) extensionAuth.revokeUserCredentials(currentSession.userId, currentSession.tenantId);
-      auth.logout(sessionToken);
+      const currentSession = await auth.resolveSession(sessionToken);
+      if (currentSession) await extensionAuth.revokeUserCredentials(currentSession.userId, currentSession.tenantId);
+      await auth.logout(sessionToken);
       clearSessionCookie(response);
       return send(response, 200, { data: { loggedOut: true } });
     }
 
     if (method === 'POST' && url.pathname === '/api/v1/auth/renew') {
-      if (!rateLimit(response, `session-renew:${ip}`, 30, 15 * 60_000)) return;
+      if (!await rateLimit(response, `session-renew:${ip}`, 30, 15 * 60_000)) return;
       if (!sessionToken) return send(response, 401, { error: { code: 'AUTH_REQUIRED', message: 'Sign in to continue.' } });
-      const renewed = auth.renewSession(sessionToken);
+      const renewed = await auth.renewSession(sessionToken);
       if (!renewed) { clearSessionCookie(response); return send(response, 401, { error: { code: 'SESSION_INVALID', message: 'Sign in to continue.' } }); }
       setSessionCookie(response, renewed.token, renewed.expiresAt);
       return send(response, 200, { data: { userId: renewed.userId, tenantId: renewed.tenantId, expiresAt: renewed.expiresAt } });
     }
 
-    const session = auth.resolveSession(sessionToken);
+    const session = await auth.resolveSession(sessionToken);
     if (method === 'POST' && url.pathname === '/api/v1/extension/authorization-codes') {
       if (!session) return send(response, 401, { error: { code: 'AUTH_REQUIRED', message: 'Sign in to authorize the browser extension.' } });
-      if (!rateLimit(response, `extension-authorize:${session.tenantId}:${session.userId}`, 5, 60_000)) return;
+      if (!await rateLimit(response, `extension-authorize:${session.tenantId}:${session.userId}`, 5, 60_000)) return;
       const body = await readJson(request);
-      const issued = extensionAuth.issueAuthorizationCode(session.userId, session.tenantId, {
+      const issued = await extensionAuth.issueAuthorizationCode(session.userId, session.tenantId, {
         extensionId: body.extensionId, redirectUri: body.redirectUri, nonce: body.nonce,
         codeChallenge: body.codeChallenge, scopes: body.scopes,
       });
@@ -271,7 +271,7 @@ const server = createServer(async (request, response) => {
 
     // Development-only identity shim; never available in production.
     const extensionToken = readBearerToken(request.headers.authorization);
-    const extensionPrincipal = extensionAuth.resolveAccessToken(extensionToken);
+    const extensionPrincipal = await extensionAuth.resolveAccessToken(extensionToken);
     const devUserId = !isProduction && process.env.ENABLE_DEV_AUTH !== 'false' ? request.headers['x-dev-user-id'] : undefined;
     const userId = session?.userId ?? extensionPrincipal?.userId
       ?? (typeof devUserId === 'string' && devUserId.trim() ? devUserId.trim() : undefined);
@@ -292,12 +292,12 @@ const server = createServer(async (request, response) => {
       if (!canCreateIntake && !canReadSession) {
         return send(response, 403, { error: { code: 'SCOPE_INVALID', message: 'The extension token does not grant this operation.' } });
       }
-      if (canReadSession && !rateLimit(response, `extension-session-read:${tenantId}:${userId}`, 60, 60_000)) return;
+      if (canReadSession && !await rateLimit(response, `extension-session-read:${tenantId}:${userId}`, 60, 60_000)) return;
     }
 
     if (url.pathname === '/api/v1/instant-apply/intakes' && method === 'POST') {
       if (!tenantId) return send(response, 403, { error: { code: 'AUTH_REQUIRED', message: 'Instant Apply requires an authenticated tenant session.' } });
-      if (!rateLimit(response, `instant-apply:${tenantId}:${userId}`, 10, 60_000)) return;
+      if (!await rateLimit(response, `instant-apply:${tenantId}:${userId}`, 10, 60_000)) return;
       const idempotencyKey = request.headers['idempotency-key'];
       if (typeof idempotencyKey !== 'string') return send(response, 400, { error: { code: 'VALIDATION', message: 'Provide an Idempotency-Key header.' } });
       const body = await readJson(request);
@@ -314,7 +314,7 @@ const server = createServer(async (request, response) => {
     const instantSessionMatch = url.pathname.match(/^\/api\/v1\/instant-apply\/sessions\/([0-9a-f-]{36})$/i);
     if (instantSessionMatch && method === 'GET') {
       if (!tenantId) return send(response, 403, { error: { code: 'AUTH_REQUIRED', message: 'Instant Apply requires an authenticated tenant session.' } });
-      const session = instantApply.getSession(instantSessionMatch[1], userId, tenantId);
+      const session = await instantApply.getSession(instantSessionMatch[1], userId, tenantId);
       if (!session) return send(response, 404, { error: { code: 'NOT_FOUND', message: 'Intake session not found.' } });
       return send(response, 200, { data: session });
     }
@@ -322,10 +322,10 @@ const server = createServer(async (request, response) => {
     const instantSessionAction = url.pathname.match(/^\/api\/v1\/instant-apply\/sessions\/([0-9a-f-]{36})\/(cancel|retry)$/i);
     if (instantSessionAction && method === 'POST') {
       if (!tenantId) return send(response, 403, { error: { code: 'AUTH_REQUIRED', message: 'Instant Apply requires an authenticated tenant session.' } });
-      if (instantSessionAction[2] === 'retry' && !rateLimit(response, `instant-apply-retry:${tenantId}:${userId}`, 3, 60_000)) return;
+      if (instantSessionAction[2] === 'retry' && !await rateLimit(response, `instant-apply-retry:${tenantId}:${userId}`, 3, 60_000)) return;
       const session = instantSessionAction[2] === 'cancel'
-        ? instantApply.cancelSession(instantSessionAction[1], userId, tenantId)
-        : instantApply.retrySession(instantSessionAction[1], userId, tenantId);
+        ? await instantApply.cancelSession(instantSessionAction[1], userId, tenantId)
+        : await instantApply.retrySession(instantSessionAction[1], userId, tenantId);
       if (instantSessionAction[2] === 'retry' && !disableTestInstantApplyWorker) setImmediate(() => { void instantApply.processPending().catch(() => console.error('Instant Apply worker failed to claim work.')); });
       return send(response, 200, { data: session });
     }
@@ -334,7 +334,7 @@ const server = createServer(async (request, response) => {
     const instantSessionPrep = url.pathname.match(/^\/api\/v1\/instant-apply\/sessions\/([0-9a-f-]{36})\/(match|draft-materials|tailored-cv|screening-answers)$/i);
     if (instantSessionPrep && method === 'POST') {
       if (!tenantId) return send(response, 403, { error: { code: 'AUTH_REQUIRED', message: 'Instant Apply requires an authenticated tenant session.' } });
-      const session = instantApply.getSession(instantSessionPrep[1], userId, tenantId);
+      const session = await instantApply.getSession(instantSessionPrep[1], userId, tenantId);
       if (!session) return send(response, 404, { error: { code: 'NOT_FOUND', message: 'Intake session not found.' } });
       if (session.status !== 'EXTRACTED' || !session.job) return send(response, 409, { error: { code: 'CONFLICT', message: 'Matching and drafting are available after extraction completes.' } });
       const job = {
@@ -342,14 +342,14 @@ const server = createServer(async (request, response) => {
         location: session.job.location, description: session.job.description,
         workMode: /\bremote\b/i.test(session.job.location ?? '') ? 'REMOTE' as const : 'UNKNOWN' as const,
       };
-      const profileSnapshot = candidateProfiles.getSessionProfile(userId, tenantId, session.id);
+      const profileSnapshot = await candidateProfiles.getSessionProfile(userId, tenantId, session.id);
       if (!profileSnapshot) return send(response, 409, { error: { code: 'PROFILE_REQUIRED', message: 'Select a candidate profile for this job before matching or drafting.' } });
-      const facts = candidateProfiles.getSessionFacts(userId, tenantId, session.id);
+      const facts = await candidateProfiles.getSessionFacts(userId, tenantId, session.id);
       if (instantSessionPrep[2] === 'match') return send(response, 200, { data: { ...scoreJob(job, facts, readMatchPreferences(await readJson(request))), jobId: null, instantApplySessionId: session.id, candidateProfileId: profileSnapshot.profileId, candidateProfileVersion: profileSnapshot.version } });
-      if (!rateLimit(response, `instant-apply-draft:${tenantId}:${userId}`, 10, 60_000)) return;
+      if (!await rateLimit(response, `instant-apply-draft:${tenantId}:${userId}`, 10, 60_000)) return;
       // A draft requires a global opt-in and a live per-job allowlist/budget.
       const materialType = instantSessionPrep[2] === 'tailored-cv' ? 'TAILORED_CV' : instantSessionPrep[2] === 'screening-answers' ? 'SCREENING_ANSWERS' : 'COVER_LETTER';
-      const generationConsent = candidateProfiles.assertCanGenerate(userId, tenantId, session.id, materialType);
+      const generationConsent = await candidateProfiles.assertCanGenerate(userId, tenantId, session.id, materialType);
       const assessments = assessSessionRequirements(session, facts, userId, tenantId);
       const link = { instantApplySessionId: session.id };
       const provenance = { profileId: profileSnapshot.profileId, profileVersion: profileSnapshot.version, generationConsentId: generationConsent.id,
@@ -376,10 +376,10 @@ const server = createServer(async (request, response) => {
     const requirementRoute = url.pathname.match(/^\/api\/v1\/instant-apply\/sessions\/([0-9a-f-]{36})\/requirements(?:\/(\d{1,2}))?$/i);
     if (requirementRoute && ((method === 'GET' && !requirementRoute[2]) || (method === 'PUT' && requirementRoute[2]))) {
       if (!tenantId) return send(response, 403, { error: { code: 'AUTH_REQUIRED', message: 'Instant Apply requires an authenticated tenant session.' } });
-      const session = instantApply.getSession(requirementRoute[1], userId, tenantId);
+      const session = await instantApply.getSession(requirementRoute[1], userId, tenantId);
       if (!session) return send(response, 404, { error: { code: 'NOT_FOUND', message: 'Intake session not found.' } });
       if (session.status !== 'EXTRACTED' || !session.job) return send(response, 409, { error: { code: 'CONFLICT', message: 'Requirements are available after extraction completes.' } });
-      const facts = candidateProfiles.getSessionFacts(userId, tenantId, session.id);
+      const facts = await candidateProfiles.getSessionFacts(userId, tenantId, session.id);
       if (method === 'GET') return send(response, 200, { data: assessSessionRequirements(session, facts, userId, tenantId) });
       const index = Number(requirementRoute[2]);
       const requirements = session.job.requirements ?? [];
@@ -403,20 +403,20 @@ const server = createServer(async (request, response) => {
 
     if (url.pathname.startsWith('/api/v1/execution-preference') || url.pathname.startsWith('/api/v1/execution-consents')) {
       if (!tenantId) return send(response, 403, { error: { code: 'AUTH_REQUIRED', message: 'Execution settings require an authenticated account.' } });
-      if (!rateLimit(response, `execution-settings:${tenantId}:${userId}`, 60, 60_000)) return;
+      if (!await rateLimit(response, `execution-settings:${tenantId}:${userId}`, 60, 60_000)) return;
       if (url.pathname === '/api/v1/execution-preference' && method === 'GET') {
-        return send(response, 200, { data: executionSettings.getPreference(userId, tenantId) });
+        return send(response, 200, { data: await executionSettings.getPreference(userId, tenantId) });
       }
       if (url.pathname === '/api/v1/execution-preference' && method === 'PATCH') {
         const body = await readJson(request);
-        return send(response, 200, { data: executionSettings.updatePreference(userId, tenantId, body.mode) });
+        return send(response, 200, { data: await executionSettings.updatePreference(userId, tenantId, body.mode) });
       }
       if (url.pathname === '/api/v1/execution-consents' && method === 'GET') {
-        return send(response, 200, { data: executionSettings.listConsents(userId, tenantId) });
+        return send(response, 200, { data: await executionSettings.listConsents(userId, tenantId) });
       }
       if (url.pathname === '/api/v1/execution-consents' && method === 'POST') {
         const body = await readJson(request);
-        const consent = executionSettings.grantConsent(userId, tenantId, { scope: body.scope, target: body.target, expiresAt: body.expiresAt, policyVersion: body.policyVersion });
+        const consent = await executionSettings.grantConsent(userId, tenantId, { scope: body.scope, target: body.target, expiresAt: body.expiresAt, policyVersion: body.policyVersion });
         return send(response, 201, { data: consent });
       }
       const consentRevokePrefix = '/api/v1/execution-consents/';
@@ -424,7 +424,7 @@ const server = createServer(async (request, response) => {
       if (url.pathname.startsWith(consentRevokePrefix) && url.pathname.endsWith(consentRevokeSuffix) && method === 'POST') {
         const consentId = url.pathname.slice(consentRevokePrefix.length, -consentRevokeSuffix.length);
         if (!consentId || consentId.includes('/')) return send(response, 404, { error: { code: 'NOT_FOUND', message: 'Consent not found.' } });
-        return send(response, 200, { data: executionSettings.revokeConsent(userId, tenantId, decodeURIComponent(consentId)) });
+        return send(response, 200, { data: await executionSettings.revokeConsent(userId, tenantId, decodeURIComponent(consentId)) });
       }
     }
 
@@ -435,47 +435,47 @@ const server = createServer(async (request, response) => {
     if (candidateProfilePath && !candidateTenantId) {
       return send(response, 403, { error: { code: 'AUTH_REQUIRED', message: 'Candidate profiles require an authenticated tenant session.' } });
     }
-    if (candidateProfilePath && method !== 'GET' && !rateLimit(response, `candidate-profile-write:${candidateTenantId}:${userId}`, 30, 60_000)) return;
+    if (candidateProfilePath && method !== 'GET' && !await rateLimit(response, `candidate-profile-write:${candidateTenantId}:${userId}`, 30, 60_000)) return;
     // Candidate profiles select facts/CVs from the shared library; no profile is chosen implicitly.
     if (url.pathname === '/api/v1/candidate-profiles' && method === 'GET') {
-      return send(response, 200, { data: candidateProfiles.list(userId, candidateTenantId) });
+      return send(response, 200, { data: await candidateProfiles.list(userId, candidateTenantId) });
     }
     if (url.pathname === '/api/v1/candidate-profiles' && method === 'POST') {
       const body = await readJson(request);
-      return send(response, 201, { data: candidateProfiles.create(userId, candidateTenantId, body) });
+      return send(response, 201, { data: await candidateProfiles.create(userId, candidateTenantId, body) });
     }
     const profileRoute = url.pathname.match(/^\/api\/v1\/candidate-profiles\/([^/]+)$/);
-    if (profileRoute && method === 'GET') return send(response, 200, { data: candidateProfiles.get(userId, candidateTenantId, decodeURIComponent(profileRoute[1])) });
+    if (profileRoute && method === 'GET') return send(response, 200, { data: await candidateProfiles.get(userId, candidateTenantId, decodeURIComponent(profileRoute[1])) });
     if (profileRoute && method === 'PATCH') {
       const body = await readJson(request);
-      return send(response, 200, { data: candidateProfiles.update(userId, candidateTenantId, decodeURIComponent(profileRoute[1]), body) });
+      return send(response, 200, { data: await candidateProfiles.update(userId, candidateTenantId, decodeURIComponent(profileRoute[1]), body) });
     }
     const presentationRoute = url.pathname.match(/^\/api\/v1\/candidate-profiles\/([^/]+)\/facts\/([^/]+)\/confirm-presentation$/);
-    if (presentationRoute && method === 'POST') return send(response, 200, { data: candidateProfiles.confirmPresentation(userId, candidateTenantId, decodeURIComponent(presentationRoute[1]), decodeURIComponent(presentationRoute[2])) });
+    if (presentationRoute && method === 'POST') return send(response, 200, { data: await candidateProfiles.confirmPresentation(userId, candidateTenantId, decodeURIComponent(presentationRoute[1]), decodeURIComponent(presentationRoute[2])) });
 
-    if (url.pathname === '/api/v1/generation-preference' && method === 'GET') return send(response, 200, { data: candidateProfiles.getGenerationPreference(userId, candidateTenantId) });
+    if (url.pathname === '/api/v1/generation-preference' && method === 'GET') return send(response, 200, { data: await candidateProfiles.getGenerationPreference(userId, candidateTenantId) });
     if (url.pathname === '/api/v1/generation-preference' && method === 'PATCH') {
       const body = await readJson(request);
-      return send(response, 200, { data: candidateProfiles.setGenerationPreference(userId, candidateTenantId, body) });
+      return send(response, 200, { data: await candidateProfiles.setGenerationPreference(userId, candidateTenantId, body) });
     }
     const sessionProfileRoute = url.pathname.match(/^\/api\/v1\/instant-apply\/sessions\/([0-9a-f-]{36})\/profile$/i);
     if (sessionProfileRoute && method === 'GET') {
-      const snapshot = candidateProfiles.getSessionProfile(userId, candidateTenantId, sessionProfileRoute[1]);
+      const snapshot = await candidateProfiles.getSessionProfile(userId, candidateTenantId, sessionProfileRoute[1]);
       if (!snapshot) return send(response, 404, { error: { code: 'NOT_FOUND', message: 'No candidate profile has been selected for this session.' } });
       return send(response, 200, { data: snapshot });
     }
     if (sessionProfileRoute && method === 'POST') {
       const body = await readJson(request);
-      return send(response, 200, { data: candidateProfiles.selectForSession(userId, candidateTenantId, sessionProfileRoute[1], cleanText(body.profileId, 'profileId', 80)) });
+      return send(response, 200, { data: await candidateProfiles.selectForSession(userId, candidateTenantId, sessionProfileRoute[1], cleanText(body.profileId, 'profileId', 80)) });
     }
     const generationConsentRoute = url.pathname.match(/^\/api\/v1\/instant-apply\/sessions\/([0-9a-f-]{36})\/generation-consent(?:\/(revoke))?$/i);
-    if (generationConsentRoute && method === 'GET') return send(response, 200, { data: candidateProfiles.getGenerationConsent(userId, candidateTenantId, generationConsentRoute[1]) });
+    if (generationConsentRoute && method === 'GET') return send(response, 200, { data: await candidateProfiles.getGenerationConsent(userId, candidateTenantId, generationConsentRoute[1]) });
     if (generationConsentRoute && method === 'POST' && generationConsentRoute[2] === 'revoke') {
-      return send(response, 200, { data: candidateProfiles.revokeGenerationConsent(userId, candidateTenantId, generationConsentRoute[1]) });
+      return send(response, 200, { data: await candidateProfiles.revokeGenerationConsent(userId, candidateTenantId, generationConsentRoute[1]) });
     }
     if (generationConsentRoute && method === 'POST') {
       const body = await readJson(request);
-      return send(response, 201, { data: candidateProfiles.grantGenerationConsent(userId, candidateTenantId, generationConsentRoute[1], body) });
+      return send(response, 201, { data: await candidateProfiles.grantGenerationConsent(userId, candidateTenantId, generationConsentRoute[1], body) });
     }
 
     if (method === 'GET' && url.pathname === '/api/v1/profile/facts') {
@@ -499,7 +499,7 @@ const server = createServer(async (request, response) => {
         .run(id, userId, tenantId, key, value, source, now, now);
       const row = store.db.prepare(`SELECT id, fact_key AS key, fact_value AS value, source, verified, created_at AS createdAt, updated_at AS updatedAt
         FROM profile_facts WHERE user_id = ? AND tenant_id = ? AND fact_key = ?`).get(userId, tenantId, key) as {id:string}|undefined;
-      if (row) candidateProfiles.refreshProfilesForFact(userId,tenantId,row.id,true);
+      if (row) await candidateProfiles.refreshProfilesForFact(userId,tenantId,row.id,true);
       return send(response, 201, { data: row });
     }
 
@@ -507,7 +507,7 @@ const server = createServer(async (request, response) => {
     const sessionHandoff = url.pathname.match(/^\/api\/v1\/instant-apply\/sessions\/([0-9a-f-]{36})\/prepare$/i);
     if (sessionHandoff && method === 'POST') {
       if (!tenantId) return send(response, 403, { error: { code: 'AUTH_REQUIRED', message: 'Instant Apply requires an authenticated tenant session.' } });
-      const session = instantApply.getSession(sessionHandoff[1], userId, tenantId);
+      const session = await instantApply.getSession(sessionHandoff[1], userId, tenantId);
       if (!session) return send(response, 404, { error: { code: 'NOT_FOUND', message: 'Intake session not found.' } });
       if (session.status !== 'EXTRACTED' || !session.job) return send(response, 409, { error: { code: 'CONFLICT', message: 'The employer handoff is available after extraction completes.' } });
       const body = await readJson(request);
@@ -517,13 +517,13 @@ const server = createServer(async (request, response) => {
       const materials = store.db.prepare(`SELECT id, review_status AS reviewStatus,profile_id AS profileId,profile_version AS profileVersion FROM generated_materials
         WHERE instant_apply_session_id=? AND user_id=? AND tenant_id=? AND id IN (${materialIds.map(() => '?').join(',')})`).all(session.id, userId, tenantId, ...materialIds) as Array<{ id: string; reviewStatus: string; profileId: string | null; profileVersion: number | null }>;
       if (materials.length !== materialIds.length) return send(response, 404, { error: { code: 'NOT_FOUND', message: 'One or more drafts were not found for this job.' } });
-      const selectedProfile = candidateProfiles.getSessionProfile(userId,tenantId,session.id);
+      const selectedProfile = await candidateProfiles.getSessionProfile(userId,tenantId,session.id);
       if (!selectedProfile) return send(response, 409, { error: { code: 'PROFILE_REQUIRED', message: 'Select a candidate profile before using generated materials.' } });
       const staleProfileMaterials = materials.filter((material) => material.profileId !== selectedProfile.profileId || material.profileVersion !== selectedProfile.version).map((material) => material.id);
       if (staleProfileMaterials.length) return send(response, 409, { error: { code: 'PROFILE_VERSION_MISMATCH', message: 'These drafts were generated from an older profile version. Regenerate them using the currently selected profile before handoff.', details: { materialIds: staleProfileMaterials } } });
       const unapproved = materials.filter((material) => material.reviewStatus !== 'APPROVED').map((material) => material.id);
       if (unapproved.length) return send(response, 409, { error: { code: 'MATERIALS_NOT_APPROVED', message: 'Approve every draft you take to the employer site first.', details: { materialIds: unapproved } } });
-      const application = service.create({ userId, jobTitle: session.job.title ?? 'Untitled role', companyName: session.job.company ?? 'Unknown employer' }, `instant-apply:${session.id}`, tenantId);
+      const application = await service.create({ userId, jobTitle: session.job.title ?? 'Untitled role', companyName: session.job.company ?? 'Unknown employer' }, `instant-apply:${session.id}`, tenantId);
       store.db.prepare(`INSERT INTO application_events(id,application_id,user_id,tenant_id,event_type,metadata_json,created_at) VALUES(?,?,?,?,?,?,?)`)
         .run(cryptoRandomId(), application.id, userId, tenantId, 'APPLICATION_PREPARED', JSON.stringify({ instantApplySessionId: session.id, materialIds, adapter: 'manual-web', consent: true, consentScope: 'OPEN_EMPLOYER_SITE_WITH_APPROVED_MATERIALS' }), new Date().toISOString());
       return send(response, 200, { data: { applicationId: application.id, instantApplySessionId: session.id, status: application.status, adapter: 'manual-web',
@@ -538,14 +538,14 @@ const server = createServer(async (request, response) => {
       const factId = decodeURIComponent(confirmFact[1]);
       const result = store.db.prepare('UPDATE profile_facts SET verified=1, updated_at=? WHERE id=? AND user_id=? AND tenant_id=?').run(new Date().toISOString(), factId, userId, tenantId);
       if (!result.changes) return send(response, 404, { error: { code: 'NOT_FOUND', message: 'Profile fact not found.' } });
-      candidateProfiles.refreshProfilesForFact(userId,tenantId,factId);
+      await candidateProfiles.refreshProfilesForFact(userId,tenantId,factId);
       return send(response, 200, { data: store.db.prepare(`SELECT id, fact_key AS key, fact_value AS value, source, verified, created_at AS createdAt, updated_at AS updatedAt
         FROM profile_facts WHERE id = ?`).get(factId) });
     }
 
     if (url.pathname === '/api/v1/profile/cv' && method === 'GET') {
       if (!tenantId) return send(response, 403, { error: { code: 'AUTH_REQUIRED', message: 'CV documents require an authenticated account.' } });
-      return send(response, 200, { data: cvStorage.list(userId, tenantId) });
+      return send(response, 200, { data: await cvStorage.list(userId, tenantId) });
     }
 
     if (url.pathname === '/api/v1/profile/cv' && method === 'POST') {
@@ -553,7 +553,7 @@ const server = createServer(async (request, response) => {
       const bytes = await readRaw(request, MAX_CV_BYTES);
       const name = decodeURIComponent(String(request.headers['x-file-name'] ?? 'resume'));
       const mimeType = String(request.headers['content-type'] ?? '').split(';')[0].trim().toLowerCase();
-      const document = cvStorage.upload(userId, tenantId, name, mimeType, bytes);
+      const document = await cvStorage.upload(userId, tenantId, name, mimeType, bytes);
       return send(response, 201, { data: document });
     }
 
@@ -561,8 +561,8 @@ const server = createServer(async (request, response) => {
     if (cvDelete && method === 'DELETE') {
       if (!tenantId) return send(response, 403, { error: { code: 'AUTH_REQUIRED', message: 'CV documents require an authenticated account.' } });
       const documentId = decodeURIComponent(cvDelete[1]);
-      candidateProfiles.refreshProfilesForCvDocument(userId,tenantId,documentId);
-      cvStorage.delete(userId, tenantId, documentId);
+      await cvStorage.delete(userId, tenantId, documentId);
+      await candidateProfiles.refreshProfilesForCvDocument(userId,tenantId,documentId);
       return send(response, 200, { data: { deleted: true } });
     }
 
@@ -649,7 +649,7 @@ const server = createServer(async (request, response) => {
       const jobId = decodeURIComponent(prepareJob[1]);
       const job = store.db.prepare('SELECT id,title,company,apply_url AS applyUrl,source_url AS sourceUrl FROM jobs WHERE id=? AND active=1').get(jobId) as any;
       if (!job) return send(response, 404, { error: { code: 'NOT_FOUND', message: 'Job not found.' } });
-      const application = service.create({ userId, jobTitle: job.title, companyName: job.company }, `prepare:${jobId}`, tenantId);
+      const application = await service.create({ userId, jobTitle: job.title, companyName: job.company }, `prepare:${jobId}`, tenantId);
       const now = new Date().toISOString();
       store.db.prepare(`INSERT INTO application_events(id,application_id,user_id,tenant_id,event_type,metadata_json,created_at)
         VALUES(?,?,?,?,?,?,?)`).run(cryptoRandomId(),application.id,userId,tenantId,'APPLICATION_PREPARED',JSON.stringify({ jobId, adapter: 'manual-web', consent: true, consentScope: 'PREPARE_MATERIALS_AND_OPEN_EMPLOYER_SITE' }),now);
@@ -714,7 +714,7 @@ const server = createServer(async (request, response) => {
     // must call OutcomeService from a trusted server-side adapter, never a browser.
     if (url.pathname === '/api/v1/outcomes' && method === 'GET') {
       if (!tenantId) return send(response, 403, { error: { code: 'AUTH_REQUIRED', message: 'Outcome events require an authenticated account.' } });
-      return send(response, 200, { data: outcomeService.listForUser(userId, tenantId) });
+      return send(response, 200, { data: await outcomeService.listForUser(userId, tenantId) });
     }
 
     const outcomeMatch = url.pathname.match(/^\/api\/v1\/outcomes\/([^/]+)$/);
@@ -727,7 +727,7 @@ const server = createServer(async (request, response) => {
       if (body.applicationId !== undefined && typeof body.applicationId !== 'string') {
         return send(response, 400, { error: { code: 'VALIDATION', message: 'applicationId must be a string when supplied.' } });
       }
-      const event = outcomeService.correct(decodeURIComponent(outcomeMatch[1]), userId, tenantId, {
+      const event = await outcomeService.correct(decodeURIComponent(outcomeMatch[1]), userId, tenantId, {
         outcomeType: body.outcomeType,
         ...(typeof body.applicationId === 'string' ? { applicationId: body.applicationId } : {}),
         reason: typeof body.reason === 'string' ? body.reason : '',
@@ -739,35 +739,42 @@ const server = createServer(async (request, response) => {
     if (outcomeDismissMatch && method === 'POST') {
       if (!tenantId) return send(response, 403, { error: { code: 'AUTH_REQUIRED', message: 'Outcome updates require an authenticated account.' } });
       const body = await readJson(request);
-      outcomeService.dismiss(decodeURIComponent(outcomeDismissMatch[1]), userId, tenantId, typeof body.reason === 'string' ? body.reason : '');
+      await outcomeService.dismiss(decodeURIComponent(outcomeDismissMatch[1]), userId, tenantId, typeof body.reason === 'string' ? body.reason : '');
       return send(response, 200, { data: { dismissed: true } });
     }
 
     if (outcomeMatch && method === 'DELETE') {
       if (!tenantId) return send(response, 403, { error: { code: 'AUTH_REQUIRED', message: 'Outcome deletion requires an authenticated account.' } });
       const body = await readJson(request);
-      outcomeService.delete(decodeURIComponent(outcomeMatch[1]), userId, tenantId, typeof body.reason === 'string' ? body.reason : '');
+      await outcomeService.delete(decodeURIComponent(outcomeMatch[1]), userId, tenantId, typeof body.reason === 'string' ? body.reason : '');
       return send(response, 200, { data: { deleted: true } });
     }
 
-    if (url.pathname === '/api/v1/applications' && method === 'GET') return send(response, 200, { data: service.listForUser(userId, tenantId) });
+    if (url.pathname === '/api/v1/applications' && method === 'GET') {
+      if (!tenantId) return send(response, 403, { error: { code: 'AUTH_REQUIRED', message: 'Applications require an authenticated tenant.' } });
+      return send(response, 200, { data: await service.listForUser(userId, tenantId) });
+    }
 
     if (url.pathname === '/api/v1/applications' && method === 'POST') {
       const body = await readJson(request);
       const idempotencyHeader = request.headers['idempotency-key'];
-      const application = service.create({ userId, jobTitle: body.jobTitle as string, companyName: body.companyName as string }, typeof idempotencyHeader === 'string' ? idempotencyHeader : undefined, tenantId);
+      const application = await service.create({ userId, jobTitle: body.jobTitle as string, companyName: body.companyName as string }, typeof idempotencyHeader === 'string' ? idempotencyHeader : undefined, tenantId);
       return send(response, 201, { data: application });
     }
 
     const statusMatch = url.pathname.match(/^\/api\/v1\/applications\/([^/]+)\/status$/);
     if (statusMatch && method === 'PATCH') {
+      if (!tenantId) return send(response, 403, { error: { code: 'AUTH_REQUIRED', message: 'Applications require an authenticated tenant.' } });
       const body = await readJson(request);
       if (!isApplicationStatus(body.status)) return send(response, 400, { error: { code: 'VALIDATION', message: 'status is not recognized.' } });
-      return send(response, 200, { data: service.transition(decodeURIComponent(statusMatch[1]), userId, body.status, tenantId) });
+      return send(response, 200, { data: await service.transition(decodeURIComponent(statusMatch[1]), userId, body.status, tenantId) });
     }
 
     const match = url.pathname.match(/^\/api\/v1\/applications\/([^/]+)$/);
-    if (match && method === 'GET') return send(response, 200, { data: service.getForUser(decodeURIComponent(match[1]), userId, tenantId) });
+    if (match && method === 'GET') {
+      if (!tenantId) return send(response, 403, { error: { code: 'AUTH_REQUIRED', message: 'Applications require an authenticated tenant.' } });
+      return send(response, 200, { data: await service.getForUser(decodeURIComponent(match[1]), userId, tenantId) });
+    }
 
     return send(response, 404, { error: { code: 'NOT_FOUND', message: 'Route not found.' } });
   } catch (error) {
@@ -882,8 +889,8 @@ function boundedInteger(value: string | null, fallback: number, min: number, max
   const parsed = Number(value);
   return Number.isSafeInteger(parsed) ? Math.min(max, Math.max(min, parsed)) : fallback;
 }
-function rateLimit(response: ServerResponse, key: string, limit: number, windowMs: number): boolean {
-  if (store.consumeRateLimit(key, limit, windowMs)) return true;
+async function rateLimit(response: ServerResponse, key: string, limit: number, windowMs: number): Promise<boolean> {
+  if (await store.consumeRateLimit(key, limit, windowMs)) return true;
   response.setHeader('retry-after', String(Math.ceil(windowMs / 1000)));
   send(response, 429, { error: { code: 'RATE_LIMITED', message: 'Too many requests. Try again later.' } });
   return false;

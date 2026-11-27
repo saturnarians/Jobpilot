@@ -8,13 +8,13 @@ import { SqliteStore } from '../packages/persistence/src/sqlite-store.ts';
 
 const columns = (store: SqliteStore) => (store.db.prepare('PRAGMA table_info(generated_materials)').all() as Array<{ name: string; notnull: number }>);
 
-test('009 and 011 upgrade a pre-IA-3 generated_materials table once and keep existing drafts', () => {
+test('009 and 011 upgrade a pre-IA-3 generated_materials table once and keep existing drafts', async () => {
   const directory = mkdtempSync(join(tmpdir(), 'jobpilot-009-'));
   const path = join(directory, 'test.sqlite');
   try {
     // Recreate the pre-009 shape: job_id NOT NULL, no session link.
     let store = new SqliteStore(path);
-    const user = new AuthService(store).register('owner@example.com', 'correct-horse-battery-42');
+    const user = await new AuthService(store).register('owner@example.com', 'correct-horse-battery-42');
     const now = new Date().toISOString();
     store.db.prepare(`INSERT INTO job_sources (id,name,feed_url,permission_basis,attribution,allowed_hosts_json,enabled,created_at,updated_at)
       VALUES ('src','Fixture','https://feed.example/jobs','Test','Fixture','["feed.example"]',1,?,?)`).run(now, now);
