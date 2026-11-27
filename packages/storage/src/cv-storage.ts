@@ -2,35 +2,39 @@ import { createHash, randomUUID } from 'node:crypto';
 import { chmodSync, mkdirSync, unlinkSync, writeFileSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import { basename, isAbsolute, join, resolve, sep } from 'node:path';
-import type { SqliteStore } from '../../persistence/src/sqlite-store.ts';
+import type { DatabasePort } from '../../persistence/src/database-port.ts';
 
 const MAX_CV_BYTES = 5 * 1024 * 1024;
 const ALLOWED: Record<string, { extension: string; signature: (bytes: Buffer) => boolean }> = {
   'application/pdf': { extension: '.pdf', signature: (bytes) => bytes.subarray(0, 5).toString('ascii') === '%PDF-' },
-  'application/vnd.openxmlformats-officedocument.wordprocessingml.document': {
-    extension: '.docx', signature: isDocxBuffer,
-  },
+  'application/vnd.openxmlformats-officedocument.wordprocessingml.document': { extension: '.docx', signature: isDocxBuffer },
 };
 
 export class CvStorageError extends Error {
   readonly code: 'VALIDATION' | 'NOT_FOUND' | 'SCANNER_UNAVAILABLE' | 'INFECTED';
-  constructor(code: 'VALIDATION' | 'NOT_FOUND' | 'SCANNER_UNAVAILABLE' | 'INFECTED') { super(code); this.code = code; this.name = 'CvStorageError'; }
+  constructor(code: 'VALIDATION' | 'NOT_FOUND' | 'SCANNER_UNAVAILABLE' | 'INFECTED') {
+    super(code); this.code = code; this.name = 'CvStorageError';
+  }
 }
 
+/** Private filesystem bytes with async, tenant-scoped database metadata. */
 export class CvStorageService {
   readonly root: string;
-  private readonly store: SqliteStore;
+  private readonly database: DatabasePort;
   private readonly production: boolean;
-  constructor(store: SqliteStore, root = process.env.CV_STORAGE_DIR ?? './.private/cvs', production = process.env.NODE_ENV === 'production') {
-    this.store = store;
+
+  constructor(database: DatabasePort, root = process.env.CV_STORAGE_DIR ?? './.private/cvs', production = process.env.NODE_ENV === 'production') {
+    this.database = database;
     this.production = production;
     this.root = resolve(root);
-    if (this.production && (this.root.split(sep).includes('public') || !isAbsolute(this.root))) throw new Error('CV_STORAGE_DIR must be an absolute private directory in production.');
+    if (this.production && (this.root.split(sep).includes('public') || !isAbsolute(this.root))) {
+      throw new Error('CV_STORAGE_DIR must be an absolute private directory in production.');
+    }
     mkdirSync(this.root, { recursive: true, mode: 0o700 });
     try { chmodSync(this.root, 0o700); } catch { /* platform may not support POSIX modes */ }
   }
 
-  upload(userId: string, tenantId: string, originalNameInput: string, mimeType: string, bytes: Buffer): Record<string, unknown> {
+  async upload(userId: string, tenantId: string, originalNameInput: string, mimeType: string, bytes: Buffer): Promise<Record<string, unknown>> {
     const spec = ALLOWED[mimeType];
     if (!spec || bytes.length === 0 || bytes.length > MAX_CV_BYTES || !spec.signature(bytes)) throw new CvStorageError('VALIDATION');
     const originalName = basename(originalNameInput.replace(/[\\/]/g, '_')).replace(/[\u0000-\u001f\u007f]/g, '').slice(0, 180) || `resume${spec.extension}`;
@@ -38,37 +42,45 @@ export class CvStorageService {
     const storageKey = `${randomUUID()}${spec.extension}`;
     const path = this.pathFor(storageKey);
     writeFileSync(path, bytes, { flag: 'wx', mode: 0o600 });
+
     let scanStatus = 'UNSCANNED_DEV';
     try {
       if (this.production) {
-        // Production fails closed: deploy ClamAV and keep the scanner executable available to the API process.
-        execFileSync('clamscan', ['--no-summary', '--infected', path], { stdio: 'ignore', timeout: 15_000 });
-        scanStatus = 'CLEAN';
+        try {
+          // Production fails closed: deploy ClamAV and keep the scanner executable available to the API process.
+          execFileSync('clamscan', ['--no-summary', '--infected', path], { stdio: 'ignore', timeout: 15_000 });
+          scanStatus = 'CLEAN';
+        } catch (error) {
+          if (isInfected(error)) throw new CvStorageError('INFECTED');
+          throw new CvStorageError('SCANNER_UNAVAILABLE');
+        }
       }
       const now = new Date().toISOString();
-      this.store.db.prepare(`INSERT INTO cv_documents(id, user_id, tenant_id, original_name, storage_key, mime_type, size_bytes, sha256, scan_status, created_at)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(id, userId, tenantId, originalName, storageKey, mimeType, bytes.length, createHash('sha256').update(bytes).digest('hex'), scanStatus, now);
+      await this.database.execute(`INSERT INTO cv_documents(id, user_id, tenant_id, original_name, storage_key, mime_type, size_bytes, sha256, scan_status, created_at)
+        VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)`,
+        [id,userId,tenantId,originalName,storageKey,mimeType,bytes.length,createHash('sha256').update(bytes).digest('hex'),scanStatus,now]);
       return { id, originalName, mimeType, sizeBytes: bytes.length, scanStatus, createdAt: now };
     } catch (error) {
-      try { unlinkSync(path); } catch { /* best-effort cleanup */ }
-      if (this.production && isInfected(error)) throw new CvStorageError('INFECTED');
-      if (this.production) throw new CvStorageError('SCANNER_UNAVAILABLE');
+      try { unlinkSync(path); } catch { /* best-effort cleanup of bytes if metadata insert or scanning fails */ }
       throw error;
     }
   }
 
-  list(userId: string, tenantId: string): Record<string, unknown>[] {
-    return this.store.db.prepare(`SELECT id, original_name AS originalName, mime_type AS mimeType, size_bytes AS sizeBytes,
-      scan_status AS scanStatus, created_at AS createdAt FROM cv_documents WHERE user_id = ? AND tenant_id = ? ORDER BY created_at DESC`)
-      .all(userId, tenantId) as Record<string, unknown>[];
+  async list(userId: string, tenantId: string): Promise<Record<string, unknown>[]> {
+    return this.database.query<Record<string, unknown>>(`SELECT id, original_name AS "originalName", mime_type AS "mimeType",
+      size_bytes AS "sizeBytes", scan_status AS "scanStatus", created_at AS "createdAt"
+      FROM cv_documents WHERE user_id=$1 AND tenant_id=$2 ORDER BY created_at DESC`, [userId,tenantId]);
   }
 
-  delete(userId: string, tenantId: string, documentId: string): void {
-    const row = this.store.db.prepare('SELECT storage_key AS storageKey FROM cv_documents WHERE id = ? AND user_id = ? AND tenant_id = ?')
-      .get(documentId, userId, tenantId) as { storageKey: string } | undefined;
+  async delete(userId: string, tenantId: string, documentId: string): Promise<void> {
+    const row = await this.database.queryOne<{ storageKey: string }>(
+      'SELECT storage_key AS "storageKey" FROM cv_documents WHERE id=$1 AND user_id=$2 AND tenant_id=$3',
+      [documentId,userId,tenantId]);
     if (!row) throw new CvStorageError('NOT_FOUND');
     const path = this.pathFor(row.storageKey);
-    this.store.db.prepare('DELETE FROM cv_documents WHERE id = ? AND user_id = ? AND tenant_id = ?').run(documentId, userId, tenantId);
+    const deleted = await this.database.execute(
+      'DELETE FROM cv_documents WHERE id=$1 AND user_id=$2 AND tenant_id=$3', [documentId,userId,tenantId]);
+    if (!deleted.changes) throw new CvStorageError('NOT_FOUND');
     try { unlinkSync(path); } catch { /* metadata deletion must not disclose other users' objects */ }
   }
 
@@ -80,9 +92,6 @@ export class CvStorageService {
   }
 }
 
-function isScannerMissing(error: unknown): boolean {
-  return typeof error === 'object' && error !== null && 'code' in error && (error as { code?: string }).code === 'ENOENT';
-}
 function isInfected(error: unknown): boolean {
   // clamscan exits with status 1 when malware is detected; status 2 is an operational failure.
   return typeof error === 'object' && error !== null && 'status' in error && (error as { status?: number }).status === 1;

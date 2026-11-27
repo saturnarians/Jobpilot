@@ -300,3 +300,10 @@ The next contributor/agent must:
 - Migrated extension authorization-code issuance, atomic PKCE exchange, scoped access-token lookup and revocation to async DatabasePort operations.
 - Authorization-code consumption and access-token issuance remain in one transaction; PostgreSQL row locking protects single-use exchange against concurrent replay.
 - API handlers and extension-auth tests now await the asynchronous service. Candidate profiles, CV metadata, outcomes, Instant Apply and raw API SQL still require migration.
+
+
+### M4.2b — CV metadata persistence migration slice
+
+- Migrated CV metadata list/upload/delete operations to async DatabasePort queries and parameterized statements. File bytes remain in the existing private filesystem adapter; object storage is a separate M4.3 concern.
+- Scanner failures are now mapped separately from database failures; an upload removes its temporary file if scanning or metadata persistence fails.
+- API handlers and CV-storage tests now await the asynchronous operations. CandidateProfileService and its CV association/version refresh remain SQLite-bound until that service migrates.

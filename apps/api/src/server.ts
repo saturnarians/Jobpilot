@@ -545,7 +545,7 @@ const server = createServer(async (request, response) => {
 
     if (url.pathname === '/api/v1/profile/cv' && method === 'GET') {
       if (!tenantId) return send(response, 403, { error: { code: 'AUTH_REQUIRED', message: 'CV documents require an authenticated account.' } });
-      return send(response, 200, { data: cvStorage.list(userId, tenantId) });
+      return send(response, 200, { data: await cvStorage.list(userId, tenantId) });
     }
 
     if (url.pathname === '/api/v1/profile/cv' && method === 'POST') {
@@ -553,7 +553,7 @@ const server = createServer(async (request, response) => {
       const bytes = await readRaw(request, MAX_CV_BYTES);
       const name = decodeURIComponent(String(request.headers['x-file-name'] ?? 'resume'));
       const mimeType = String(request.headers['content-type'] ?? '').split(';')[0].trim().toLowerCase();
-      const document = cvStorage.upload(userId, tenantId, name, mimeType, bytes);
+      const document = await cvStorage.upload(userId, tenantId, name, mimeType, bytes);
       return send(response, 201, { data: document });
     }
 
@@ -562,7 +562,7 @@ const server = createServer(async (request, response) => {
       if (!tenantId) return send(response, 403, { error: { code: 'AUTH_REQUIRED', message: 'CV documents require an authenticated account.' } });
       const documentId = decodeURIComponent(cvDelete[1]);
       candidateProfiles.refreshProfilesForCvDocument(userId,tenantId,documentId);
-      cvStorage.delete(userId, tenantId, documentId);
+      await cvStorage.delete(userId, tenantId, documentId);
       return send(response, 200, { data: { deleted: true } });
     }
 

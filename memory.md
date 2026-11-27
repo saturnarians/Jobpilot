@@ -576,3 +576,11 @@ This work is being continued in `/mnt/data/jobpilot-git-work`, cloned from the e
 - PKCE exchange locks the code row (`FOR UPDATE`), checks expiry/client/redirect/nonce/challenge, atomically marks the code consumed and issues the scoped access token in the same transaction. This preserves replay resistance under concurrent exchanges.
 - API handlers now await extension-auth operations. Existing hashed credentials, short token TTL and exact extension-ID binding are preserved.
 - Remaining synchronous persistence includes candidate profiles, CV metadata, outcomes, Instant Apply, rate limiting, job/saved-job/generated-material routes and other raw SQL in the API. PostgreSQL is still not wired into API composition.
+
+
+## M4.2b progress — CV metadata persistence (2026-11-27)
+
+- Migrated `CvStorageService` metadata list/upload/delete to `DatabasePort` async operations. File bytes remain private filesystem objects; no object-storage provider or shared-volume guarantee is introduced here.
+- Upload validates file signature/size, writes the private file, runs ClamAV in production, then inserts metadata. If scanning or metadata insertion fails, the file is removed best-effort. Scanner-unavailable and infected states remain distinct.
+- Delete reads the tenant-scoped storage key, deletes metadata, then unlinks the private file. File cleanup remains best-effort because database and filesystem operations cannot share one atomic transaction.
+- API handlers and CV storage tests now await these methods. CandidateProfileService still needs migration; its CV association/version refresh remains a SQLite dependency until then.
