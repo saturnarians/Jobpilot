@@ -14,7 +14,7 @@ Last updated: 2026-11-27 (M0 audit complete; M1–M3 implementation branch creat
 - Employer handoff rejects a material if its profile ID/version differs from the currently selected session snapshot; the candidate must regenerate and review materials after changing profiles.
 - CV documents are attached as private metadata only; the current deterministic tailored-CV generator does not parse CV bytes, so no source CV is falsely attributed to generated content.
 - Material persistence rechecks generation preference, active consent, profile version, material allowlist and count inside the same SQLite write transaction; this prevents concurrent requests from exceeding the per-job material count. Idempotency-key deduplication for repeated generation requests remains a follow-up.
-- **Verification status:** not yet run locally through the GitHub connector. No CI pass, browser E2E pass, Chrome manual smoke pass, PostgreSQL adapter or 10k requests/minute capacity claim is made. Trigger and inspect branch CI before merge; manually test the unpacked extension side panel after loading it in Chrome.
+- **Verification status:** PR CI run #45948590147 passed on Node 24 and 26, including all automated tests, TypeScript checks, project checks and Chromium browser E2E. Manual Chrome side-panel smoke testing remains pending. No PostgreSQL adapter or 10k requests/minute capacity claim is made.
 - **Known scope boundary:** M1–M3 covers URL-driven Instant Apply preparation. Existing feed-job material generation has not yet been migrated to the explicit profile/generation-consent workflow; the API contract calls this out. Production readiness items in `Stack And APIs Planning.txt` remain separate.
 
 ## 2026-11-26 — Node.js runtime support policy

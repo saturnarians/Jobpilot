@@ -79,9 +79,9 @@ Important limits:
 | Milestone | Status | Evidence / remaining gate |
 |---|---|---|
 | M0 — capability audit | Complete in PR #12 branch | Repository reuse map, critical gaps, production constraints and docs drift recorded in `docs/features/job-preparation/M0-capability-audit.md`; PR #12 remains open. |
-| M1 — domain/API/database design | Implemented in this branch | Architecture, domain model, generation policy, API contract, migration plan and test matrix added under `docs/features/job-preparation/`. Review and CI pending. |
-| M2 — backend | Implemented in this branch | Migration 012, CandidateProfileService, explicit profile selection/snapshots, generation preference/consent and provenance fields added. Automated tests added; CI pending. |
-| M3 — experience | Implemented in this branch | `/launch?url=` analysis-first, `/prepare?url=` instant-preparation alias, profile/generation controls on the session page, and Chrome side panel reusing the existing PKCE/capture client. Browser/Chrome smoke test and CI pending. |
+| M1 — domain/API/database design | Implemented in this branch | Architecture, domain model, generation policy, API contract, migration plan and test matrix added under `docs/features/job-preparation/`. Automated CI passed on Node 24/26 and Chromium browser E2E in run #45948590147; manual Chrome side-panel smoke test and review remain. |
+| M2 — backend | Implemented in this branch | Migration 012, CandidateProfileService, explicit profile selection/snapshots, generation preference/consent and provenance fields added. Automated tests, TypeScript checks and project checks passed on Node 24/26 in run #45948590147. |
+| M3 — experience | Implemented in this branch | `/launch?url=` analysis-first, `/prepare?url=` instant-preparation alias, profile/generation controls on the session page, and Chrome side panel reusing the existing PKCE/capture client. Chromium browser E2E passed in run #45948590147; manual Chrome side-panel smoke test remains. |
 
 Design decisions: shared canonical fact library; per-profile fact/CV selection; confirmed profile-specific presentation; immutable profile versions and session snapshots; no implicit profile selection; generation disabled by default and user-triggered only after per-job consent; no employer submission. The feature remains a modular monolith. PostgreSQL, independent workers, private object storage and the 10k requests/minute capacity objective remain separate production-readiness gates.
 

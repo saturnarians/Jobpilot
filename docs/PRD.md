@@ -97,7 +97,7 @@ JobPilot identifies recurring role requirements, compares them with candidate ev
 | FR-12 | Provide user-reviewed form autofill through verified adapters | P2 | Not implemented |
 | FR-13 | Permit bounded autonomy only for authorized verified adapters | P2 | Not implemented |
 | FR-14 | Track career skill gaps and application outcomes | P2 | Not implemented |
-| FR-15 | Maintain multiple candidate profiles over one shared fact library | P1 | Implemented in the M1–M3 branch; verification pending |
+| FR-15 | Maintain multiple candidate profiles over one shared fact library | P1 | Implemented in the M1–M3 branch; automated CI passed, manual Chrome smoke pending |
 | FR-16 | Pin a versioned profile snapshot to each URL-driven preparation session | P1 | Implemented in the M1–M3 branch; verification pending |
 | FR-17 | Enforce disabled-by-default generation and per-job material consent/budgets | P1 | Implemented in the M1–M3 branch; verification pending |
 | FR-18 | Provide analysis-first, instant-preparation and Chrome side-panel entry experiences | P1 | Implemented in the M1–M3 branch; verification pending |

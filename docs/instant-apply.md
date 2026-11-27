@@ -2,7 +2,7 @@
 
 **Historical status (2026-11-26):** The paragraph below records the status at the time and is superseded by the M0/M1–M3 update. See [`docs/PROJECT_STATUS.md`](PROJECT_STATUS.md), `docs/features/job-preparation/`, and `memory.md` for current branch evidence.
 
-**Current branch (2026-11-27):** M0 capability audit is documented in PR #12 (still open). M1 design, M2 profile/generation backend and M3 launcher/session/Chrome side-panel changes are being developed in `feat/job-preparation-m1-m3`. Branch CI, browser E2E and manual Chrome side-panel smoke testing are pending; do not mark the milestones verified or merged yet.
+**Current branch (2026-11-27):** M0 capability audit is documented in PR #12 (still open). M1 design, M2 profile/generation backend and M3 launcher/session/Chrome side-panel changes are being developed in `feat/job-preparation-m1-m3`. CI run #45948590147 passed on Node 24/26 and Chromium browser E2E, including profile creation, fact confirmation, generation opt-in, draft review and handoff. Manual Chrome side-panel smoke testing and PR review remain; the branch is not merged.
 **Product:** JobPilot
 **Architecture:** Modular monolith with feature modules, DDD boundaries, and ports/adapters.
 **Entry points:** URL launcher and browser extension.
