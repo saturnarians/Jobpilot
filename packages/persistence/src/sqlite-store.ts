@@ -140,6 +140,11 @@ export class SqliteStore implements DatabasePort {
     if (this.db.prepare('SELECT 1 FROM schema_migrations WHERE version = ?').get(version)) return;
     this.db.exec('BEGIN IMMEDIATE');
     try {
+      // Re-check after acquiring the cross-process write lock; API and worker may start together.
+      if (this.db.prepare('SELECT 1 FROM schema_migrations WHERE version = ?').get(version)) {
+        this.db.exec('COMMIT');
+        return;
+      }
       this.db.exec(readFileSync(new URL(`../migrations/${migration}`, import.meta.url), 'utf8'));
       this.db.exec('COMMIT');
     } catch (error) { try { this.db.exec('ROLLBACK'); } catch {} throw error; }
@@ -152,6 +157,11 @@ export class SqliteStore implements DatabasePort {
     try {
       this.db.exec('BEGIN IMMEDIATE');
       try {
+        // Re-check under the write lock to make concurrent API/worker startup safe.
+        if (this.db.prepare('SELECT 1 FROM schema_migrations WHERE version = ?').get(version)) {
+          this.db.exec('COMMIT');
+          return;
+        }
         this.db.exec(readFileSync(new URL(`../migrations/${migration}`, import.meta.url), 'utf8'));
         const violations = this.db.prepare(`PRAGMA foreign_key_check(${table})`).all();
         if (violations.length) throw new Error(`${migration} would leave ${violations.length} foreign-key violation(s).`);
