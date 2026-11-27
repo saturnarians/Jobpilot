@@ -523,7 +523,7 @@ const server = createServer(async (request, response) => {
       if (staleProfileMaterials.length) return send(response, 409, { error: { code: 'PROFILE_VERSION_MISMATCH', message: 'These drafts were generated from an older profile version. Regenerate them using the currently selected profile before handoff.', details: { materialIds: staleProfileMaterials } } });
       const unapproved = materials.filter((material) => material.reviewStatus !== 'APPROVED').map((material) => material.id);
       if (unapproved.length) return send(response, 409, { error: { code: 'MATERIALS_NOT_APPROVED', message: 'Approve every draft you take to the employer site first.', details: { materialIds: unapproved } } });
-      const application = service.create({ userId, jobTitle: session.job.title ?? 'Untitled role', companyName: session.job.company ?? 'Unknown employer' }, `instant-apply:${session.id}`, tenantId);
+      const application = await service.create({ userId, jobTitle: session.job.title ?? 'Untitled role', companyName: session.job.company ?? 'Unknown employer' }, `instant-apply:${session.id}`, tenantId);
       store.db.prepare(`INSERT INTO application_events(id,application_id,user_id,tenant_id,event_type,metadata_json,created_at) VALUES(?,?,?,?,?,?,?)`)
         .run(cryptoRandomId(), application.id, userId, tenantId, 'APPLICATION_PREPARED', JSON.stringify({ instantApplySessionId: session.id, materialIds, adapter: 'manual-web', consent: true, consentScope: 'OPEN_EMPLOYER_SITE_WITH_APPROVED_MATERIALS' }), new Date().toISOString());
       return send(response, 200, { data: { applicationId: application.id, instantApplySessionId: session.id, status: application.status, adapter: 'manual-web',
@@ -649,7 +649,7 @@ const server = createServer(async (request, response) => {
       const jobId = decodeURIComponent(prepareJob[1]);
       const job = store.db.prepare('SELECT id,title,company,apply_url AS applyUrl,source_url AS sourceUrl FROM jobs WHERE id=? AND active=1').get(jobId) as any;
       if (!job) return send(response, 404, { error: { code: 'NOT_FOUND', message: 'Job not found.' } });
-      const application = service.create({ userId, jobTitle: job.title, companyName: job.company }, `prepare:${jobId}`, tenantId);
+      const application = await service.create({ userId, jobTitle: job.title, companyName: job.company }, `prepare:${jobId}`, tenantId);
       const now = new Date().toISOString();
       store.db.prepare(`INSERT INTO application_events(id,application_id,user_id,tenant_id,event_type,metadata_json,created_at)
         VALUES(?,?,?,?,?,?,?)`).run(cryptoRandomId(),application.id,userId,tenantId,'APPLICATION_PREPARED',JSON.stringify({ jobId, adapter: 'manual-web', consent: true, consentScope: 'PREPARE_MATERIALS_AND_OPEN_EMPLOYER_SITE' }),now);
@@ -750,12 +750,12 @@ const server = createServer(async (request, response) => {
       return send(response, 200, { data: { deleted: true } });
     }
 
-    if (url.pathname === '/api/v1/applications' && method === 'GET') return send(response, 200, { data: service.listForUser(userId, tenantId) });
+    if (url.pathname === '/api/v1/applications' && method === 'GET') return send(response, 200, { data: await service.listForUser(userId, tenantId) });
 
     if (url.pathname === '/api/v1/applications' && method === 'POST') {
       const body = await readJson(request);
       const idempotencyHeader = request.headers['idempotency-key'];
-      const application = service.create({ userId, jobTitle: body.jobTitle as string, companyName: body.companyName as string }, typeof idempotencyHeader === 'string' ? idempotencyHeader : undefined, tenantId);
+      const application = await service.create({ userId, jobTitle: body.jobTitle as string, companyName: body.companyName as string }, typeof idempotencyHeader === 'string' ? idempotencyHeader : undefined, tenantId);
       return send(response, 201, { data: application });
     }
 
@@ -763,11 +763,11 @@ const server = createServer(async (request, response) => {
     if (statusMatch && method === 'PATCH') {
       const body = await readJson(request);
       if (!isApplicationStatus(body.status)) return send(response, 400, { error: { code: 'VALIDATION', message: 'status is not recognized.' } });
-      return send(response, 200, { data: service.transition(decodeURIComponent(statusMatch[1]), userId, body.status, tenantId) });
+      return send(response, 200, { data: await service.transition(decodeURIComponent(statusMatch[1]), userId, body.status, tenantId) });
     }
 
     const match = url.pathname.match(/^\/api\/v1\/applications\/([^/]+)$/);
-    if (match && method === 'GET') return send(response, 200, { data: service.getForUser(decodeURIComponent(match[1]), userId, tenantId) });
+    if (match && method === 'GET') return send(response, 200, { data: await service.getForUser(decodeURIComponent(match[1]), userId, tenantId) });
 
     return send(response, 404, { error: { code: 'NOT_FOUND', message: 'Route not found.' } });
   } catch (error) {

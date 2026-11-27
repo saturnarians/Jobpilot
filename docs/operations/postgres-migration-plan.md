@@ -4,7 +4,7 @@ This is the migration plan and current implementation boundary. M4.1 adds a Dock
 
 1. **M4.1 (foundation):** run PostgreSQL 18 in Docker, apply the baseline schema derived from SQLite migrations 001–012, and establish an async Postgres.js connection/transaction primitive. The local API is not switched yet.
 2. **M4.2a (port foundation):** define the async DatabasePort contract and implement it in PostgreSQL and SQLite adapters. This contract and both adapter primitives are now present; SQLite transaction serialization is covered by unit tests.
-3. **M4.2b (application migration):** convert identity, sessions, rate limits, profile facts, CV metadata, applications, idempotency, jobs, saved jobs, generated materials and API handlers to await the port. This is the remaining database cutover work.
+3. **M4.2b (application migration):** convert identity, sessions, rate limits, profile facts, CV metadata, applications, idempotency, jobs, saved jobs, generated materials and API handlers to await the port. ApplicationService is the first migrated service; the remaining services and direct API SQL are still outstanding.
 4. Wire the PostgreSQL adapter into application composition using parameterized queries and transactions; preserve unique constraints for normalized email, `(user_id, tenant_id, job_id)`, and scoped idempotency keys.
 5. Convert SQLite-specific constructs (`INSERT OR IGNORE`, `PRAGMA`, `AUTOINCREMENT`, SQLite date/text assumptions) to PostgreSQL equivalents and use UTC `timestamptz` where appropriate.
 6. Add explicit migration versioning and forward-only migrations; test migration from a representative SQLite fixture and an empty PostgreSQL database.
@@ -25,4 +25,4 @@ Open decision: select a PostgreSQL provider only after checking free-tier terms,
 - `packages/persistence/src/postgres-database.ts` implements the contract using Postgres.js 4.1.1.
 - `SqliteStore` implements the same contract with serialized transactions so existing SQLite tests remain safe during the service migration.
 - `scripts/migrate-postgres.mjs` applies the baseline once and checks schema migration version 12.
-- Existing domain services and API routes still depend on synchronous SQLite calls. M4.2 must remove that coupling before PostgreSQL can become the active application store.
+- ApplicationService now uses the async port and API handlers await it. Identity, extension auth, candidate profiles, CV metadata, outcomes, execution settings, Instant Apply and direct API SQL still depend on synchronous SQLite calls. M4.2b must remove that coupling before PostgreSQL can become the active application store.

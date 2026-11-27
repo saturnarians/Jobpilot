@@ -541,3 +541,12 @@ This work is being continued in `/mnt/data/jobpilot-git-work`, cloned from the e
 - CI run #45952970197 passed: Node 24 and 26 full tests/typecheck/project checks, PostgreSQL 18 baseline migration and adapter integration, and Chromium Instant Apply browser E2E.
 - Corrected the PostgreSQL 18 Docker named-volume mount to /var/lib/postgresql (the official image changed PGDATA and VOLUME paths in v18). Keep this path for PostgreSQL 18+; do not revert it to the pre-v18 /var/lib/postgresql/data mount.
 - M4.2b remains open: migrate existing domain services and HTTP handlers off synchronous direct SQLite calls before enabling PostgreSQL for the API.
+
+
+## M4.2b progress — ApplicationService (2026-11-27)
+
+- `packages/applications/src/application-service.ts` now depends on the async `DatabasePort`, not `SqliteStore` or direct SQLite statements.
+- Converted create/idempotency, list, get and status transition operations to async parameterized queries. Create and transitions run in database transactions; PostgreSQL transition uses `SELECT ... FOR UPDATE` to avoid concurrent invalid status transitions.
+- API handlers now await application service calls; persistence tests were updated to async and retain owner/tenant isolation and idempotency assertions.
+- SQLite adapter strips `FOR UPDATE` because SQLite uses serialized `BEGIN IMMEDIATE` transactions; `$1..$n` placeholders remain portable and are converted to SQLite `?` placeholders.
+- M4.2b is not complete: identity, extension auth, candidate profiles, CV metadata, outcomes, execution settings, Instant Apply and raw SQL in API routes still use synchronous SQLite calls.

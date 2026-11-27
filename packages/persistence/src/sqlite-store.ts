@@ -182,5 +182,5 @@ class SqliteTransactionExecutor implements QueryExecutor {
 }
 
 function toSqlitePlaceholders(statement: string): string {
-  return statement.replace(/\$\d+/g, '?');
+  return statement.replace(/\s+FOR UPDATE\b/gi, '').replace(/\$\d+/g, '?');
 }

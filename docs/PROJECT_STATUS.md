@@ -271,3 +271,10 @@ The next contributor/agent must:
 - Added the shared DatabasePort and QueryExecutor contracts with async query, queryOne, execute, executeScript and transaction operations.
 - Both PostgresDatabase and SqliteStore implement the same port. SQLite serializes async transactions to protect its single connection while services are converted.
 - Added a SQLite adapter test for parameter binding, transaction commit and rollback. CI run #45952970197 passed on Node 24/26, PostgreSQL 18 integration, and Chromium browser E2E. Existing domain services and API routes have not yet been converted; the API still uses its original direct SQLite API.
+
+
+### M4.2b — First application-service migration slice
+
+- Migrated `ApplicationService` to the asynchronous `DatabasePort`; create/idempotency, tenant-scoped list/get and status transitions now use parameterized async queries and transaction boundaries.
+- Status transitions lock the selected row in PostgreSQL (`FOR UPDATE`); SQLite adapter removes that clause because its transaction uses `BEGIN IMMEDIATE` and a serialized single-connection lock.
+- Updated API handlers and persistence tests to await the service. This is one service slice only; the remaining services and direct SQL in the API still need migration before PostgreSQL can be selected.

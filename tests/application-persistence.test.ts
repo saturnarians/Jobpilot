@@ -17,26 +17,26 @@ function setup() {
   return { directory, store, service, first, second, cleanup() { store.close(); rmSync(directory, { recursive: true, force: true }); } };
 }
 
-test('authenticated application records persist across service instances and enforce owner/tenant scope', () => {
+test('authenticated application records persist across service instances and enforce owner/tenant scope', async () => {
   const ctx = setup();
   try {
-    const created = ctx.service.create({ userId: ctx.first.userId, jobTitle: 'Engineer', companyName: 'Acme' }, 'key-1', ctx.first.tenantId);
+    const created = await ctx.service.create({ userId: ctx.first.userId, jobTitle: 'Engineer', companyName: 'Acme' }, 'key-1', ctx.first.tenantId);
     const secondService = new ApplicationService(ctx.store);
-    assert.equal(secondService.getForUser(created.id, ctx.first.userId, ctx.first.tenantId).id, created.id);
-    assert.equal(secondService.listForUser(ctx.first.userId, ctx.first.tenantId).length, 1);
-    assert.equal(secondService.listForUser(ctx.second.userId, ctx.second.tenantId).length, 0);
-    assert.throws(() => secondService.getForUser(created.id, ctx.second.userId, ctx.second.tenantId), (error: unknown) => error instanceof ApplicationError && error.code === 'NOT_FOUND');
-    assert.throws(() => secondService.getForUser(created.id, ctx.first.userId, ctx.second.tenantId), (error: unknown) => error instanceof ApplicationError && error.code === 'NOT_FOUND');
+    assert.equal((await secondService.getForUser(created.id, ctx.first.userId, ctx.first.tenantId)).id, created.id);
+    assert.equal((await secondService.listForUser(ctx.first.userId, ctx.first.tenantId)).length, 1);
+    assert.equal((await secondService.listForUser(ctx.second.userId, ctx.second.tenantId)).length, 0);
+    await assert.rejects(() => secondService.getForUser(created.id, ctx.second.userId, ctx.second.tenantId), (error: unknown) => error instanceof ApplicationError && error.code === 'NOT_FOUND');
+    await assert.rejects(() => secondService.getForUser(created.id, ctx.first.userId, ctx.second.tenantId), (error: unknown) => error instanceof ApplicationError && error.code === 'NOT_FOUND');
   } finally { ctx.cleanup(); }
 });
 
-test('database idempotency survives service recreation and rejects conflicting payloads', () => {
+test('database idempotency survives service recreation and rejects conflicting payloads', async () => {
   const ctx = setup();
   try {
-    const first = ctx.service.create({ userId: ctx.first.userId, jobTitle: 'Engineer', companyName: 'Acme' }, 'same-key', ctx.first.tenantId);
-    const next = new ApplicationService(ctx.store).create({ userId: ctx.first.userId, jobTitle: 'Engineer', companyName: 'Acme' }, 'same-key', ctx.first.tenantId);
+    const first = await ctx.service.create({ userId: ctx.first.userId, jobTitle: 'Engineer', companyName: 'Acme' }, 'same-key', ctx.first.tenantId);
+    const next = await new ApplicationService(ctx.store).create({ userId: ctx.first.userId, jobTitle: 'Engineer', companyName: 'Acme' }, 'same-key', ctx.first.tenantId);
     assert.equal(first.id, next.id);
-    assert.throws(() => ctx.service.create({ userId: ctx.first.userId, jobTitle: 'Designer', companyName: 'Acme' }, 'same-key', ctx.first.tenantId), (error: unknown) => error instanceof ApplicationError && error.code === 'IDEMPOTENCY_CONFLICT');
+    await assert.rejects(() => ctx.service.create({ userId: ctx.first.userId, jobTitle: 'Designer', companyName: 'Acme' }, 'same-key', ctx.first.tenantId), (error: unknown) => error instanceof ApplicationError && error.code === 'IDEMPOTENCY_CONFLICT');
   } finally { ctx.cleanup(); }
 });
 
