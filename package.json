@@ -33,7 +33,8 @@
     "db:postgres:down": "docker compose stop postgres",
     "db:postgres:logs": "docker compose logs -f postgres",
     "db:postgres:migrate": "node --env-file-if-exists=.env --experimental-strip-types scripts/migrate-postgres.mjs",
-    "test:postgres": "node --env-file-if-exists=.env --experimental-strip-types --test tests/postgres-database.integration.test.ts"
+    "test:postgres": "node --env-file-if-exists=.env --experimental-strip-types --test tests/postgres-database.integration.test.ts",
+    "worker": "node --experimental-strip-types apps/worker/src/main.ts"
   },
   "dependencies": {
     "better-sqlite3": "^12.2.0",
