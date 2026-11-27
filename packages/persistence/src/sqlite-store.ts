@@ -43,8 +43,9 @@ export class SqliteStore {
     this.db.exec(readFileSync(new URL('../migrations/006_extension_authorization.sql', import.meta.url), 'utf8'));
     this.db.exec(readFileSync(new URL('../migrations/007_instant_apply_snapshots.sql', import.meta.url), 'utf8'));
     this.db.exec(readFileSync(new URL('../migrations/008_application_outcomes.sql', import.meta.url), 'utf8'));
-    this.rebuildOnce('generated_materials', 'instant_apply_session_id', '009_materials_instant_apply_link.sql');
+    this.rebuildOnce(9, 'generated_materials', '009_materials_instant_apply_link.sql');
     this.db.exec(readFileSync(new URL('../migrations/010_instant_apply_requirement_answers.sql', import.meta.url), 'utf8'));
+    this.rebuildOnce(11, 'generated_materials', '011_material_types.sql');
     // Lightweight forward migration for databases created by earlier JobPilot phase builds.
     this.ensureColumn('users', 'email_verified_at', 'TEXT');
     this.ensureColumn('cv_documents', 'scan_status', "TEXT NOT NULL DEFAULT 'PENDING'");
@@ -83,10 +84,9 @@ export class SqliteStore {
     if (!columns.some((item) => item.name === column)) this.db.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${definition}`);
   }
 
-  // Table-rebuild migrations are not idempotent, so they run only while the column they introduce is absent.
-  private rebuildOnce(table: string, column: string, migration: string): void {
-    const columns = this.db.prepare(`PRAGMA table_info(${table})`).all() as Array<{ name: string }>;
-    if (columns.some((item) => item.name === column)) return;
+  // Table-rebuild migrations are not idempotent, so they run only until they record their schema_migrations version.
+  private rebuildOnce(version: number, table: string, migration: string): void {
+    if (this.db.prepare('SELECT 1 FROM schema_migrations WHERE version = ?').get(version)) return;
     this.db.exec('PRAGMA foreign_keys = OFF'); // must be outside the transaction; SQLite ignores it inside one
     try {
       this.db.exec('BEGIN IMMEDIATE');

@@ -1,5 +1,5 @@
 -- Rebuild: SQLite cannot drop NOT NULL in place. A draft belongs to exactly one feed job or one Instant Apply session.
--- Applied once by SqliteStore (guarded on the instant_apply_session_id column) inside a transaction with foreign keys off.
+-- Applied once by SqliteStore (guarded on schema_migrations version 9) inside a transaction with foreign keys off.
 CREATE TABLE generated_materials_v9 (
   id TEXT PRIMARY KEY,
   user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,

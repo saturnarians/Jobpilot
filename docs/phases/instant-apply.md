@@ -85,6 +85,12 @@ See [`docs/instant-apply-network-acceptance.md`](../instant-apply-network-accept
 
 **IA-3b (implemented on `feat/instant-apply-ia3b-evidence`):** requirements are extracted from the posting and shown as a per-job checklist. Each one is `VERIFIED_MATCH`, `NOT_EVIDENCED` or `CONFIRMED_GAP` from the user's own answer; word overlap only suggests a fact. "Verified" means user-confirmed (`POST /profile/facts/:id/confirm`), and editing a fact un-confirms it. Session drafts claim only facts linked to a requirement.
 
+**IA-3c (implemented on `feat/instant-apply-ia3c-materials`, deterministic):** tailored CV highlights and screening-answer drafts from linked facts only. Screening questions are pasted by the user; sensitive or unsupported questions return `NEEDS_USER_INPUT`. An optional LLM rewrite stays behind the planned provider-neutral port in `docs/llm-strategy.md`. The execution approval gate remains IA-3d.
+
+**IA-3d (implemented on `feat/instant-apply-ia3d-approval-gate`):** `POST /instant-apply/sessions/:id/prepare` is the guided employer handoff. It requires consent and refuses (`409 MATERIALS_NOT_APPROVED`) unless every draft it carries is approved; it reuses the application/event model and never submits. The review page lists the session's drafts with Approve/Reject. The existing feed-job `POST /jobs/:id/prepare` carries no materials and is unchanged.
+
+**IA-3 exit criteria status:** claims traceable to user-linked facts (IA-3b/c); unknown/sensitive answers request input (IA-3c); cross-tenant access denied on every new route (integration tests); materials cannot reach the handoff unapproved (IA-3d); duplicate generation is rate limited and the handoff is idempotent. *Provider failures/timeouts* do not apply yet: no LLM provider is used.
+
 **Deliverables**
 - Reuse existing profile/CV and deterministic matching services.
 - Add evidence states: verified match, not evidenced, confirmed gap.

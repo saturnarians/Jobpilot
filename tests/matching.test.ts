@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { assessRequirements, draftApplicationMaterials, scoreJob } from '../packages/matching/src/matching.ts';
+import { assessRequirements, draftApplicationMaterials, draftScreeningAnswers, draftTailoredCv, scoreJob } from '../packages/matching/src/matching.ts';
 
 test('matching is explainable and only uses explicit profile facts and preferences', () => {
   const job = { id: 'job-1', title: 'Frontend Engineer', company: 'Example', location: 'Remote', workMode: 'REMOTE' as const, description: 'React TypeScript accessibility Kubernetes' };
@@ -43,4 +43,41 @@ test('requirement evidence comes only from the user answer; overlap is a suggest
 
   const stale = assessRequirements(['A different first line'], facts, [{ index: 0, text: requirements[0], status: 'GAP', factId: null }]);
   assert.equal(stale[0].state, 'NOT_EVIDENCED', 'an answer given for different text does not carry over');
+});
+
+test('tailored CV and screening answers use only linked facts and never answer sensitive questions', () => {
+  const job = { id: 's-1', title: 'Data Collection Officer', company: 'Roundup' };
+  const requirements = ['Comfortable using Excel and mobile tools', 'Available to travel', 'Football knowledge'];
+  const facts = [
+    { id: 'f-excel', key: 'skills', value: 'Excel, KoboToolbox', verified: 1 },
+    { id: 'f-salary', key: 'salary expectation', value: '400000 NGN', verified: 1 },
+    { id: 'f-unlinked', key: 'languages', value: 'Yoruba, English', verified: 1 },
+  ];
+  const assessments = assessRequirements(requirements, facts, [
+    { index: 0, text: requirements[0], status: 'HAVE', factId: 'f-excel' },
+    { index: 1, text: requirements[1], status: 'GAP', factId: null },
+  ]);
+
+  const cv = draftTailoredCv(job, assessments, facts);
+  assert.match(cv.content, /skills: Excel, KoboToolbox\n  Supports: Comfortable using Excel/);
+  assert.deepEqual(cv.claims.map((claim) => claim.key), ['skills'], 'unlinked facts are never claimed');
+  assert.doesNotMatch(cv.content, /travel|Yoruba/, 'gaps and unlinked facts are not mentioned');
+  assert.ok(cv.warnings.some((warning) => /1 requirement\(s\) have no answer/.test(warning)));
+  assert.ok(cv.warnings.some((warning) => /1 confirmed gap/.test(warning)));
+
+  const screening = draftScreeningAnswers([
+    'Do you have experience with Excel?',
+    'What are your salary expectations?',
+    'Which languages do you speak?',
+    'Do you require visa sponsorship?',
+  ], assessments, facts);
+  const answers = screening.answers;
+  assert.deepEqual(screening.claims.map((claim) => claim.key), ['skills']);
+  assert.match(screening.content, /Q: What are your salary expectations\?\nA: \[Needs your input: Sensitive/);
+  assert.ok(screening.warnings.includes('3 question(s) need your own answer.'));
+  assert.deepEqual(answers.map((answer) => answer.status), ['DRAFTED', 'NEEDS_USER_INPUT', 'NEEDS_USER_INPUT', 'NEEDS_USER_INPUT']);
+  assert.equal(answers[0].answer, 'Based on my profile: Excel, KoboToolbox.');
+  assert.deepEqual(answers[0].factIds, ['f-excel']);
+  assert.match(answers[1].reason, /Sensitive/, 'salary is never auto-answered, even with a matching fact');
+  assert.match(answers[2].reason, /None of the facts you linked/, 'an unlinked fact cannot answer a question');
 });

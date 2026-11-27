@@ -299,7 +299,26 @@ try {
   await evaluate(`document.querySelector('#requirements li[data-index="1"] button[data-action="gap"]').click()`);
   await waitFor(async () => /^Confirmed gap/.test(await stateOf(1)) || null, 'confirmed gap');
 
-  process.stdout.write('Instant Apply browser E2E passed: login, consent, launcher, failure, progress, session review, match, draft and requirement evidence.\n');
+  // IA-3c: tailored CV highlights and screening answers from the linked facts.
+  await evaluate(`document.getElementById('cv').click()`);
+  const cvText = await waitFor(async () => { const value = await evaluate(`document.getElementById('draft-result').textContent`); return value.startsWith('Tailored CV') ? value : null; }, 'tailored CV draft');
+  assert.match(cvText, /skills: TypeScript\n  Supports: TypeScript services in production/);
+  await evaluate(`(() => { document.getElementById('questions').value = 'Do you use TypeScript?\\nWhat salary do you expect?'; document.getElementById('answers').click(); })()`);
+  const answersText = await waitFor(async () => { const value = await evaluate(`document.getElementById('draft-result').textContent`); return value.startsWith('Q:') ? value : null; }, 'screening answers');
+  assert.match(answersText, /Q: Do you use TypeScript\?\nA: Based on my profile: TypeScript\./);
+  assert.match(answersText, /Q: What salary do you expect\?\nA: \[Needs your input: Sensitive/);
+
+  // IA-3d: the employer handoff is refused until a draft is approved.
+  const prepText = () => evaluate(`document.getElementById('prep-status').textContent`);
+  await waitFor(async () => (await evaluate(`document.querySelectorAll('#materials li').length`)) === 3 || null, 'session drafts listed');
+  await evaluate(`(() => { document.getElementById('handoff-consent').checked = true; document.getElementById('handoff').click(); })()`);
+  await waitFor(async () => /Approve at least one draft first/.test(await prepText()) || null, 'handoff refused without approval');
+  await evaluate(`document.querySelector('#materials li button[data-review="APPROVED"]').click()`);
+  await waitFor(async () => (await evaluate(`document.querySelectorAll('#materials li button[data-review="APPROVED"]').length`)) === 2 || null, 'one draft approved');
+  await evaluate(`document.getElementById('handoff').click()`);
+  await waitFor(async () => /submit only after checking every field/.test(await prepText()) || null, 'handoff accepted after approval');
+
+  process.stdout.write('Instant Apply browser E2E passed: login, consent, launcher, failure, progress, session review, match, draft, requirement evidence, tailored CV, screening answers and approval-gated handoff.\n');
 } finally {
   try { socket?.close(); } catch { /* already closed */ }
   for (const child of [browser, api]) {

@@ -468,3 +468,20 @@ This work is being continued in `/mnt/data/jobpilot-git-work`, cloned from the e
 - **Drafts:** session drafts now claim only facts linked with HAVE (previously all profile facts).
 - **Review page:** checklist with fact picker (suggestion preselected), I have this / I don't / Clear / Confirm, and an inline "Add a profile fact" form. All third-party text rendered via `textContent`.
 - Verified locally on Node 26: `pnpm test` 69 pass, `test:network` 10, typecheck, check, browser E2E (adds fact, links, confirms, marks gap) with Google Chrome.
+
+## 2026-11-26 — IA-3c tailored CV and screening answers
+
+- Branch `feat/instant-apply-ia3c-materials`, stacked on IA-3b (PR #9).
+- **User decisions:** deterministic now (no LLM; provider-neutral port and fallback stay as planned in `docs/llm-strategy.md`); screening questions are pasted by the user from the employer's form.
+- `draftTailoredCv` and `draftScreeningAnswers` in `packages/matching` use only facts linked with HAVE. Gaps/unanswered requirements are excluded and counted in warnings. Sensitive questions (salary, visa/right to work, citizenship, disability, gender, race, religion, age, criminal record, health, marital, union, veteran) are always `NEEDS_USER_INPUT`, even when a fact matches.
+- Routes: `POST /instant-apply/sessions/:id/tailored-cv` and `/screening-answers`; same draft rate limit. `saveCoverLetterDraft` generalised to `saveMaterial(type, content, draft)`.
+- Migration 011 rebuilds `generated_materials` to allow `TAILORED_CV` and `SCREENING_ANSWERS`. `rebuildOnce` now guards on the `schema_migrations` version (009 and 011), since 011 adds no column. Ran cleanly on a copy of the local dev DB.
+- Verified locally on Node 26: `pnpm test` 70, `test:network` 10, typecheck, check, browser E2E (now also drafts CV and answers) with Google Chrome.
+
+## 2026-11-27 — IA-3d approval gate
+
+- Branch `feat/instant-apply-ia3d-approval-gate`, stacked on IA-3c (PR #10) → IA-3b (PR #9).
+- `POST /api/v1/instant-apply/sessions/:id/prepare` is the Instant Apply guided handoff. It requires `consent: true` and 1–10 `materialIds` that belong to this session and user. Any unapproved one returns `409 MATERIALS_NOT_APPROVED` with the IDs. It reuses `ApplicationService.create` (idempotency key `instant-apply:<sessionId>`) and `application_events` (`APPLICATION_PREPARED` with material IDs), and returns the employer URL with `automatedSubmission: false`.
+- Review page: "Your drafts" list with Approve/Reject (existing `PATCH /materials/:id/review`), consent checkbox and "Open employer site with approved drafts", which opens only an `https:` URL returned by the server.
+- Not changed: feed-job `POST /jobs/:id/prepare` (carries no materials). Approving a draft does not freeze the facts it claims; a later fact edit doesn't revoke approval.
+- Verified locally on Node 26: `pnpm test` 70, `test:network` 10, typecheck, check, browser E2E (handoff refused before approval, accepted after) with Google Chrome.
