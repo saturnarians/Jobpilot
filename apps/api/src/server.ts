@@ -443,6 +443,30 @@ const server = createServer(async (request, response) => {
       return send(response, 201, { data: row });
     }
 
+    // IA-3d: the guided employer handoff for a session. Every material brought along must already be APPROVED by the user.
+    const sessionHandoff = url.pathname.match(/^\/api\/v1\/instant-apply\/sessions\/([0-9a-f-]{36})\/prepare$/i);
+    if (sessionHandoff && method === 'POST') {
+      if (!tenantId) return send(response, 403, { error: { code: 'AUTH_REQUIRED', message: 'Instant Apply requires an authenticated tenant session.' } });
+      const session = instantApply.getSession(sessionHandoff[1], userId, tenantId);
+      if (!session) return send(response, 404, { error: { code: 'NOT_FOUND', message: 'Intake session not found.' } });
+      if (session.status !== 'EXTRACTED' || !session.job) return send(response, 409, { error: { code: 'CONFLICT', message: 'The employer handoff is available after extraction completes.' } });
+      const body = await readJson(request);
+      if (body.consent !== true) return send(response, 400, { error: { code: 'CONSENT_REQUIRED', message: 'Confirm that you will review and submit the application yourself on the employer site.' } });
+      const materialIds = Array.isArray(body.materialIds) ? [...new Set(body.materialIds.filter((item): item is string => typeof item === 'string'))] : [];
+      if (!materialIds.length || materialIds.length > 10) return send(response, 400, { error: { code: 'VALIDATION', message: 'Choose 1 to 10 approved drafts to take to the employer site.' } });
+      const materials = store.db.prepare(`SELECT id, review_status AS reviewStatus FROM generated_materials
+        WHERE instant_apply_session_id=? AND user_id=? AND tenant_id=? AND id IN (${materialIds.map(() => '?').join(',')})`).all(session.id, userId, tenantId, ...materialIds) as Array<{ id: string; reviewStatus: string }>;
+      if (materials.length !== materialIds.length) return send(response, 404, { error: { code: 'NOT_FOUND', message: 'One or more drafts were not found for this job.' } });
+      const unapproved = materials.filter((material) => material.reviewStatus !== 'APPROVED').map((material) => material.id);
+      if (unapproved.length) return send(response, 409, { error: { code: 'MATERIALS_NOT_APPROVED', message: 'Approve every draft you take to the employer site first.', details: { materialIds: unapproved } } });
+      const application = service.create({ userId, jobTitle: session.job.title ?? 'Untitled role', companyName: session.job.company ?? 'Unknown employer' }, `instant-apply:${session.id}`, tenantId);
+      store.db.prepare(`INSERT INTO application_events(id,application_id,user_id,tenant_id,event_type,metadata_json,created_at) VALUES(?,?,?,?,?,?,?)`)
+        .run(cryptoRandomId(), application.id, userId, tenantId, 'APPLICATION_PREPARED', JSON.stringify({ instantApplySessionId: session.id, materialIds, adapter: 'manual-web', consent: true, consentScope: 'OPEN_EMPLOYER_SITE_WITH_APPROVED_MATERIALS' }), new Date().toISOString());
+      return send(response, 200, { data: { applicationId: application.id, instantApplySessionId: session.id, status: application.status, adapter: 'manual-web',
+        applyUrl: session.job.finalUrl || session.sourceUrl, materialIds, consentRecorded: true, nextAction: 'USER_OPENS_EMPLOYER_SITE', automatedSubmission: false,
+        notice: 'Open the employer site yourself, paste your approved drafts, and submit only after checking every field.' } });
+    }
+
     const confirmFact = url.pathname.match(/^\/api\/v1\/profile\/facts\/([^/]+)\/confirm$/);
     if (confirmFact && method === 'POST') {
       if (!tenantId) return send(response, 403, { error: { code: 'AUTH_REQUIRED', message: 'Profile facts require an authenticated account.' } });
