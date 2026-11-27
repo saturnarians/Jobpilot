@@ -314,7 +314,7 @@ const server = createServer(async (request, response) => {
     const instantSessionMatch = url.pathname.match(/^\/api\/v1\/instant-apply\/sessions\/([0-9a-f-]{36})$/i);
     if (instantSessionMatch && method === 'GET') {
       if (!tenantId) return send(response, 403, { error: { code: 'AUTH_REQUIRED', message: 'Instant Apply requires an authenticated tenant session.' } });
-      const session = instantApply.getSession(instantSessionMatch[1], userId, tenantId);
+      const session = await instantApply.getSession(instantSessionMatch[1], userId, tenantId);
       if (!session) return send(response, 404, { error: { code: 'NOT_FOUND', message: 'Intake session not found.' } });
       return send(response, 200, { data: session });
     }
@@ -324,8 +324,8 @@ const server = createServer(async (request, response) => {
       if (!tenantId) return send(response, 403, { error: { code: 'AUTH_REQUIRED', message: 'Instant Apply requires an authenticated tenant session.' } });
       if (instantSessionAction[2] === 'retry' && !await rateLimit(response, `instant-apply-retry:${tenantId}:${userId}`, 3, 60_000)) return;
       const session = instantSessionAction[2] === 'cancel'
-        ? instantApply.cancelSession(instantSessionAction[1], userId, tenantId)
-        : instantApply.retrySession(instantSessionAction[1], userId, tenantId);
+        ? await instantApply.cancelSession(instantSessionAction[1], userId, tenantId)
+        : await instantApply.retrySession(instantSessionAction[1], userId, tenantId);
       if (instantSessionAction[2] === 'retry' && !disableTestInstantApplyWorker) setImmediate(() => { void instantApply.processPending().catch(() => console.error('Instant Apply worker failed to claim work.')); });
       return send(response, 200, { data: session });
     }
@@ -334,7 +334,7 @@ const server = createServer(async (request, response) => {
     const instantSessionPrep = url.pathname.match(/^\/api\/v1\/instant-apply\/sessions\/([0-9a-f-]{36})\/(match|draft-materials|tailored-cv|screening-answers)$/i);
     if (instantSessionPrep && method === 'POST') {
       if (!tenantId) return send(response, 403, { error: { code: 'AUTH_REQUIRED', message: 'Instant Apply requires an authenticated tenant session.' } });
-      const session = instantApply.getSession(instantSessionPrep[1], userId, tenantId);
+      const session = await instantApply.getSession(instantSessionPrep[1], userId, tenantId);
       if (!session) return send(response, 404, { error: { code: 'NOT_FOUND', message: 'Intake session not found.' } });
       if (session.status !== 'EXTRACTED' || !session.job) return send(response, 409, { error: { code: 'CONFLICT', message: 'Matching and drafting are available after extraction completes.' } });
       const job = {
@@ -376,7 +376,7 @@ const server = createServer(async (request, response) => {
     const requirementRoute = url.pathname.match(/^\/api\/v1\/instant-apply\/sessions\/([0-9a-f-]{36})\/requirements(?:\/(\d{1,2}))?$/i);
     if (requirementRoute && ((method === 'GET' && !requirementRoute[2]) || (method === 'PUT' && requirementRoute[2]))) {
       if (!tenantId) return send(response, 403, { error: { code: 'AUTH_REQUIRED', message: 'Instant Apply requires an authenticated tenant session.' } });
-      const session = instantApply.getSession(requirementRoute[1], userId, tenantId);
+      const session = await instantApply.getSession(requirementRoute[1], userId, tenantId);
       if (!session) return send(response, 404, { error: { code: 'NOT_FOUND', message: 'Intake session not found.' } });
       if (session.status !== 'EXTRACTED' || !session.job) return send(response, 409, { error: { code: 'CONFLICT', message: 'Requirements are available after extraction completes.' } });
       const facts = await candidateProfiles.getSessionFacts(userId, tenantId, session.id);
@@ -507,7 +507,7 @@ const server = createServer(async (request, response) => {
     const sessionHandoff = url.pathname.match(/^\/api\/v1\/instant-apply\/sessions\/([0-9a-f-]{36})\/prepare$/i);
     if (sessionHandoff && method === 'POST') {
       if (!tenantId) return send(response, 403, { error: { code: 'AUTH_REQUIRED', message: 'Instant Apply requires an authenticated tenant session.' } });
-      const session = instantApply.getSession(sessionHandoff[1], userId, tenantId);
+      const session = await instantApply.getSession(sessionHandoff[1], userId, tenantId);
       if (!session) return send(response, 404, { error: { code: 'NOT_FOUND', message: 'Intake session not found.' } });
       if (session.status !== 'EXTRACTED' || !session.job) return send(response, 409, { error: { code: 'CONFLICT', message: 'The employer handoff is available after extraction completes.' } });
       const body = await readJson(request);

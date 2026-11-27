@@ -328,3 +328,10 @@ The next contributor/agent must:
 - Added asynchronous rate-limit consumption to DatabasePort. SQLite uses the serialized transaction adapter; PostgreSQL uses one atomic UPSERT with a returned request count.
 - API rate-limit checks now await the persistence port rather than calling the synchronous SQLite store directly. Added SQLite and PostgreSQL integration coverage for window reset and limit enforcement.
 - Remaining direct SQL in the API and InstantApplyService are still outstanding; PostgreSQL is not yet the active application database.
+
+
+### M4.2b — Instant Apply and outbox persistence migration slice
+
+- Migrated InstantApplyService intake creation/idempotency, session reads, cancel/retry, outbox claim/lease, extraction completion/failure and snapshot cleanup to async DatabasePort transactions.
+- Outbox claiming uses PostgreSQL row locks and a lease; SQLite uses serialized transactions. Concurrent idempotency conflicts re-read and return the existing session when the payload matches.
+- API handlers and Instant Apply tests now await the service. The worker remains an in-process executor; independent durable worker deployment and retry/backoff operations remain M4.3 work.

@@ -607,3 +607,12 @@ This work is being continued in `/mnt/data/jobpilot-git-work`, cloned from the e
 - Added `consumeRateLimit` to DatabasePort. SQLite executes the bucket read/reset/increment inside the adapter's serialized transaction; PostgreSQL uses a single atomic `INSERT ... ON CONFLICT DO UPDATE ... RETURNING` statement to avoid race-prone read/modify/write sequences.
 - Converted the API rate-limit helper and all its call sites to await the async port. Added integration assertions for first/second/over-limit/window-reset behavior in both SQLite and PostgreSQL test paths.
 - InstantApplyService/outbox and remaining direct route SQL are still SQLite-specific; PostgreSQL API composition is not enabled yet.
+
+
+## M4.2b progress — InstantApplyService (2026-11-27)
+
+- Migrated `InstantApplyService` to async DatabasePort for intake creation/idempotency, session reads, cancel/retry, outbox claiming, lease renewal/attempt tracking, extraction completion/failure and snapshot cleanup.
+- Intake and idempotency records are written in one transaction. Concurrent duplicate requests use the unique idempotency key as the arbiter and re-read the existing session when payload hashes match.
+- Outbox claims lock the selected row with `FOR UPDATE`; the claim and session transition to PROCESSING share a transaction. PostgreSQL provides row locking; SQLite serializes its single-connection transactions.
+- API handlers and Instant Apply tests now await the service. The worker loop remains in-process and guarded per API process; M4.3 must externalize execution, add operational retry/backoff/dead-letter handling and ensure independent worker deployment.
+- Remaining M4.2b work: direct SQL in API handlers for requirement answers/material persistence/jobs/saved jobs, production database composition and full PostgreSQL end-to-end API tests.
