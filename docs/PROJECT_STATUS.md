@@ -321,3 +321,10 @@ The next contributor/agent must:
 - Migrated CandidateProfileService list/get/create/update, fact/CV associations, immutable profile versions, session snapshots, profile selection, generation preferences and per-job generation consent to async DatabasePort operations.
 - Profile writes, version bumps, session snapshot selection and consent mutations now use database transactions. PostgreSQL row locks protect profile/session mutation races.
 - API handlers and profile tests now await the asynchronous service. InstantApplyService and remaining raw API SQL are still SQLite-bound.
+
+
+### M4.2b — Distributed-safe rate-limit persistence
+
+- Added asynchronous rate-limit consumption to DatabasePort. SQLite uses the serialized transaction adapter; PostgreSQL uses one atomic UPSERT with a returned request count.
+- API rate-limit checks now await the persistence port rather than calling the synchronous SQLite store directly. Added SQLite and PostgreSQL integration coverage for window reset and limit enforcement.
+- Remaining direct SQL in the API and InstantApplyService are still outstanding; PostgreSQL is not yet the active application database.

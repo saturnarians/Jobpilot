@@ -43,9 +43,9 @@ test('database idempotency survives service recreation and rejects conflicting p
 test('rate limit bucket rejects requests over the configured window limit', async () => {
   const ctx = await setup();
   try {
-    assert.equal(ctx.store.consumeRateLimit('login:test', 2, 60_000, 1000), true);
-    assert.equal(ctx.store.consumeRateLimit('login:test', 2, 60_000, 1001), true);
-    assert.equal(ctx.store.consumeRateLimit('login:test', 2, 60_000, 1002), false);
-    assert.equal(ctx.store.consumeRateLimit('login:test', 2, 60_000, 61_001), true);
+    assert.equal(await ctx.store.consumeRateLimit('login:test', 2, 60_000, 1000), true);
+    assert.equal(await ctx.store.consumeRateLimit('login:test', 2, 60_000, 1001), true);
+    assert.equal(await ctx.store.consumeRateLimit('login:test', 2, 60_000, 1002), false);
+    assert.equal(await ctx.store.consumeRateLimit('login:test', 2, 60_000, 61_001), true);
   } finally { ctx.cleanup(); }
 });

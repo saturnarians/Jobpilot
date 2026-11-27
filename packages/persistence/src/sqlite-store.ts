@@ -64,20 +64,22 @@ export class SqliteStore implements DatabasePort {
     this.db.prepare('DELETE FROM rate_limit_buckets WHERE window_started_at < ?').run(Date.now() - 24 * 60 * 60_000);
   }
 
-  consumeRateLimit(key: string, limit: number, windowMs: number, now = Date.now()): boolean {
-    this.db.exec('BEGIN IMMEDIATE');
-    try {
-      const row = this.db.prepare('SELECT window_started_at AS started, request_count AS count FROM rate_limit_buckets WHERE bucket_key = ?').get(key) as { started: number; count: number } | undefined;
-      if (!row || now - row.started >= windowMs) {
-        this.db.prepare("INSERT INTO rate_limit_buckets(bucket_key, window_started_at, request_count) VALUES (?, ?, 1) ON CONFLICT(bucket_key) DO UPDATE SET window_started_at = excluded.window_started_at, request_count = 1").run(key, now);
-        this.db.exec('COMMIT');
+  async consumeRateLimit(key: string, limit: number, windowMs: number, now = Date.now()): Promise<boolean> {
+    return this.transaction(async (tx) => {
+      const row = await tx.queryOne<{ started: number; count: number }>(
+        'SELECT window_started_at AS started, request_count AS count FROM rate_limit_buckets WHERE bucket_key = $1',
+        [key],
+      );
+      if (!row || now - Number(row.started) >= windowMs) {
+        await tx.execute(`INSERT INTO rate_limit_buckets(bucket_key,window_started_at,request_count)
+          VALUES($1,$2,1) ON CONFLICT(bucket_key) DO UPDATE SET
+          window_started_at=excluded.window_started_at,request_count=1`, [key,now]);
         return true;
       }
-      if (row.count >= limit) { this.db.exec('COMMIT'); return false; }
-      this.db.prepare('UPDATE rate_limit_buckets SET request_count = request_count + 1 WHERE bucket_key = ?').run(key);
-      this.db.exec('COMMIT');
+      if (Number(row.count) >= limit) return false;
+      await tx.execute('UPDATE rate_limit_buckets SET request_count=request_count+1 WHERE bucket_key=$1',[key]);
       return true;
-    } catch (error) { try { this.db.exec('ROLLBACK'); } catch {} throw error; }
+    });
   }
 
   async query<Row extends object = Record<string, unknown>>(statement: string, parameters: readonly unknown[] = []): Promise<Row[]> {

@@ -19,4 +19,5 @@ export interface QueryExecutor {
 /** Async persistence port shared by PostgreSQL and SQLite adapters. */
 export interface DatabasePort extends QueryExecutor {
   transaction<T>(work: (transaction: QueryExecutor) => Promise<T>): Promise<T>;
+  consumeRateLimit(key: string, limit: number, windowMs: number, now?: number): Promise<boolean>;
 }

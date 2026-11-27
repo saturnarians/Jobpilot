@@ -150,7 +150,7 @@ const server = createServer(async (request, response) => {
     if (requestOrigin !== allowedExtensionOrigin || !allowedExtensionOrigin) {
       return send(response, 403, { error: { code: 'CORS_REJECTED', message: 'Request origin is not allowed.' } });
     }
-    if (!rateLimit(response, `extension-exchange:${ip}`, 10, 60_000)) return;
+    if (!await rateLimit(response, `extension-exchange:${ip}`, 10, 60_000)) return;
     const body = await readJson(request);
     const issued = await extensionAuth.exchange({
       code: body.code, codeVerifier: body.codeVerifier, extensionId: body.extensionId,
@@ -188,7 +188,7 @@ const server = createServer(async (request, response) => {
   }
 
     if (method === 'POST' && url.pathname === '/api/v1/auth/register') {
-      if (!rateLimit(response, `register:${ip}`, 5, 60 * 60_000)) return;
+      if (!await rateLimit(response, `register:${ip}`, 5, 60 * 60_000)) return;
       const body = await readJson(request);
       const created = await auth.register(body.email, body.password);
       await deliverAccountToken('EMAIL_VERIFY', created.verification);
@@ -197,14 +197,14 @@ const server = createServer(async (request, response) => {
     }
 
     if (method === 'POST' && url.pathname === '/api/v1/auth/verify-email') {
-      if (!rateLimit(response, `verify:${ip}`, 20, 60 * 60_000)) return;
+      if (!await rateLimit(response, `verify:${ip}`, 20, 60 * 60_000)) return;
       const body = await readJson(request);
       await auth.verifyEmail(body.token);
       return send(response, 200, { data: { verified: true } });
     }
 
     if (method === 'POST' && url.pathname === '/api/v1/auth/verification/resend') {
-      if (!rateLimit(response, `verify-resend:${ip}`, 3, 15 * 60_000)) return;
+      if (!await rateLimit(response, `verify-resend:${ip}`, 3, 15 * 60_000)) return;
       const body = await readJson(request);
       const issued = await auth.requestEmailVerification(body.email);
       if (issued) await deliverAccountToken('EMAIL_VERIFY', issued);
@@ -212,7 +212,7 @@ const server = createServer(async (request, response) => {
     }
 
     if (method === 'POST' && url.pathname === '/api/v1/auth/login') {
-      if (!rateLimit(response, `login:${ip}`, 10, 15 * 60_000)) return;
+      if (!await rateLimit(response, `login:${ip}`, 10, 15 * 60_000)) return;
       const body = await readJson(request);
       const login = await auth.login(body.email, body.password);
       setSessionCookie(response, login.token, login.expiresAt);
@@ -220,7 +220,7 @@ const server = createServer(async (request, response) => {
     }
 
     if (method === 'POST' && url.pathname === '/api/v1/auth/password-reset/request') {
-      if (!rateLimit(response, `password-reset:${ip}`, 5, 15 * 60_000)) return;
+      if (!await rateLimit(response, `password-reset:${ip}`, 5, 15 * 60_000)) return;
       const body = await readJson(request);
       const issued = await auth.requestPasswordReset(body.email);
       if (issued) await deliverAccountToken('PASSWORD_RESET', issued);
@@ -230,7 +230,7 @@ const server = createServer(async (request, response) => {
     }
 
     if (method === 'POST' && url.pathname === '/api/v1/auth/password-reset/confirm') {
-      if (!rateLimit(response, `password-reset-confirm:${ip}`, 10, 15 * 60_000)) return;
+      if (!await rateLimit(response, `password-reset-confirm:${ip}`, 10, 15 * 60_000)) return;
       const body = await readJson(request);
       await auth.resetPassword(body.token, body.password);
       return send(response, 200, { data: { passwordReset: true, sessionsRevoked: true } });
@@ -245,7 +245,7 @@ const server = createServer(async (request, response) => {
     }
 
     if (method === 'POST' && url.pathname === '/api/v1/auth/renew') {
-      if (!rateLimit(response, `session-renew:${ip}`, 30, 15 * 60_000)) return;
+      if (!await rateLimit(response, `session-renew:${ip}`, 30, 15 * 60_000)) return;
       if (!sessionToken) return send(response, 401, { error: { code: 'AUTH_REQUIRED', message: 'Sign in to continue.' } });
       const renewed = await auth.renewSession(sessionToken);
       if (!renewed) { clearSessionCookie(response); return send(response, 401, { error: { code: 'SESSION_INVALID', message: 'Sign in to continue.' } }); }
@@ -256,7 +256,7 @@ const server = createServer(async (request, response) => {
     const session = await auth.resolveSession(sessionToken);
     if (method === 'POST' && url.pathname === '/api/v1/extension/authorization-codes') {
       if (!session) return send(response, 401, { error: { code: 'AUTH_REQUIRED', message: 'Sign in to authorize the browser extension.' } });
-      if (!rateLimit(response, `extension-authorize:${session.tenantId}:${session.userId}`, 5, 60_000)) return;
+      if (!await rateLimit(response, `extension-authorize:${session.tenantId}:${session.userId}`, 5, 60_000)) return;
       const body = await readJson(request);
       const issued = await extensionAuth.issueAuthorizationCode(session.userId, session.tenantId, {
         extensionId: body.extensionId, redirectUri: body.redirectUri, nonce: body.nonce,
@@ -292,12 +292,12 @@ const server = createServer(async (request, response) => {
       if (!canCreateIntake && !canReadSession) {
         return send(response, 403, { error: { code: 'SCOPE_INVALID', message: 'The extension token does not grant this operation.' } });
       }
-      if (canReadSession && !rateLimit(response, `extension-session-read:${tenantId}:${userId}`, 60, 60_000)) return;
+      if (canReadSession && !await rateLimit(response, `extension-session-read:${tenantId}:${userId}`, 60, 60_000)) return;
     }
 
     if (url.pathname === '/api/v1/instant-apply/intakes' && method === 'POST') {
       if (!tenantId) return send(response, 403, { error: { code: 'AUTH_REQUIRED', message: 'Instant Apply requires an authenticated tenant session.' } });
-      if (!rateLimit(response, `instant-apply:${tenantId}:${userId}`, 10, 60_000)) return;
+      if (!await rateLimit(response, `instant-apply:${tenantId}:${userId}`, 10, 60_000)) return;
       const idempotencyKey = request.headers['idempotency-key'];
       if (typeof idempotencyKey !== 'string') return send(response, 400, { error: { code: 'VALIDATION', message: 'Provide an Idempotency-Key header.' } });
       const body = await readJson(request);
@@ -322,7 +322,7 @@ const server = createServer(async (request, response) => {
     const instantSessionAction = url.pathname.match(/^\/api\/v1\/instant-apply\/sessions\/([0-9a-f-]{36})\/(cancel|retry)$/i);
     if (instantSessionAction && method === 'POST') {
       if (!tenantId) return send(response, 403, { error: { code: 'AUTH_REQUIRED', message: 'Instant Apply requires an authenticated tenant session.' } });
-      if (instantSessionAction[2] === 'retry' && !rateLimit(response, `instant-apply-retry:${tenantId}:${userId}`, 3, 60_000)) return;
+      if (instantSessionAction[2] === 'retry' && !await rateLimit(response, `instant-apply-retry:${tenantId}:${userId}`, 3, 60_000)) return;
       const session = instantSessionAction[2] === 'cancel'
         ? instantApply.cancelSession(instantSessionAction[1], userId, tenantId)
         : instantApply.retrySession(instantSessionAction[1], userId, tenantId);
@@ -346,7 +346,7 @@ const server = createServer(async (request, response) => {
       if (!profileSnapshot) return send(response, 409, { error: { code: 'PROFILE_REQUIRED', message: 'Select a candidate profile for this job before matching or drafting.' } });
       const facts = await candidateProfiles.getSessionFacts(userId, tenantId, session.id);
       if (instantSessionPrep[2] === 'match') return send(response, 200, { data: { ...scoreJob(job, facts, readMatchPreferences(await readJson(request))), jobId: null, instantApplySessionId: session.id, candidateProfileId: profileSnapshot.profileId, candidateProfileVersion: profileSnapshot.version } });
-      if (!rateLimit(response, `instant-apply-draft:${tenantId}:${userId}`, 10, 60_000)) return;
+      if (!await rateLimit(response, `instant-apply-draft:${tenantId}:${userId}`, 10, 60_000)) return;
       // A draft requires a global opt-in and a live per-job allowlist/budget.
       const materialType = instantSessionPrep[2] === 'tailored-cv' ? 'TAILORED_CV' : instantSessionPrep[2] === 'screening-answers' ? 'SCREENING_ANSWERS' : 'COVER_LETTER';
       const generationConsent = await candidateProfiles.assertCanGenerate(userId, tenantId, session.id, materialType);
@@ -403,7 +403,7 @@ const server = createServer(async (request, response) => {
 
     if (url.pathname.startsWith('/api/v1/execution-preference') || url.pathname.startsWith('/api/v1/execution-consents')) {
       if (!tenantId) return send(response, 403, { error: { code: 'AUTH_REQUIRED', message: 'Execution settings require an authenticated account.' } });
-      if (!rateLimit(response, `execution-settings:${tenantId}:${userId}`, 60, 60_000)) return;
+      if (!await rateLimit(response, `execution-settings:${tenantId}:${userId}`, 60, 60_000)) return;
       if (url.pathname === '/api/v1/execution-preference' && method === 'GET') {
         return send(response, 200, { data: await executionSettings.getPreference(userId, tenantId) });
       }
@@ -435,7 +435,7 @@ const server = createServer(async (request, response) => {
     if (candidateProfilePath && !candidateTenantId) {
       return send(response, 403, { error: { code: 'AUTH_REQUIRED', message: 'Candidate profiles require an authenticated tenant session.' } });
     }
-    if (candidateProfilePath && method !== 'GET' && !rateLimit(response, `candidate-profile-write:${candidateTenantId}:${userId}`, 30, 60_000)) return;
+    if (candidateProfilePath && method !== 'GET' && !await rateLimit(response, `candidate-profile-write:${candidateTenantId}:${userId}`, 30, 60_000)) return;
     // Candidate profiles select facts/CVs from the shared library; no profile is chosen implicitly.
     if (url.pathname === '/api/v1/candidate-profiles' && method === 'GET') {
       return send(response, 200, { data: await candidateProfiles.list(userId, candidateTenantId) });
@@ -889,8 +889,8 @@ function boundedInteger(value: string | null, fallback: number, min: number, max
   const parsed = Number(value);
   return Number.isSafeInteger(parsed) ? Math.min(max, Math.max(min, parsed)) : fallback;
 }
-function rateLimit(response: ServerResponse, key: string, limit: number, windowMs: number): boolean {
-  if (store.consumeRateLimit(key, limit, windowMs)) return true;
+async function rateLimit(response: ServerResponse, key: string, limit: number, windowMs: number): Promise<boolean> {
+  if (await store.consumeRateLimit(key, limit, windowMs)) return true;
   response.setHeader('retry-after', String(Math.ceil(windowMs / 1000)));
   send(response, 429, { error: { code: 'RATE_LIMITED', message: 'Too many requests. Try again later.' } });
   return false;

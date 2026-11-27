@@ -600,3 +600,10 @@ This work is being continued in `/mnt/data/jobpilot-git-work`, cloned from the e
 - Profile writes and version snapshots share transactions. Session selection locks the intake session and atomically updates the selected profile snapshot, clears requirement answers and revokes previous generation grants. Consent grant locks the session and checks the selected snapshot before persisting the grant.
 - PostgreSQL unique violations (23505) and SQLite unique errors map to the existing profile conflict domain error. SQLite continues to adapt `$n` placeholders and strips `FOR UPDATE` while using serialized `BEGIN IMMEDIATE` transactions.
 - API handlers and CandidateProfileService tests now await these operations. InstantApplyService, raw API SQL, rate-limit consumption, job/saved-job/generated-material writes and production DB composition remain outstanding.
+
+
+## M4.2b progress — Rate limiting (2026-11-27)
+
+- Added `consumeRateLimit` to DatabasePort. SQLite executes the bucket read/reset/increment inside the adapter's serialized transaction; PostgreSQL uses a single atomic `INSERT ... ON CONFLICT DO UPDATE ... RETURNING` statement to avoid race-prone read/modify/write sequences.
+- Converted the API rate-limit helper and all its call sites to await the async port. Added integration assertions for first/second/over-limit/window-reset behavior in both SQLite and PostgreSQL test paths.
+- InstantApplyService/outbox and remaining direct route SQL are still SQLite-specific; PostgreSQL API composition is not enabled yet.
