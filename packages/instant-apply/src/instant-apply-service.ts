@@ -17,8 +17,12 @@ type Dependencies = {
   validateUrl?:(value:string)=>Promise<URL>;
   extract?:(value:string)=>Promise<JobExtractionResult>;
   extractSnapshot?:(snapshot:JobPageSnapshot,sourceUrl:string)=>Promise<JobExtractionResult>|JobExtractionResult;
+  maxAttempts?:number;
+  retryBaseMs?:number;
+  retryMaxMs?:number;
+  random?:()=>number;
 };
-type IntakeTask = {outboxId:string;sessionId:string;sourceUrl:string;snapshotJson:string|null};
+type IntakeTask = {outboxId:string;sessionId:string;userId:string;tenantId:string;sourceUrl:string;snapshotJson:string|null;attempts:number;maxAttempts:number};
 const SESSION_COLUMNS = `id,source_url AS "sourceUrl",source_host AS "sourceHost",status,job_json AS "jobJson",
   content_hash AS "contentHash",extraction_method AS "extractionMethod",error_code AS "errorCode",
   error_message AS "errorMessage",created_at AS "createdAt",updated_at AS "updatedAt",completed_at AS "completedAt"`;
@@ -28,6 +32,10 @@ export class InstantApplyService {
   private readonly validateUrl:(value:string)=>Promise<URL>;
   private readonly extract:(value:string)=>Promise<JobExtractionResult>;
   private readonly extractSnapshot:(snapshot:JobPageSnapshot,sourceUrl:string)=>Promise<JobExtractionResult>|JobExtractionResult;
+  private readonly maxAttempts:number;
+  private readonly retryBaseMs:number;
+  private readonly retryMaxMs:number;
+  private readonly random:()=>number;
   private processing=false;
 
   constructor(database:DatabasePort,dependencies:Dependencies={}) {
@@ -35,6 +43,10 @@ export class InstantApplyService {
     this.validateUrl=dependencies.validateUrl??validateJobUrl;
     this.extract=dependencies.extract??extractJobPosting;
     this.extractSnapshot=dependencies.extractSnapshot??extractJobPostingFromSnapshot;
+    this.maxAttempts=boundedInteger(dependencies.maxAttempts??5,1,10);
+    this.retryBaseMs=boundedInteger(dependencies.retryBaseMs??1_000,100,60_000);
+    this.retryMaxMs=boundedInteger(dependencies.retryMaxMs??15*60_000,this.retryBaseMs,60*60_000);
+    this.random=dependencies.random??Math.random;
   }
 
   async createIntake(userId:string,tenantId:string,sourceUrl:string,idempotencyKey:string,policyVersion:string,snapshotInput?:unknown):Promise<{session:InstantApplySession;created:boolean}> {
@@ -94,7 +106,7 @@ export class InstantApplyService {
       const result=await tx.execute(`UPDATE instant_apply_sessions SET status='CANCELLED',updated_at=$1,completed_at=$1
         WHERE id=$2 AND user_id=$3 AND tenant_id=$4 AND status IN ('PENDING','PROCESSING')`,[new Date().toISOString(),id,userId,tenantId]);
       if(result.changes){
-        await tx.execute(`UPDATE instant_apply_outbox SET status='CANCELLED',lease_until=NULL,updated_at=$1
+        await tx.execute(`UPDATE instant_apply_outbox SET status='CANCELLED',lease_owner=NULL,lease_until=NULL,updated_at=$1
           WHERE session_id=$2 AND status IN ('PENDING','PROCESSING')`,[new Date().toISOString(),id]);
         await tx.execute('DELETE FROM instant_apply_snapshots WHERE session_id=$1',[id]);
       }
@@ -110,7 +122,7 @@ export class InstantApplyService {
       const now=new Date().toISOString();
       const result=await tx.execute(`UPDATE instant_apply_sessions SET status='PENDING',error_code=NULL,error_message=NULL,updated_at=$1,completed_at=NULL
         WHERE id=$2 AND user_id=$3 AND tenant_id=$4 AND status='FAILED'`,[now,id,userId,tenantId]);
-      if(result.changes)await tx.execute(`UPDATE instant_apply_outbox SET status='PENDING',attempts=0,available_at=$1,lease_until=NULL,updated_at=$1
+      if(result.changes)await tx.execute(`UPDATE instant_apply_outbox SET status='PENDING',attempts=0,available_at=$1,lease_owner=NULL,lease_until=NULL,last_error_code=NULL,dead_lettered_at=NULL,updated_at=$1
         WHERE session_id=$2`,[now,id]);
     });
     const session=await this.getSession(id,userId,tenantId);
@@ -119,53 +131,118 @@ export class InstantApplyService {
     return session;
   }
 
-  /** The database outbox is the source of work; this process-local loop is only an executor. */
+  /**
+   * Compatibility helper for deterministic in-process tests. Production execution
+   * is performed by apps/worker, never by the API server.
+   */
   async processPending():Promise<void>{
     if(this.processing)return;
     this.processing=true;
-    try{
-      while(true){
-        const task=await this.claimNext();
-        if(!task)break;
-        try{
-          const result=task.snapshotJson?await this.extractSnapshot(JSON.parse(task.snapshotJson) as JobPageSnapshot,task.sourceUrl):await this.extract(task.sourceUrl);
-          if(!result.job.title&&!result.job.description)throw new Error('NO_JOB_CONTENT');
-          const now=new Date().toISOString();
-          await this.database.transaction(async(tx)=>{
-            await tx.execute(`UPDATE instant_apply_sessions SET status='EXTRACTED',job_json=$1,content_hash=$2,extraction_method=$3,
-              error_code=NULL,error_message=NULL,updated_at=$4,completed_at=$4 WHERE id=$5 AND status='PROCESSING'`,
-              [JSON.stringify(result.job),result.contentHash,result.method,now,task.sessionId]);
-            await tx.execute(`UPDATE instant_apply_outbox SET status='COMPLETED',lease_until=NULL,updated_at=$1 WHERE id=$2 AND status='PROCESSING'`,[now,task.outboxId]);
-            await tx.execute('DELETE FROM instant_apply_snapshots WHERE session_id=$1',[task.sessionId]);
-          });
-        }catch{
-          const now=new Date().toISOString();
-          await this.database.transaction(async(tx)=>{
-            await tx.execute(`UPDATE instant_apply_sessions SET status='FAILED',error_code='EXTRACTION_FAILED',
-              error_message='We could not extract a usable job description from this page.',updated_at=$1,completed_at=$1
-              WHERE id=$2 AND status='PROCESSING'`,[now,task.sessionId]);
-            await tx.execute(`UPDATE instant_apply_outbox SET status='FAILED',lease_until=NULL,updated_at=$1 WHERE id=$2 AND status='PROCESSING'`,[now,task.outboxId]);
-          });
-        }
-      }
-    }finally{this.processing=false;}
+    const workerId='test-worker:'+randomUUID();
+    try {
+      while(await this.processOne(workerId)) { /* drain currently available work */ }
+    } finally {
+      this.processing=false;
+    }
   }
 
-  private async claimNext():Promise<IntakeTask|null>{
-    const now=new Date(),nowIso=now.toISOString(),leaseUntil=new Date(now.getTime()+60_000).toISOString();
+  /** Claim and process one durable outbox item. Safe across independent processes. */
+  async processOne(workerId:string,leaseMs=60_000):Promise<boolean>{
+    if(!workerId||workerId.length>128)throw new Error('A bounded worker identity is required.');
+    const task=await this.claimNext(workerId,leaseMs);
+    if(!task)return false;
+    try {
+      const result=task.snapshotJson
+        ? await this.extractSnapshot(JSON.parse(task.snapshotJson) as JobPageSnapshot,task.sourceUrl)
+        : await this.extract(task.sourceUrl);
+      if(!result.job.title&&!result.job.description)throw new Error('NO_JOB_CONTENT');
+      const now=new Date().toISOString();
+      await this.database.transaction(async(tx)=>{
+        // Lease owner is a fencing token: a stale worker cannot complete a reclaimed job.
+        const completed=await tx.execute(\`UPDATE instant_apply_outbox
+          SET status='COMPLETED',lease_owner=NULL,lease_until=NULL,last_error_code=NULL,updated_at=$1
+          WHERE id=$2 AND status='PROCESSING' AND lease_owner=$3\`,[now,task.outboxId,workerId]);
+        if(!completed.changes)return;
+        await tx.execute(\`UPDATE instant_apply_sessions SET status='EXTRACTED',job_json=$1,content_hash=$2,extraction_method=$3,
+          error_code=NULL,error_message=NULL,updated_at=$4,completed_at=$4
+          WHERE id=$5 AND user_id=$6 AND tenant_id=$7 AND status='PROCESSING'\`,
+          [JSON.stringify(result.job),result.contentHash,result.method,now,task.sessionId,task.userId,task.tenantId]);
+        await tx.execute('DELETE FROM instant_apply_snapshots WHERE session_id=$1',[task.sessionId]);
+      });
+    } catch {
+      await this.recordFailure(task,workerId);
+    }
+    return true;
+  }
+
+  private async recordFailure(task:IntakeTask,workerId:string):Promise<void>{
+    const now=new Date();
+    const nowIso=now.toISOString();
+    await this.database.transaction(async(tx)=>{
+      const current=await tx.queryOne<{attempts:number|string;maxAttempts:number|string}>(\`SELECT attempts,max_attempts AS "maxAttempts"
+        FROM instant_apply_outbox WHERE id=$1 AND status='PROCESSING' AND lease_owner=$2\`,[task.outboxId,workerId]);
+      if(!current)return; // The lease expired and another worker owns the item.
+      const attempts=Number(current.attempts);
+      const exhausted=attempts>=Number(current.maxAttempts);
+      if(exhausted){
+        const changed=await tx.execute(\`UPDATE instant_apply_outbox SET status='FAILED',lease_owner=NULL,lease_until=NULL,
+          last_error_code='EXTRACTION_FAILED',dead_lettered_at=$1,updated_at=$1
+          WHERE id=$2 AND status='PROCESSING' AND lease_owner=$3\`,[nowIso,task.outboxId,workerId]);
+        if(changed.changes)await tx.execute(\`UPDATE instant_apply_sessions SET status='FAILED',error_code='EXTRACTION_FAILED',
+          error_message='We could not extract a usable job description after several attempts.',updated_at=$1,completed_at=$1
+          WHERE id=$2 AND user_id=$3 AND tenant_id=$4 AND status='PROCESSING'\`,[nowIso,task.sessionId,task.userId,task.tenantId]);
+        return;
+      }
+      const delayMs=retryDelay(attempts,this.retryBaseMs,this.retryMaxMs,this.random);
+      const availableAt=new Date(now.getTime()+delayMs).toISOString();
+      const changed=await tx.execute(\`UPDATE instant_apply_outbox SET status='PENDING',available_at=$1,lease_owner=NULL,lease_until=NULL,
+        last_error_code='EXTRACTION_FAILED',updated_at=$2
+        WHERE id=$3 AND status='PROCESSING' AND lease_owner=$4\`,[availableAt,nowIso,task.outboxId,workerId]);
+      if(changed.changes)await tx.execute(\`UPDATE instant_apply_sessions SET status='PENDING',error_code='EXTRACTION_RETRY_SCHEDULED',
+        error_message='Job page extraction is temporarily unavailable. JobPilot will retry automatically.',
+        updated_at=$1,completed_at=NULL
+        WHERE id=$2 AND user_id=$3 AND tenant_id=$4 AND status='PROCESSING'\`,[nowIso,task.sessionId,task.userId,task.tenantId]);
+    });
+  }
+
+  private async claimNext(workerId:string,leaseMs:number):Promise<IntakeTask|null>{
+    const now=new Date();
+    const nowIso=now.toISOString();
+    const leaseUntil=new Date(now.getTime()+boundedInteger(leaseMs,5_000,5*60_000)).toISOString();
     return this.database.transaction(async(tx)=>{
-      const row=await tx.queryOne<IntakeTask>(`SELECT o.id AS "outboxId",o.session_id AS "sessionId",s.source_url AS "sourceUrl",p.snapshot_json AS "snapshotJson"
+      // Expired jobs that exhausted their retry budget become terminal before new claims.
+      const expired=await tx.query<{outboxId:string;sessionId:string;userId:string;tenantId:string}>(\`SELECT o.id AS "outboxId",
+        o.session_id AS "sessionId",s.user_id AS "userId",s.tenant_id AS "tenantId"
+        FROM instant_apply_outbox o JOIN instant_apply_sessions s ON s.id=o.session_id
+        WHERE o.status='PROCESSING' AND o.lease_until<=$1 AND o.attempts>=o.max_attempts\`,[nowIso]);
+      for(const item of expired){
+        const changed=await tx.execute(\`UPDATE instant_apply_outbox SET status='FAILED',lease_owner=NULL,lease_until=NULL,
+          last_error_code='WORKER_LEASE_EXPIRED',dead_lettered_at=$1,updated_at=$1
+          WHERE id=$2 AND status='PROCESSING' AND lease_until<=$1 AND attempts>=max_attempts\`,[nowIso,item.outboxId]);
+        if(changed.changes)await tx.execute(\`UPDATE instant_apply_sessions SET status='FAILED',error_code='WORKER_LEASE_EXPIRED',
+          error_message='JobPilot could not finish processing this job page. Please retry it.',
+          updated_at=$1,completed_at=$1 WHERE id=$2 AND user_id=$3 AND tenant_id=$4 AND status='PROCESSING'\`,
+          [nowIso,item.sessionId,item.userId,item.tenantId]);
+      }
+      const row=await tx.queryOne<IntakeTask>(\`SELECT o.id AS "outboxId",o.session_id AS "sessionId",
+        s.user_id AS "userId",s.tenant_id AS "tenantId",s.source_url AS "sourceUrl",
+        p.snapshot_json AS "snapshotJson",o.attempts AS attempts,o.max_attempts AS "maxAttempts"
         FROM instant_apply_outbox o JOIN instant_apply_sessions s ON s.id=o.session_id
         LEFT JOIN instant_apply_snapshots p ON p.session_id=s.id
-        WHERE (o.status='PENDING' AND o.available_at<=$1) OR (o.status='PROCESSING' AND o.lease_until<=$1)
-        ORDER BY o.created_at LIMIT 1 FOR UPDATE OF o`,[nowIso]);
+        WHERE ((o.status='PENDING' AND o.available_at<=$1) OR (o.status='PROCESSING' AND o.lease_until<=$1))
+          AND o.attempts<o.max_attempts AND s.status IN ('PENDING','PROCESSING')
+        ORDER BY o.available_at,o.created_at LIMIT 1 FOR UPDATE OF o\`,[nowIso]);
       if(!row)return null;
-      const changed=await tx.execute(`UPDATE instant_apply_outbox SET status='PROCESSING',attempts=attempts+1,lease_until=$1,updated_at=$2
-        WHERE id=$3 AND status IN ('PENDING','PROCESSING')`,[leaseUntil,nowIso,row.outboxId]);
+      const changed=await tx.execute(\`UPDATE instant_apply_outbox SET status='PROCESSING',attempts=attempts+1,
+        lease_owner=$1,lease_until=$2,updated_at=$3
+        WHERE id=$4 AND attempts<max_attempts AND
+          ((status='PENDING' AND available_at<=$3) OR (status='PROCESSING' AND lease_until<=$3))\`,
+        [workerId,leaseUntil,nowIso,row.outboxId]);
       if(!changed.changes)return null;
-      await tx.execute(`UPDATE instant_apply_sessions SET status='PROCESSING',updated_at=$1
-        WHERE id=$2 AND status IN ('PENDING','PROCESSING')`,[nowIso,row.sessionId]);
-      return row;
+      await tx.execute(\`UPDATE instant_apply_sessions SET status='PROCESSING',updated_at=$1
+        WHERE id=$2 AND user_id=$3 AND tenant_id=$4 AND status IN ('PENDING','PROCESSING')\`,
+        [nowIso,row.sessionId,row.userId,row.tenantId]);
+      return {...row,attempts:Number(row.attempts)+1,maxAttempts:Number(row.maxAttempts)};
     });
   }
 
@@ -195,4 +272,15 @@ function validateSnapshot(value:unknown):JobPageSnapshot{
   const snapshot:JobPageSnapshot={title:bounded('title',300)??'',description:bounded('description',1_000),siteName:bounded('siteName',200),visibleText:bounded('visibleText',12_000,true)??'',structuredData:structuredDataInput as string[]};
   if(Buffer.byteLength(JSON.stringify(snapshot),'utf8')>20_000)throw new InstantApplyError('The captured page snapshot is too large.','VALIDATION');
   return snapshot;
+}
+
+function boundedInteger(value:number,min:number,max:number):number{
+  if(!Number.isInteger(value)||value<min||value>max)throw new Error('Worker configuration is outside its allowed range.');
+  return value;
+}
+
+function retryDelay(attempt:number,baseMs:number,maxMs:number,random:()=>number):number{
+  const ceiling=Math.min(maxMs,baseMs*2**Math.max(0,attempt-1));
+  const sample=Math.min(1,Math.max(0,random()));
+  return Math.max(1,Math.floor(ceiling*(0.5+sample*0.5)));
 }
