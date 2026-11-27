@@ -21,7 +21,7 @@ export interface StoredSession {
   expiresAt: string;
 }
 
-/** Local development adapter. Production must use the PostgreSQL adapter/migrations before launch. */
+/** SQLite adapter for the accepted initial single-instance deployment. Never share its file across API replicas. */
 export class SqliteStore implements DatabasePort {
   private operationTail: Promise<void> = Promise.resolve();
   readonly db: any;
