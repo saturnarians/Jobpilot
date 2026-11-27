@@ -55,7 +55,7 @@ Exit criteria for full production verification:
 - [pass with mock; live gate blocked] CV scanner failure behavior is safe; validate with real ClamAV and known clean/infected test files.
 - [pass with mock; live gate blocked] Email webhook contract is verified; validate real-provider delivery, retries, domain authentication, and monitoring.
 - [not run] Production-mode startup, Secure-cookie behavior, and `APP_ORIGIN` checks require the supported driver and deployment-like environment.
-- For multi-instance production, move to PostgreSQL and private object storage before public launch.
+- Initial production is intentionally single-instance SQLite under ADR-0002. PostgreSQL and private shared object storage are required only if a reviewed scale-out decision introduces multiple API instances.
 
 ## Phase 2 — Job discovery and tracking
 **Implementation status: Core collector, job APIs, freshness handling, and source health implemented. Exit gate blocked by source authorization.**
@@ -102,7 +102,7 @@ Blocked/intentional non-goals:
 Completed:
 - Production runbook and incident-response outline.
 - SQLite backup/restore-check script using `VACUUM INTO`, integrity checks, and temporary restored-copy validation; local drill passed.
-- PostgreSQL migration plan documenting required persistence abstraction, constraints, transaction behavior, cutover, and private object storage migration.
+- Deferred PostgreSQL scale-out evaluation plan; SQLite remains the selected initial production database under ADR-0002.
 - Source health endpoint, source quota/retention metadata, rate-limit guards, and disabled-by-default external sources.
 - `/health` liveness and `/ready` database-readiness endpoints; API bind host is configurable, with loopback as the development default and a container-compatible production default.
 - Email webhook delivery has a five-second request timeout, one bounded retry for transient network/5xx failures, and a stable idempotency key for compatible providers; integration test covers 503-then-202.
@@ -110,9 +110,9 @@ Completed:
 - Smoke-load script with configurable concurrency/request count and latency percentiles; it reports measurements without claiming an SLO.
 
 Blocked before production:
-- PostgreSQL adapter/migrations, durable queue/worker, and private object storage are not implemented. Current SQLite/local CV storage is single-node only.
+- Single-instance SQLite is the accepted initial deployment model, not a blocker. Production still requires durable persistent storage, verified WAL/busy-timeout behavior, coordinated database/CV backups, and tested recovery. PostgreSQL, private shared object storage, distributed queues and independent workers are deferred until measured scale or availability requirements justify them.
 - Real email delivery, real ClamAV scanning, production Secure-cookie/CSRF checks, remote backup durability/restore objectives, accessibility, external security review, and representative load tests remain unverified. The retry/timeout behavior is covered only against a local mock webhook.
-- No production SLO or launch approval is claimed. Follow `docs/operations/production-runbook.md` and `docs/operations/postgres-migration-plan.md`.
+- No production SLO or launch approval is claimed. Follow `docs/operations/production-runbook.md` and ADR-0002. The PostgreSQL plan is a deferred future reference, not a current release gate.
 
 ## 2026-11-20 — Hybrid execution architecture decision
 
