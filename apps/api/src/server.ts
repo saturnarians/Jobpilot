@@ -4,6 +4,7 @@ import { randomUUID } from 'node:crypto';
 import { ApplicationError, ApplicationService } from '../../../packages/applications/src/application-service.ts';
 import { AuthService, IdentityError, type IssuedAccountToken } from '../../../packages/identity/src/auth-service.ts';
 import { SqliteStore } from '../../../packages/persistence/src/sqlite-store.ts';
+import { ApiPersistence, GenerationPolicyError } from '../../../packages/persistence/src/api-persistence.ts';
 import { CvStorageError, CvStorageService } from '../../../packages/storage/src/cv-storage.ts';
 import { isApplicationStatus } from '../../../packages/contracts/src/application.ts';
 import { assessRequirements, draftApplicationMaterials, draftScreeningAnswers, draftTailoredCv, scoreJob, type RequirementAnswer } from '../../../packages/matching/src/matching.ts';
@@ -17,6 +18,7 @@ import { ExtensionAuthError, ExtensionAuthService, EXTENSION_SCOPES } from '../.
 import { renderExtensionAuthorizePage, renderLauncherPage, renderLoginPage, renderSessionPage } from './instant-apply-pages.ts';
 
 const store = new SqliteStore();
+const persistence = new ApiPersistence(store);
 const service = new ApplicationService(store);
 const auth = new AuthService(store);
 const extensionAuth = new ExtensionAuthService(store);
@@ -180,7 +182,7 @@ const server = createServer(async (request, response) => {
 
   if (method === 'GET' && url.pathname === '/ready') {
     try {
-      store.db.prepare('SELECT 1 AS ready').get();
+      await persistence.checkReady();
       return send(response, 200, { status: 'ready', service: 'jobpilot-api' });
     } catch {
       return send(response, 503, { status: 'not_ready', service: 'jobpilot-api' });
@@ -350,14 +352,14 @@ const server = createServer(async (request, response) => {
       // A draft requires a global opt-in and a live per-job allowlist/budget.
       const materialType = instantSessionPrep[2] === 'tailored-cv' ? 'TAILORED_CV' : instantSessionPrep[2] === 'screening-answers' ? 'SCREENING_ANSWERS' : 'COVER_LETTER';
       const generationConsent = await candidateProfiles.assertCanGenerate(userId, tenantId, session.id, materialType);
-      const assessments = assessSessionRequirements(session, facts, userId, tenantId);
+      const assessments = await assessSessionRequirements(session, facts, userId, tenantId);
       const link = { instantApplySessionId: session.id };
       const provenance = { profileId: profileSnapshot.profileId, profileVersion: profileSnapshot.version, generationConsentId: generationConsent.id,
         sourceFactIds: assessments.filter((item) => item.status === 'HAVE' && item.factId).map((item) => item.factId!) ,
         sourceCvDocumentId: null }; // CV bytes are not parsed by this feature; do not claim they were used.
       if (instantSessionPrep[2] === 'tailored-cv') {
         const cv = draftTailoredCv(job, assessments, facts);
-        return send(response, 201, { data: saveMaterial(userId, tenantId, link, 'TAILORED_CV', cv.content, cv, provenance) });
+        return send(response, 201, { data: await saveMaterial(userId, tenantId, link, 'TAILORED_CV', cv.content, cv, provenance) });
       }
       if (instantSessionPrep[2] === 'screening-answers') {
         const body = await readJson(request);
@@ -366,11 +368,11 @@ const server = createServer(async (request, response) => {
           return send(response, 400, { error: { code: 'VALIDATION', message: 'Provide 1 to 15 questions, each up to 500 characters.' } });
         }
         const screening = draftScreeningAnswers(questions, assessments, facts);
-        return send(response, 201, { data: saveMaterial(userId, tenantId, link, 'SCREENING_ANSWERS', screening.content, screening, provenance) });
+        return send(response, 201, { data: await saveMaterial(userId, tenantId, link, 'SCREENING_ANSWERS', screening.content, screening, provenance) });
       }
       const linked = new Set(assessments.filter((item) => item.status === 'HAVE' && item.factId).map((item) => item.factId));
       const draft = draftApplicationMaterials(job, facts.filter((fact) => linked.has(fact.id)));
-      return send(response, 201, { data: saveMaterial(userId, tenantId, link, 'COVER_LETTER', draft.coverLetter, draft, provenance) });
+      return send(response, 201, { data: await saveMaterial(userId, tenantId, link, 'COVER_LETTER', draft.coverLetter, draft, provenance) });
     }
 
     const requirementRoute = url.pathname.match(/^\/api\/v1\/instant-apply\/sessions\/([0-9a-f-]{36})\/requirements(?:\/(\d{1,2}))?$/i);
@@ -380,25 +382,23 @@ const server = createServer(async (request, response) => {
       if (!session) return send(response, 404, { error: { code: 'NOT_FOUND', message: 'Intake session not found.' } });
       if (session.status !== 'EXTRACTED' || !session.job) return send(response, 409, { error: { code: 'CONFLICT', message: 'Requirements are available after extraction completes.' } });
       const facts = await candidateProfiles.getSessionFacts(userId, tenantId, session.id);
-      if (method === 'GET') return send(response, 200, { data: assessSessionRequirements(session, facts, userId, tenantId) });
+      if (method === 'GET') return send(response, 200, { data: await assessSessionRequirements(session, facts, userId, tenantId) });
       const index = Number(requirementRoute[2]);
       const requirements = session.job.requirements ?? [];
       if (index >= requirements.length) return send(response, 400, { error: { code: 'VALIDATION', message: 'Unknown requirement.' } });
       const body = await readJson(request);
       if (body.status === null) {
-        store.db.prepare('DELETE FROM instant_apply_requirement_answers WHERE session_id=? AND requirement_index=? AND user_id=? AND tenant_id=?').run(session.id, index, userId, tenantId);
+        await persistence.deleteRequirementAnswer(session.id, index, userId, tenantId);
       } else if (body.status === 'HAVE' || body.status === 'GAP') {
-        const factId = body.status === 'HAVE' ? body.factId : null;
-        if (body.status === 'HAVE' && !facts.some((fact) => fact.id === factId)) {
+        const factId = body.status === 'HAVE' && typeof body.factId === 'string' ? body.factId : null;
+        if (body.status === 'HAVE' && (!factId || !facts.some((fact) => fact.id === factId))) {
           return send(response, 400, { error: { code: 'VALIDATION', message: 'Choose one of your profile facts as evidence.' } });
         }
-        store.db.prepare(`INSERT INTO instant_apply_requirement_answers(session_id,requirement_index,user_id,tenant_id,requirement_text,status,fact_id,updated_at)
-          VALUES(?,?,?,?,?,?,?,?) ON CONFLICT(session_id,requirement_index) DO UPDATE SET requirement_text=excluded.requirement_text,status=excluded.status,fact_id=excluded.fact_id,updated_at=excluded.updated_at`)
-          .run(session.id, index, userId, tenantId, requirements[index], body.status, factId, new Date().toISOString());
+        await persistence.upsertRequirementAnswer({ sessionId: session.id, index, userId, tenantId, text: requirements[index], status: body.status, factId, now: new Date().toISOString() });
       } else {
         return send(response, 400, { error: { code: 'VALIDATION', message: 'status must be HAVE, GAP or null.' } });
       }
-      return send(response, 200, { data: assessSessionRequirements(session, facts, userId, tenantId)[index] });
+      return send(response, 200, { data: (await assessSessionRequirements(session, facts, userId, tenantId))[index] });
     }
 
     if (url.pathname.startsWith('/api/v1/execution-preference') || url.pathname.startsWith('/api/v1/execution-consents')) {
@@ -480,8 +480,7 @@ const server = createServer(async (request, response) => {
 
     if (method === 'GET' && url.pathname === '/api/v1/profile/facts') {
       if (!tenantId) return send(response, 403, { error: { code: 'AUTH_REQUIRED', message: 'Profile facts require an authenticated account.' } });
-      const rows = store.db.prepare(`SELECT id, fact_key AS key, fact_value AS value, source, verified, created_at AS createdAt, updated_at AS updatedAt
-        FROM profile_facts WHERE user_id = ? AND tenant_id = ? ORDER BY created_at DESC`).all(userId, tenantId);
+      const rows = await persistence.listProfileFacts(userId, tenantId, true);
       return send(response, 200, { data: rows });
     }
 
@@ -493,12 +492,7 @@ const server = createServer(async (request, response) => {
       const source = cleanText(body.source ?? 'user_provided', 'source', 80);
       const now = new Date().toISOString();
       const id = cryptoRandomId();
-      store.db.prepare(`INSERT INTO profile_facts (id, user_id, tenant_id, fact_key, fact_value, source, verified, created_at, updated_at)
-        VALUES (?, ?, ?, ?, ?, ?, 0, ?, ?)
-        ON CONFLICT(user_id, fact_key) DO UPDATE SET fact_value = excluded.fact_value, source = excluded.source, verified = 0, updated_at = excluded.updated_at`)
-        .run(id, userId, tenantId, key, value, source, now, now);
-      const row = store.db.prepare(`SELECT id, fact_key AS key, fact_value AS value, source, verified, created_at AS createdAt, updated_at AS updatedAt
-        FROM profile_facts WHERE user_id = ? AND tenant_id = ? AND fact_key = ?`).get(userId, tenantId, key) as {id:string}|undefined;
+      const row = await persistence.upsertProfileFact({ id, userId, tenantId, key, value, source, now });
       if (row) await candidateProfiles.refreshProfilesForFact(userId,tenantId,row.id,true);
       return send(response, 201, { data: row });
     }
@@ -514,8 +508,7 @@ const server = createServer(async (request, response) => {
       if (body.consent !== true) return send(response, 400, { error: { code: 'CONSENT_REQUIRED', message: 'Confirm that you will review and submit the application yourself on the employer site.' } });
       const materialIds = Array.isArray(body.materialIds) ? [...new Set(body.materialIds.filter((item): item is string => typeof item === 'string'))] : [];
       if (!materialIds.length || materialIds.length > 10) return send(response, 400, { error: { code: 'VALIDATION', message: 'Choose 1 to 10 approved drafts to take to the employer site.' } });
-      const materials = store.db.prepare(`SELECT id, review_status AS reviewStatus,profile_id AS profileId,profile_version AS profileVersion FROM generated_materials
-        WHERE instant_apply_session_id=? AND user_id=? AND tenant_id=? AND id IN (${materialIds.map(() => '?').join(',')})`).all(session.id, userId, tenantId, ...materialIds) as Array<{ id: string; reviewStatus: string; profileId: string | null; profileVersion: number | null }>;
+      const materials = await persistence.listHandoffMaterials(session.id, userId, tenantId, materialIds);
       if (materials.length !== materialIds.length) return send(response, 404, { error: { code: 'NOT_FOUND', message: 'One or more drafts were not found for this job.' } });
       const selectedProfile = await candidateProfiles.getSessionProfile(userId,tenantId,session.id);
       if (!selectedProfile) return send(response, 409, { error: { code: 'PROFILE_REQUIRED', message: 'Select a candidate profile before using generated materials.' } });
@@ -524,8 +517,7 @@ const server = createServer(async (request, response) => {
       const unapproved = materials.filter((material) => material.reviewStatus !== 'APPROVED').map((material) => material.id);
       if (unapproved.length) return send(response, 409, { error: { code: 'MATERIALS_NOT_APPROVED', message: 'Approve every draft you take to the employer site first.', details: { materialIds: unapproved } } });
       const application = await service.create({ userId, jobTitle: session.job.title ?? 'Untitled role', companyName: session.job.company ?? 'Unknown employer' }, `instant-apply:${session.id}`, tenantId);
-      store.db.prepare(`INSERT INTO application_events(id,application_id,user_id,tenant_id,event_type,metadata_json,created_at) VALUES(?,?,?,?,?,?,?)`)
-        .run(cryptoRandomId(), application.id, userId, tenantId, 'APPLICATION_PREPARED', JSON.stringify({ instantApplySessionId: session.id, materialIds, adapter: 'manual-web', consent: true, consentScope: 'OPEN_EMPLOYER_SITE_WITH_APPROVED_MATERIALS' }), new Date().toISOString());
+      await persistence.insertApplicationEvent({ applicationId: application.id, userId, tenantId, eventType: 'APPLICATION_PREPARED', metadata: { instantApplySessionId: session.id, materialIds, adapter: 'manual-web', consent: true, consentScope: 'OPEN_EMPLOYER_SITE_WITH_APPROVED_MATERIALS' }, now: new Date().toISOString() });
       return send(response, 200, { data: { applicationId: application.id, instantApplySessionId: session.id, status: application.status, adapter: 'manual-web',
         applyUrl: session.job.finalUrl || session.sourceUrl, materialIds, consentRecorded: true, nextAction: 'USER_OPENS_EMPLOYER_SITE', automatedSubmission: false,
         notice: 'Open the employer site yourself, paste your approved drafts, and submit only after checking every field.' } });
@@ -536,11 +528,10 @@ const server = createServer(async (request, response) => {
       if (!tenantId) return send(response, 403, { error: { code: 'AUTH_REQUIRED', message: 'Profile facts require an authenticated account.' } });
       // "Verified" means the user confirmed it; any later edit resets it (see the upsert above).
       const factId = decodeURIComponent(confirmFact[1]);
-      const result = store.db.prepare('UPDATE profile_facts SET verified=1, updated_at=? WHERE id=? AND user_id=? AND tenant_id=?').run(new Date().toISOString(), factId, userId, tenantId);
-      if (!result.changes) return send(response, 404, { error: { code: 'NOT_FOUND', message: 'Profile fact not found.' } });
+      const row = await persistence.confirmProfileFact(factId, userId, tenantId, new Date().toISOString());
+      if (!row) return send(response, 404, { error: { code: 'NOT_FOUND', message: 'Profile fact not found.' } });
       await candidateProfiles.refreshProfilesForFact(userId,tenantId,factId);
-      return send(response, 200, { data: store.db.prepare(`SELECT id, fact_key AS key, fact_value AS value, source, verified, created_at AS createdAt, updated_at AS updatedAt
-        FROM profile_facts WHERE id = ?`).get(factId) });
+      return send(response, 200, { data: row });
     }
 
     if (url.pathname === '/api/v1/profile/cv' && method === 'GET') {
@@ -575,18 +566,7 @@ const server = createServer(async (request, response) => {
       }
       const limit = boundedInteger(url.searchParams.get('limit'), 20, 1, 50);
       const offset = boundedInteger(url.searchParams.get('offset'), 0, 0, 10_000);
-      const where = ['j.active = 1'];
-      const params: unknown[] = [];
-      if (query) { where.push("(instr(lower(j.title), ?) > 0 OR instr(lower(j.company), ?) > 0 OR instr(lower(COALESCE(j.description, '')), ?) > 0)"); const term = query.toLowerCase(); params.push(term, term, term); }
-      if (location) { where.push("instr(lower(COALESCE(j.location, '')), ?) > 0"); params.push(location.toLowerCase()); }
-      if (workMode) { where.push('j.work_mode = ?'); params.push(workMode); }
-      const whereSql = where.join(' AND ');
-      const total = (store.db.prepare(`SELECT COUNT(*) AS total FROM jobs j WHERE ${whereSql}`).get(...params) as { total: number }).total;
-      const rows = store.db.prepare(`SELECT j.id, j.title, j.company, j.location, j.work_mode AS workMode, j.description,
-        j.apply_url AS applyUrl, j.source_url AS sourceUrl, j.posted_at AS postedAt, j.first_seen_at AS firstSeenAt,
-        j.last_seen_at AS lastSeenAt, s.id AS sourceId, s.name AS sourceName, s.attribution
-        FROM jobs j JOIN job_sources s ON s.id = j.source_id WHERE ${whereSql}
-        ORDER BY COALESCE(j.posted_at, j.last_seen_at) DESC, j.id ASC LIMIT ? OFFSET ?`).all(...params, limit, offset);
+      const { rows, total } = await persistence.listJobs({ query, location, workMode, limit, offset });
       return send(response, 200, { data: rows, pagination: { limit, offset, total, hasMore: offset + rows.length < total } });
     }
 
@@ -594,10 +574,7 @@ const server = createServer(async (request, response) => {
       if (!tenantId) return send(response, 403, { error: { code: 'AUTH_REQUIRED', message: 'Saved jobs require an authenticated account.' } });
       const status = (url.searchParams.get('status') ?? 'SAVED').toUpperCase();
       if (!['SAVED', 'APPLIED', 'DISMISSED'].includes(status)) return send(response, 400, { error: { code: 'VALIDATION', message: 'status is not recognized.' } });
-      const rows = store.db.prepare(`SELECT j.id, j.title, j.company, j.location, j.work_mode AS workMode, j.apply_url AS applyUrl,
-        j.source_url AS sourceUrl, j.posted_at AS postedAt, sj.status, sj.notes, sj.saved_at AS savedAt, sj.updated_at AS updatedAt
-        FROM saved_jobs sj JOIN jobs j ON j.id = sj.job_id
-        WHERE sj.user_id = ? AND sj.tenant_id = ? AND sj.status = ? ORDER BY sj.updated_at DESC`).all(userId, tenantId, status);
+      const rows = await persistence.listSavedJobs(userId, tenantId, status);
       return send(response, 200, { data: rows });
     }
 
@@ -605,11 +582,8 @@ const server = createServer(async (request, response) => {
     if (savedJobMatch && method === 'POST') {
       if (!tenantId) return send(response, 403, { error: { code: 'AUTH_REQUIRED', message: 'Saving jobs requires an authenticated account.' } });
       const jobId = decodeURIComponent(savedJobMatch[1]);
-      const job = store.db.prepare('SELECT id FROM jobs WHERE id = ? AND active = 1').get(jobId);
-      if (!job) return send(response, 404, { error: { code: 'NOT_FOUND', message: 'Job not found.' } });
-      const now = new Date().toISOString();
-      store.db.prepare(`INSERT INTO saved_jobs (user_id,tenant_id,job_id,status,saved_at,updated_at) VALUES (?,?,?,'SAVED',?,?)
-        ON CONFLICT(user_id,tenant_id,job_id) DO UPDATE SET status='SAVED',updated_at=excluded.updated_at`).run(userId, tenantId, jobId, now, now);
+      const saved = await persistence.saveJob(userId, tenantId, jobId, new Date().toISOString());
+      if (!saved) return send(response, 404, { error: { code: 'NOT_FOUND', message: 'Job not found.' } });
       return send(response, 201, { data: { jobId, status: 'SAVED' } });
     }
 
@@ -618,26 +592,21 @@ const server = createServer(async (request, response) => {
       const body = await readJson(request);
       const status = typeof body.status === 'string' ? body.status.toUpperCase() : '';
       if (!['SAVED', 'APPLIED', 'DISMISSED'].includes(status)) return send(response, 400, { error: { code: 'VALIDATION', message: 'status must be SAVED, APPLIED, or DISMISSED.' } });
-      const result = store.db.prepare('UPDATE saved_jobs SET status=?, updated_at=? WHERE user_id=? AND tenant_id=? AND job_id=?')
-        .run(status, new Date().toISOString(), userId, tenantId, decodeURIComponent(savedJobMatch[1]));
-      if (!result.changes) return send(response, 404, { error: { code: 'NOT_FOUND', message: 'Saved job not found.' } });
+      const updated = await persistence.updateSavedJob(userId, tenantId, decodeURIComponent(savedJobMatch[1]), status, new Date().toISOString());
+      if (!updated) return send(response, 404, { error: { code: 'NOT_FOUND', message: 'Saved job not found.' } });
       return send(response, 200, { data: { jobId: decodeURIComponent(savedJobMatch[1]), status } });
     }
 
     if (savedJobMatch && method === 'DELETE') {
       if (!tenantId) return send(response, 403, { error: { code: 'AUTH_REQUIRED', message: 'Saved jobs require an authenticated account.' } });
-      const result = store.db.prepare('DELETE FROM saved_jobs WHERE user_id=? AND tenant_id=? AND job_id=?')
-        .run(userId, tenantId, decodeURIComponent(savedJobMatch[1]));
-      if (!result.changes) return send(response, 404, { error: { code: 'NOT_FOUND', message: 'Saved job not found.' } });
+      const deleted = await persistence.deleteSavedJob(userId, tenantId, decodeURIComponent(savedJobMatch[1]));
+      if (!deleted) return send(response, 404, { error: { code: 'NOT_FOUND', message: 'Saved job not found.' } });
       return send(response, 200, { data: { deleted: true } });
     }
 
     const jobMatch = url.pathname.match(/^\/api\/v1\/jobs\/([^/]+)$/);
     if (jobMatch && method === 'GET') {
-      const row = store.db.prepare(`SELECT j.id, j.title, j.company, j.location, j.work_mode AS workMode, j.description,
-        j.apply_url AS applyUrl, j.source_url AS sourceUrl, j.posted_at AS postedAt, j.first_seen_at AS firstSeenAt,
-        j.last_seen_at AS lastSeenAt, s.id AS sourceId, s.name AS sourceName, s.attribution
-        FROM jobs j JOIN job_sources s ON s.id=j.source_id WHERE j.id=? AND j.active=1`).get(decodeURIComponent(jobMatch[1]));
+      const row = await persistence.getJob(decodeURIComponent(jobMatch[1]));
       return row ? send(response, 200, { data: row }) : send(response, 404, { error: { code: 'NOT_FOUND', message: 'Job not found.' } });
     }
 
@@ -647,12 +616,11 @@ const server = createServer(async (request, response) => {
       const body = await readJson(request);
       if (body.consent !== true) return send(response, 400, { error: { code: 'CONSENT_REQUIRED', message: 'Explicit consent is required to prepare a user-guided application.' } });
       const jobId = decodeURIComponent(prepareJob[1]);
-      const job = store.db.prepare('SELECT id,title,company,apply_url AS applyUrl,source_url AS sourceUrl FROM jobs WHERE id=? AND active=1').get(jobId) as any;
+      const job = await persistence.getJobForPreparation(jobId) as any;
       if (!job) return send(response, 404, { error: { code: 'NOT_FOUND', message: 'Job not found.' } });
       const application = await service.create({ userId, jobTitle: job.title, companyName: job.company }, `prepare:${jobId}`, tenantId);
       const now = new Date().toISOString();
-      store.db.prepare(`INSERT INTO application_events(id,application_id,user_id,tenant_id,event_type,metadata_json,created_at)
-        VALUES(?,?,?,?,?,?,?)`).run(cryptoRandomId(),application.id,userId,tenantId,'APPLICATION_PREPARED',JSON.stringify({ jobId, adapter: 'manual-web', consent: true, consentScope: 'PREPARE_MATERIALS_AND_OPEN_EMPLOYER_SITE' }),now);
+      await persistence.insertApplicationEvent({ applicationId: application.id, userId, tenantId, eventType: 'APPLICATION_PREPARED', metadata: { jobId, adapter: 'manual-web', consent: true, consentScope: 'PREPARE_MATERIALS_AND_OPEN_EMPLOYER_SITE' }, now });
       return send(response, 200, { data: { applicationId: application.id, jobId, status: application.status,
         adapter: 'manual-web', applyUrl: job.applyUrl, sourceUrl: job.sourceUrl, consentRecorded: true,
         nextAction: 'USER_OPENS_EMPLOYER_SITE', automatedSubmission: false,
@@ -662,28 +630,25 @@ const server = createServer(async (request, response) => {
     const matchJob = url.pathname.match(/^\/api\/v1\/jobs\/([^/]+)\/match$/);
     if (matchJob && method === 'POST') {
       if (!tenantId) return send(response, 403, { error: { code: 'AUTH_REQUIRED', message: 'Matching requires an authenticated account.' } });
-      const job = store.db.prepare(`SELECT id,title,company,location,work_mode AS workMode,description FROM jobs WHERE id=? AND active=1`).get(decodeURIComponent(matchJob[1])) as any;
+      const job = await persistence.getJobForMatching(decodeURIComponent(matchJob[1])) as any;
       if (!job) return send(response, 404, { error: { code: 'NOT_FOUND', message: 'Job not found.' } });
-      const facts = loadProfileFacts(userId, tenantId);
+      const facts = await persistence.listProfileFacts(userId, tenantId);
       return send(response, 200, { data: scoreJob(job, facts, readMatchPreferences(await readJson(request))) });
     }
 
     const draftJob = url.pathname.match(/^\/api\/v1\/jobs\/([^/]+)\/draft-materials$/);
     if (draftJob && method === 'POST') {
       if (!tenantId) return send(response, 403, { error: { code: 'AUTH_REQUIRED', message: 'Drafting requires an authenticated account.' } });
-      const job = store.db.prepare(`SELECT id,title,company,location,work_mode AS workMode,description FROM jobs WHERE id=? AND active=1`).get(decodeURIComponent(draftJob[1])) as any;
+      const job = await persistence.getJobForMatching(decodeURIComponent(draftJob[1])) as any;
       if (!job) return send(response, 404, { error: { code: 'NOT_FOUND', message: 'Job not found.' } });
-      const facts = loadProfileFacts(userId, tenantId);
+      const facts = await persistence.listProfileFacts(userId, tenantId);
       const draft = draftApplicationMaterials(job, facts);
-      return send(response, 201, { data: saveMaterial(userId, tenantId, { jobId: job.id }, 'COVER_LETTER', draft.coverLetter, draft) });
+      return send(response, 201, { data: await saveMaterial(userId, tenantId, { jobId: job.id }, 'COVER_LETTER', draft.coverLetter, draft) });
     }
 
     if (url.pathname === '/api/v1/materials' && method === 'GET') {
       if (!tenantId) return send(response, 403, { error: { code: 'AUTH_REQUIRED', message: 'Materials require an authenticated account.' } });
-      const rows = store.db.prepare(`SELECT id,job_id AS jobId,instant_apply_session_id AS instantApplySessionId,material_type AS type,content,claims_json AS claimsJson,warnings_json AS warningsJson,
-        review_status AS reviewStatus,profile_id AS profileId,profile_version AS profileVersion,generation_consent_id AS generationConsentId,
-        material_version AS materialVersion,source_fact_ids_json AS sourceFactIdsJson,source_cv_document_id AS sourceCvDocumentId,
-        created_at AS createdAt,updated_at AS updatedAt FROM generated_materials WHERE user_id=? AND tenant_id=? ORDER BY updated_at DESC LIMIT 100`).all(userId,tenantId) as any[];
+      const rows = await persistence.listMaterials(userId, tenantId) as any[];
       return send(response, 200, { data: rows.map((row) => ({ ...row, claims: JSON.parse(row.claimsJson), warnings: JSON.parse(row.warningsJson),
         sourceFactIds: JSON.parse(row.sourceFactIdsJson), claimsJson: undefined, warningsJson: undefined, sourceFactIdsJson: undefined })) });
     }
@@ -694,9 +659,8 @@ const server = createServer(async (request, response) => {
       const body = await readJson(request);
       const reviewStatus = body.status === 'APPROVED' || body.status === 'REJECTED' ? body.status : null;
       if (!reviewStatus) return send(response, 400, { error: { code: 'VALIDATION', message: 'status must be APPROVED or REJECTED.' } });
-      const result = store.db.prepare('UPDATE generated_materials SET review_status=?,updated_at=? WHERE id=? AND user_id=? AND tenant_id=?')
-        .run(reviewStatus,new Date().toISOString(),decodeURIComponent(materialReview[1]),userId,tenantId);
-      if (!result.changes) return send(response, 404, { error: { code: 'NOT_FOUND', message: 'Draft not found.' } });
+      const updated = await persistence.updateMaterialReview(decodeURIComponent(materialReview[1]), userId, tenantId, reviewStatus, new Date().toISOString());
+      if (!updated) return send(response, 404, { error: { code: 'NOT_FOUND', message: 'Draft not found.' } });
       return send(response, 200, { data: { id: decodeURIComponent(materialReview[1]), reviewStatus } });
     }
 
@@ -704,8 +668,7 @@ const server = createServer(async (request, response) => {
       const configuredToken = process.env.JOBPILOT_ADMIN_TOKEN ?? '';
       const providedToken = typeof request.headers['x-admin-token'] === 'string' ? request.headers['x-admin-token'] : '';
       if (!configuredToken || !providedToken || !safeTokenEqual(configuredToken, providedToken)) return send(response, 403, { error: { code: 'ADMIN_REQUIRED', message: 'Admin access is not configured or authorized.' } });
-      const rows = store.db.prepare(`SELECT id,name,enabled,last_status AS status,last_fetched_at AS lastFetchedAt,next_allowed_at AS nextAllowedAt,
-        last_error AS lastError,requests_used AS requestsUsed,retention_days AS retentionDays FROM job_sources ORDER BY name`).all();
+      const rows = await persistence.listJobSources();
       return send(response, 200, { data: rows });
     }
 
@@ -794,6 +757,10 @@ const server = createServer(async (request, response) => {
       const status = error.code === 'NOT_FOUND' ? 404 : error.code === 'CONFLICT' ? 409 : 400;
       return send(response, status, { error: { code: error.code, message: error.message } });
     }
+    if (error instanceof GenerationPolicyError) {
+      const status = error.code === 'GENERATION_DISABLED' || error.code === 'CONSENT_REQUIRED' ? 403 : 409;
+      return send(response, status, { error: { code: error.code, message: error.message } });
+    }
     if (error instanceof CandidateProfileError) {
       const status = error.code === 'NOT_FOUND' ? 404 : error.code === 'VALIDATION' ? 400
         : error.code === 'GENERATION_DISABLED' || error.code === 'CONSENT_REQUIRED' ? 403 : 409;
@@ -830,12 +797,8 @@ function readBearerToken(value: string | string[] | undefined): string | undefin
   return match?.[1];
 }
 function cryptoRandomId(): string { return randomUUID(); }
-function loadProfileFacts(userId: string, tenantId: string): any[] {
-  return store.db.prepare('SELECT id,fact_key AS key,fact_value AS value,source,verified FROM profile_facts WHERE user_id=? AND tenant_id=?').all(userId, tenantId) as any[];
-}
-function assessSessionRequirements(session: { id: string; job: { requirements?: string[] } | null }, facts: any[], userId: string, tenantId: string) {
-  const answers = (store.db.prepare(`SELECT requirement_index AS requirementIndex,requirement_text AS text,status,fact_id AS factId
-    FROM instant_apply_requirement_answers WHERE session_id=? AND user_id=? AND tenant_id=?`).all(session.id, userId, tenantId) as any[])
+async function assessSessionRequirements(session: { id: string; job: { requirements?: string[] } | null }, facts: any[], userId: string, tenantId: string) {
+  const answers = (await persistence.listRequirementAnswers(session.id, userId, tenantId))
     .map((row): RequirementAnswer => ({ index: row.requirementIndex, text: row.text, status: row.status, factId: row.factId }));
   return assessRequirements(session.job?.requirements ?? [], facts, answers);
 }
@@ -843,42 +806,17 @@ function readMatchPreferences(body: Record<string, unknown>) {
   const strings = (value: unknown, max: number) => Array.isArray(value) ? value.filter((item): item is string => typeof item === 'string').slice(0, max) : [];
   return { keywords: strings(body.keywords, 30), preferredLocations: strings(body.preferredLocations, 10), preferredWorkModes: strings(body.preferredWorkModes, 4) };
 }
-function saveMaterial<T extends { claims: unknown[]; warnings: string[] }>(userId: string, tenantId: string, link: { jobId?: string; instantApplySessionId?: string },
+async function saveMaterial<T extends { claims: unknown[]; warnings: string[] }>(userId: string, tenantId: string, link: { jobId?: string; instantApplySessionId?: string },
   type: 'COVER_LETTER' | 'TAILORED_CV' | 'SCREENING_ANSWERS', content: string, draft: T,
   provenance?: { profileId: string; profileVersion: number; generationConsentId: string; sourceFactIds: string[]; sourceCvDocumentId: string | null }) {
-  const id = cryptoRandomId(); const now = new Date().toISOString();
-  const insert = () => store.db.prepare(`INSERT INTO generated_materials(id,user_id,tenant_id,job_id,instant_apply_session_id,material_type,content,claims_json,warnings_json,review_status,
-    profile_id,profile_version,generation_consent_id,material_version,source_fact_ids_json,source_cv_document_id,created_at,updated_at)
-    VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,1,?,?,?,?)`).run(id,userId,tenantId,link.jobId ?? null,link.instantApplySessionId ?? null,type,content,JSON.stringify(draft.claims),JSON.stringify(draft.warnings),'NEEDS_USER_REVIEW',
-      provenance?.profileId ?? null,provenance?.profileVersion ?? null,provenance?.generationConsentId ?? null,JSON.stringify(provenance?.sourceFactIds ?? []),provenance?.sourceCvDocumentId ?? null,now,now);
-
-  if (provenance) {
-    if (!link.instantApplySessionId) throw new CandidateProfileError('VALIDATION','Generation provenance requires an Instant Apply session.');
-    // Recheck consent and consume the material budget in the same write transaction as persistence.
-    // This prevents concurrent requests or a mid-flight revocation from exceeding the approved limit.
-    store.db.exec('BEGIN IMMEDIATE');
-    try {
-      const consent = store.db.prepare(`SELECT c.material_types_json AS materialTypesJson,c.max_materials AS maxMaterials,c.revoked_at AS revokedAt,
-        c.expires_at AS expiresAt,c.session_id AS sessionId,c.profile_id AS profileId,c.profile_version AS profileVersion,
-        s.candidate_profile_id AS selectedProfileId,s.candidate_profile_version AS selectedProfileVersion,g.enabled
-        FROM generation_consents c JOIN instant_apply_sessions s ON s.id=c.session_id AND s.user_id=c.user_id AND s.tenant_id=c.tenant_id
-        LEFT JOIN generation_preferences g ON g.user_id=c.user_id AND g.tenant_id=c.tenant_id
-        WHERE c.id=? AND c.user_id=? AND c.tenant_id=? AND c.session_id=?`)
-        .get(provenance.generationConsentId,userId,tenantId,link.instantApplySessionId) as any;
-      if (!consent || !consent.enabled) throw new CandidateProfileError('GENERATION_DISABLED','Document generation is disabled in your settings.');
-      if (consent.revokedAt || Date.parse(consent.expiresAt)<=Date.now() || consent.profileId!==provenance.profileId
-        || consent.profileVersion!==provenance.profileVersion || consent.selectedProfileId!==provenance.profileId
-        || consent.selectedProfileVersion!==provenance.profileVersion
-        || !(JSON.parse(consent.materialTypesJson) as string[]).includes(type)) {
-        throw new CandidateProfileError('CONSENT_REQUIRED','Generation permission changed or does not include this material type.');
-      }
-      const count=store.db.prepare('SELECT COUNT(*) AS count FROM generated_materials WHERE generation_consent_id=?').get(provenance.generationConsentId) as {count:number};
-      if(count.count>=consent.maxMaterials) throw new CandidateProfileError('BUDGET_EXHAUSTED','This job has reached its approved document-generation limit.');
-      insert();
-      store.db.exec('COMMIT');
-    } catch(error) { try { store.db.exec('ROLLBACK'); } catch {} throw error; }
-  } else {
-    insert();
+  if (provenance && !link.instantApplySessionId) throw new CandidateProfileError('VALIDATION','Generation provenance requires an Instant Apply session.');
+  const id = randomUUID();
+  try {
+    await persistence.saveMaterial({ id, userId, tenantId, jobId: link.jobId, instantApplySessionId: link.instantApplySessionId,
+      type, content, claims: draft.claims, warnings: draft.warnings, provenance });
+  } catch (error) {
+    if (error instanceof GenerationPolicyError) throw new CandidateProfileError(error.code, error.message);
+    throw error;
   }
   return { id, type, status: 'NEEDS_USER_REVIEW' as const, ...draft, jobId: link.jobId ?? null, instantApplySessionId: link.instantApplySessionId ?? null,
     profileId: provenance?.profileId ?? null, profileVersion: provenance?.profileVersion ?? null,
