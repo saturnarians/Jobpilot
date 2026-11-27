@@ -559,3 +559,12 @@ This work is being continued in `/mnt/data/jobpilot-git-work`, cloned from the e
 - Updated execution settings API handlers to await service calls. Added `tests/execution-settings-persistence.test.ts` for default mode, tenant isolation, invalid mode, consent lifecycle and repeated-revoke behavior.
 - Relaxed persistence-port row generics from `Record<string, unknown>` to `object`, allowing typed domain row interfaces without artificial index signatures.
 - Still pending: identity, extension auth, candidate profiles, CV metadata, outcomes, Instant Apply, rate limits, jobs/saved jobs/generated materials and all raw SQL in API handlers.
+
+
+## M4.2b progress — AuthService (2026-11-27)
+
+- Migrated `AuthService` from concrete synchronous `SqliteStore` calls to async `DatabasePort` queries and transactions.
+- Registration creates tenant, user and verification token atomically. Email verification, password reset, session rotation and token lifecycle use transaction boundaries; session lookups and logout are async.
+- Login normalizes email to lowercase and keeps the dummy scrypt verification for unknown accounts. Duplicate email errors normalize PostgreSQL SQLSTATE 23505 and SQLite unique-constraint errors to `EMAIL_TAKEN`.
+- Updated API authentication handlers and affected tests to await AuthService methods, including identity, application, candidate-profile, CV, Instant Apply and extension-auth fixtures.
+- The application API is still SQLite-backed because the other synchronous services and raw SQL routes have not yet migrated; no PostgreSQL cutover is claimed.

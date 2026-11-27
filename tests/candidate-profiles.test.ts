@@ -18,7 +18,7 @@ test('shared facts can belong to multiple profiles without duplicating canonical
   const store = new SqliteStore(':memory:');
   try {
     const auth = new AuthService(store);
-    const account = auth.register('profile-owner@example.test','correct-horse-battery-50');
+    const account = await auth.register('profile-owner@example.test','correct-horse-battery-50');
     const factId = addFact(store,account.userId,account.tenantId,'skills','TypeScript, Node.js');
     const profiles = new CandidateProfileService(store);
     const frontend = profiles.create(account.userId,account.tenantId,{name:'Frontend Engineer',facts:[{factId}],cvDocumentIds:[]});
@@ -101,12 +101,12 @@ test('generation requires global opt-in, per-job allowlist, expiry/revocation an
   } finally { store.close(); }
 });
 
-test('profile cannot select another user or tenant fact', () => {
+test('profile cannot select another user or tenant fact', async () => {
   const store = new SqliteStore(':memory:');
   try {
     const auth = new AuthService(store);
-    const owner = auth.register('owner@example.test','correct-horse-battery-53');
-    const other = auth.register('other@example.test','correct-horse-battery-54');
+    const owner = await auth.register('owner@example.test','correct-horse-battery-53');
+    const other = await auth.register('other@example.test','correct-horse-battery-54');
     const otherFact = addFact(store,other.userId,other.tenantId,'employment','Other candidate history');
     const profiles = new CandidateProfileService(store);
     assert.throws(()=>profiles.create(owner.userId,owner.tenantId,{name:'Invalid profile',facts:[{factId:otherFact}],cvDocumentIds:[]}),

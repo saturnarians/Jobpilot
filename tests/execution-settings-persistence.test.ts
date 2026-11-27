@@ -7,16 +7,16 @@ import { AuthService } from '../packages/identity/src/auth-service.ts';
 import { SqliteStore } from '../packages/persistence/src/sqlite-store.ts';
 import { ExecutionSettingsError, ExecutionSettingsService } from '../packages/execution/src/execution-settings.ts';
 
-function setup() {
+async function setup() {
   const directory = mkdtempSync(join(tmpdir(), 'jobpilot-execution-settings-'));
   const store = new SqliteStore(join(directory, 'test.sqlite'));
-  const account = new AuthService(store).register('person@example.com', 'correct-horse-battery-42');
+  const account = await new AuthService(store).register('person@example.com', 'correct-horse-battery-42');
   const service = new ExecutionSettingsService(store);
   return { directory, store, account, service, cleanup() { store.close(); rmSync(directory, { recursive: true, force: true }); } };
 }
 
 test('execution preferences are tenant scoped and default to approval required', async () => {
-  const ctx = setup();
+  const ctx = await setup();
   try {
     assert.deepEqual(await ctx.service.getPreference(ctx.account.userId, ctx.account.tenantId), {
       mode: 'APPROVAL_REQUIRED',

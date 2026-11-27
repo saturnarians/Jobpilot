@@ -12,11 +12,11 @@ import { InstantApplyError, InstantApplyService } from '../packages/instant-appl
 const EXTENSION_ID = 'abcdefghijklmnopabcdefghijklmnop';
 const REDIRECT_URI = `https://${EXTENSION_ID}.chromiumapp.org/`;
 
-function setup() {
+async function setup() {
   const directory = mkdtempSync(join(tmpdir(), 'jobpilot-ia2-'));
   const store = new SqliteStore(join(directory, 'test.sqlite'));
   const auth = new AuthService(store);
-  const account = auth.register('extension@example.test', 'correct-horse-battery-42');
+  const account = await auth.register('extension@example.test', 'correct-horse-battery-42');
   const extension = new ExtensionAuthService(store, EXTENSION_ID);
   return {
     directory, store, auth, extension, account,
@@ -30,8 +30,8 @@ function pkce() {
   return { verifier, challenge };
 }
 
-test('extension authorization stores only a hashed one-time code and exchanges it once with PKCE', () => {
-  const ctx = setup();
+test('extension authorization stores only a hashed one-time code and exchanges it once with PKCE', async () => {
+  const ctx = await setup();
   try {
     const { verifier, challenge } = pkce();
     const nonce = randomBytes(24).toString('base64url');
@@ -111,9 +111,9 @@ test('password reset revokes issued extension access tokens', () => {
       code: issued.code, codeVerifier: verifier, extensionId: EXTENSION_ID, redirectUri: REDIRECT_URI, nonce,
     });
     assert.ok(ctx.extension.resolveAccessToken(credential.accessToken));
-    const reset = ctx.auth.requestPasswordReset('extension@example.test');
+    const reset = await ctx.auth.requestPasswordReset('extension@example.test');
     assert.ok(reset);
-    ctx.auth.resetPassword(reset!.token, 'a-new-correct-password-55');
+    await ctx.auth.resetPassword(reset!.token, 'a-new-correct-password-55');
     assert.equal(ctx.extension.resolveAccessToken(credential.accessToken), null);
   } finally { ctx.cleanup(); }
 });

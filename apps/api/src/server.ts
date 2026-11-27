@@ -127,7 +127,7 @@ const server = createServer(async (request, response) => {
       && scopes.every((scope) => EXTENSION_SCOPES.includes(scope as typeof EXTENSION_SCOPES[number]))
       && new Set(scopes).size === scopes.length;
     if (!valid) return send(response, 400, { error: { code: 'VALIDATION', message: 'Extension authorization request is invalid.' } });
-    if (!auth.resolveSession(sessionToken)) {
+    if (!await auth.resolveSession(sessionToken)) {
       response.statusCode = 302;
       response.setHeader('location', `/login?returnTo=${encodeURIComponent(url.pathname + url.search)}`);
       return response.end();
@@ -190,7 +190,7 @@ const server = createServer(async (request, response) => {
     if (method === 'POST' && url.pathname === '/api/v1/auth/register') {
       if (!rateLimit(response, `register:${ip}`, 5, 60 * 60_000)) return;
       const body = await readJson(request);
-      const created = auth.register(body.email, body.password);
+      const created = await auth.register(body.email, body.password);
       await deliverAccountToken('EMAIL_VERIFY', created.verification);
       return send(response, 201, { data: { userId: created.userId, tenantId: created.tenantId, verificationRequired: true,
         ...(!isProduction ? { developmentVerificationToken: created.verification.token } : {}) } });
@@ -199,14 +199,14 @@ const server = createServer(async (request, response) => {
     if (method === 'POST' && url.pathname === '/api/v1/auth/verify-email') {
       if (!rateLimit(response, `verify:${ip}`, 20, 60 * 60_000)) return;
       const body = await readJson(request);
-      auth.verifyEmail(body.token);
+      await auth.verifyEmail(body.token);
       return send(response, 200, { data: { verified: true } });
     }
 
     if (method === 'POST' && url.pathname === '/api/v1/auth/verification/resend') {
       if (!rateLimit(response, `verify-resend:${ip}`, 3, 15 * 60_000)) return;
       const body = await readJson(request);
-      const issued = auth.requestEmailVerification(body.email);
+      const issued = await auth.requestEmailVerification(body.email);
       if (issued) await deliverAccountToken('EMAIL_VERIFY', issued);
       return send(response, 202, { data: { accepted: true, ...(!isProduction && issued ? { developmentVerificationToken: issued.token } : {}) } });
     }
@@ -214,7 +214,7 @@ const server = createServer(async (request, response) => {
     if (method === 'POST' && url.pathname === '/api/v1/auth/login') {
       if (!rateLimit(response, `login:${ip}`, 10, 15 * 60_000)) return;
       const body = await readJson(request);
-      const login = auth.login(body.email, body.password);
+      const login = await auth.login(body.email, body.password);
       setSessionCookie(response, login.token, login.expiresAt);
       return send(response, 200, { data: { userId: login.userId, tenantId: login.tenantId, expiresAt: login.expiresAt } });
     }
@@ -222,7 +222,7 @@ const server = createServer(async (request, response) => {
     if (method === 'POST' && url.pathname === '/api/v1/auth/password-reset/request') {
       if (!rateLimit(response, `password-reset:${ip}`, 5, 15 * 60_000)) return;
       const body = await readJson(request);
-      const issued = auth.requestPasswordReset(body.email);
+      const issued = await auth.requestPasswordReset(body.email);
       if (issued) await deliverAccountToken('PASSWORD_RESET', issued);
       // Always the same public response, regardless of whether the email exists.
       return send(response, 202, { data: { accepted: true,
@@ -232,14 +232,14 @@ const server = createServer(async (request, response) => {
     if (method === 'POST' && url.pathname === '/api/v1/auth/password-reset/confirm') {
       if (!rateLimit(response, `password-reset-confirm:${ip}`, 10, 15 * 60_000)) return;
       const body = await readJson(request);
-      auth.resetPassword(body.token, body.password);
+      await auth.resetPassword(body.token, body.password);
       return send(response, 200, { data: { passwordReset: true, sessionsRevoked: true } });
     }
 
     if (method === 'POST' && url.pathname === '/api/v1/auth/logout') {
-      const currentSession = auth.resolveSession(sessionToken);
+      const currentSession = await auth.resolveSession(sessionToken);
       if (currentSession) extensionAuth.revokeUserCredentials(currentSession.userId, currentSession.tenantId);
-      auth.logout(sessionToken);
+      await auth.logout(sessionToken);
       clearSessionCookie(response);
       return send(response, 200, { data: { loggedOut: true } });
     }
@@ -247,13 +247,13 @@ const server = createServer(async (request, response) => {
     if (method === 'POST' && url.pathname === '/api/v1/auth/renew') {
       if (!rateLimit(response, `session-renew:${ip}`, 30, 15 * 60_000)) return;
       if (!sessionToken) return send(response, 401, { error: { code: 'AUTH_REQUIRED', message: 'Sign in to continue.' } });
-      const renewed = auth.renewSession(sessionToken);
+      const renewed = await auth.renewSession(sessionToken);
       if (!renewed) { clearSessionCookie(response); return send(response, 401, { error: { code: 'SESSION_INVALID', message: 'Sign in to continue.' } }); }
       setSessionCookie(response, renewed.token, renewed.expiresAt);
       return send(response, 200, { data: { userId: renewed.userId, tenantId: renewed.tenantId, expiresAt: renewed.expiresAt } });
     }
 
-    const session = auth.resolveSession(sessionToken);
+    const session = await auth.resolveSession(sessionToken);
     if (method === 'POST' && url.pathname === '/api/v1/extension/authorization-codes') {
       if (!session) return send(response, 401, { error: { code: 'AUTH_REQUIRED', message: 'Sign in to authorize the browser extension.' } });
       if (!rateLimit(response, `extension-authorize:${session.tenantId}:${session.userId}`, 5, 60_000)) return;

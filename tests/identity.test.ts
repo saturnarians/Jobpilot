@@ -13,10 +13,10 @@ function setup() {
   return { directory, store, auth, cleanup() { store.close(); rmSync(directory, { recursive: true, force: true }); } };
 }
 
-test('registration creates an isolated user and tenant', () => {
+test('registration creates an isolated user and tenant', async () => {
   const ctx = setup();
   try {
-    const account = ctx.auth.register(' Person@example.com ', 'correct-horse-battery-42');
+    const account = await ctx.auth.register(' Person@example.com ', 'correct-horse-battery-42');
     assert.ok(account.userId);
     assert.ok(account.tenantId);
     const user = ctx.store.db.prepare('SELECT email FROM users WHERE id = ?').get(account.userId) as { email: string };
@@ -27,16 +27,16 @@ test('registration creates an isolated user and tenant', () => {
 test('weak passwords and malformed emails are rejected', () => {
   const ctx = setup();
   try {
-    assert.throws(() => ctx.auth.register('not-an-email', 'correct-horse-battery-42'), IdentityError);
-    assert.throws(() => ctx.auth.register('person@example.com', 'short'), (error: unknown) => error instanceof IdentityError && error.code === 'VALIDATION');
+    await assert.rejects(async () => ctx.auth.register('not-an-email', 'correct-horse-battery-42'), IdentityError);
+    assert.throws(async () => ctx.auth.register('person@example.com', 'short'), (error: unknown) => error instanceof IdentityError && error.code === 'VALIDATION');
   } finally { ctx.cleanup(); }
 });
 
 test('duplicate email is rejected without creating a second account', () => {
   const ctx = setup();
   try {
-    ctx.auth.register('person@example.com', 'correct-horse-battery-42');
-    assert.throws(() => ctx.auth.register('PERSON@example.com', 'correct-horse-battery-43'), (error: unknown) => error instanceof IdentityError && error.code === 'EMAIL_TAKEN');
+    await ctx.auth.register('person@example.com', 'correct-horse-battery-42');
+    assert.throws(async () => ctx.auth.register('PERSON@example.com', 'correct-horse-battery-43'), (error: unknown) => error instanceof IdentityError && error.code === 'EMAIL_TAKEN');
     assert.equal((ctx.store.db.prepare('SELECT COUNT(*) AS count FROM users').get() as { count: number }).count, 1);
   } finally { ctx.cleanup(); }
 });
@@ -44,74 +44,74 @@ test('duplicate email is rejected without creating a second account', () => {
 test('login returns an opaque session token, and only its hash is persisted', () => {
   const ctx = setup();
   try {
-    const account = ctx.auth.register('person@example.com', 'correct-horse-battery-42');
-    ctx.auth.verifyEmail(account.verification.token);
-    const login = ctx.auth.login('person@example.com', 'correct-horse-battery-42');
+    const account = await ctx.auth.register('person@example.com', 'correct-horse-battery-42');
+    await ctx.auth.verifyEmail(account.verification.token);
+    const login = await ctx.auth.login('person@example.com', 'correct-horse-battery-42');
     assert.ok(login.token.length >= 40);
-    assert.equal(ctx.auth.resolveSession(login.token)?.userId, login.userId);
+    assert.equal(await ctx.auth.resolveSession(login.token)?.userId, login.userId);
     const row = ctx.store.db.prepare('SELECT token_hash AS tokenHash FROM sessions').get() as { tokenHash: string };
     assert.notEqual(row.tokenHash, login.token);
-    assert.equal(ctx.auth.resolveSession('wrong-token'), null);
+    assert.equal(await ctx.auth.resolveSession('wrong-token'), null);
   } finally { ctx.cleanup(); }
 });
 
 test('invalid credentials do not disclose whether an email exists', () => {
   const ctx = setup();
   try {
-    const account = ctx.auth.register('person@example.com', 'correct-horse-battery-42');
-    ctx.auth.verifyEmail(account.verification.token);
-    assert.throws(() => ctx.auth.login('person@example.com', 'wrong-password'), (error: unknown) => error instanceof IdentityError && error.code === 'AUTH_INVALID');
-    assert.throws(() => ctx.auth.login('missing@example.com', 'wrong-password'), (error: unknown) => error instanceof IdentityError && error.code === 'AUTH_INVALID');
+    const account = await ctx.auth.register('person@example.com', 'correct-horse-battery-42');
+    await ctx.auth.verifyEmail(account.verification.token);
+    assert.throws(async () => ctx.auth.login('person@example.com', 'wrong-password'), (error: unknown) => error instanceof IdentityError && error.code === 'AUTH_INVALID');
+    assert.throws(async () => ctx.auth.login('missing@example.com', 'wrong-password'), (error: unknown) => error instanceof IdentityError && error.code === 'AUTH_INVALID');
   } finally { ctx.cleanup(); }
 });
 
 test('email must be verified before login and verification tokens are single-use', () => {
   const ctx = setup();
   try {
-    const account = ctx.auth.register('person@example.com', 'correct-horse-battery-42');
-    assert.throws(() => ctx.auth.login('person@example.com', 'correct-horse-battery-42'), (error: unknown) => error instanceof IdentityError && error.code === 'AUTH_INVALID');
-    ctx.auth.verifyEmail(account.verification.token);
-    assert.throws(() => ctx.auth.verifyEmail(account.verification.token), (error: unknown) => error instanceof IdentityError && error.code === 'TOKEN_INVALID');
-    assert.ok(ctx.auth.login('person@example.com', 'correct-horse-battery-42').token);
+    const account = await ctx.auth.register('person@example.com', 'correct-horse-battery-42');
+    assert.throws(async () => ctx.auth.login('person@example.com', 'correct-horse-battery-42'), (error: unknown) => error instanceof IdentityError && error.code === 'AUTH_INVALID');
+    await ctx.auth.verifyEmail(account.verification.token);
+    assert.throws(async () => ctx.auth.verifyEmail(account.verification.token), (error: unknown) => error instanceof IdentityError && error.code === 'TOKEN_INVALID');
+    assert.ok(await ctx.auth.login('person@example.com', 'correct-horse-battery-42').token);
   } finally { ctx.cleanup(); }
 });
 
 test('password reset revokes all existing sessions', () => {
   const ctx = setup();
   try {
-    const account = ctx.auth.register('person@example.com', 'correct-horse-battery-42');
-    ctx.auth.verifyEmail(account.verification.token);
-    const login = ctx.auth.login('person@example.com', 'correct-horse-battery-42');
-    const reset = ctx.auth.requestPasswordReset('person@example.com');
+    const account = await ctx.auth.register('person@example.com', 'correct-horse-battery-42');
+    await ctx.auth.verifyEmail(account.verification.token);
+    const login = await ctx.auth.login('person@example.com', 'correct-horse-battery-42');
+    const reset = await ctx.auth.requestPasswordReset('person@example.com');
     assert.ok(reset);
-    ctx.auth.resetPassword(reset!.token, 'a-new-correct-password-55');
-    assert.equal(ctx.auth.resolveSession(login.token), null);
-    assert.ok(ctx.auth.login('person@example.com', 'a-new-correct-password-55').token);
-    assert.throws(() => ctx.auth.resetPassword(reset!.token, 'another-correct-password-66'), IdentityError);
+    await ctx.auth.resetPassword(reset!.token, 'a-new-correct-password-55');
+    assert.equal(await ctx.auth.resolveSession(login.token), null);
+    assert.ok(await ctx.auth.login('person@example.com', 'a-new-correct-password-55').token);
+    assert.throws(async () => ctx.auth.resetPassword(reset!.token, 'another-correct-password-66'), IdentityError);
   } finally { ctx.cleanup(); }
 });
 
 test('session renewal rotates the opaque token and invalidates the old token', () => {
   const ctx = setup();
   try {
-    const account = ctx.auth.register('person@example.com', 'correct-horse-battery-42');
-    ctx.auth.verifyEmail(account.verification.token);
-    const login = ctx.auth.login('person@example.com', 'correct-horse-battery-42');
-    const renewed = ctx.auth.renewSession(login.token);
+    const account = await ctx.auth.register('person@example.com', 'correct-horse-battery-42');
+    await ctx.auth.verifyEmail(account.verification.token);
+    const login = await ctx.auth.login('person@example.com', 'correct-horse-battery-42');
+    const renewed = await ctx.auth.renewSession(login.token);
     assert.ok(renewed);
     assert.notEqual(renewed!.token, login.token);
-    assert.equal(ctx.auth.resolveSession(login.token), null);
-    assert.equal(ctx.auth.resolveSession(renewed!.token)?.userId, login.userId);
+    assert.equal(await ctx.auth.resolveSession(login.token), null);
+    assert.equal(await ctx.auth.resolveSession(renewed!.token)?.userId, login.userId);
   } finally { ctx.cleanup(); }
 });
 
 test('logout invalidates a session', () => {
   const ctx = setup();
   try {
-    const account = ctx.auth.register('person@example.com', 'correct-horse-battery-42');
-    ctx.auth.verifyEmail(account.verification.token);
-    const login = ctx.auth.login('person@example.com', 'correct-horse-battery-42');
-    ctx.auth.logout(login.token);
-    assert.equal(ctx.auth.resolveSession(login.token), null);
+    const account = await ctx.auth.register('person@example.com', 'correct-horse-battery-42');
+    await ctx.auth.verifyEmail(account.verification.token);
+    const login = await ctx.auth.login('person@example.com', 'correct-horse-battery-42');
+    await ctx.auth.logout(login.token);
+    assert.equal(await ctx.auth.resolveSession(login.token), null);
   } finally { ctx.cleanup(); }
 });

@@ -1,5 +1,5 @@
 import { createHash, randomBytes, randomUUID, scryptSync, timingSafeEqual } from 'node:crypto';
-import type { SqliteStore, StoredSession, StoredUser } from '../../persistence/src/sqlite-store.ts';
+import type { DatabasePort, QueryExecutor } from '../../persistence/src/database-port.ts';
 
 const SESSION_TTL_MS = 1000 * 60 * 60 * 24 * 7;
 const ACCOUNT_TOKEN_TTL_MS = 1000 * 60 * 60;
@@ -13,141 +13,171 @@ export class IdentityError extends Error {
 
 export interface IssuedAccountToken { token: string; userId: string; email: string; expiresAt: string; }
 export interface LoginResult { token: string; expiresAt: string; userId: string; tenantId: string; }
+export interface StoredSession { userId: string; tenantId: string; expiresAt: string; }
 
+interface StoredUser {
+  id: string;
+  email: string;
+  passwordHash: string;
+  tenantId: string;
+  createdAt: string;
+  emailVerifiedAt?: string | null;
+}
+
+/** Authentication persistence is asynchronous and database-agnostic. */
 export class AuthService {
-  private readonly store: SqliteStore;
-  constructor(store: SqliteStore) { this.store = store; }
+  private readonly database: DatabasePort;
+  constructor(database: DatabasePort) { this.database = database; }
 
-  register(emailInput: unknown, passwordInput: unknown): { userId: string; tenantId: string; verification: IssuedAccountToken } {
+  async register(emailInput: unknown, passwordInput: unknown): Promise<{ userId: string; tenantId: string; verification: IssuedAccountToken }> {
     const email = normalizeEmail(emailInput);
     validatePassword(passwordInput);
     const userId = randomUUID();
     const tenantId = randomUUID();
     const now = new Date().toISOString();
-    const passwordHash = hashPassword(passwordInput as string);
+    const passwordHash = hashPassword(passwordInput);
+    const verification = issueToken(userId, email, 'EMAIL_VERIFY');
     try {
-      this.store.db.exec('BEGIN IMMEDIATE');
-      this.store.db.prepare('INSERT INTO tenants (id, name, created_at) VALUES (?, ?, ?)').run(tenantId, `${email} workspace`, now);
-      this.store.db.prepare('INSERT INTO users (id, email, password_hash, tenant_id, created_at, email_verified_at) VALUES (?, ?, ?, ?, ?, NULL)').run(userId, email, passwordHash, tenantId, now);
-      this.store.db.exec('COMMIT');
+      await this.database.transaction(async (tx) => {
+        await tx.execute('INSERT INTO tenants (id, name, created_at) VALUES ($1, $2, $3)', [tenantId, `${email} workspace`, now]);
+        await tx.execute('INSERT INTO users (id, email, password_hash, tenant_id, created_at, email_verified_at) VALUES ($1, $2, $3, $4, $5, NULL)',
+          [userId, email, passwordHash, tenantId, now]);
+        await insertAccountToken(tx, verification, 'EMAIL_VERIFY', now);
+      });
     } catch (error) {
-      try { this.store.db.exec('ROLLBACK'); } catch { /* transaction may not have started */ }
-      if (String(error).toLowerCase().includes('unique')) throw new IdentityError('EMAIL_TAKEN');
+      if (isUniqueViolation(error)) throw new IdentityError('EMAIL_TAKEN');
       throw error;
     }
-    return { userId, tenantId, verification: this.issueAccountToken(userId, email, 'EMAIL_VERIFY') };
+    return { userId, tenantId, verification };
   }
 
-  login(emailInput: unknown, passwordInput: unknown): LoginResult {
+  async login(emailInput: unknown, passwordInput: unknown): Promise<LoginResult> {
     if (typeof emailInput !== 'string' || typeof passwordInput !== 'string') throw new IdentityError('AUTH_INVALID');
-    const user = this.store.db.prepare(`SELECT id, email, password_hash AS passwordHash, tenant_id AS tenantId,
-      created_at AS createdAt, email_verified_at AS emailVerifiedAt FROM users WHERE email = ? COLLATE NOCASE`).get(emailInput.trim()) as StoredUser | undefined;
-    // Do the same expensive password operation for missing accounts to reduce timing-based account discovery.
+    const user = await this.database.queryOne<StoredUser>(`SELECT id, email, password_hash AS "passwordHash", tenant_id AS "tenantId",
+      created_at AS "createdAt", email_verified_at AS "emailVerifiedAt" FROM users WHERE email = $1`, [emailInput.trim().toLowerCase()]);
     const passwordOkay = user ? verifyPassword(passwordInput, user.passwordHash) : verifyPassword(passwordInput, DUMMY_PASSWORD_HASH);
-    if (!user || !passwordOkay) throw new IdentityError('AUTH_INVALID');
-    if (!user.emailVerifiedAt) throw new IdentityError('AUTH_INVALID');
+    if (!user || !passwordOkay || !user.emailVerifiedAt) throw new IdentityError('AUTH_INVALID');
     return this.createSession(user.id, user.tenantId);
   }
 
-  verifyEmail(tokenInput: unknown): void {
+  async verifyEmail(tokenInput: unknown): Promise<void> {
     const token = requireToken(tokenInput);
-    this.store.db.exec('BEGIN IMMEDIATE');
-    try {
-      const row = this.findAccountToken(token, 'EMAIL_VERIFY');
-      this.store.db.prepare('UPDATE users SET email_verified_at = ? WHERE id = ? AND email_verified_at IS NULL').run(new Date().toISOString(), row.userId);
-      this.store.db.prepare('UPDATE account_tokens SET used_at = ? WHERE token_hash = ? AND used_at IS NULL').run(new Date().toISOString(), hashToken(token));
-      this.store.db.prepare("DELETE FROM account_tokens WHERE user_id = ? AND purpose = 'EMAIL_VERIFY'").run(row.userId);
-      this.store.db.exec('COMMIT');
-    } catch (error) { try { this.store.db.exec('ROLLBACK'); } catch {} throw error; }
+    const now = new Date().toISOString();
+    await this.database.transaction(async (tx) => {
+      const row = await findAccountToken(tx, token, 'EMAIL_VERIFY');
+      const verified = await tx.execute('UPDATE users SET email_verified_at = $1 WHERE id = $2 AND email_verified_at IS NULL', [now, row.userId]);
+      if (!verified.changes) throw new IdentityError('TOKEN_INVALID');
+      await tx.execute('UPDATE account_tokens SET used_at = $1 WHERE token_hash = $2 AND used_at IS NULL', [now, hashToken(token)]);
+      await tx.execute("DELETE FROM account_tokens WHERE user_id = $1 AND purpose = 'EMAIL_VERIFY'", [row.userId]);
+    });
   }
 
-  requestEmailVerification(emailInput: unknown): IssuedAccountToken | null {
+  async requestEmailVerification(emailInput: unknown): Promise<IssuedAccountToken | null> {
     if (typeof emailInput !== 'string' || !EMAIL_RE.test(emailInput.trim()) || emailInput.trim().length > 254) return null;
-    const user = this.store.db.prepare('SELECT id, email, email_verified_at AS emailVerifiedAt FROM users WHERE email = ? COLLATE NOCASE').get(emailInput.trim().toLowerCase()) as { id: string; email: string; emailVerifiedAt: string | null } | undefined;
+    const user = await this.database.queryOne<{ id: string; email: string; emailVerifiedAt: string | null }>(
+      'SELECT id, email, email_verified_at AS "emailVerifiedAt" FROM users WHERE email = $1', [emailInput.trim().toLowerCase()]);
     if (!user || user.emailVerifiedAt) return null;
-    this.store.db.prepare("DELETE FROM account_tokens WHERE user_id = ? AND purpose = 'EMAIL_VERIFY'").run(user.id);
     return this.issueAccountToken(user.id, user.email, 'EMAIL_VERIFY');
   }
 
-  requestPasswordReset(emailInput: unknown): IssuedAccountToken | null {
+  async requestPasswordReset(emailInput: unknown): Promise<IssuedAccountToken | null> {
     if (typeof emailInput !== 'string' || !EMAIL_RE.test(emailInput.trim()) || emailInput.trim().length > 254) return null;
-    const user = this.store.db.prepare('SELECT id, email FROM users WHERE email = ? COLLATE NOCASE').get(emailInput.trim().toLowerCase()) as { id: string; email: string } | undefined;
+    const user = await this.database.queryOne<{ id: string; email: string }>(
+      'SELECT id, email FROM users WHERE email = $1', [emailInput.trim().toLowerCase()]);
     if (!user) return null;
-    this.store.db.prepare("DELETE FROM account_tokens WHERE user_id = ? AND purpose = 'PASSWORD_RESET'").run(user.id);
     return this.issueAccountToken(user.id, user.email, 'PASSWORD_RESET');
   }
 
-  resetPassword(tokenInput: unknown, passwordInput: unknown): void {
+  async resetPassword(tokenInput: unknown, passwordInput: unknown): Promise<void> {
     const token = requireToken(tokenInput);
     validatePassword(passwordInput);
-    this.store.db.exec('BEGIN IMMEDIATE');
-    try {
-      const row = this.findAccountToken(token, 'PASSWORD_RESET');
-      this.store.db.prepare('UPDATE users SET password_hash = ? WHERE id = ?').run(hashPassword(passwordInput as string), row.userId);
-      this.store.db.prepare('DELETE FROM sessions WHERE user_id = ?').run(row.userId);
-      const revokedAt = new Date().toISOString();
-      this.store.db.prepare('UPDATE extension_access_tokens SET revoked_at = ? WHERE user_id = ? AND revoked_at IS NULL').run(revokedAt, row.userId);
-      this.store.db.prepare('UPDATE extension_authorization_codes SET consumed_at = ? WHERE user_id = ? AND consumed_at IS NULL').run(revokedAt, row.userId);
-      this.store.db.prepare('DELETE FROM account_tokens WHERE user_id = ?').run(row.userId);
-      this.store.db.exec('COMMIT');
-    } catch (error) { try { this.store.db.exec('ROLLBACK'); } catch {} throw error; }
+    const now = new Date().toISOString();
+    await this.database.transaction(async (tx) => {
+      const row = await findAccountToken(tx, token, 'PASSWORD_RESET');
+      await tx.execute('UPDATE users SET password_hash = $1 WHERE id = $2', [hashPassword(passwordInput), row.userId]);
+      await tx.execute('DELETE FROM sessions WHERE user_id = $1', [row.userId]);
+      await tx.execute('UPDATE extension_access_tokens SET revoked_at = $1 WHERE user_id = $2 AND revoked_at IS NULL', [now, row.userId]);
+      await tx.execute('UPDATE extension_authorization_codes SET consumed_at = $1 WHERE user_id = $2 AND consumed_at IS NULL', [now, row.userId]);
+      await tx.execute('DELETE FROM account_tokens WHERE user_id = $1', [row.userId]);
+    });
   }
 
-  resolveSession(token: string | undefined): StoredSession | null {
+  async resolveSession(token: string | undefined): Promise<StoredSession | null> {
     if (!token || token.length > 256) return null;
     const hash = hashToken(token);
-    const session = this.store.db.prepare('SELECT user_id AS userId, tenant_id AS tenantId, expires_at AS expiresAt FROM sessions WHERE token_hash = ?').get(hash) as StoredSession | undefined;
+    const session = await this.database.queryOne<StoredSession>(
+      'SELECT user_id AS "userId", tenant_id AS "tenantId", expires_at AS "expiresAt" FROM sessions WHERE token_hash = $1', [hash]);
     if (!session) return null;
-    if (Date.parse(session.expiresAt) <= Date.now()) { this.store.db.prepare('DELETE FROM sessions WHERE token_hash = ?').run(hash); return null; }
+    if (Date.parse(session.expiresAt) <= Date.now()) {
+      await this.database.execute('DELETE FROM sessions WHERE token_hash = $1', [hash]);
+      return null;
+    }
     return session;
   }
 
-  renewSession(token: string | undefined): LoginResult | null {
+  async renewSession(token: string | undefined): Promise<LoginResult | null> {
     if (!token || token.length > 256) return null;
     const hash = hashToken(token);
-    this.store.db.exec('BEGIN IMMEDIATE');
-    try {
-      const current = this.store.db.prepare('SELECT user_id AS userId, tenant_id AS tenantId, expires_at AS expiresAt FROM sessions WHERE token_hash = ?').get(hash) as StoredSession | undefined;
+    return this.database.transaction(async (tx) => {
+      const current = await tx.queryOne<StoredSession>(
+        'SELECT user_id AS "userId", tenant_id AS "tenantId", expires_at AS "expiresAt" FROM sessions WHERE token_hash = $1 FOR UPDATE', [hash]);
       if (!current || Date.parse(current.expiresAt) <= Date.now()) {
-        this.store.db.prepare('DELETE FROM sessions WHERE token_hash = ?').run(hash);
-        this.store.db.exec('COMMIT');
+        await tx.execute('DELETE FROM sessions WHERE token_hash = $1', [hash]);
         return null;
       }
-      this.store.db.prepare('DELETE FROM sessions WHERE token_hash = ?').run(hash);
-      const renewed = this.createSession(current.userId, current.tenantId);
-      this.store.db.exec('COMMIT');
-      return renewed;
-    } catch (error) { try { this.store.db.exec('ROLLBACK'); } catch {} throw error; }
+      await tx.execute('DELETE FROM sessions WHERE token_hash = $1', [hash]);
+      return createSession(tx, current.userId, current.tenantId);
+    });
   }
 
-  logout(token: string | undefined): void {
-    if (token && token.length <= 256) this.store.db.prepare('DELETE FROM sessions WHERE token_hash = ?').run(hashToken(token));
+  async logout(token: string | undefined): Promise<void> {
+    if (token && token.length <= 256) await this.database.execute('DELETE FROM sessions WHERE token_hash = $1', [hashToken(token)]);
   }
 
-  private createSession(userId: string, tenantId: string): LoginResult {
-    const token = randomBytes(32).toString('base64url');
-    const expiresAt = new Date(Date.now() + SESSION_TTL_MS).toISOString();
-    this.store.db.prepare('INSERT INTO sessions (token_hash, user_id, tenant_id, expires_at, created_at) VALUES (?, ?, ?, ?, ?)')
-      .run(hashToken(token), userId, tenantId, expiresAt, new Date().toISOString());
-    return { token, expiresAt, userId, tenantId };
+  private async createSession(userId: string, tenantId: string): Promise<LoginResult> {
+    return createSession(this.database, userId, tenantId);
   }
 
-  private issueAccountToken(userId: string, email: string, purpose: 'EMAIL_VERIFY' | 'PASSWORD_RESET'): IssuedAccountToken {
-    const token = randomBytes(32).toString('base64url');
-    const expiresAt = new Date(Date.now() + ACCOUNT_TOKEN_TTL_MS).toISOString();
-    this.store.db.prepare('INSERT INTO account_tokens (token_hash, user_id, purpose, expires_at, created_at) VALUES (?, ?, ?, ?, ?)')
-      .run(hashToken(token), userId, purpose, expiresAt, new Date().toISOString());
-    return { token, userId, email, expiresAt };
-  }
-
-  private findAccountToken(token: string, purpose: 'EMAIL_VERIFY' | 'PASSWORD_RESET'): { userId: string } {
-    const row = this.store.db.prepare(`SELECT user_id AS userId, expires_at AS expiresAt, used_at AS usedAt FROM account_tokens WHERE token_hash = ? AND purpose = ?`)
-      .get(hashToken(token), purpose) as { userId: string; expiresAt: string; usedAt: string | null } | undefined;
-    if (!row || row.usedAt || Date.parse(row.expiresAt) <= Date.now()) throw new IdentityError('TOKEN_INVALID');
-    return { userId: row.userId };
+  private async issueAccountToken(userId: string, email: string, purpose: 'EMAIL_VERIFY' | 'PASSWORD_RESET'): Promise<IssuedAccountToken> {
+    const issued = issueToken(userId, email, purpose);
+    const now = new Date().toISOString();
+    await this.database.transaction(async (tx) => {
+      await tx.execute('DELETE FROM account_tokens WHERE user_id = $1 AND purpose = $2', [userId, purpose]);
+      await insertAccountToken(tx, issued, purpose, now);
+    });
+    return issued;
   }
 }
 
+async function createSession(database: QueryExecutor, userId: string, tenantId: string): Promise<LoginResult> {
+  const token = randomBytes(32).toString('base64url');
+  const expiresAt = new Date(Date.now() + SESSION_TTL_MS).toISOString();
+  await database.execute('INSERT INTO sessions (token_hash, user_id, tenant_id, expires_at, created_at) VALUES ($1, $2, $3, $4, $5)',
+    [hashToken(token), userId, tenantId, expiresAt, new Date().toISOString()]);
+  return { token, expiresAt, userId, tenantId };
+}
+
+function issueToken(userId: string, email: string, _purpose: 'EMAIL_VERIFY' | 'PASSWORD_RESET'): IssuedAccountToken {
+  return { token: randomBytes(32).toString('base64url'), userId, email, expiresAt: new Date(Date.now() + ACCOUNT_TOKEN_TTL_MS).toISOString() };
+}
+
+async function insertAccountToken(database: QueryExecutor, issued: IssuedAccountToken, purpose: 'EMAIL_VERIFY' | 'PASSWORD_RESET', now: string): Promise<void> {
+  await database.execute('INSERT INTO account_tokens (token_hash, user_id, purpose, expires_at, created_at) VALUES ($1, $2, $3, $4, $5)',
+    [hashToken(issued.token), issued.userId, purpose, issued.expiresAt, now]);
+}
+
+async function findAccountToken(database: QueryExecutor, token: string, purpose: 'EMAIL_VERIFY' | 'PASSWORD_RESET'): Promise<{ userId: string }> {
+  const row = await database.queryOne<{ userId: string; expiresAt: string; usedAt: string | null }>(
+    'SELECT user_id AS "userId", expires_at AS "expiresAt", used_at AS "usedAt" FROM account_tokens WHERE token_hash = $1 AND purpose = $2 FOR UPDATE',
+    [hashToken(token), purpose]);
+  if (!row || row.usedAt || Date.parse(row.expiresAt) <= Date.now()) throw new IdentityError('TOKEN_INVALID');
+  return { userId: row.userId };
+}
+
+function isUniqueViolation(error: unknown): boolean {
+  return typeof error === 'object' && error !== null && 'code' in error
+    && ((error as { code?: unknown }).code === '23505' || /unique constraint failed/i.test(String(error)));
+}
 function normalizeEmail(value: unknown): string {
   if (typeof value !== 'string' || !EMAIL_RE.test(value.trim()) || value.trim().length > 254) throw new IdentityError('VALIDATION');
   return value.trim().toLowerCase();

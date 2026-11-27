@@ -7,18 +7,18 @@ import { ApplicationService, ApplicationError } from '../packages/applications/s
 import { AuthService } from '../packages/identity/src/auth-service.ts';
 import { SqliteStore } from '../packages/persistence/src/sqlite-store.ts';
 
-function setup() {
+async function setup() {
   const directory = mkdtempSync(join(tmpdir(), 'jobpilot-apps-'));
   const store = new SqliteStore(join(directory, 'test.sqlite'));
   const auth = new AuthService(store);
-  const first = auth.register('first@example.com', 'correct-horse-battery-42');
-  const second = auth.register('second@example.com', 'correct-horse-battery-43');
+  const first = await auth.register('first@example.com', 'correct-horse-battery-42');
+  const second = await auth.register('second@example.com', 'correct-horse-battery-43');
   const service = new ApplicationService(store);
   return { directory, store, service, first, second, cleanup() { store.close(); rmSync(directory, { recursive: true, force: true }); } };
 }
 
 test('authenticated application records persist across service instances and enforce owner/tenant scope', async () => {
-  const ctx = setup();
+  const ctx = await setup();
   try {
     const created = await ctx.service.create({ userId: ctx.first.userId, jobTitle: 'Engineer', companyName: 'Acme' }, 'key-1', ctx.first.tenantId);
     const secondService = new ApplicationService(ctx.store);
@@ -40,7 +40,7 @@ test('database idempotency survives service recreation and rejects conflicting p
   } finally { ctx.cleanup(); }
 });
 
-test('rate limit bucket rejects requests over the configured window limit', () => {
+test('rate limit bucket rejects requests over the configured window limit', async () => {
   const ctx = setup();
   try {
     assert.equal(ctx.store.consumeRateLimit('login:test', 2, 60_000, 1000), true);

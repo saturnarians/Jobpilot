@@ -16,13 +16,13 @@ import { CvStorageError, CvStorageService } from '../packages/storage/src/cv-sto
 
 
 
-function setup() {
+async function setup() {
 
   const directory = mkdtempSync(join(tmpdir(), 'jobpilot-cv-'));
 
   const store = new SqliteStore(join(directory, 'test.sqlite'));
 
-  const account = new AuthService(store).register('person@example.com', 'correct-horse-battery-42');
+  const account = await new AuthService(store).register('person@example.com', 'correct-horse-battery-42');
 
   const storage = new CvStorageService(store, join(directory, 'private', 'cvs'), false);
 
@@ -32,9 +32,9 @@ function setup() {
 
 
 
-test('CV storage validates content signatures, stores privately, and isolates metadata by owner', () => {
+test('CV storage validates content signatures, stores privately, and isolates metadata by owner', async () => {
 
-  const ctx = setup();
+  const ctx = await setup();
 
   try {
 

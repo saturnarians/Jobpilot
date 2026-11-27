@@ -286,3 +286,10 @@ The next contributor/agent must:
 - API handlers now await preference/consent service calls. Added tests for tenant isolation, default approval-required behavior, grant/list/revoke lifecycle and repeat-revoke rejection.
 - Updated persistence port row generics to accept ordinary object interfaces instead of requiring a string index signature.
 - Remaining API routes and services still contain synchronous SQLite access; PostgreSQL is not yet selectable for the API.
+
+
+### M4.2b — Authentication service migration slice
+
+- Migrated registration, login, email verification, password reset, session lookup/rotation/logout and account-token persistence to async DatabasePort operations.
+- Registration, verification, password reset and session rotation now use explicit transaction boundaries. Email uniqueness maps PostgreSQL SQLSTATE 23505 and SQLite unique-constraint errors to the existing EMAIL_TAKEN domain error.
+- API authentication handlers now await the service. Identity, candidate-profile, CV, extension-auth, outcomes, Instant Apply and raw API SQL migrations remain outstanding.

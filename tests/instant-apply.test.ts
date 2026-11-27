@@ -107,8 +107,8 @@ test('intake persists a durable job, enforces idempotency and isolates owners', 
   const store = new SqliteStore(join(directory, 'test.sqlite'));
   try {
     const auth = new AuthService(store);
-    const first = auth.register('first@example.test', 'correct-horse-battery-42');
-    const second = auth.register('second@example.test', 'correct-horse-battery-43');
+    const first = await auth.register('first@example.test', 'correct-horse-battery-42');
+    const second = await auth.register('second@example.test', 'correct-horse-battery-43');
     const extractor = async (sourceUrl: string) => ({
       method: 'JSON_LD' as const,
       contentHash: 'fixture-sha256',

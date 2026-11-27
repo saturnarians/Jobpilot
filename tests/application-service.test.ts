@@ -8,16 +8,16 @@ import { AuthService } from '../packages/identity/src/auth-service.ts';
 import { SqliteStore } from '../packages/persistence/src/sqlite-store.ts';
 import { canTransition, applicationStatuses, allowedTransitions } from '../packages/contracts/src/application.ts';
 
-function setup() {
+async function setup() {
   const directory = mkdtempSync(join(tmpdir(), 'jobpilot-application-service-'));
   const store = new SqliteStore(join(directory, 'test.sqlite'));
-  const account = new AuthService(store).register('person@example.com', 'correct-horse-battery-42');
+  const account = await new AuthService(store).register('person@example.com', 'correct-horse-battery-42');
   const service = new ApplicationService(store);
   return { directory, store, account, service, cleanup() { store.close(); rmSync(directory, { recursive: true, force: true }); } };
 }
 
 test('application starts as DRAFT and normalizes user input', async () => {
-  const ctx = setup();
+  const ctx = await setup();
   try {
     const result = await ctx.service.create({ userId: ` ${ctx.account.userId} `, jobTitle: ' Frontend Engineer ', companyName: ' Example Ltd ' }, undefined, ctx.account.tenantId);
     assert.equal(result.status, 'DRAFT');
