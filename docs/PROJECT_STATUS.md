@@ -293,3 +293,10 @@ The next contributor/agent must:
 - Migrated registration, login, email verification, password reset, session lookup/rotation/logout and account-token persistence to async DatabasePort operations.
 - Registration, verification, password reset and session rotation now use explicit transaction boundaries. Email uniqueness maps PostgreSQL SQLSTATE 23505 and SQLite unique-constraint errors to the existing EMAIL_TAKEN domain error.
 - API authentication handlers now await the service. Identity, candidate-profile, CV, extension-auth, outcomes, Instant Apply and raw API SQL migrations remain outstanding.
+
+
+### M4.2b — Extension authentication migration slice
+
+- Migrated extension authorization-code issuance, atomic PKCE exchange, scoped access-token lookup and revocation to async DatabasePort operations.
+- Authorization-code consumption and access-token issuance remain in one transaction; PostgreSQL row locking protects single-use exchange against concurrent replay.
+- API handlers and extension-auth tests now await the asynchronous service. Candidate profiles, CV metadata, outcomes, Instant Apply and raw API SQL still require migration.

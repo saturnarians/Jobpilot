@@ -152,7 +152,7 @@ const server = createServer(async (request, response) => {
     }
     if (!rateLimit(response, `extension-exchange:${ip}`, 10, 60_000)) return;
     const body = await readJson(request);
-    const issued = extensionAuth.exchange({
+    const issued = await extensionAuth.exchange({
       code: body.code, codeVerifier: body.codeVerifier, extensionId: body.extensionId,
       redirectUri: body.redirectUri, nonce: body.nonce,
     });
@@ -161,12 +161,12 @@ const server = createServer(async (request, response) => {
 
   if (method === 'POST' && url.pathname === '/api/v1/extension/auth/revoke') {
     const token = readBearerToken(request.headers.authorization);
-    const principal = extensionAuth.resolveAccessToken(token);
+    const principal = await extensionAuth.resolveAccessToken(token);
     if (!token || !principal) return send(response, 401, { error: { code: 'AUTH_REQUIRED', message: 'Extension session is invalid.' } });
     if (requestOrigin !== `chrome-extension://${principal.extensionId}`) {
       return send(response, 403, { error: { code: 'CORS_REJECTED', message: 'Request origin is not allowed.' } });
     }
-    extensionAuth.revokeAccessToken(token);
+    await extensionAuth.revokeAccessToken(token);
     return send(response, 200, { data: { revoked: true } });
   }
 
@@ -238,7 +238,7 @@ const server = createServer(async (request, response) => {
 
     if (method === 'POST' && url.pathname === '/api/v1/auth/logout') {
       const currentSession = await auth.resolveSession(sessionToken);
-      if (currentSession) extensionAuth.revokeUserCredentials(currentSession.userId, currentSession.tenantId);
+      if (currentSession) await extensionAuth.revokeUserCredentials(currentSession.userId, currentSession.tenantId);
       await auth.logout(sessionToken);
       clearSessionCookie(response);
       return send(response, 200, { data: { loggedOut: true } });
@@ -258,7 +258,7 @@ const server = createServer(async (request, response) => {
       if (!session) return send(response, 401, { error: { code: 'AUTH_REQUIRED', message: 'Sign in to authorize the browser extension.' } });
       if (!rateLimit(response, `extension-authorize:${session.tenantId}:${session.userId}`, 5, 60_000)) return;
       const body = await readJson(request);
-      const issued = extensionAuth.issueAuthorizationCode(session.userId, session.tenantId, {
+      const issued = await extensionAuth.issueAuthorizationCode(session.userId, session.tenantId, {
         extensionId: body.extensionId, redirectUri: body.redirectUri, nonce: body.nonce,
         codeChallenge: body.codeChallenge, scopes: body.scopes,
       });
@@ -271,7 +271,7 @@ const server = createServer(async (request, response) => {
 
     // Development-only identity shim; never available in production.
     const extensionToken = readBearerToken(request.headers.authorization);
-    const extensionPrincipal = extensionAuth.resolveAccessToken(extensionToken);
+    const extensionPrincipal = await extensionAuth.resolveAccessToken(extensionToken);
     const devUserId = !isProduction && process.env.ENABLE_DEV_AUTH !== 'false' ? request.headers['x-dev-user-id'] : undefined;
     const userId = session?.userId ?? extensionPrincipal?.userId
       ?? (typeof devUserId === 'string' && devUserId.trim() ? devUserId.trim() : undefined);

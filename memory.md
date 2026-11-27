@@ -568,3 +568,11 @@ This work is being continued in `/mnt/data/jobpilot-git-work`, cloned from the e
 - Login normalizes email to lowercase and keeps the dummy scrypt verification for unknown accounts. Duplicate email errors normalize PostgreSQL SQLSTATE 23505 and SQLite unique-constraint errors to `EMAIL_TAKEN`.
 - Updated API authentication handlers and affected tests to await AuthService methods, including identity, application, candidate-profile, CV, Instant Apply and extension-auth fixtures.
 - The application API is still SQLite-backed because the other synchronous services and raw SQL routes have not yet migrated; no PostgreSQL cutover is claimed.
+
+
+## M4.2b progress — ExtensionAuthService (2026-11-27)
+
+- Migrated `ExtensionAuthService` to async DatabasePort operations for one-time authorization-code issuance, PKCE exchange, token resolution, token revocation and user-wide credential revocation.
+- PKCE exchange locks the code row (`FOR UPDATE`), checks expiry/client/redirect/nonce/challenge, atomically marks the code consumed and issues the scoped access token in the same transaction. This preserves replay resistance under concurrent exchanges.
+- API handlers now await extension-auth operations. Existing hashed credentials, short token TTL and exact extension-ID binding are preserved.
+- Remaining synchronous persistence includes candidate profiles, CV metadata, outcomes, Instant Apply, rate limiting, job/saved-job/generated-material routes and other raw SQL in the API. PostgreSQL is still not wired into API composition.
