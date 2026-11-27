@@ -525,4 +525,4 @@ This work is being continued in `/mnt/data/jobpilot-git-work`, cloned from the e
 - Use Postgres.js 4.1.1 (ESM, zero runtime dependencies) for the async PostgreSQL client. The app currently makes synchronous SQLite calls directly across services and routes; do not attempt a sync compatibility shim or spawn psql for request handling.
 - M4.1 is foundation only. The API is still SQLite-backed until M4.2 ports services and route handlers to asynchronous query/transaction contracts and adds full PostgreSQL integration coverage.
 - Docker local password fallback is development-only. Never use it in shared or production environments. DATABASE_URL must be provided via an ignored local .env file or secret manager.
-- CI must verify PostgreSQL 18 startup, baseline migration, parameterized query, transaction rollback, and schema presence before claiming M4.1 complete.
+- CI run #45952500407 passed on Node 24, Node 26, Chromium browser E2E and PostgreSQL integration. It verified PostgreSQL 18 startup, baseline migration, parameterized query, transaction rollback and candidate-profile schema presence.
