@@ -184,7 +184,7 @@ Every new endpoint must define and test:
 
 The accepted product/architecture decision is recorded in `docs/adr/0001-hybrid-human-supervised-execution.md`. User-facing modes and proposed domain records are defined in `docs/product/execution-modes.md` and `docs/product/execution-schema.md`.
 
-**This section is a design constraint, not an endpoint inventory. No new execution-mode, consent-management, adapter-execution, or autonomous-submission endpoint is claimed to exist.** The current `POST /api/v1/jobs/:id/prepare` behavior remains user-guided and returns an employer application URL; the current `manual-web` adapter does not fill or submit forms.
+**This section describes the execution-run design only; it does not describe the existing preference/consent endpoints below.** The preference and consent CRUD routes in Section 7 are implemented and persisted. Execution-run lifecycle, adapter execution, form filling, and autonomous submission endpoints are not implemented. The current `POST /api/v1/jobs/:id/prepare` behavior remains user-guided and returns an employer application URL; the current `manual-web` adapter does not fill or submit forms.
 
 Before adding endpoints, inspect current route handlers, consent utilities, application tables/events, idempotency implementation and adapter registry. Extend existing concepts rather than creating duplicate state. Any future API must:
 
