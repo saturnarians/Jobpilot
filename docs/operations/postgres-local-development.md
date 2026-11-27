@@ -16,7 +16,7 @@ pnpm db:postgres:migrate
 pnpm test:postgres
 ```
 
-The Compose service exposes PostgreSQL at 127.0.0.1:5432. Its first initialization automatically loads packages/persistence/postgres/001_baseline.sql; the migration command is safe to run again and reports that version 12 is already applied.
+The Compose service exposes PostgreSQL at 127.0.0.1:5432. PostgreSQL 18 stores its versioned data directory below /var/lib/postgresql, so the named volume is mounted at that parent path to preserve data and support future major-version upgrade workflows. Its first initialization automatically loads packages/persistence/postgres/001_baseline.sql; the migration command is safe to run again and reports that version 12 is already applied.
 
 ## Useful commands
 
