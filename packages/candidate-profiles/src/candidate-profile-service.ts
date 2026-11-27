@@ -26,7 +26,8 @@ type ProfileSnapshot = {
 };
 
 export class CandidateProfileService {
-  constructor(private readonly store: SqliteStore) {}
+  private readonly store: SqliteStore;
+  constructor(store: SqliteStore) { this.store = store; }
 
   list(userId: string, tenantId: string) {
     return this.store.db.prepare(`SELECT id,name,summary,version,created_at AS createdAt,updated_at AS updatedAt

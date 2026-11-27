@@ -305,7 +305,7 @@ try {
     const value = await evaluate(`document.getElementById('match-result').hidden ? '' : document.getElementById('match-result').innerText`);
     return value || null;
   }, 'match result');
-  assert.match(matched, /Not in your profile\\s+systems/);
+  assert.match(matched, /Not in your profile\s+systems/);
 
   // Generation remains disabled until the candidate opts in globally and for this job.
   await evaluate(`(() => { document.getElementById('generation-budget').value='3'; document.getElementById('generation-enabled').checked=true; document.getElementById('generation-enabled').dispatchEvent(new Event('change')); })()`);
@@ -319,11 +319,11 @@ try {
   assert.match(drafted, /Fixture Platform Engineer opportunity at Fixture Systems Ltd/);
   await evaluate(`document.getElementById('cv').click()`);
   const cvText = await waitFor(async () => { const value = await evaluate(`document.getElementById('draft-result').textContent`); return value.startsWith('Tailored CV') ? value : null; }, 'tailored CV draft');
-  assert.match(cvText, /skills: TypeScript\\n  Supports: TypeScript services in production/);
+  assert.match(cvText, /skills: TypeScript\n  Supports: TypeScript services in production/);
   await evaluate(`(() => { document.getElementById('questions').value='Do you use TypeScript?\\nWhat salary do you expect?'; document.getElementById('answers').click(); })()`);
   const answersText = await waitFor(async () => { const value = await evaluate(`document.getElementById('draft-result').textContent`); return value.startsWith('Q:') ? value : null; }, 'screening answers');
-  assert.match(answersText, /Q: Do you use TypeScript\\?\\nA: Based on my profile: TypeScript\\./);
-  assert.match(answersText, /Q: What salary do you expect\\?\\nA: \\[Needs your input: Sensitive/);
+  assert.match(answersText, /Q: Do you use TypeScript\?\nA: Based on my profile: TypeScript\./);
+  assert.match(answersText, /Q: What salary do you expect\?\nA: \[Needs your input: Sensitive/);
 
   // Handoff requires approval and rejects material provenance from a different profile version.
   const prepText = () => evaluate(`document.getElementById('prep-status').textContent`);
