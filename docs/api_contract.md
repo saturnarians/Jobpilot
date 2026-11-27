@@ -286,7 +286,7 @@ Intake request:
 
 A valid `Idempotency-Key` header (1–128 characters) is required. The server derives user and tenant identity from the authenticated session or the narrowly scoped extension token; client-supplied owner IDs are ignored. The key is scoped to user + tenant. The canonical URL, consent policy version and optional validated snapshot form the payload hash: same key/same payload returns the original session; same key/different payload returns `409 CONFLICT`.
 
-Return `202 Accepted` only after the session, idempotency record and durable outbox row commit in one SQLite transaction. The current outbox executor runs in the API process and resumes pending work on restart; this is a single-node implementation, not a horizontally scalable queue.
+Return `202 Accepted` only after the session, idempotency record and durable outbox row commit in one SQLite transaction. In the M4.3 runtime, the API only accepts and persists work; a separate worker process on the same host polls the SQLite outbox and resumes pending/expired-lease work after restart. Both processes must use the same local `JOBPILOT_DB_PATH`. This remains a single-host, single-writer queue, not a horizontally or multi-host scalable queue.
 
 ### 7.3 Session response and state
 
