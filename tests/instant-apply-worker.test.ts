@@ -217,6 +217,55 @@ test('exhausted jobs are dead-lettered and an owner-authorized retry resets the 
   }
 });
 
+test('a restarted standalone worker reclaims an expired lease from a crashed worker', async () => {
+  const ctx = await setup('jobpilot-worker-restart-');
+  let worker: ChildProcess | undefined;
+  let stderr = '';
+  try {
+    const created = await ctx.intake('worker-restart');
+    ctx.store.close();
+    const db = new DatabaseSync(ctx.databasePath);
+    const expiredAt = new Date(Date.now() - 1_000).toISOString();
+    db.prepare(`UPDATE instant_apply_outbox SET status='PROCESSING',attempts=1,lease_owner='previous-process:claim',
+      lease_until=?,updated_at=? WHERE session_id=?`).run(expiredAt, expiredAt, created.session.id);
+    db.prepare(`UPDATE instant_apply_sessions SET status='PROCESSING',updated_at=? WHERE id=?`).run(expiredAt, created.session.id);
+    db.close();
+
+    worker = spawn(process.execPath, ['--experimental-strip-types', 'apps/worker/src/main.ts'], {
+      cwd: process.cwd(),
+      env: { ...process.env, NODE_ENV: 'test', JOBPILOT_DB_PATH: ctx.databasePath,
+        JOBPILOT_TEST_INSTANT_APPLY_FIXTURE: '1', JOBPILOT_WORKER_POLL_MS: '100' },
+      stdio: ['ignore', 'ignore', 'pipe'],
+    });
+    worker.stderr?.on('data', (chunk: Buffer) => { stderr += chunk.toString(); });
+    const reader = new DatabaseSync(ctx.databasePath, { readOnly: true });
+    try {
+      let status = '';
+      for (let attempt = 0; attempt < 100; attempt++) {
+        status = String(reader.prepare('SELECT status FROM instant_apply_sessions WHERE id=?').get(created.session.id)?.status ?? '');
+        if (status === 'EXTRACTED') break;
+        if (worker.exitCode !== null) throw new Error('Replacement worker exited before recovery: ' + stderr);
+        await delay(50);
+      }
+      assert.equal(status, 'EXTRACTED', 'new worker process should reclaim the expired lease');
+      const row = reader.prepare('SELECT status,attempts,lease_owner FROM instant_apply_outbox WHERE session_id=?').get(created.session.id) as any;
+      assert.equal(row.status, 'COMPLETED');
+      assert.equal(row.attempts, 2);
+      assert.equal(row.lease_owner, null);
+    } finally {
+      reader.close();
+    }
+  } finally {
+    if (worker && worker.exitCode === null) {
+      worker.kill('SIGTERM');
+      await Promise.race([new Promise<void>((resolve) => worker!.once('exit', () => resolve())), delay(3_000)]);
+      if (worker.exitCode === null) worker.kill('SIGKILL');
+    }
+    try { ctx.store.close(); } catch { /* already closed before worker startup */ }
+    rmSync(ctx.directory, { recursive: true, force: true });
+  }
+});
+
 test('two standalone worker processes do not duplicate a live outbox claim', async () => {
   const ctx = await setup('jobpilot-worker-process-');
   const workers: ChildProcess[] = [];
