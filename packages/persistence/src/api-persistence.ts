@@ -106,12 +106,17 @@ export class ApiPersistence {
     const where = ['j.active = 1'];
     const params: unknown[] = [];
     const add = (value: unknown) => { params.push(value); return `$${params.length}`; };
-    if (search.query) {
+    const likePattern = (value: string) => `%${value.toLowerCase().replace(/[!%_]/g, '!    if (search.query) {
       const term = search.query.toLowerCase();
       const title = add(term), company = add(term), description = add(term);
       where.push(`(instr(lower(j.title), ${title}) > 0 OR instr(lower(j.company), ${company}) > 0 OR instr(lower(COALESCE(j.description, '')), ${description}) > 0)`);
     }
-    if (search.location) where.push(`instr(lower(COALESCE(j.location, '')), ${add(search.location.toLowerCase())}) > 0`);
+    if (search.location) where.push(`instr(lower(COALESCE(j.location, '')), ${add(search.location.toLowerCase())}) > 0`);')}%`;
+    if (search.query) {
+      const title = add(likePattern(search.query)), company = add(likePattern(search.query)), description = add(likePattern(search.query));
+      where.push(`(lower(j.title) LIKE ${title} ESCAPE '!' OR lower(j.company) LIKE ${company} ESCAPE '!' OR lower(COALESCE(j.description, '')) LIKE ${description} ESCAPE '!')`);
+    }
+    if (search.location) where.push(`lower(COALESCE(j.location, '')) LIKE ${add(likePattern(search.location))} ESCAPE '!'`);
     if (search.workMode) where.push(`j.work_mode = ${add(search.workMode)}`);
     const whereSql = where.join(' AND ');
     return this.database.transaction(async (tx) => {
