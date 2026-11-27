@@ -21,6 +21,7 @@ const service = new InstantApplyService(store, testFixture ? {
   extract: async (sourceUrl): Promise<JobExtractionResult> => {
     const url = new URL(sourceUrl);
     if (url.pathname.endsWith('/always-fail')) throw new Error('TEST_FIXTURE_EXTRACTION_FAILURE');
+    if (url.pathname.endsWith('/slow')) await delay(500);
     if (url.pathname.endsWith('/fail-once') && failOnceAttempts++ === 0) throw new Error('TEST_FIXTURE_TRANSIENT_FAILURE');
     return {
       method: 'JSON_LD',
