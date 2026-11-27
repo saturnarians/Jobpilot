@@ -405,18 +405,18 @@ const server = createServer(async (request, response) => {
       if (!tenantId) return send(response, 403, { error: { code: 'AUTH_REQUIRED', message: 'Execution settings require an authenticated account.' } });
       if (!rateLimit(response, `execution-settings:${tenantId}:${userId}`, 60, 60_000)) return;
       if (url.pathname === '/api/v1/execution-preference' && method === 'GET') {
-        return send(response, 200, { data: executionSettings.getPreference(userId, tenantId) });
+        return send(response, 200, { data: await executionSettings.getPreference(userId, tenantId) });
       }
       if (url.pathname === '/api/v1/execution-preference' && method === 'PATCH') {
         const body = await readJson(request);
-        return send(response, 200, { data: executionSettings.updatePreference(userId, tenantId, body.mode) });
+        return send(response, 200, { data: await executionSettings.updatePreference(userId, tenantId, body.mode) });
       }
       if (url.pathname === '/api/v1/execution-consents' && method === 'GET') {
-        return send(response, 200, { data: executionSettings.listConsents(userId, tenantId) });
+        return send(response, 200, { data: await executionSettings.listConsents(userId, tenantId) });
       }
       if (url.pathname === '/api/v1/execution-consents' && method === 'POST') {
         const body = await readJson(request);
-        const consent = executionSettings.grantConsent(userId, tenantId, { scope: body.scope, target: body.target, expiresAt: body.expiresAt, policyVersion: body.policyVersion });
+        const consent = await executionSettings.grantConsent(userId, tenantId, { scope: body.scope, target: body.target, expiresAt: body.expiresAt, policyVersion: body.policyVersion });
         return send(response, 201, { data: consent });
       }
       const consentRevokePrefix = '/api/v1/execution-consents/';
@@ -424,7 +424,7 @@ const server = createServer(async (request, response) => {
       if (url.pathname.startsWith(consentRevokePrefix) && url.pathname.endsWith(consentRevokeSuffix) && method === 'POST') {
         const consentId = url.pathname.slice(consentRevokePrefix.length, -consentRevokeSuffix.length);
         if (!consentId || consentId.includes('/')) return send(response, 404, { error: { code: 'NOT_FOUND', message: 'Consent not found.' } });
-        return send(response, 200, { data: executionSettings.revokeConsent(userId, tenantId, decodeURIComponent(consentId)) });
+        return send(response, 200, { data: await executionSettings.revokeConsent(userId, tenantId, decodeURIComponent(consentId)) });
       }
     }
 

@@ -80,11 +80,11 @@ export class SqliteStore implements DatabasePort {
     } catch (error) { try { this.db.exec('ROLLBACK'); } catch {} throw error; }
   }
 
-  async query<Row extends Record<string, unknown> = Record<string, unknown>>(statement: string, parameters: readonly unknown[] = []): Promise<Row[]> {
+  async query<Row extends object = Record<string, unknown>>(statement: string, parameters: readonly unknown[] = []): Promise<Row[]> {
     return this.withLock(() => this.db.prepare(toSqlitePlaceholders(statement)).all(...parameters) as Row[]);
   }
 
-  async queryOne<Row extends Record<string, unknown> = Record<string, unknown>>(statement: string, parameters: readonly unknown[] = []): Promise<Row | undefined> {
+  async queryOne<Row extends object = Record<string, unknown>>(statement: string, parameters: readonly unknown[] = []): Promise<Row | undefined> {
     return this.withLock(() => this.db.prepare(toSqlitePlaceholders(statement)).get(...parameters) as Row | undefined);
   }
 
@@ -163,11 +163,11 @@ class SqliteTransactionExecutor implements QueryExecutor {
     this.db = db;
   }
 
-  async query<Row extends Record<string, unknown> = Record<string, unknown>>(statement: string, parameters: readonly unknown[] = []): Promise<Row[]> {
+  async query<Row extends object = Record<string, unknown>>(statement: string, parameters: readonly unknown[] = []): Promise<Row[]> {
     return this.db.prepare(toSqlitePlaceholders(statement)).all(...parameters) as Row[];
   }
 
-  async queryOne<Row extends Record<string, unknown> = Record<string, unknown>>(statement: string, parameters: readonly unknown[] = []): Promise<Row | undefined> {
+  async queryOne<Row extends object = Record<string, unknown>>(statement: string, parameters: readonly unknown[] = []): Promise<Row | undefined> {
     return this.db.prepare(toSqlitePlaceholders(statement)).get(...parameters) as Row | undefined;
   }
 

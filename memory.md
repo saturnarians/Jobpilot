@@ -550,3 +550,12 @@ This work is being continued in `/mnt/data/jobpilot-git-work`, cloned from the e
 - API handlers now await application service calls; persistence tests were updated to async and retain owner/tenant isolation and idempotency assertions.
 - SQLite adapter strips `FOR UPDATE` because SQLite uses serialized `BEGIN IMMEDIATE` transactions; `$1..$n` placeholders remain portable and are converted to SQLite `?` placeholders.
 - M4.2b is not complete: identity, extension auth, candidate profiles, CV metadata, outcomes, execution settings, Instant Apply and raw SQL in API routes still use synchronous SQLite calls.
+
+
+## M4.2b progress — ExecutionSettingsService (2026-11-27)
+
+- Migrated `ExecutionSettingsService` to async `DatabasePort` operations for preference reads/upserts and consent grant/list/revoke.
+- Revoke is transaction-scoped and returns the persisted revoked record; repeated revocation fails closed with NOT_FOUND.
+- Updated execution settings API handlers to await service calls. Added `tests/execution-settings-persistence.test.ts` for default mode, tenant isolation, invalid mode, consent lifecycle and repeated-revoke behavior.
+- Relaxed persistence-port row generics from `Record<string, unknown>` to `object`, allowing typed domain row interfaces without artificial index signatures.
+- Still pending: identity, extension auth, candidate profiles, CV metadata, outcomes, Instant Apply, rate limits, jobs/saved jobs/generated materials and all raw SQL in API handlers.

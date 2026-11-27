@@ -4,11 +4,11 @@ export interface ExecuteResult {
 
 /** Operations available inside a database transaction. */
 export interface QueryExecutor {
-  query<Row extends Record<string, unknown> = Record<string, unknown>>(
+  query<Row extends object = Record<string, unknown>>(
     statement: string,
     parameters?: readonly unknown[],
   ): Promise<Row[]>;
-  queryOne<Row extends Record<string, unknown> = Record<string, unknown>>(
+  queryOne<Row extends object = Record<string, unknown>>(
     statement: string,
     parameters?: readonly unknown[],
   ): Promise<Row | undefined>;

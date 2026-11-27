@@ -15,7 +15,7 @@ export class PostgresExecutor implements QueryExecutor {
     this.client = client;
   }
 
-  async query<Row extends Record<string, unknown> = Record<string, unknown>>(
+  async query<Row extends object = Record<string, unknown>>(
     statement: string,
     parameters: readonly unknown[] = [],
   ): Promise<Row[]> {
@@ -29,7 +29,7 @@ export class PostgresExecutor implements QueryExecutor {
     await this.client.unsafe(statement);
   }
 
-  async queryOne<Row extends Record<string, unknown> = Record<string, unknown>>(
+  async queryOne<Row extends object = Record<string, unknown>>(
     statement: string,
     parameters: readonly unknown[] = [],
   ): Promise<Row | undefined> {

@@ -278,3 +278,11 @@ The next contributor/agent must:
 - Migrated `ApplicationService` to the asynchronous `DatabasePort`; create/idempotency, tenant-scoped list/get and status transitions now use parameterized async queries and transaction boundaries.
 - Status transitions lock the selected row in PostgreSQL (`FOR UPDATE`); SQLite adapter removes that clause because its transaction uses `BEGIN IMMEDIATE` and a serialized single-connection lock.
 - Updated API handlers and persistence tests to await the service. This is one service slice only; the remaining services and direct SQL in the API still need migration before PostgreSQL can be selected.
+
+
+### M4.2b — Execution settings migration slice
+
+- Migrated execution preferences and execution-consent CRUD to async DatabasePort operations.
+- API handlers now await preference/consent service calls. Added tests for tenant isolation, default approval-required behavior, grant/list/revoke lifecycle and repeat-revoke rejection.
+- Updated persistence port row generics to accept ordinary object interfaces instead of requiring a string index signature.
+- Remaining API routes and services still contain synchronous SQLite access; PostgreSQL is not yet selectable for the API.
