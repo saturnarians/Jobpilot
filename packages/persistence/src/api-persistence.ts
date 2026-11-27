@@ -72,10 +72,15 @@ export class ApiPersistence {
   }
 
   async upsertRequirementAnswer(input: { sessionId: string; index: number; userId: string; tenantId: string; text: string; status: 'HAVE' | 'GAP'; factId: string | null; now: string }): Promise<void> {
-    await this.database.execute(`INSERT INTO instant_apply_requirement_answers(session_id,requirement_index,user_id,tenant_id,requirement_text,status,fact_id,updated_at)
-      VALUES($1,$2,$3,$4,$5,$6,$7,$8)
-      ON CONFLICT(session_id,requirement_index) DO UPDATE SET requirement_text=excluded.requirement_text,status=excluded.status,fact_id=excluded.fact_id,updated_at=excluded.updated_at`,
-      [input.sessionId,input.index,input.userId,input.tenantId,input.text,input.status,input.factId,input.now]);
+    await this.database.transaction(async (tx) => {
+      const owner = await tx.queryOne<{id:string}>('SELECT id FROM instant_apply_sessions WHERE id=$1 AND user_id=$2 AND tenant_id=$3',
+        [input.sessionId,input.userId,input.tenantId]);
+      if (!owner) throw new Error('Requirement answer target is not owned by this account.');
+      await tx.execute(`INSERT INTO instant_apply_requirement_answers(session_id,requirement_index,user_id,tenant_id,requirement_text,status,fact_id,updated_at)
+        VALUES($1,$2,$3,$4,$5,$6,$7,$8)
+        ON CONFLICT(session_id,requirement_index) DO UPDATE SET requirement_text=excluded.requirement_text,status=excluded.status,fact_id=excluded.fact_id,updated_at=excluded.updated_at`,
+        [input.sessionId,input.index,input.userId,input.tenantId,input.text,input.status,input.factId,input.now]);
+    });
   }
 
   async listHandoffMaterials(sessionId: string, userId: string, tenantId: string, materialIds: string[]): Promise<Array<{id:string;reviewStatus:string;profileId:string|null;profileVersion:number|null}>> {
