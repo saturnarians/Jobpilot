@@ -81,16 +81,16 @@ export class SqliteStore implements DatabasePort {
   }
 
   async query<Row extends object = Record<string, unknown>>(statement: string, parameters: readonly unknown[] = []): Promise<Row[]> {
-    return this.withLock(() => this.db.prepare(toSqlitePlaceholders(statement)).all(...parameters) as Row[]);
+    return this.withLock(() => this.db.prepare(toSqlitePlaceholders(statement)).all(...normalizeSqliteParameters(parameters)) as Row[]);
   }
 
   async queryOne<Row extends object = Record<string, unknown>>(statement: string, parameters: readonly unknown[] = []): Promise<Row | undefined> {
-    return this.withLock(() => this.db.prepare(toSqlitePlaceholders(statement)).get(...parameters) as Row | undefined);
+    return this.withLock(() => this.db.prepare(toSqlitePlaceholders(statement)).get(...normalizeSqliteParameters(parameters)) as Row | undefined);
   }
 
   async execute(statement: string, parameters: readonly unknown[] = []): Promise<ExecuteResult> {
     return this.withLock(() => {
-      const result = this.db.prepare(toSqlitePlaceholders(statement)).run(...parameters) as { changes: number };
+      const result = this.db.prepare(toSqlitePlaceholders(statement)).run(...normalizeSqliteParameters(parameters)) as { changes: number };
       return { changes: Number(result.changes) };
     });
   }
@@ -164,15 +164,15 @@ class SqliteTransactionExecutor implements QueryExecutor {
   }
 
   async query<Row extends object = Record<string, unknown>>(statement: string, parameters: readonly unknown[] = []): Promise<Row[]> {
-    return this.db.prepare(toSqlitePlaceholders(statement)).all(...parameters) as Row[];
+    return this.db.prepare(toSqlitePlaceholders(statement)).all(...normalizeSqliteParameters(parameters)) as Row[];
   }
 
   async queryOne<Row extends object = Record<string, unknown>>(statement: string, parameters: readonly unknown[] = []): Promise<Row | undefined> {
-    return this.db.prepare(toSqlitePlaceholders(statement)).get(...parameters) as Row | undefined;
+    return this.db.prepare(toSqlitePlaceholders(statement)).get(...normalizeSqliteParameters(parameters)) as Row | undefined;
   }
 
   async execute(statement: string, parameters: readonly unknown[] = []): Promise<ExecuteResult> {
-    const result = this.db.prepare(toSqlitePlaceholders(statement)).run(...parameters) as { changes: number };
+    const result = this.db.prepare(toSqlitePlaceholders(statement)).run(...normalizeSqliteParameters(parameters)) as { changes: number };
     return { changes: Number(result.changes) };
   }
 
@@ -183,4 +183,9 @@ class SqliteTransactionExecutor implements QueryExecutor {
 
 function toSqlitePlaceholders(statement: string): string {
   return statement.replace(/\s+FOR UPDATE\b/gi, '').replace(/\$\d+/g, '?');
+}
+
+
+function normalizeSqliteParameters(parameters: readonly unknown[]): unknown[] {
+  return parameters.map((value) => typeof value === 'boolean' ? Number(value) : value);
 }
