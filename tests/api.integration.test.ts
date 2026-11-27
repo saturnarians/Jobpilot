@@ -213,6 +213,67 @@ test('HTTP API completes Phase 1 identity, tenant isolation, profile, CV and per
     assert.equal((await request(`/api/v1/materials/${sessionDraft.data.data.id}/review`, { method: 'PATCH', cookie, body: { status: 'APPROVED' } })).status, 200);
     assert.equal((await request(`/api/v1/instant-apply/sessions/${cancelSessionId}/match`, { method: 'POST', cookie, body: {} })).status, 409, 'cancelled sessions have no job to match');
 
+    // IA-3b: requirement checklist, user-confirmed facts and evidence-limited drafts.
+    const requirementsUrl = `/api/v1/instant-apply/sessions/${instantSessionId}/requirements`;
+    const factId = fact.data.data.id;
+    const listed = await request(requirementsUrl, { cookie });
+    assert.equal(listed.status, 200);
+    assert.deepEqual(listed.data.data.map((item: any) => item.text), ['TypeScript services in production', 'Experience with on-call rotations']);
+    assert.deepEqual(listed.data.data.map((item: any) => item.state), ['NOT_EVIDENCED', 'NOT_EVIDENCED']);
+    assert.deepEqual(listed.data.data[0].suggestedFactIds, [factId]);
+    const linkedUnconfirmed = await request(`${requirementsUrl}/0`, { method: 'PUT', cookie, body: { status: 'HAVE', factId } });
+    assert.equal(linkedUnconfirmed.status, 200);
+    assert.equal(linkedUnconfirmed.data.data.state, 'NOT_EVIDENCED', 'a linked but unconfirmed fact is not yet evidence');
+    assert.equal((await request(`/api/v1/profile/facts/${factId}/confirm`, { method: 'POST', cookie })).data.data.verified, 1);
+    assert.equal((await request(requirementsUrl, { cookie })).data.data[0].state, 'VERIFIED_MATCH');
+    assert.equal((await request(`${requirementsUrl}/1`, { method: 'PUT', cookie, body: { status: 'GAP' } })).data.data.state, 'CONFIRMED_GAP');
+    assert.equal((await request(`${requirementsUrl}/1`, { method: 'PUT', cookie, body: { status: 'HAVE', factId: 'someone-elses-fact' } })).status, 400);
+    assert.equal((await request(`${requirementsUrl}/5`, { method: 'PUT', cookie, body: { status: 'GAP' } })).status, 400);
+    const evidenceDraft = await request(`/api/v1/instant-apply/sessions/${instantSessionId}/draft-materials`, { method: 'POST', cookie });
+    assert.equal(evidenceDraft.status, 201);
+    assert.deepEqual(evidenceDraft.data.data.claims.map((claim: any) => claim.key), ['skills'], 'session drafts claim only facts linked to a requirement');
+    await request('/api/v1/profile/facts', { method: 'POST', cookie, body: { key: 'skills', value: 'TypeScript, Node.js' } });
+    assert.equal((await request(requirementsUrl, { cookie })).data.data[0].state, 'NOT_EVIDENCED', 'editing a fact resets its confirmation');
+    assert.equal((await request(`${requirementsUrl}/1`, { method: 'PUT', cookie, body: { status: null } })).data.data.status, null);
+
+    // IA-3c: tailored CV and screening answers draw only on linked facts; sensitive questions ask the user.
+    const sessionUrl = `/api/v1/instant-apply/sessions/${instantSessionId}`;
+    const tailoredCv = await request(`${sessionUrl}/tailored-cv`, { method: 'POST', cookie });
+    assert.equal(tailoredCv.status, 201);
+    assert.equal(tailoredCv.data.data.type, 'TAILORED_CV');
+    assert.equal(tailoredCv.data.data.status, 'NEEDS_USER_REVIEW');
+    assert.match(tailoredCv.data.data.content, /skills: TypeScript, Node\.js\n  Supports: TypeScript services in production/);
+    assert.deepEqual(tailoredCv.data.data.claims.map((claim: any) => claim.key), ['skills']);
+    assert.ok(tailoredCv.data.data.warnings.some((warning: string) => /not confirmed/.test(warning)), 'the edited fact is flagged as unconfirmed');
+    const screening = await request(`${sessionUrl}/screening-answers`, {
+      method: 'POST', cookie, body: { questions: ['Have you built TypeScript services?', 'What is your expected salary?'] },
+    });
+    assert.equal(screening.status, 201);
+    assert.equal(screening.data.data.type, 'SCREENING_ANSWERS');
+    assert.deepEqual(screening.data.data.answers.map((answer: any) => answer.status), ['DRAFTED', 'NEEDS_USER_INPUT']);
+    assert.equal((await request(`${sessionUrl}/screening-answers`, { method: 'POST', cookie, body: { questions: [] } })).status, 400);
+    const materialTypes = (await request('/api/v1/materials', { cookie })).data.data.map((item: any) => item.type);
+    assert.ok(materialTypes.includes('TAILORED_CV') && materialTypes.includes('SCREENING_ANSWERS'));
+
+    // IA-3d: the employer handoff accepts only drafts the user approved.
+    const handoff = (body: unknown) => request(`${sessionUrl}/prepare`, { method: 'POST', cookie, body });
+    const cvId = tailoredCv.data.data.id;
+    assert.equal((await handoff({ materialIds: [cvId] })).data.error.code, 'CONSENT_REQUIRED');
+    assert.equal((await handoff({ consent: true, materialIds: [] })).status, 400);
+    const blocked = await handoff({ consent: true, materialIds: [cvId] });
+    assert.equal(blocked.status, 409);
+    assert.equal(blocked.data.error.code, 'MATERIALS_NOT_APPROVED');
+    assert.deepEqual(blocked.data.error.details.materialIds, [cvId]);
+    assert.equal((await handoff({ consent: true, materialIds: [draft.data.data.id] })).status, 404, 'a feed-job draft cannot be used for this session');
+    assert.equal((await request(`/api/v1/materials/${cvId}/review`, { method: 'PATCH', cookie, body: { status: 'APPROVED' } })).status, 200);
+    const sessionHandoff = await handoff({ consent: true, materialIds: [sessionDraft.data.data.id, cvId] });
+    assert.equal(sessionHandoff.status, 200);
+    assert.equal(sessionHandoff.data.data.applyUrl, 'https://example.com/jobs/success');
+    assert.equal(sessionHandoff.data.data.automatedSubmission, false);
+    assert.equal((await handoff({ consent: true, materialIds: [cvId] })).data.data.applicationId, sessionHandoff.data.data.applicationId, 'a repeated handoff reuses the application');
+    assert.equal((await request(`/api/v1/materials/${cvId}/review`, { method: 'PATCH', cookie, body: { status: 'REJECTED' } })).status, 200);
+    assert.equal((await handoff({ consent: true, materialIds: [cvId] })).status, 409, 'revoking approval blocks the handoff again');
+
     const application = await request('/api/v1/applications', { method: 'POST', cookie, headers: { 'idempotency-key': 'same-application' }, body: { jobTitle: 'Engineer', companyName: 'Acme' } });
     assert.equal(application.status, 201);
     const duplicate = await request('/api/v1/applications', { method: 'POST', cookie, headers: { 'idempotency-key': 'same-application' }, body: { jobTitle: 'Engineer', companyName: 'Acme' } });
@@ -258,6 +319,12 @@ test('HTTP API completes Phase 1 identity, tenant isolation, profile, CV and per
     assert.equal((await request(`/api/v1/instant-apply/sessions/${instantSessionId}/cancel`, { method: 'POST', cookie: secondLogin.cookie! })).status, 404);
     assert.equal((await request(`/api/v1/instant-apply/sessions/${instantSessionId}/match`, { method: 'POST', cookie: secondLogin.cookie!, body: {} })).status, 404);
     assert.equal((await request(`/api/v1/instant-apply/sessions/${instantSessionId}/draft-materials`, { method: 'POST', cookie: secondLogin.cookie! })).status, 404);
+    assert.equal((await request(`/api/v1/instant-apply/sessions/${instantSessionId}/requirements`, { cookie: secondLogin.cookie! })).status, 404);
+    assert.equal((await request(`/api/v1/instant-apply/sessions/${instantSessionId}/tailored-cv`, { method: 'POST', cookie: secondLogin.cookie! })).status, 404);
+    assert.equal((await request(`/api/v1/instant-apply/sessions/${instantSessionId}/prepare`, { method: 'POST', cookie: secondLogin.cookie!, body: { consent: true, materialIds: ['x'] } })).status, 404);
+    assert.equal((await request(`/api/v1/instant-apply/sessions/${instantSessionId}/screening-answers`, { method: 'POST', cookie: secondLogin.cookie!, body: { questions: ['Any?'] } })).status, 404);
+    assert.equal((await request(`/api/v1/instant-apply/sessions/${instantSessionId}/requirements/0`, { method: 'PUT', cookie: secondLogin.cookie!, body: { status: 'GAP' } })).status, 404);
+    assert.equal((await request(`/api/v1/profile/facts/${fact.data.data.id}/confirm`, { method: 'POST', cookie: secondLogin.cookie! })).status, 404);
 
     assert.equal((await request('/api/v1/jobs/saved', { cookie: secondLogin.cookie! })).data.data.length, 0);
     assert.equal((await request('/api/v1/materials', { cookie: secondLogin.cookie! })).data.data.length, 0);

@@ -111,6 +111,7 @@ Identity constraints:
 |---|---|---|
 | `POST /api/v1/jobs/:id/match` | `{ keywords?, preferredLocations?, preferredWorkModes? }` | `200 { data: MatchResult }` |
 | `POST /api/v1/jobs/:id/draft-materials` | No required body | `201 { data: DraftMaterial }` |
+| `POST /api/v1/profile/facts/:id/confirm` | — | `200 { data: ProfileFact }` with `verified: 1`; any later edit of the fact resets it to 0 |
 | `GET /api/v1/materials` | — | `200 { data: Material[] }`; each material has exactly one of `jobId` or `instantApplySessionId` |
 | `PATCH /api/v1/materials/:id/review` | `{ status: "APPROVED"\|"REJECTED" }` | `200 { data: { id, reviewStatus } }` |
 | `POST /api/v1/jobs/:id/prepare` | `{ consent: true }` | `200 { data: PreparationResult }` |
@@ -231,6 +232,20 @@ The page shell contains no private session data. Its script uses a per-response 
 | POST | `/api/v1/instant-apply/sessions/:sessionId/cancel` | Owner + tenant | `200 { data: InstantApplySession }` |
 | POST | `/api/v1/instant-apply/sessions/:sessionId/match` | Owner + tenant (web session; not an extension scope) | `200 { data: MatchResult & { jobId: null, instantApplySessionId } }` |
 | POST | `/api/v1/instant-apply/sessions/:sessionId/draft-materials` | Owner + tenant (web session; not an extension scope); 10/min | `201 { data: DraftMaterial & { jobId: null, instantApplySessionId } }` |
+
+| GET | `/api/v1/instant-apply/sessions/:sessionId/requirements` | Owner + tenant (web session) | `200 { data: RequirementAssessment[] }` |
+| PUT | `/api/v1/instant-apply/sessions/:sessionId/requirements/:index` | Owner + tenant (web session) | `{ status: "HAVE", factId } \| { status: "GAP" } \| { status: null }` → `200 { data: RequirementAssessment }` |
+
+| POST | `/api/v1/instant-apply/sessions/:sessionId/tailored-cv` | Owner + tenant (web session); shares the 10/min draft limit | `201 { data: { id, type: "TAILORED_CV", status, content, claims, warnings, instantApplySessionId } }` |
+| POST | `/api/v1/instant-apply/sessions/:sessionId/screening-answers` | Owner + tenant (web session); shares the 10/min draft limit | `{ questions: string[] }` (1–15, each ≤ 500 chars) → `201 { data: { id, type: "SCREENING_ANSWERS", status, content, answers, claims, warnings, instantApplySessionId } }` |
+
+| POST | `/api/v1/instant-apply/sessions/:sessionId/prepare` | Owner + tenant (web session) | `{ consent: true, materialIds: string[] }` (1–10) → `200 { data: { applicationId, instantApplySessionId, status, adapter: "manual-web", applyUrl, materialIds, consentRecorded, nextAction: "USER_OPENS_EMPLOYER_SITE", automatedSubmission: false, notice } }` |
+
+IA-3d approval gate: the session handoff accepts only this session's own drafts, and every one must be `APPROVED`. Otherwise `409 MATERIALS_NOT_APPROVED` with `error.details.materialIds` listing the unapproved ones; drafts from another session, a feed job or another user are `404`. Missing consent is `400 CONSENT_REQUIRED`. A repeated handoff reuses the same application (idempotency key `instant-apply:<sessionId>`) and appends an `APPLICATION_PREPARED` event recording the material IDs. Rejecting a draft after approval blocks it again. Nothing is submitted automatically.
+
+IA-3c (deterministic, no LLM): the tailored CV lists each fact linked with `HAVE` next to the requirement it supports; gaps and unanswered requirements are left out and counted in `warnings`. Each screening answer is `{ question, status: "DRAFTED" | "NEEDS_USER_INPUT", answer, reason, factIds }`. Questions about salary/pay, visa/sponsorship/right to work, citizenship, disability, gender, race, religion, age, criminal record, health, marital status, union or veteran status are always `NEEDS_USER_INPUT`, as is any question no linked fact supports. Both are stored in `generated_materials` (migration 011 widens `material_type`) and use the existing review route.
+
+IA-3b: `RequirementAssessment` is `{ index, text, state, status, factId, suggestedFactIds, reason }` with `state` one of `VERIFIED_MATCH` (answered HAVE with a **confirmed** fact), `NOT_EVIDENCED` (no answer, or linked fact not confirmed) or `CONFIRMED_GAP` (answered GAP). Word overlap only fills `suggestedFactIds`; it never sets a state. `HAVE` requires one of the caller's own facts (`400` otherwise); an out-of-range index is `400`. Answers are pinned to the requirement text, so a re-extraction that changes a line drops its answer. Session drafts claim only facts linked with `HAVE`. Requirements come from `<li>` items under a requirement-like heading in the JSON-LD description plus `skills`, `educationRequirements` and `experienceRequirements`; sessions extracted before IA-3b have none.
 
 IA-3a match/draft routes reuse the feed-job `scoreJob` and `draftApplicationMaterials` services and the same `{ keywords?, preferredLocations?, preferredWorkModes? }` match body. They return `409 CONFLICT` until the session is `EXTRACTED`, and `404` for another user's session. Drafts are stored in `generated_materials` with `instant_apply_session_id` set and `job_id` null, so the existing `GET /api/v1/materials` list and `PATCH /api/v1/materials/:id/review` approval flow apply unchanged.
 

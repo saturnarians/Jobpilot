@@ -91,6 +91,17 @@ test('extractor resolves @graph employer references and remote applicant locatio
   assert.equal(result.job.location, 'Remote (Nigeria)');
 });
 
+test('extractor reads requirement bullets and structured education/experience', () => {
+  const posting = { '@type': 'JobPosting', title: 'Data Collection Officer',
+    description: '<p><b>Responsibilities:</b></p><ul><li>Attend matches</li></ul><p><strong>Requirements:</strong></p><ul><li>You must understand football well</li><li>Strong attention to detail</li></ul><p><b>Locations:</b> Lagos</p>',
+    educationRequirements: { '@type': 'EducationalOccupationalCredential', '@id': 'https://board.example/#/schema/EducationalOccupationalCredential/Diploma' },
+    experienceRequirements: { '@type': 'OccupationalExperienceRequirements', monthsOfExperience: 12 } };
+  const result = extractJobPostingFromHtml(`<script type="application/ld+json">${JSON.stringify(posting)}</script>`, 'https://board.example/job');
+  assert.deepEqual(result.job.requirements, ['You must understand football well', 'Strong attention to detail', 'Education: Diploma', 'At least 12 months of relevant experience'],
+    'responsibilities are not requirements');
+  assert.deepEqual(extractJobPostingFromHtml('<title>No structured data</title>', 'https://board.example/x').job.requirements, []);
+});
+
 test('intake persists a durable job, enforces idempotency and isolates owners', async () => {
   const directory = mkdtempSync(join(tmpdir(), 'jobpilot-instant-apply-'));
   const store = new SqliteStore(join(directory, 'test.sqlite'));
