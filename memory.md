@@ -1,6 +1,6 @@
 # JobPilot Project Memory
 
-Last updated: 2026-11-26 (IA-1 merged; IA-2 extension implementation underway; CI verification pending)
+Last updated: 2026-11-27 (URL-prefix Job Preparation M0 audit complete; main CI run #458 passed; M1 design not started)
 
 ## 2026-11-26 — Node.js runtime support policy
 
@@ -485,3 +485,20 @@ This work is being continued in `/mnt/data/jobpilot-git-work`, cloned from the e
 - Review page: "Your drafts" list with Approve/Reject (existing `PATCH /materials/:id/review`), consent checkbox and "Open employer site with approved drafts", which opens only an `https:` URL returned by the server.
 - Not changed: feed-job `POST /jobs/:id/prepare` (carries no materials). Approving a draft does not freeze the facts it claims; a later fact edit doesn't revoke approval.
 - Verified locally on Node 26: `pnpm test` 70, `test:network` 10, typecheck, check, browser E2E (handoff refused before approval, accepted after) with Google Chrome.
+
+
+## 2026-11-27 — URL-prefix Job Preparation M0 capability audit
+
+- **Branch:** \`docs/job-preparation-m0-audit\`, based on audited main commit \`ee0ecd8ff5a045b8ced04d035f65072b6fc829a9\`.
+- Added \`docs/features/job-preparation/M0-capability-audit.md\` and routed agents to it from \`docs/index.md\`.
+- Audited the live repository tree, API routes, feature packages, SQL migrations, extension manifest/client, current API contract, feature docs, tests and latest main workflow.
+- **Verified current main CI:** workflow run #458 (run ID \`45916767909\`) succeeded for Node 24, Node 26 and Chromium browser E2E on commit \`ee0ecd8ff5a045b8ced04d035f65072b6fc829a9\`.
+- Existing functionality to reuse: \`/launch?url=\` and Instant Apply intake/session/outbox; SSRF-safe public HTTPS extraction; extension snapshot intake; profile facts and CV document storage; deterministic matching and requirement evidence; cover-letter, tailored-CV and screening-answer drafts; material review; application handoff and audit events.
+- **Critical gap:** JobPilot has user-scoped profile facts and CV documents, but no named candidate-profile aggregate, profile-specific facts, profile-to-CV association, selected profile ID or profile version pinned to a preparation. Current session matching/drafting loads all user/tenant facts.
+- **Critical gap:** generation opt-in is not operational. Execution preferences and DRAFT/AUTOFILL/SUBMIT consent records are persisted, but no generation policy/orchestrator consumes them. AUTONOMOUS execution preference must not be treated as permission for automatic document generation.
+- **Other gap:** Chrome extension is popup-based; no side panel/overlay. CV uploads are stored and validated but are not parsed into profile facts. Materials have claims/warnings/review state but no explicit version/profile provenance fields.
+- **Architecture finding:** package-oriented modular monolith with DDD/ports-adapters intent; several services still depend directly on concrete SQLite persistence and route composition is concentrated in \`apps/api/src/server.ts\`. Do not create a parallel preparation backend or duplicate job/material/application lifecycle.
+- **Production limits:** SQLite, API-process outbox worker and local CV filesystem remain single-node/development-oriented; no production PostgreSQL adapter or distributed queue was found. 10,000 requests/minute is not verified.
+- **Documentation drift recorded:** Instant Apply status text and the consolidated project status predate the audited main head/IA-3 work and need reconciliation before M1 implementation.
+- **M0 status: COMPLETE.** No runtime code or schema changed and no local tests were run as part of this documentation-only audit. See the audit for detailed evidence, reuse map, limitations and M1 entry criteria.
+- **Next step:** M1 design/contract work: candidate-profile aggregate and migration/backfill, per-job profile selection/version pinning, generation opt-in and budget enforcement, material provenance/versioning, and extension overlay contract.
