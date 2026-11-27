@@ -1,28 +1,34 @@
-# SQLite to PostgreSQL migration plan
+# Deferred database scale-out evaluation
 
-This is the migration plan and current implementation boundary. M4.1 adds a Dockerized PostgreSQL 18 foundation, a version-12 baseline schema, and an asynchronous Postgres.js adapter primitive. The HTTP API remains SQLite-backed until M4.2 ports all services and handlers.
+**Status:** Deferred by accepted [ADR-0002](../adr/0002-single-instance-sqlite.md).
 
-1. **M4.1 (foundation):** run PostgreSQL 18 in Docker, apply the baseline schema derived from SQLite migrations 001–012, and establish an async Postgres.js connection/transaction primitive. The local API is not switched yet.
-2. **M4.2a (port foundation):** define the async DatabasePort contract and implement it in PostgreSQL and SQLite adapters. This contract and both adapter primitives are now present; SQLite transaction serialization is covered by unit tests.
-3. **M4.2b (application migration):** convert identity, sessions, rate limits, profile facts, CV metadata, applications, idempotency, jobs, saved jobs, generated materials and API handlers to await the port. ApplicationService, ExecutionSettingsService, AuthService, ExtensionAuthService, CV metadata persistence, OutcomeService and CandidateProfileService and rate-limit consumption are migrated; InstantApplyService and remaining direct API SQL are still outstanding.
-4. Wire the PostgreSQL adapter into application composition using parameterized queries and transactions; preserve unique constraints for normalized email, `(user_id, tenant_id, job_id)`, and scoped idempotency keys.
-5. Convert SQLite-specific constructs (`INSERT OR IGNORE`, `PRAGMA`, `AUTOINCREMENT`, SQLite date/text assumptions) to PostgreSQL equivalents and use UTC `timestamptz` where appropriate.
-6. Add explicit migration versioning and forward-only migrations; test migration from a representative SQLite fixture and an empty PostgreSQL database.
-7. Use transaction-safe rate limits and idempotency under concurrent requests. Add row-level tenant scoping in repository queries; optionally add PostgreSQL RLS as defense in depth after testing connection-pool context handling.
-8. Export data with a consistent snapshot; import users/tenants first, then dependent rows in FK order. Validate row counts, foreign keys, owner/tenant consistency, and hashes before switching traffic.
-9. Freeze writes or dual-write with a reviewed reconciliation strategy during cutover; do not improvise dual writes. Keep a rollback window and test the rollback path before launch.
-10. Move CV bytes to private object storage with short-lived signed URLs, malware scan state, lifecycle retention, and deletion/backup-expiry controls. Database backup alone does not back up CV bytes.
-11. Run load/concurrency tests, restore drills, and a security review against the target provider before production approval.
+JobPilot will use a single API instance and SQLite as its primary database during the initial product stage. PostgreSQL is not a current production prerequisite, and the local Docker Compose stack does not start PostgreSQL.
 
-Open decision: select a PostgreSQL provider only after checking free-tier terms, commercial use, sleeping/compute limits, backups, egress, region, data residency, and expected load. Do not assume a free tier is permanent or production-suitable.
+This document is retained as a future engineering reference only. Do not spend current delivery effort completing a PostgreSQL cutover unless the revisit triggers in ADR-0002 are met and the decision is reviewed.
 
+## Current operating model
+- One API instance owns the SQLite database file.
+- The database resides on durable private persistent block storage.
+- WAL mode, bounded busy timeout, short write transactions and tested backups are required.
+- The SQLite database must not be shared across API replicas or placed on a network filesystem.
+- Tenant isolation, constraints, idempotency, transactions and recovery remain mandatory.
+- CV bytes remain private file storage and must be backed up consistently with database metadata.
 
-## Current implementation boundary
+## Future evaluation checklist
+1. Record SQLite bottlenecks with production-like metrics: busy/lock rate, write latency, queue lag, CPU, memory and storage.
+2. Review PostgreSQL provider cost, region, backups, connection limits, commercial terms, data residency and operational burden.
+3. Verify every application service uses the persistence port; remove remaining direct synchronous SQLite access from API handlers.
+4. Define forward-only PostgreSQL migrations and a repeatable SQLite export/import process.
+5. Validate row counts, foreign keys, tenant ownership, unique constraints and critical data hashes after import.
+6. Test concurrency, idempotency, transaction isolation, rate limits and tenant isolation against PostgreSQL.
+7. Plan private object storage and durable independent workers before introducing multiple API instances.
+8. Define a write freeze or reviewed reconciliation/cutover strategy, rollback window, RPO and RTO.
+9. Run load, soak, failure and restore drills before switching production traffic.
 
-- `docker-compose.yml` starts PostgreSQL 18 with a named volume and loopback-only port binding.
-- `packages/persistence/postgres/001_baseline.sql` contains the final schema through SQLite migration 012. It is a fresh-database baseline, not a data migration from an existing SQLite file.
-- `packages/persistence/src/database-port.ts` defines the shared async query/execute/transaction contract.
-- `packages/persistence/src/postgres-database.ts` implements the contract using Postgres.js 4.1.1.
-- `SqliteStore` implements the same contract with serialized transactions so existing SQLite tests remain safe during the service migration.
-- `scripts/migrate-postgres.mjs` applies the baseline once and checks schema migration version 12.
-- ApplicationService and ExecutionSettingsService now use the async port and API handlers await them. Remaining job/saved-job/generated-material and requirement-answer SQL in the API still uses the synchronous SQLite store. The Instant Apply outbox worker remains process-local until M4.3. CV bytes remain local filesystem objects until the private object-storage phase. M4.2b must remove that coupling before PostgreSQL can become the active application store.
+## Existing experimental implementation
+
+The repository may retain a PostgreSQL adapter, baseline schema, migration runner and integration tests as dormant engineering artifacts. Their presence does not mean PostgreSQL is the active runtime database or a production gate. Keep them out of the default local Compose stack and do not claim the application is PostgreSQL-ready until the full service/API path and cutover are verified.
+
+## Explicit non-goal
+
+Do not run multiple API instances against a shared SQLite database file, including over NFS or another network filesystem. When horizontal API scaling is needed, migrate to a database designed for that deployment model.

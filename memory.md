@@ -1,6 +1,6 @@
 # JobPilot Project Memory
 
-Last updated: 2026-11-27 (M0 audit complete; M1–M3 implementation branch created; branch verification pending)
+Last updated: 2026-11-27 (single-instance SQLite decision accepted; documentation and Compose aligned)
 
 ## 2026-11-27 — URL-driven Job Preparation M1–M3 implementation
 
@@ -616,3 +616,12 @@ This work is being continued in `/mnt/data/jobpilot-git-work`, cloned from the e
 - Outbox claims lock the selected row with `FOR UPDATE`; the claim and session transition to PROCESSING share a transaction. PostgreSQL provides row locking; SQLite serializes its single-connection transactions.
 - API handlers and Instant Apply tests now await the service. The worker loop remains in-process and guarded per API process; M4.3 must externalize execution, add operational retry/backoff/dead-letter handling and ensure independent worker deployment.
 - Remaining M4.2b work: direct SQL in API handlers for requirement answers/material persistence/jobs/saved jobs, production database composition and full PostgreSQL end-to-end API tests.
+
+## 2026-11-27 — Single-instance SQLite deployment decision
+
+- **Accepted:** ADR-0002 selects one JobPilot API instance using SQLite as the primary database for the initial deployment. PostgreSQL and horizontal API scaling are deferred until measured workload, availability, storage or operational requirements justify revisiting the decision.
+- The SQLite database must live on durable private persistent block storage. One API process owns the database; never share the file across replicas or place it on a network filesystem.
+- Production must use the supported native SQLite driver. Configure and verify WAL mode and a bounded busy timeout; keep write transactions short and avoid network calls inside transactions.
+- Tenant isolation, idempotency, transaction safety, durable background-job recovery, coordinated database/CV backups and restore testing remain mandatory.
+- Updated the platform architecture, production runbook, agent index, phase plan, project status and deferred PostgreSQL migration reference. Removed the unused PostgreSQL service and volume from the default Docker Compose stack; PostgreSQL adapter artifacts remain experimental future-scale work.
+- **Verification status:** documentation and Compose configuration updated on `feat/jobpilot-gate1-engineering-completion`. No application code migration, Docker Compose run, local tests, load test or production deployment was performed as part of this decision change. Validate the Compose stack and the documented SQLite runtime settings in an executable workspace before marking the deployment gate verified.

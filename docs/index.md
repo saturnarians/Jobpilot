@@ -5,6 +5,7 @@
 **Product:** JobPilot — trusted job-search automation for Nigeria-first candidates and eligible global remote roles; north-star metric: interviews earned per 100 applications.  
 **Package manager:** pnpm 10.18.3.  
 **Runtime baseline:** Node.js 24+; supported CI matrix: Node.js 24 and 26.  
+**Database/deployment decision:** Single API instance with SQLite on durable private storage; do not share the SQLite file across replicas. See `docs/adr/0002-single-instance-sqlite.md`.
 **Current release posture:** Not approved for public production. Read [`docs/PROJECT_STATUS.md`](PROJECT_STATUS.md) for the consolidated current snapshot, then use the detailed phase plans and `memory.md` evidence. Never infer completion from the presence of files.
 
 ## 1. Start here: required reading order
@@ -56,6 +57,7 @@ Every agent must follow this sequence:
 |---|---|
 | [`docs/architecture/system-architecture.md`](architecture/system-architecture.md) | Overall JobPilot platform architecture direction |
 | [`docs/adr/0001-hybrid-human-supervised-execution.md`](adr/0001-hybrid-human-supervised-execution.md) | Accepted hybrid execution architecture decision |
+| [`docs/adr/0002-single-instance-sqlite.md`](adr/0002-single-instance-sqlite.md) | Accepted initial deployment and database decision: one API instance with SQLite |
 | [`docs/architecture.md`](architecture.md) | Internal Launch Readiness Registry architecture only |
 | [`docs/api_contract.md`](api_contract.md) | HTTP routes, auth expectations, request/response behavior, error envelopes, API change process |
 | [`docs/llm-strategy.md`](llm-strategy.md) | Optional LLM usage boundaries, provider selection, cost controls, and privacy requirements |
@@ -81,7 +83,7 @@ Every agent must follow this sequence:
 | [`docs/job-collection-engine.md`](job-collection-engine.md) | Source registry, collection pipeline, adapter responsibilities, activation rules |
 | [`docs/phase1-security-review.md`](phase1-security-review.md) | Implemented identity/storage controls and security work still required |
 | [`docs/operations/production-runbook.md`](operations/production-runbook.md) | Production deployment posture, release gates, incidents, backups and operational checks |
-| [`docs/operations/postgres-migration-plan.md`](operations/postgres-migration-plan.md) | Planned SQLite-to-PostgreSQL migration and cutover requirements |
+| [`docs/operations/postgres-migration-plan.md`](operations/postgres-migration-plan.md) | Deferred future scale-out evaluation; not an active production prerequisite |
 | [`docs/operations/source-review-remotive.md`](operations/source-review-remotive.md) | Source-specific terms review and activation decision |
 
 **Authority when documents disagree:**
