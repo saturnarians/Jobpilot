@@ -40,6 +40,7 @@ const instantApply = new InstantApplyService(store, useInstantApplyTestFixture ?
     }
     return url;
   },
+  maxAttempts: process.env.NODE_ENV === 'test' ? 1 : 5,
   extract: async (sourceUrl) => {
     const url = new URL(sourceUrl);
     if (url.pathname.endsWith('/always-fail')) throw new Error('TEST_FIXTURE_EXTRACTION_FAILURE');
