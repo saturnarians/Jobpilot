@@ -368,11 +368,11 @@ const server = createServer(async (request, response) => {
           return send(response, 400, { error: { code: 'VALIDATION', message: 'Provide 1 to 15 questions, each up to 500 characters.' } });
         }
         const screening = draftScreeningAnswers(questions, assessments, facts);
-        return send(response, 201, { data: saveMaterial(userId, tenantId, link, 'SCREENING_ANSWERS', screening.content, screening, provenance) });
+        return send(response, 201, { data: await saveMaterial(userId, tenantId, link, 'SCREENING_ANSWERS', screening.content, screening, provenance) });
       }
       const linked = new Set(assessments.filter((item) => item.status === 'HAVE' && item.factId).map((item) => item.factId));
       const draft = draftApplicationMaterials(job, facts.filter((fact) => linked.has(fact.id)));
-      return send(response, 201, { data: saveMaterial(userId, tenantId, link, 'COVER_LETTER', draft.coverLetter, draft, provenance) });
+      return send(response, 201, { data: await saveMaterial(userId, tenantId, link, 'COVER_LETTER', draft.coverLetter, draft, provenance) });
     }
 
     const requirementRoute = url.pathname.match(/^\/api\/v1\/instant-apply\/sessions\/([0-9a-f-]{36})\/requirements(?:\/(\d{1,2}))?$/i);
@@ -647,7 +647,7 @@ const server = createServer(async (request, response) => {
       if (!tenantId) return send(response, 403, { error: { code: 'AUTH_REQUIRED', message: 'Drafting requires an authenticated account.' } });
       const job = await persistence.getJobForMatching(decodeURIComponent(draftJob[1])) as any;
       if (!job) return send(response, 404, { error: { code: 'NOT_FOUND', message: 'Job not found.' } });
-      const facts = loadProfileFacts(userId, tenantId);
+      const facts = await persistence.listProfileFacts(userId, tenantId);
       const draft = draftApplicationMaterials(job, facts);
       return send(response, 201, { data: await saveMaterial(userId, tenantId, { jobId: job.id }, 'COVER_LETTER', draft.coverLetter, draft) });
     }
