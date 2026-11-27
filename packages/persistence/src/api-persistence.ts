@@ -27,7 +27,8 @@ export interface JobSearchResult { rows: Record<string, unknown>[]; total: numbe
  * every owner-scoped operation includes both user and tenant predicates.
  */
 export class ApiPersistence {
-  constructor(private readonly database: DatabasePort) {}
+  private readonly database: DatabasePort;
+  constructor(database: DatabasePort) { this.database = database; }
 
   async checkReady(): Promise<void> {
     await this.database.queryOne<{ ready: number }>('SELECT 1 AS ready');
