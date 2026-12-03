@@ -18,7 +18,7 @@ For production, first add the reviewed HTTPS JobPilot origin to `TRUSTED_API_ORI
 
 - Opens a Manifest V3 side panel from the extension action. The panel reuses `popup.js` as its capture/authentication client; there is no second token or intake implementation.
 - Uses `activeTab` and `scripting` only after the user opens the side panel and chooses capture.
-- Requests optional host access for the exact JobPilot server origin; it does not ask for access to job-site origins.
+- Requests optional host access for the exact JobPilot server origin. The only job-site access it can ask for is the named ATS hosts in `optional_host_permissions`, one at a time, after you click **Allow JobPilot on <host>**.
 - Reads bounded visible page text and at most two bounded JSON-LD blocks. It removes common credential-like query parameters and URL fragments before persisting the source URL. It does not read cookies, passwords, browser history or unrelated tabs.
 - Requires a review and explicit confirmation before sending the snapshot.
 - Requests the server host permission on the first click, then launches Chrome Identity directly from a second click so the interactive flow retains a user gesture. Uses the extension redirect URI and a 60-second single-use authorization code bound to PKCE, nonce, user, tenant and extension ID.
