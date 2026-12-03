@@ -1,43 +1,20 @@
 # Local PostgreSQL development
 
-## Why PostgreSQL first
+**Deferred.** JobPilot runs on SQLite (ADR-0002). PostgreSQL is a future-scale upgrade; the local Compose service was removed. Use this only to check PostgreSQL compatibility, the same way CI's `postgres-integration` job does.
 
-M4 starts with PostgreSQL 18 in Docker so schema, constraints, transaction behavior and integration tests use the same database family intended for production. The Docker service is bound to loopback only and persists data in a named volume.
-
-**Important current boundary:** M4.1 adds the PostgreSQL service, baseline schema, async driver primitive and CI integration. The HTTP API and existing domain services still use SQLite. Do not set the API to PostgreSQL until M4.2 has moved every SQLite-coupled service and route to the asynchronous persistence port.
-
-## Start PostgreSQL
+## Throwaway PostgreSQL check
 
 ```bash
-cp .env.example .env
-pnpm db:postgres:up
-docker compose ps postgres
+docker run -d --rm --name jobpilot-pg -e POSTGRES_DB=jobpilot -e POSTGRES_USER=jobpilot \
+  -e POSTGRES_PASSWORD=jobpilot_local_only -p 127.0.0.1:55432:5432 postgres:18-alpine
+docker exec jobpilot-pg pg_isready -U jobpilot -d jobpilot   # repeat until ready
+export DATABASE_URL=postgres://jobpilot:jobpilot_local_only@127.0.0.1:55432/jobpilot
 pnpm db:postgres:migrate
 pnpm test:postgres
+docker stop jobpilot-pg   # --rm deletes the container and its data
 ```
 
-The Compose service exposes PostgreSQL at 127.0.0.1:5432. PostgreSQL 18 stores its versioned data directory below /var/lib/postgresql, so the named volume is mounted at that parent path to preserve data and support future major-version upgrade workflows. Its first initialization automatically loads packages/persistence/postgres/001_baseline.sql; the migration command is safe to run again and reports that version 12 is already applied.
-
-## Useful commands
-
-```bash
-pnpm db:postgres:logs
-docker compose exec postgres pg_isready
-docker compose exec postgres psql -U jobpilot -d jobpilot
-pnpm db:postgres:down
-```
-
-The default credentials in .env.example are for a local throwaway development database only. Change them before exposing the service to another machine. Never commit .env, publish port 5432 publicly, or reuse the local password in staging or production.
-
-To reset the local database, run:
-
-```bash
-docker compose down
-docker volume rm jobpilot_jobpilot_postgres
-pnpm db:postgres:up
-```
-
-This deletes the local PostgreSQL volume. Do not run it if the volume contains data you need.
+The container binds to loopback only and keeps no volume. These credentials are for a disposable local database only; never reuse them in staging or production. `test:postgres` skips when `DATABASE_URL` is unset.
 
 ## Schema and migration policy
 
