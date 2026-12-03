@@ -261,22 +261,34 @@ async function fillActiveForm() {
   const result = await response.json();
   if (!response.ok) throw new Error(result.error?.message || 'Could not load your details for this job.');
   if (!result.data.fields.length) throw new Error('Nothing to fill yet. Confirm your profile facts and approve a draft for this job in JobPilot.');
-  // shortcut: fills the top page only; cross-origin ATS iframes (Greenhouse, Lever, Workday) need optional host permissions, add them when a supported ATS is chosen.
+  // shortcut: fills the top page only and offers to open cross-origin form frames in their own tab; add optional host permissions per ATS to fill them in place.
   await chrome.scripting.executeScript({ target: { tabId: tab.id }, files: ['fill-form.js'] });
   const [injection] = await chrome.scripting.executeScript({
     target: { tabId: tab.id },
     func: (fields) => jobpilotFill(fields),
     args: [result.data.fields],
   });
-  const filled = injection?.result || [];
+  const { filled = [], embeddedForms = [] } = injection?.result || {};
   filledList.replaceChildren(...filled.map((item) => {
     const row = document.createElement('li');
     row.textContent = `${item.label} ← ${item.key}`;
     return row;
   }));
-  status.textContent = filled.length
+  // The browser hides forms embedded from another site (Greenhouse, Lever, Workday); in their own tab they are the page itself.
+  for (const src of embeddedForms) {
+    const row = document.createElement('li');
+    const open = document.createElement('button');
+    open.type = 'button';
+    open.className = 'secondary';
+    open.textContent = `Open embedded form from ${new URL(src).hostname} in its own tab`;
+    open.addEventListener('click', () => chrome.tabs.create({ url: src }));
+    row.append(open);
+    filledList.append(row);
+  }
+  const embeddedNote = embeddedForms.length ? ' This page also embeds a form from another site: open it in its own tab, then click Fill there.' : '';
+  status.textContent = (filled.length
     ? `Filled ${filled.length} field(s). Check every field on the page, then submit it yourself.`
-    : 'No empty fields on this page matched your confirmed facts or approved drafts.';
+    : 'No empty fields on this page matched your confirmed facts or approved drafts.') + embeddedNote;
 }
 
 async function disconnect() {

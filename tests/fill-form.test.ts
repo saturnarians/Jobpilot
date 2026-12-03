@@ -4,8 +4,9 @@ import { readFileSync } from 'node:fs';
 
 // fill-form.js is a classic script injected into pages; load its pure matcher without a DOM.
 const source = readFileSync(new URL('../apps/extension/fill-form.js', import.meta.url), 'utf8');
-const { jobpilotMatch } = new Function(`${source}; return { jobpilotMatch };`)() as {
+const { jobpilotMatch, jobpilotIsEmbeddedForm } = new Function(`${source}; return { jobpilotMatch, jobpilotIsEmbeddedForm };`)() as {
   jobpilotMatch: (label: string, fields: Array<{ key: string; value: string }>) => { key: string; value: string } | null;
+  jobpilotIsEmbeddedForm: (src: string, pageOrigin: string) => boolean;
 };
 
 const fields = [
@@ -48,4 +49,14 @@ test('the authorize page tells the user about form filling only when that scope 
   assert.doesNotMatch(withoutFill, /only after you click Fill/);
   assert.match(withFill, /only after you click Fill/);
   assert.match(withFill, /never submits applications/);
+});
+
+test('only HTTPS frames from another site are offered as embedded forms', () => {
+  const page = 'https://careers.acme.test';
+  assert.equal(jobpilotIsEmbeddedForm('https://boards.greenhouse.io/embed/job_app?for=acme', page), true);
+  assert.equal(jobpilotIsEmbeddedForm('https://careers.acme.test/apply-frame', page), false, 'same-site frames are not hidden from the page');
+  assert.equal(jobpilotIsEmbeddedForm('http://jobs.lever.co/acme/apply', page), false);
+  assert.equal(jobpilotIsEmbeddedForm('https://user:pass@ats.test/form', page), false);
+  assert.equal(jobpilotIsEmbeddedForm('about:blank', page), false);
+  assert.equal(jobpilotIsEmbeddedForm('', page), false);
 });

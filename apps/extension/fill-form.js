@@ -37,6 +37,12 @@ function jobpilotLabelOf(element) {
   return parts.filter(Boolean).join(' ');
 }
 
+/** An HTTPS frame from another site: the browser hides its form from this page, but it can open in its own tab. */
+function jobpilotIsEmbeddedForm(src, pageOrigin) {
+  try { var url = new URL(src); return url.protocol === 'https:' && url.origin !== pageOrigin && !url.username && !url.password; }
+  catch (error) { return false; }
+}
+
 function jobpilotFill(fields) {
   var filled = [];
   var skipTypes = ['hidden', 'password', 'file', 'submit', 'button', 'reset', 'image', 'checkbox', 'radio'];
@@ -58,5 +64,9 @@ function jobpilotFill(fields) {
     element.dispatchEvent(new Event('change', { bubbles: true }));
     filled.push({ label: label.slice(0, 80), key: field.key });
   }
-  return filled;
+  // Small frames are ads, chat widgets or trackers, not application forms.
+  var embedded = [...document.querySelectorAll('iframe')]
+    .filter(function (frame) { var box = frame.getBoundingClientRect(); return box.width >= 300 && box.height >= 200 && jobpilotIsEmbeddedForm(frame.src, location.origin); })
+    .map(function (frame) { return frame.src; });
+  return { filled: filled, embeddedForms: [...new Set(embedded)].slice(0, 3) };
 }
