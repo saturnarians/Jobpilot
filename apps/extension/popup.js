@@ -41,6 +41,9 @@ async function pkceChallenge(verifier) {
   return toBase64Url(new Uint8Array(digest));
 }
 
+// Chrome hides a tab's URL until the user invokes the extension on that tab (activeTab); switching tabs or navigating ends it.
+const NO_TAB_ACCESS = 'JobPilot can only read this tab after you click its toolbar icon here. Click the JobPilot icon on this page (twice if the panel closes), then try again.';
+
 function getApiOrigin() {
   const value = apiOriginInput.value.trim();
   const parsed = new URL(value);
@@ -170,7 +173,8 @@ async function captureVisibleJobPage() {
 
 async function capture() {
   const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
-  if (!tab?.id || !tab.url) throw new Error('No active page is available to capture.');
+  if (!tab?.id) throw new Error('No active page is available to capture.');
+  if (!tab.url) throw new Error(NO_TAB_ACCESS);
   const pageUrl = new URL(tab.url);
   if (pageUrl.protocol !== 'https:' || pageUrl.username || pageUrl.password) {
     throw new Error('Only HTTPS job pages without embedded credentials can be captured.');
@@ -254,7 +258,9 @@ async function fillActiveForm() {
   const { lastSessionId } = await chrome.storage.session.get('lastSessionId');
   if (!lastSessionId) throw new Error('Send a job to JobPilot first, then approve its drafts before filling a form.');
   const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
-  if (!tab?.id || !tab.url || new URL(tab.url).protocol !== 'https:') throw new Error('Open the employer application form on an HTTPS page first.');
+  if (!tab?.id) throw new Error('Open the employer application form first.');
+  if (!tab.url) throw new Error(NO_TAB_ACCESS);
+  if (new URL(tab.url).protocol !== 'https:') throw new Error('Open the employer application form on an HTTPS page first.');
   const response = await fetch(`${credential.apiOrigin}/api/v1/instant-apply/sessions/${encodeURIComponent(lastSessionId)}/fill-data`, {
     headers: { authorization: `Bearer ${credential.accessToken}` },
   });
