@@ -15,6 +15,7 @@ import { ExecutionSettingsError, ExecutionSettingsService } from '../../../packa
 import { CandidateProfileError, CandidateProfileService } from '../../../packages/candidate-profiles/src/candidate-profile-service.ts';
 import { InstantApplyError, InstantApplyService } from '../../../packages/instant-apply/src/instant-apply-service.ts';
 import { ExtensionAuthError, ExtensionAuthService, EXTENSION_SCOPES } from '../../../packages/identity/src/extension-auth-service.ts';
+import { exportContentTypes, exportFormats, toDocx, toPdf, type ExportFormat } from '../../../packages/documents/src/document-export.ts';
 import { renderExtensionAuthorizePage, renderLauncherPage, renderLoginPage, renderSessionPage } from './instant-apply-pages.ts';
 
 const store = new SqliteStore();
@@ -662,6 +663,23 @@ const server = createServer(async (request, response) => {
       const updated = await persistence.updateMaterialReview(decodeURIComponent(materialReview[1]), userId, tenantId, reviewStatus, new Date().toISOString());
       if (!updated) return send(response, 404, { error: { code: 'NOT_FOUND', message: 'Draft not found.' } });
       return send(response, 200, { data: { id: decodeURIComponent(materialReview[1]), reviewStatus } });
+    }
+
+    const materialExport = url.pathname.match(/^\/api\/v1\/materials\/([^/]+)\/export$/);
+    if (materialExport && method === 'GET') {
+      if (!tenantId) return send(response, 403, { error: { code: 'AUTH_REQUIRED', message: 'Export requires an authenticated account.' } });
+      const format = url.searchParams.get('format');
+      if (!exportFormats.includes(format as ExportFormat)) return send(response, 400, { error: { code: 'VALIDATION', message: 'format must be docx or pdf.' } });
+      const material = await persistence.getMaterialForExport(decodeURIComponent(materialExport[1]), userId, tenantId);
+      if (!material) return send(response, 404, { error: { code: 'NOT_FOUND', message: 'Draft not found.' } });
+      // Same gate as the employer handoff: nothing leaves the app until the user approves it.
+      if (material.reviewStatus !== 'APPROVED') return send(response, 409, { error: { code: 'MATERIALS_NOT_APPROVED', message: 'Approve this draft before exporting it.', details: { materialIds: [material.id] } } });
+      const file = format === 'docx' ? toDocx(material.content) : toPdf(material.content);
+      response.statusCode = 200;
+      response.setHeader('content-type', exportContentTypes[format as ExportFormat]);
+      response.setHeader('content-disposition', `attachment; filename="${material.type.toLowerCase().replace(/_/g, '-')}-${material.id}.${format}"`);
+      response.setHeader('cache-control', 'no-store');
+      return void response.end(file);
     }
 
     if (url.pathname === '/api/v1/admin/job-sources/health' && method === 'GET') {
