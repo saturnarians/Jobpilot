@@ -235,7 +235,7 @@ IA-1, IA-2, IA-3 and Job Preparation M0–M3 are merged. Remaining order:
 3. **Deliver IA-4:** execution policy evaluation, orchestrator, append-only execution events, pause/cancel/revoke and `SUBMISSION_UNKNOWN` handling on the existing application/execution model.
 4. **Authorize one live job source:** prove live discovery end-to-end before adding more sources or collectors.
 5. **Verify real external services:** email provider and ClamAV.
-6. **Build single-instance production foundations (ADR-0002):** native SQLite driver on durable private block storage, verified WAL/busy-timeout settings, persisted background-job recovery, coordinated encrypted database/CV backups with tested restore, and observability. Revisit PostgreSQL and independent workers only when measured load or availability requires it.
+6. **Verify the initial production foundation (ADR-0002):** durable single-instance SQLite on private block storage with verified WAL/busy-timeout settings, persisted background-job recovery, private CV storage, coordinated encrypted database/CV backups with tested restore, real email/ClamAV and observability. Revisit PostgreSQL, shared object storage and independent workers only when ADR-0002 triggers are met.
 7. **Certify release:** security, privacy, accessibility, load/soak, recovery, deployment and rollback.
 
 This order is a recommended dependency path, not a claim that all tasks are independent. Revisit it if a documented dependency or risk changes.
@@ -306,7 +306,7 @@ The next contributor/agent must:
 - Current main head observed: `18636ec0ef3ba4565930a1a9b2a88ad56dded5cf`.
 - Post-merge CI run #433 (`45895779783`) passed on main.
 - Remaining IA-2 validation: manual unpacked Chrome test. Extension currently trusts only `http://127.0.0.1:3000` and `http://localhost:3000`; production distribution requires a reviewed HTTPS origin added to `TRUSTED_API_ORIGINS`, exact optional host permission in the manifest, production extension ID, privacy/permission review and store review.
-- Do not claim public production readiness or 10k requests/minute capacity. Production gates remain PostgreSQL, independent durable workers, private object storage, real email and ClamAV, backups/restore, monitoring, security/accessibility review, load/soak/failure tests.
+- Do not claim public production readiness or 10k requests/minute capacity. Initial production gates remain verified single-instance SQLite on durable private storage, backup/restore and recovery drills, real email and ClamAV, monitoring, security/accessibility review, and representative load/soak/failure tests. PostgreSQL, shared object storage and independent workers remain deferred scale-out options under ADR-0002.
 
 ## M4 — Async persistence and experimental PostgreSQL adapter (PostgreSQL deployment deferred)
 
@@ -385,3 +385,13 @@ The next contributor/agent must:
 - Migrated InstantApplyService intake creation/idempotency, session reads, cancel/retry, outbox claim/lease, extraction completion/failure and snapshot cleanup to async DatabasePort transactions.
 - Outbox claiming uses PostgreSQL row locks and a lease; SQLite uses serialized transactions. Concurrent idempotency conflicts re-read and return the existing session when the payload matches.
 - API handlers and Instant Apply tests now await the service. The worker remains an in-process executor; independent durable worker deployment and retry/backoff operations remain M4.3 work.
+
+
+### M4.2c — API persistence boundary migration (PR #17)
+
+- Added `packages/persistence/src/api-persistence.ts` as an HTTP-facing repository over the existing async `DatabasePort`.
+- Removed all direct `store.db`, `prepare`, and raw SQLite transaction access from `apps/api/src/server.ts`. Readiness, profile facts, requirement answers, job search/detail, saved jobs, application audit events, generated materials, generation budgets and source-health reads now go through async persistence methods.
+- Profile fact upsert/confirmation and requirement-answer writes use transaction-scoped operations. Generated-material writes recheck the selected session/profile, live consent, material allowlist and generation budget in one transaction. SQLite serializes these writes; a PostgreSQL row lock is retained for a future reviewed adapter migration.
+- Added `tests/api-persistence.test.ts` for cross-user/tenant reads and writes, rollback on a failed insert, and concurrent material-budget enforcement. Added `tests/architecture-boundaries.test.ts` to prevent direct database access from returning to API source.
+- **Decision preserved:** SQLite remains the initial production database with one API instance. No database cutover, multi-instance deployment, schema migration or API contract change is included.
+- **Verification:** CI run #565 passed on head `4cb5b800e07786ee9aa0f2fbf6d402a39ba64427`: Node 24 and 26 each passed the full test suite (83 passed, 0 failed, 1 skipped), TypeScript checks and project checks; the Instant Apply Chromium browser acceptance passed; the PostgreSQL adapter/schema integration job passed; and the added SQLite backup/restore compatibility test passed. The new tenant-isolation, concurrent-budget, rollback and architecture-boundary tests are included in that suite. This verifies the code and local SQLite backup/restore behavior, not production storage durability, real backup retention, load capacity or production deployment.

@@ -184,8 +184,10 @@ Before declaring a task complete, confirm:
 
 Do not guess silently. Record the conflict, the affected files/behavior, the risk, and the smallest safe resolution. Prefer preserving current security guarantees and backward compatibility until a reviewed decision is made. If essential context is missing, ask a concise question instead of inventing product behavior.
 
-## M4 — PostgreSQL foundation
+## M4 — Async persistence boundary and deferred PostgreSQL
 
-- Local PostgreSQL 18 setup and baseline schema: `docs/operations/postgres-local-development.md`
-- Migration plan and service-porting sequence: `docs/operations/postgres-migration-plan.md`
-- PostgreSQL baseline schema: `packages/persistence/postgres/001_baseline.sql`
+- Active runtime decision: one API instance using SQLite on durable private storage; see `docs/adr/0002-single-instance-sqlite.md`.
+- Async persistence contract: `packages/persistence/src/database-port.ts`; SQLite adapter: `packages/persistence/src/sqlite-store.ts`.
+- HTTP-facing repository boundary: `packages/persistence/src/api-persistence.ts`.
+- M4 API-boundary implementation and verification tracking: [PR #17](https://github.com/saturnarians/Jobpilot/pull/17) and `docs/PROJECT_STATUS.md`.
+- PostgreSQL adapter, local setup and baseline schema are deferred future-scale references only: `docs/operations/postgres-migration-plan.md`, `docs/operations/postgres-local-development.md`, `packages/persistence/postgres/001_baseline.sql`.
