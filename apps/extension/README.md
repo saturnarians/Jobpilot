@@ -7,7 +7,7 @@ Manifest V3 extension. The extension owns browser interaction; JobPilot owns ide
 1. Start the JobPilot API on `http://127.0.0.1:3000`.
 2. Open `chrome://extensions`, enable Developer mode and choose **Load unpacked**.
 3. Select this `apps/extension` directory and copy its generated extension ID.
-4. Start the API with `JOBPILOT_EXTENSION_ID=<copied-extension-id>`.
+4. Put `JOBPILOT_EXTENSION_ID=<copied-extension-id>` in `.env` (gitignored; see `.env.example`) and run `pnpm dev`, which loads it. Without it, **Continue to JobPilot** fails because the server rejects the authorization request.
 5. Click the JobPilot extension action to open the side panel. Keep the server origin as `http://127.0.0.1:3000`, choose **Connect account** to grant the optional host permission, then click **Continue to JobPilot** to launch the interactive sign-in/approval flow.
 6. Sign in to JobPilot and explicitly authorize the requested Instant Apply permissions.
 7. Open a public HTTPS job page, capture it, review the snapshot, and check the consent box before sending.
