@@ -291,10 +291,12 @@ const server = createServer(async (request, response) => {
         && extensionPrincipal.scopes.includes('instant_apply:intake:create');
       const canReadSession = method === 'GET' && /^\/api\/v1\/instant-apply\/sessions\/[0-9a-f-]{36}$/i.test(url.pathname)
         && extensionPrincipal.scopes.includes('instant_apply:sessions:read');
-      if (!canCreateIntake && !canReadSession) {
+      const canReadFill = method === 'GET' && /^\/api\/v1\/instant-apply\/sessions\/[0-9a-f-]{36}\/fill-data$/i.test(url.pathname)
+        && extensionPrincipal.scopes.includes('instant_apply:fill:read');
+      if (!canCreateIntake && !canReadSession && !canReadFill) {
         return send(response, 403, { error: { code: 'SCOPE_INVALID', message: 'The extension token does not grant this operation.' } });
       }
-      if (canReadSession && !await rateLimit(response, `extension-session-read:${tenantId}:${userId}`, 60, 60_000)) return;
+      if ((canReadSession || canReadFill) && !await rateLimit(response, `extension-session-read:${tenantId}:${userId}`, 60, 60_000)) return;
     }
 
     if (url.pathname === '/api/v1/instant-apply/intakes' && method === 'POST') {
@@ -498,6 +500,25 @@ const server = createServer(async (request, response) => {
     }
 
     // IA-3d: the guided employer handoff for a session. Every material brought along must already be APPROVED by the user.
+    const sessionFill = url.pathname.match(/^\/api\/v1\/instant-apply\/sessions\/([0-9a-f-]{36})\/fill-data$/i);
+    if (sessionFill && method === 'GET') {
+      if (!tenantId) return send(response, 403, { error: { code: 'AUTH_REQUIRED', message: 'Instant Apply requires an authenticated tenant session.' } });
+      const session = await instantApply.getSession(sessionFill[1], userId, tenantId);
+      if (!session) return send(response, 404, { error: { code: 'NOT_FOUND', message: 'Intake session not found.' } });
+      const profile = await candidateProfiles.getSessionProfile(userId, tenantId, session.id);
+      if (!profile) return send(response, 409, { error: { code: 'PROFILE_REQUIRED', message: 'Select a candidate profile for this job before filling a form.' } });
+      // Only what the user confirmed: verified facts, and approved drafts made from the profile version this session uses.
+      const facts = (await candidateProfiles.getSessionFacts(userId, tenantId, session.id)).filter((fact) => fact.verified);
+      const materials = (await persistence.listApprovedSessionMaterials(session.id, userId, tenantId))
+        .filter((material) => material.profileId === profile.profileId && material.profileVersion === profile.version);
+      const materialKeys: Record<string, string[]> = { COVER_LETTER: ['cover letter'], TAILORED_CV: ['resume', 'cv'] };
+      const seen = new Set<string>();
+      const fields = [...facts.map((fact) => ({ key: fact.key, value: fact.value })),
+        ...materials.flatMap((material) => (materialKeys[material.type] ?? []).map((key) => ({ key, value: material.content })))]
+        .filter((field) => !seen.has(field.key) && seen.add(field.key)); // newest approved draft per key wins
+      return send(response, 200, { data: { instantApplySessionId: session.id, fields, automatedSubmission: false } });
+    }
+
     const sessionHandoff = url.pathname.match(/^\/api\/v1\/instant-apply\/sessions\/([0-9a-f-]{36})\/prepare$/i);
     if (sessionHandoff && method === 'POST') {
       if (!tenantId) return send(response, 403, { error: { code: 'AUTH_REQUIRED', message: 'Instant Apply requires an authenticated tenant session.' } });

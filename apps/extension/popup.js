@@ -9,6 +9,9 @@ const consent = $('consent');
 const sendButton = $('send');
 const connection = $('connection');
 const status = $('status');
+const fillSection = $('fill-section');
+const fillButton = $('fill');
+const filledList = $('filled');
 
 // Production/staging origins must be reviewed and added here before distribution.
 // This branch intentionally allows only local development origins.
@@ -79,7 +82,7 @@ async function prepareAuthorization() {
   const state = randomBase64Url(24);
   const extensionId = chrome.runtime.id;
   const redirectUri = chrome.identity.getRedirectURL();
-  const scopes = ['instant_apply:intake:create', 'instant_apply:sessions:read'];
+  const scopes = ['instant_apply:intake:create', 'instant_apply:sessions:read', 'instant_apply:fill:read'];
   const authorizationUrl = new URL('/extension/authorize', apiOrigin);
   authorizationUrl.searchParams.set('client_id', extensionId);
   authorizationUrl.searchParams.set('redirect_uri', redirectUri);
@@ -136,6 +139,7 @@ async function completeAuthorization() {
   status.textContent = 'Connected. Your extension token is stored for this browser session only.';
   captureButton.disabled = false;
   disconnectButton.hidden = false;
+  fillSection.hidden = false;
 }
 
 async function captureVisibleJobPage() {
@@ -226,6 +230,7 @@ async function sendSnapshot() {
   });
   const result = await response.json();
   if (!response.ok) throw new Error(result.error?.message || 'JobPilot could not accept this page.');
+  await chrome.storage.session.set({ lastSessionId: result.data.sessionId });
   // Keep the same idempotency key if the request is retried after a network failure.
   sendButton.disabled = true;
   consent.disabled = true;
@@ -242,6 +247,38 @@ async function sendSnapshot() {
   await chrome.tabs.create({ url: `${credential.apiOrigin}/instant-apply/sessions/${encodeURIComponent(result.data.sessionId)}` });
 }
 
+async function fillActiveForm() {
+  const credential = await loadCredential();
+  if (!credential) throw new Error('Your JobPilot connection has expired. Connect again.');
+  if (!credential.scopes?.includes('instant_apply:fill:read')) throw new Error('Disconnect and connect again to allow form filling.');
+  const { lastSessionId } = await chrome.storage.session.get('lastSessionId');
+  if (!lastSessionId) throw new Error('Send a job to JobPilot first, then approve its drafts before filling a form.');
+  const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+  if (!tab?.id || !tab.url || new URL(tab.url).protocol !== 'https:') throw new Error('Open the employer application form on an HTTPS page first.');
+  const response = await fetch(`${credential.apiOrigin}/api/v1/instant-apply/sessions/${encodeURIComponent(lastSessionId)}/fill-data`, {
+    headers: { authorization: `Bearer ${credential.accessToken}` },
+  });
+  const result = await response.json();
+  if (!response.ok) throw new Error(result.error?.message || 'Could not load your details for this job.');
+  if (!result.data.fields.length) throw new Error('Nothing to fill yet. Confirm your profile facts and approve a draft for this job in JobPilot.');
+  // shortcut: fills the top page only; cross-origin ATS iframes (Greenhouse, Lever, Workday) need optional host permissions, add them when a supported ATS is chosen.
+  await chrome.scripting.executeScript({ target: { tabId: tab.id }, files: ['fill-form.js'] });
+  const [injection] = await chrome.scripting.executeScript({
+    target: { tabId: tab.id },
+    func: (fields) => jobpilotFill(fields),
+    args: [result.data.fields],
+  });
+  const filled = injection?.result || [];
+  filledList.replaceChildren(...filled.map((item) => {
+    const row = document.createElement('li');
+    row.textContent = `${item.label} ← ${item.key}`;
+    return row;
+  }));
+  status.textContent = filled.length
+    ? `Filled ${filled.length} field(s). Check every field on the page, then submit it yourself.`
+    : 'No empty fields on this page matched your confirmed facts or approved drafts.';
+}
+
 async function disconnect() {
   const credential = await loadCredential();
   if (credential) {
@@ -250,8 +287,10 @@ async function disconnect() {
       headers: { authorization: `Bearer ${credential.accessToken}` },
     });
   }
-  await chrome.storage.session.remove(['accessToken', 'expiresAt', 'scopes', 'apiOrigin']);
+  await chrome.storage.session.remove(['accessToken', 'expiresAt', 'scopes', 'apiOrigin', 'lastSessionId']);
   captureButton.disabled = true;
+  fillSection.hidden = true;
+  filledList.replaceChildren();
   disconnectButton.hidden = true;
   review.hidden = true;
   captured = null;
@@ -287,6 +326,12 @@ sendButton.addEventListener('click', async () => {
     sendButton.disabled = !consent.checked;
   }
 });
+fillButton.addEventListener('click', async () => {
+  fillButton.disabled = true;
+  try { await fillActiveForm(); }
+  catch (error) { status.textContent = error instanceof Error ? error.message : 'Could not fill this form.'; }
+  finally { fillButton.disabled = false; }
+});
 disconnectButton.addEventListener('click', async () => {
   disconnectButton.disabled = true;
   try { await disconnect(); }
@@ -298,6 +343,7 @@ void loadCredential().then((credential) => {
   if (credential) {
     captureButton.disabled = false;
     disconnectButton.hidden = false;
+    fillSection.hidden = false;
     connection.textContent = 'Connected for this browser session';
   }
 }).catch(() => { connection.textContent = 'Not connected'; });

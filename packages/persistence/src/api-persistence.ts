@@ -175,6 +175,11 @@ export class ApiPersistence {
     return this.database.queryOne('SELECT id,title,company,location,work_mode AS "workMode",description FROM jobs WHERE id=$1 AND active=1', [jobId]);
   }
 
+  async listApprovedSessionMaterials(sessionId: string, userId: string, tenantId: string): Promise<Array<{type:string;content:string;profileId:string|null;profileVersion:number|null}>> {
+    return this.database.query(`SELECT material_type AS type,content,profile_id AS "profileId",profile_version AS "profileVersion" FROM generated_materials
+      WHERE instant_apply_session_id=$1 AND user_id=$2 AND tenant_id=$3 AND review_status='APPROVED' ORDER BY updated_at DESC`, [sessionId,userId,tenantId]);
+  }
+
   async listMaterials(userId: string, tenantId: string): Promise<Record<string, unknown>[]> {
     return this.database.query(`SELECT id,job_id AS "jobId",instant_apply_session_id AS "instantApplySessionId",material_type AS type,content,
       claims_json AS "claimsJson",warnings_json AS "warningsJson",review_status AS "reviewStatus",profile_id AS "profileId",

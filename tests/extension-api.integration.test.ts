@@ -143,6 +143,8 @@ test('extension authorization, PKCE exchange and scoped snapshot intake work ove
     assert.equal(session.job.title, 'Senior Platform Engineer');
     assert.equal(session.job.company, 'Acme Systems');
 
+    const fillWithoutScope = await call(`/api/v1/instant-apply/sessions/${sessionId}/fill-data`, { origin: EXTENSION_ORIGIN, token: accessToken });
+    assert.equal(fillWithoutScope.status, 403, 'a token without instant_apply:fill:read cannot read fill data');
     const forbidden = await call('/api/v1/applications', { origin: EXTENSION_ORIGIN, token: accessToken });
     assert.equal(forbidden.status, 403, 'extension tokens cannot access unrelated application APIs');
     const withAmbientCookie = await call('/api/v1/instant-apply/intakes', {
