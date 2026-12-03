@@ -302,6 +302,7 @@ test('HTTP API completes Phase 1 identity, tenant isolation, profile, CV and per
     // IA-3d: the employer handoff accepts only drafts the user approved.
     const handoff = (body: unknown) => request(`${sessionUrl}/prepare`, { method: 'POST', cookie, body });
     const cvId = tailoredCv.data.data.id;
+    assert.equal((await request(`/api/v1/materials/${cvId}/export?format=pdf`, { cookie })).status, 409, 'unapproved drafts cannot be exported');
     assert.equal((await handoff({ materialIds: [cvId] })).data.error.code, 'CONSENT_REQUIRED');
     assert.equal((await handoff({ consent: true, materialIds: [] })).status, 400);
     const blocked = await handoff({ consent: true, materialIds: [cvId] });
@@ -310,6 +311,14 @@ test('HTTP API completes Phase 1 identity, tenant isolation, profile, CV and per
     assert.deepEqual(blocked.data.error.details.materialIds, [cvId]);
     assert.equal((await handoff({ consent: true, materialIds: [draft.data.data.id] })).status, 404, 'a feed-job draft cannot be used for this session');
     assert.equal((await request(`/api/v1/materials/${cvId}/review`, { method: 'PATCH', cookie, body: { status: 'APPROVED' } })).status, 200);
+    for (const [format, magic] of [['docx', 'PK'], ['pdf', '%PDF']]) {
+      const exported = await fetch(`${base}/api/v1/materials/${cvId}/export?format=${format}`, { headers: { cookie } });
+      assert.equal(exported.status, 200);
+      assert.match(exported.headers.get('content-disposition') ?? '', new RegExp(`tailored-cv-.+\\.${format}"$`));
+      assert.ok(Buffer.from(await exported.arrayBuffer()).toString('latin1').startsWith(magic));
+    }
+    assert.equal((await request(`/api/v1/materials/${cvId}/export?format=txt`, { cookie })).status, 400);
+    assert.equal((await request(`/api/v1/materials/${cvId}/export?format=pdf`)).status, 401);
     const staleProfileHandoff = await handoff({ consent: true, materialIds: [sessionDraft.data.data.id] });
     assert.equal(staleProfileHandoff.status, 409);
     assert.equal(staleProfileHandoff.data.error.code, 'PROFILE_VERSION_MISMATCH', 'drafts from an older profile snapshot cannot be mixed into a newer preparation');

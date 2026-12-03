@@ -184,6 +184,11 @@ export class ApiPersistence {
       WHERE user_id=$1 AND tenant_id=$2 ORDER BY updated_at DESC LIMIT 100`, [userId,tenantId]);
   }
 
+  async getMaterialForExport(id: string, userId: string, tenantId: string): Promise<{ id: string; type: string; content: string; reviewStatus: string } | undefined> {
+    return this.database.queryOne(`SELECT id,material_type AS type,content,review_status AS "reviewStatus" FROM generated_materials
+      WHERE id=$1 AND user_id=$2 AND tenant_id=$3`, [id,userId,tenantId]);
+  }
+
   async updateMaterialReview(id: string, userId: string, tenantId: string, status: string, now: string): Promise<boolean> {
     const result = await this.database.execute('UPDATE generated_materials SET review_status=$1,updated_at=$2 WHERE id=$3 AND user_id=$4 AND tenant_id=$5',
       [status,now,id,userId,tenantId]);
