@@ -261,34 +261,53 @@ async function fillActiveForm() {
   const result = await response.json();
   if (!response.ok) throw new Error(result.error?.message || 'Could not load your details for this job.');
   if (!result.data.fields.length) throw new Error('Nothing to fill yet. Confirm your profile facts and approve a draft for this job in JobPilot.');
-  // shortcut: fills the top page only and offers to open cross-origin form frames in their own tab; add optional host permissions per ATS to fill them in place.
-  await chrome.scripting.executeScript({ target: { tabId: tab.id }, files: ['fill-form.js'] });
-  const [injection] = await chrome.scripting.executeScript({
-    target: { tabId: tab.id },
-    func: (fields) => jobpilotFill(fields),
-    args: [result.data.fields],
-  });
-  const { filled = [], embeddedForms = [] } = injection?.result || {};
+  // allFrames reaches the top page (activeTab) plus any ATS frame the user already allowed; Chrome skips frames it may not access.
+  const inject = async (target) => {
+    await chrome.scripting.executeScript({ target, files: ['fill-form.js'] });
+    return chrome.scripting.executeScript({ target, func: (fields) => jobpilotFill(fields), args: [result.data.fields] });
+  };
+  // If Chrome refuses the whole call over one inaccessible frame, still fill the page itself.
+  const injections = await inject({ tabId: tab.id, allFrames: true }).catch(() => inject({ tabId: tab.id }));
+  const frames = injections.map((injection) => injection.result).filter(Boolean);
+  const filled = frames.flatMap((frame) => frame.filled);
+  const reached = new Set(frames.map((frame) => frame.origin));
+  const embeddedForms = [...new Set(frames.flatMap((frame) => frame.embeddedForms))].filter((src) => !reached.has(new URL(src).origin));
   filledList.replaceChildren(...filled.map((item) => {
     const row = document.createElement('li');
     row.textContent = `${item.label} ← ${item.key}`;
     return row;
   }));
-  // The browser hides forms embedded from another site (Greenhouse, Lever, Workday); in their own tab they are the page itself.
-  for (const src of embeddedForms) {
-    const row = document.createElement('li');
-    const open = document.createElement('button');
-    open.type = 'button';
-    open.className = 'secondary';
-    open.textContent = `Open embedded form from ${new URL(src).hostname} in its own tab`;
-    open.addEventListener('click', () => chrome.tabs.create({ url: src }));
-    row.append(open);
-    filledList.append(row);
-  }
-  const embeddedNote = embeddedForms.length ? ' This page also embeds a form from another site: open it in its own tab, then click Fill there.' : '';
+  for (const src of embeddedForms) filledList.append(embeddedFormRow(src));
+  const embeddedNote = embeddedForms.length ? ' This page also embeds a form from another site: allow JobPilot there, or open it in its own tab and click Fill again.' : '';
   status.textContent = (filled.length
     ? `Filled ${filled.length} field(s). Check every field on the page, then submit it yourself.`
     : 'No empty fields on this page matched your confirmed facts or approved drafts.') + embeddedNote;
+}
+
+// Supported ATS hosts are exactly the HTTPS entries of optional_host_permissions: Chrome can only ask for hosts listed there.
+const atsPatterns = (chrome.runtime.getManifest().optional_host_permissions || []).filter((pattern) => pattern.startsWith('https://'));
+
+// The browser hides forms embedded from another site; a supported ATS can be allowed once, anything else opens in its own tab.
+function embeddedFormRow(src) {
+  const host = new URL(src).hostname;
+  const pattern = `https://${host}/*`;
+  const row = document.createElement('li');
+  const button = document.createElement('button');
+  button.type = 'button';
+  button.className = 'secondary';
+  if (atsPatterns.includes(pattern)) {
+    button.textContent = `Allow JobPilot on ${host} and fill its form`;
+    // Chrome shows the prompt only during the click, so request before anything else awaits.
+    button.addEventListener('click', () => chrome.permissions.request({ origins: [pattern] }).then((granted) => {
+      if (!granted) { status.textContent = `JobPilot was not allowed on ${host}. You can open the form in its own tab instead.`; return; }
+      return fillActiveForm();
+    }).catch((error) => { status.textContent = error instanceof Error ? error.message : 'Could not fill this form.'; }));
+  } else {
+    button.textContent = `Open embedded form from ${host} in its own tab`;
+    button.addEventListener('click', () => chrome.tabs.create({ url: src }));
+  }
+  row.append(button);
+  return row;
 }
 
 async function disconnect() {

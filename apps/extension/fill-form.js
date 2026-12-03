@@ -68,5 +68,5 @@ function jobpilotFill(fields) {
   var embedded = [...document.querySelectorAll('iframe')]
     .filter(function (frame) { var box = frame.getBoundingClientRect(); return box.width >= 300 && box.height >= 200 && jobpilotIsEmbeddedForm(frame.src, location.origin); })
     .map(function (frame) { return frame.src; });
-  return { filled: filled, embeddedForms: [...new Set(embedded)].slice(0, 3) };
+  return { origin: location.origin, filled: filled, embeddedForms: [...new Set(embedded)].slice(0, 3) };
 }
