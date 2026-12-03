@@ -57,7 +57,7 @@ Tick an item only when its evidence is recorded in `memory.md`. Tags: **[done]**
 - [ ] **[unverified]** Owner run-through of the IA-3d flow (approve drafts → `POST /instant-apply/sessions/:id/prepare`).
 
 **2. M4 leftovers**
-- [ ] **[in progress]** Move remaining direct SQL in `apps/api/src/server.ts` behind `DatabasePort`: requirement answers, profile facts, material persistence/review, jobs, saved jobs, source health.
+- [x] **[done]** Move remaining direct SQL in `apps/api/src/server.ts` behind `DatabasePort` (PR #17, `api-persistence.ts`; CI run #565; `tests/architecture-boundaries.test.ts` blocks regressions).
 - [ ] **[not started]** Background worker runs inside the API process (`setInterval` poll in `server.ts`); verify persisted-job recovery after restart. A separate worker process is deferred under ADR-0002.
 
 **3. IA-4 guided and assisted execution**
@@ -65,7 +65,7 @@ Tick an item only when its evidence is recorded in `memory.md`. Tags: **[done]**
 - [ ] **[not started]** Orchestrator for those actions.
 - [ ] **[not started]** Append-only audit trail of every step (extend `application_events`).
 - [ ] **[not started]** Pause, cancel and revoke.
-- [ ] **[not started]** Prefill only on supported, tested workflows.
+- [ ] **[in progress]** Prefill only on supported, tested workflows: user-clicked fill with confirmed facts and approved drafts in PR #21; manual Chrome checks outstanding.
 - [ ] **[not started]** Safe handling of `SUBMISSION_UNKNOWN`.
 
 **4. IA-5**

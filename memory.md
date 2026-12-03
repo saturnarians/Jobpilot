@@ -629,7 +629,7 @@ This work is being continued in `/mnt/data/jobpilot-git-work`, cloned from the e
 
 - Compared docs against `main` at `b397cc9` (CI run #536 green). Every route in `docs/api_contract.md` and `docs/features/job-preparation/api-contract.md` exists in `apps/api/src/server.ts`; the documented error codes (`PROFILE_REQUIRED`, `PROFILE_VERSION_MISMATCH`, `GENERATION_DISABLED`, `CONSENT_REQUIRED`, `BUDGET_EXHAUSTED`, `MATERIALS_NOT_APPROVED`) are emitted; SQLite sets WAL and `busy_timeout=5000`; the side panel is in the extension manifest; PostgreSQL is not wired into the API and Compose has no PostgreSQL service.
 - Corrected stale status: PRs #12 and #13 are merged (not open / "active branch"); IA-3a–d are merged; `PROJECT_STATUS.md` sections 6, 7 and 9 and the PRD release gates now follow ADR-0002 instead of requiring PostgreSQL/independent workers; removed literal `\n\n` text.
-- Found: execution-preference/consent HTTP routes have service-level tests (`tests/execution-settings*.test.ts`) but no HTTP integration test. `server.ts` still has 33 direct synchronous `store.db.prepare` calls (M4.2b remainder).
+- Found: execution-preference/consent HTTP routes have service-level tests (`tests/execution-settings*.test.ts`) but no HTTP integration test. `server.ts` still has 33 direct synchronous `store.db.prepare` calls (M4.2b remainder). *Superseded: the HTTP test was added (`tests/execution-settings.api.integration.test.ts`) and PR #17 removed every direct call; see the entries below.*
 - Docs-only change; no code or tests changed.
 
 ## 2026-11-27 — Execution API route coverage and contract reconciliation
