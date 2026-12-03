@@ -42,6 +42,51 @@ The project is **not production-ready**. The largest remaining gates are an appr
 | Production infrastructure | **Not production-ready** | Verify single-instance SQLite production configuration, durable storage, coordinated database/file backups, monitoring, recovery and deployment. PostgreSQL and horizontal API scaling are deferred. |
 | Release certification | **Not started / incomplete** | Security, privacy, accessibility, load/soak, failure-recovery and rollback evidence. |
 
+## 2A. Pre-production checklist
+
+Tick an item only when its evidence is recorded in `memory.md`. Tags: **[done]**, **[in progress]**, **[blocked]** (outside party), **[unverified]** (built, manual check outstanding), **[not started]**.
+
+**Done (merged to `main`)**
+- [x] **[done]** IA-1 URL launcher, IA-2 Chrome extension, IA-3a–IA-3d preparation and approval gate.
+- [x] **[done]** Job Preparation M0–M3.
+- [x] **[done]** M4.2a async persistence port; M4.2b slices for applications, execution settings, auth, extension auth, CV metadata, outcomes, candidate profiles, rate limits, Instant Apply/outbox.
+
+**1. Manual checks**
+- [ ] **[unverified]** M3 Chrome side-panel smoke test.
+- [ ] **[unverified]** IA-2: extension storage is empty after Disconnect.
+- [ ] **[unverified]** Owner run-through of the IA-3d flow (approve drafts → `POST /instant-apply/sessions/:id/prepare`).
+
+**2. M4 leftovers**
+- [ ] **[in progress]** Move remaining direct SQL in `apps/api/src/server.ts` behind `DatabasePort`: requirement answers, profile facts, material persistence/review, jobs, saved jobs, source health.
+- [ ] **[not started]** Background worker runs inside the API process (`setInterval` poll in `server.ts`); verify persisted-job recovery after restart. A separate worker process is deferred under ADR-0002.
+
+**3. IA-4 guided and assisted execution**
+- [ ] **[not started]** Server-side policy check before each action.
+- [ ] **[not started]** Orchestrator for those actions.
+- [ ] **[not started]** Append-only audit trail of every step (extend `application_events`).
+- [ ] **[not started]** Pause, cancel and revoke.
+- [ ] **[not started]** Prefill only on supported, tested workflows.
+- [ ] **[not started]** Safe handling of `SUBMISSION_UNKNOWN`.
+
+**4. IA-5**
+- [ ] **[not started]** One authorized ATS integration.
+
+**5. LLM**
+- [ ] **[not started]** No provider yet; all generation is deterministic. Plan: `docs/llm-strategy.md`.
+
+**6. Blocked on outside parties**
+- [ ] **[blocked]** Job source with written permission to use its listings.
+- [ ] **[blocked]** Real email provider.
+- [ ] **[blocked]** Real ClamAV scanner.
+- [ ] **[blocked]** Gmail/Outlook interview-outcome detection (planned only).
+
+**7. Production**
+- [ ] **[not started]** Verified production SQLite config: WAL and bounded busy timeout.
+- [ ] **[not started]** Coordinated database + CV backups and a tested restore.
+- [ ] **[not started]** Monitoring and alerts.
+- [ ] **[not started]** Security, privacy and accessibility review.
+- [ ] **[not started]** Load testing. 10,000 requests/minute is a goal, not a measurement.
+
 ## 3. Verified progress and evidence
 
 ### 3.1 CI and runtime
