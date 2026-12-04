@@ -326,7 +326,8 @@ Authorization-code request fields: `extensionId`, `redirectUri`, `nonce`, `codeC
 - Code lifetime: 60 seconds; exchange atomically marks it consumed before issuing a token.
 - Binding: authenticated user, tenant, extension ID, redirect URI, nonce, PKCE challenge and server-approved scopes.
 - Access token: 32 random bytes, SHA-256 hash persisted, 15-minute expiry, no refresh token.
-- Scopes: `instant_apply:intake:create` and `instant_apply:sessions:read` only. No profile/CV/application access, retry/cancel, autofill or submission.
+- Scopes: `instant_apply:intake:create`, `instant_apply:sessions:read` and `instant_apply:fill:read` only. No CV/application access, retry/cancel or submission.
+- `GET /api/v1/instant-apply/sessions/:id/fill-data` (session cookie, or extension token with `instant_apply:fill:read`): `200 { data: { instantApplySessionId, fields: [{ key, value }], automatedSubmission: false } }`. Fields are the session profile's verified facts plus approved drafts from the same profile version (`COVER_LETTER` → `cover letter`, `TAILORED_CV` → `resume`, `cv`). `409 PROFILE_REQUIRED` if no profile is selected.
 - Revocation: explicit extension revoke plus user logout and password reset.
 - CORS: only the configured `chrome-extension://<extension-id>` origin is allowed; CORS is not an authorization substitute.
 

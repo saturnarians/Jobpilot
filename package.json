@@ -9,7 +9,7 @@
     "node": ">=24.0.0"
   },
   "scripts": {
-    "dev": "node --experimental-strip-types apps/api/src/server.ts",
+    "dev": "node --env-file-if-exists=.env --experimental-strip-types apps/api/src/server.ts",
     "start": "node --experimental-strip-types apps/api/src/server.ts",
     "test": "node --experimental-strip-types --test",
     "test:watch": "node --experimental-strip-types --test --watch",

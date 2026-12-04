@@ -13,3 +13,12 @@ test('Manifest V3 opens the JobPilot side panel and reuses the existing capture 
   const client = readFileSync(new URL('../apps/extension/sidepanel.js', import.meta.url), 'utf8');
   assert.match(client, /import '\.\/popup\.js'/);
 });
+
+test('job-site access stays opt-in and limited to named ATS hosts', () => {
+  const manifest = JSON.parse(readFileSync(new URL('../apps/extension/manifest.json', import.meta.url), 'utf8'));
+  assert.equal(manifest.host_permissions, undefined, 'no site access is granted at install time');
+  assert.equal(manifest.content_scripts, undefined, 'nothing runs on pages until the user clicks');
+  const ats = manifest.optional_host_permissions.filter((pattern: string) => pattern.startsWith('https://'));
+  assert.deepEqual(ats, ['https://boards.greenhouse.io/*', 'https://job-boards.greenhouse.io/*', 'https://jobs.lever.co/*']);
+  for (const pattern of manifest.optional_host_permissions) assert.match(pattern, /^https?:\/\/[a-z0-9.-]+\/\*$/, `${pattern} names one exact host`);
+});

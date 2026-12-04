@@ -326,6 +326,13 @@ test('HTTP API completes Phase 1 identity, tenant isolation, profile, CV and per
     assert.equal(sessionHandoff.status, 200);
     assert.equal(sessionHandoff.data.data.applyUrl, 'https://example.com/jobs/success');
     assert.equal(sessionHandoff.data.data.automatedSubmission, false);
+    // Click-to-fill gets only confirmed facts and approved drafts from the current profile version.
+    const fill = await request(`${sessionUrl}/fill-data`, { cookie });
+    assert.equal(fill.status, 200);
+    assert.equal(fill.data.data.automatedSubmission, false);
+    assert.deepEqual(fill.data.data.fields.map((field: any) => field.key), ['resume', 'cv'],
+      'the edited, unconfirmed skills fact and the approved draft from an older profile version are both left out');
+    assert.equal(fill.data.data.fields[0].value, tailoredCv.data.data.content);
     assert.equal((await handoff({ consent: true, materialIds: [cvId] })).data.data.applicationId, sessionHandoff.data.data.applicationId, 'a repeated handoff reuses the application');
     assert.equal((await request(`/api/v1/materials/${cvId}/review`, { method: 'PATCH', cookie, body: { status: 'REJECTED' } })).status, 200);
     assert.equal((await handoff({ consent: true, materialIds: [cvId] })).status, 409, 'revoking approval blocks the handoff again');
