@@ -10,6 +10,7 @@ import { pageRoutes } from './routes/pages.ts';
 import { extensionTokenRoutes } from './routes/extension-auth.ts';
 import { billingWebhookRoute, billingRoutes } from './routes/billing.ts';
 import { healthRoutes } from './routes/health.ts';
+import { googleAuthRoutes } from './routes/google-auth.ts';
 import { authRoutes, sessionRoutes } from './routes/auth.ts';
 import { instantApplyRoutes, instantApplyHandoffRoutes } from './routes/instant-apply.ts';
 import { executionRoutes } from './routes/execution.ts';
@@ -68,6 +69,7 @@ const server = createServer(async (request, response) => {
     if ((await billingWebhookRoute(publicContext)) !== NEXT) return;
     if ((await healthRoutes(publicContext)) !== NEXT) return;
     if ((await authRoutes(publicContext)) !== NEXT) return;
+    if ((await googleAuthRoutes(publicContext)) !== NEXT) return;
 
     const session = await auth.resolveSession(sessionToken);
     if ((await sessionRoutes({ ...publicContext, session })) !== NEXT) return;
@@ -100,7 +102,7 @@ const server = createServer(async (request, response) => {
       if ((canReadSession || canReadFill) && !await rateLimit(response, `extension-session-read:${tenantId}:${userId}`, 60, 60_000)) return;
     }
 
-    const authed: AuthedContext = { ...publicContext, session, userId, tenantId, usingExtensionToken, extensionPrincipal };
+    const authed: AuthedContext = { ...publicContext, session, userId, tenantId, usingExtensionToken, extensionPrincipal, role: session?.role ?? 'USER' };
     if ((await instantApplyRoutes(authed)) !== NEXT) return;
     if ((await executionRoutes(authed)) !== NEXT) return;
     if ((await profileRoutes(authed)) !== NEXT) return;

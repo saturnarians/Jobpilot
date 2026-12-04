@@ -1,0 +1,90 @@
+/**
+ * Roles, suspension and the admin audit log (docs/features/google-sign-in.md#roles).
+ *
+ * Every change made here writes one admin_audit_log row in the same transaction as the change, so the
+ * trail cannot miss an action that took effect. `actor` is a user id for web admins, or `cli:<os user>`
+ * for the operator CLI.
+ */
+import { randomUUID } from 'node:crypto';
+import type { DatabasePort, QueryExecutor } from '../../persistence/src/database-port.ts';
+import { ROLES, type Role } from './auth-service.ts';
+
+export type UserAdminErrorCode = 'NOT_FOUND' | 'VALIDATION' | 'LAST_ADMIN';
+export class UserAdminError extends Error {
+  readonly code: UserAdminErrorCode;
+  constructor(code: UserAdminErrorCode, message: string) { super(message); this.code = code; this.name = 'UserAdminError'; }
+}
+
+export interface AuditEntry { id: string; actor: string; action: string; targetUserId: string | null; details: Record<string, unknown>; createdAt: string; }
+
+export class UserAdminService {
+  private readonly database: DatabasePort;
+  constructor(database: DatabasePort) { this.database = database; }
+
+  async setRole(actor: string, userId: string, role: unknown): Promise<void> {
+    if (typeof role !== 'string' || !ROLES.includes(role as Role)) throw new UserAdminError('VALIDATION', `Role must be one of ${ROLES.join(', ')}.`);
+    await this.database.transaction(async (tx) => {
+      const user = await requireUser(tx, userId);
+      if (user.role === role) return;
+      if (user.role === 'ADMIN') await refuseLastAdmin(tx, userId);
+      await tx.execute('UPDATE users SET role = $1 WHERE id = $2', [role, userId]);
+      await audit(tx, actor, 'user.role.set', userId, { from: user.role, to: role });
+    });
+  }
+
+  async suspend(actor: string, userId: string, reason: string): Promise<void> {
+    const cleanReason = reason.trim().slice(0, 500);
+    if (!cleanReason) throw new UserAdminError('VALIDATION', 'Give a reason for the suspension; it is kept in the audit log.');
+    const now = new Date().toISOString();
+    await this.database.transaction(async (tx) => {
+      const user = await requireUser(tx, userId);
+      if (user.suspendedAt) return;
+      if (user.role === 'ADMIN') await refuseLastAdmin(tx, userId);
+      await tx.execute('UPDATE users SET suspended_at = $1 WHERE id = $2', [now, userId]);
+      // Lookups already refuse suspended users; removing credentials as well means unsuspending does not revive them.
+      await tx.execute('DELETE FROM sessions WHERE user_id = $1', [userId]);
+      await tx.execute('UPDATE extension_access_tokens SET revoked_at = $1 WHERE user_id = $2 AND revoked_at IS NULL', [now, userId]);
+      await audit(tx, actor, 'user.suspend', userId, { reason: cleanReason });
+    });
+  }
+
+  async unsuspend(actor: string, userId: string): Promise<void> {
+    await this.database.transaction(async (tx) => {
+      const user = await requireUser(tx, userId);
+      if (!user.suspendedAt) return;
+      await tx.execute('UPDATE users SET suspended_at = NULL WHERE id = $1', [userId]);
+      await audit(tx, actor, 'user.unsuspend', userId, {});
+    });
+  }
+
+  /** For actions whose effect lives elsewhere (plan overrides, exports, deletions), recorded by the caller. */
+  async record(actor: string, action: string, targetUserId: string | null, details: Record<string, unknown> = {}): Promise<void> {
+    await audit(this.database, actor, action, targetUserId, details);
+  }
+
+  async auditLog(limit = 50): Promise<AuditEntry[]> {
+    const rows = await this.database.query<{ id: string; actor: string; action: string; targetUserId: string | null; detailsJson: string; createdAt: string }>(
+      `SELECT id, actor, action, target_user_id AS "targetUserId", details_json AS "detailsJson", created_at AS "createdAt"
+       FROM admin_audit_log ORDER BY created_at DESC, id DESC LIMIT $1`, [Math.min(Math.max(1, Math.trunc(limit)), 500)]);
+    return rows.map(({ detailsJson, ...row }) => ({ ...row, details: JSON.parse(detailsJson) as Record<string, unknown> }));
+  }
+}
+
+async function requireUser(tx: QueryExecutor, userId: string): Promise<{ role: Role; suspendedAt: string | null }> {
+  const user = await tx.queryOne<{ role: Role; suspendedAt: string | null }>(
+    'SELECT role, suspended_at AS "suspendedAt" FROM users WHERE id = $1 FOR UPDATE', [userId]);
+  if (!user) throw new UserAdminError('NOT_FOUND', 'No user with that id.');
+  return user;
+}
+
+/** Keeps at least one active admin, so the web admin surface cannot lock itself out. The CLI can still recover. */
+async function refuseLastAdmin(tx: QueryExecutor, leavingUserId: string): Promise<void> {
+  const others = await tx.queryOne<{ count: number }>(
+    "SELECT COUNT(*) AS count FROM users WHERE role = 'ADMIN' AND suspended_at IS NULL AND id <> $1", [leavingUserId]);
+  if (Number(others?.count ?? 0) === 0) throw new UserAdminError('LAST_ADMIN', 'This is the last active admin; promote another user first.');
+}
+
+async function audit(tx: Pick<QueryExecutor, 'execute'>, actor: string, action: string, targetUserId: string | null, details: Record<string, unknown>): Promise<void> {
+  await tx.execute('INSERT INTO admin_audit_log (id, actor, action, target_user_id, details_json, created_at) VALUES ($1, $2, $3, $4, $5, $6)',
+    [randomUUID(), actor, action, targetUserId, JSON.stringify(details), new Date().toISOString()]);
+}

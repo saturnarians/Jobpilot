@@ -14,6 +14,9 @@ import { createHash } from 'node:crypto';
 import { ExecutionSettingsService } from '../../../packages/execution/src/execution-settings.ts';
 import { CandidateProfileService } from '../../../packages/candidate-profiles/src/candidate-profile-service.ts';
 import { InstantApplyService } from '../../../packages/instant-apply/src/instant-apply-service.ts';
+import { GoogleSignInService } from '../../../packages/identity/src/google-sign-in-service.ts';
+import { GoogleOidcProvider } from '../../../packages/identity/src/oidc-provider.ts';
+import { UserAdminService } from '../../../packages/identity/src/user-admin-service.ts';
 import { ExtensionAuthService } from '../../../packages/identity/src/extension-auth-service.ts';
 import { createPrefillRuntime, mergeResumeFacts, type FillFact } from '../../../packages/composition/src/prefill-runtime.ts';
 import { SecretBox } from '../../../packages/security/src/secret-box.ts';
@@ -25,6 +28,9 @@ export const persistence = new ApiPersistence(store);
 export const service = new ApplicationService(store);
 export const auth = new AuthService(store);
 export const extensionAuth = new ExtensionAuthService(store);
+export const userAdmin = new UserAdminService(store);
+/** Null when Google sign-in is not configured; the login page then shows email and password only. */
+export const googleSignIn = googleSignInFromEnv();
 export const cvStorage = new CvStorageService(store);
 export const outcomeService = new OutcomeService(store);
 export const executionSettings = new ExecutionSettingsService(store);
@@ -95,4 +101,22 @@ if (isProduction) {
   if (!process.env.APP_ORIGIN) throw new Error('APP_ORIGIN is required in production for CSRF validation.');
   if (!process.env.EMAIL_DELIVERY_URL || !process.env.EMAIL_DELIVERY_TOKEN) throw new Error('EMAIL_DELIVERY_URL and EMAIL_DELIVERY_TOKEN are required in production.');
   if (!process.env.CV_STORAGE_DIR || !isAbsolute(process.env.CV_STORAGE_DIR)) throw new Error('Set CV_STORAGE_DIR to an absolute private storage path in production.');
+}
+
+function googleSignInFromEnv(): GoogleSignInService | null {
+  const clientId = process.env.GOOGLE_OAUTH_CLIENT_ID?.trim();
+  const clientSecret = process.env.GOOGLE_OAUTH_CLIENT_SECRET?.trim();
+  const redirectUri = process.env.GOOGLE_OAUTH_REDIRECT_URI?.trim();
+  const configured = [clientId, clientSecret, redirectUri].filter(Boolean).length;
+  if (configured === 0) return null;
+  if (configured !== 3) throw new Error('Set all of GOOGLE_OAUTH_CLIENT_ID, GOOGLE_OAUTH_CLIENT_SECRET and GOOGLE_OAUTH_REDIRECT_URI, or none.');
+  const redirect = new URL(redirectUri!);
+  if (redirect.pathname !== '/api/v1/auth/google/callback') throw new Error('GOOGLE_OAUTH_REDIRECT_URI must end with /api/v1/auth/google/callback.');
+  if (process.env.NODE_ENV === 'production' && redirect.protocol !== 'https:') throw new Error('GOOGLE_OAUTH_REDIRECT_URI must use https in production.');
+  // A local fake issuer exists for the integration test only; production always talks to Google.
+  const testIssuer = process.env.NODE_ENV === 'test' ? process.env.JOBPILOT_OIDC_TEST_ISSUER : undefined;
+  return new GoogleSignInService(store, new GoogleOidcProvider({
+    clientId: clientId!, clientSecret: clientSecret!, redirectUri: redirect.toString(),
+    ...(testIssuer ? { issuer: testIssuer, allowInsecureIssuer: true } : {}),
+  }));
 }

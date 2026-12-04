@@ -42,6 +42,7 @@
   "dependencies": {
     "@browserbasehq/stagehand": "^4.5.0",
     "better-sqlite3": "^12.2.0",
+    "openid-client": "^6.9.1",
     "postgres": "^4.1.1"
   },
   "devDependencies": {
