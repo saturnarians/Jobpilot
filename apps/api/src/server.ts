@@ -17,12 +17,15 @@ import { CandidateProfileError, CandidateProfileService } from '../../../package
 import { InstantApplyError, InstantApplyService } from '../../../packages/instant-apply/src/instant-apply-service.ts';
 import { ExtensionAuthError, ExtensionAuthService, EXTENSION_SCOPES } from '../../../packages/identity/src/extension-auth-service.ts';
 import { exportContentTypes, exportFormats, toDocx, toPdf, type ExportFormat } from '../../../packages/documents/src/document-export.ts';
-import { renderExtensionAuthorizePage, renderLauncherPage, renderLoginPage, renderSessionPage } from './instant-apply-pages.ts';
+import { renderAccountPage, renderExtensionAuthorizePage, renderLauncherPage, renderLoginPage, renderResumePage, renderSessionPage } from './instant-apply-pages.ts';
 import { PrefillError, PrefillRehearsalService } from '../../../packages/browser-prefill/src/prefill-service.ts';
 import { AnswerError, ApplicationAnswersService } from '../../../packages/browser-prefill/src/answers-service.ts';
 import { autopilotFlagsFromEnv } from '../../../packages/browser-prefill/src/autopilot.ts';
 import { SecretBox } from '../../../packages/security/src/secret-box.ts';
 import { ResumeConflictError, ResumeService } from '../../../packages/resume/src/resume-service.ts';
+import { BillingError, BillingService, billingConfigFromEnv } from '../../../packages/billing/src/billing-service.ts';
+import { verifyPaystackWebhook } from '../../../packages/billing/src/paystack.ts';
+import { AccountDataService } from '../../../packages/account/src/account-data-service.ts';
 import { ResumeValidationError, resumeEvidence, resumeFillFields } from '../../../packages/resume/src/resume.ts';
 import { normalizeQuestion } from '../../../packages/browser-prefill/src/autopilot.ts';
 import { enabledPrefillAdapters, type BrowserSession } from '../../../packages/browser-prefill/src/prefill-rehearsal.ts';
@@ -83,6 +86,14 @@ const secretBox = SecretBox.fromEnv();
 const applicationAnswers = new ApplicationAnswersService(store, secretBox);
 // Structured resume (JSON Resume). The backend's record of the person; external logins stay in their browser.
 const resumes = new ResumeService(store);
+// Billing (Paystack). Off unless PAYSTACK_SECRET_KEY, PAYSTACK_PRO_PLAN_CODE and PAYSTACK_PRO_AMOUNT_KOBO are set.
+const billing = new BillingService(store, billingConfigFromEnv());
+const accountData = new AccountDataService(store, {
+  answers: (userId, tenantId) => applicationAnswers.list(userId, tenantId),
+  readCv: (key) => cvStorage.readByStorageKey(key),
+  removeCv: (key) => cvStorage.removeByStorageKey(key),
+  cancelBilling: (userId, tenantId) => billing.cancelForDeletion(userId, tenantId),
+});
 /** Confirmed facts first; resume fields fill keys the facts don't cover (the resume is the user's own statement). */
 async function fillFacts(userId: string, tenantId: string, facts: Array<{ key: string; value: string; verified: boolean }>) {
   const resume = (await resumes.get(userId, tenantId))?.resume;
@@ -180,6 +191,10 @@ const server = createServer(async (request, response) => {
     const page = renderLoginPage(requestedReturnTo);
     return sendHtml(response, page.html, page.nonce);
   }
+  if (method === 'GET' && (url.pathname === '/resume' || url.pathname === '/account')) {
+    const page = url.pathname === '/resume' ? renderResumePage() : renderAccountPage();
+    return sendHtml(response, page.html, page.nonce);
+  }
   if (method === 'GET' && url.pathname === '/extension/authorize') {
     const extensionId = url.searchParams.get('client_id') ?? '';
     const redirectUri = url.searchParams.get('redirect_uri') ?? '';
@@ -241,6 +256,17 @@ const server = createServer(async (request, response) => {
 
   if (sessionToken && ['POST', 'PUT', 'PATCH', 'DELETE'].includes(method) && !isValidOrigin(request.headers.origin, request.headers.host)) {
     return send(response, 403, { error: { code: 'CSRF_REJECTED', message: 'Request origin is not allowed.' } });
+  }
+
+  // Paystack webhook: no session; authenticity comes from the signature over the raw body.
+  if (method === 'POST' && url.pathname === '/api/v1/billing/paystack/webhook') {
+    if (!billing.enabled) return send(response, 404, { error: { code: 'NOT_FOUND', message: 'Not found.' } });
+    const raw = await readRaw(request, 256_000);
+    if (!verifyPaystackWebhook(raw, request.headers, { secretKey: process.env.PAYSTACK_SECRET_KEY, signingSecret: process.env.PAYSTACK_WEBHOOK_SIGNING_SECRET })) {
+      return send(response, 401, { error: { code: 'INVALID_SIGNATURE', message: 'Invalid webhook signature.' } });
+    }
+    try { await billing.handleWebhook(raw); } catch { return send(response, 500, { error: { code: 'WEBHOOK_FAILED', message: 'Could not process the event.' } }); }
+    return send(response, 200, { received: true });
   }
 
   if (method === 'GET' && url.pathname === '/health') {
@@ -418,6 +444,7 @@ const server = createServer(async (request, response) => {
       const facts = await candidateProfiles.getSessionFacts(userId, tenantId, session.id);
       if (instantSessionPrep[2] === 'match') return send(response, 200, { data: { ...scoreJob(job, facts, readMatchPreferences(await readJson(request))), jobId: null, instantApplySessionId: session.id, candidateProfileId: profileSnapshot.profileId, candidateProfileVersion: profileSnapshot.version } });
       if (!await rateLimit(response, `instant-apply-draft:${tenantId}:${userId}`, 10, 60_000)) return;
+      if (!await withinPlan(response, userId, tenantId, 'draft')) return;
       // A draft requires a global opt-in and a live per-job allowlist/budget.
       const materialType = instantSessionPrep[2] === 'tailored-cv' ? 'TAILORED_CV' : instantSessionPrep[2] === 'screening-answers' ? 'SCREENING_ANSWERS' : 'COVER_LETTER';
       const generationConsent = await candidateProfiles.assertCanGenerate(userId, tenantId, session.id, materialType);
@@ -569,6 +596,43 @@ const server = createServer(async (request, response) => {
       return send(response, 201, { data: row });
     }
 
+    // Billing: plan, usage and limits; checkout and cancellation go through Paystack.
+    if (url.pathname.startsWith('/api/v1/billing')) {
+      if (!tenantId) return send(response, 403, { error: { code: 'AUTH_REQUIRED', message: 'Sign in to continue.' } });
+      try {
+        if (method === 'GET' && url.pathname === '/api/v1/billing') return send(response, 200, { data: await billing.summary(userId, tenantId) });
+        if (method === 'POST' && url.pathname === '/api/v1/billing/checkout') {
+          if (!await rateLimit(response, `billing-checkout:${tenantId}:${userId}`, 10, 60 * 60_000)) return;
+          const email = await auth.emailFor(userId, tenantId);
+          if (!email) return send(response, 404, { error: { code: 'NOT_FOUND', message: 'Account not found.' } });
+          return send(response, 200, { data: await billing.startCheckout(userId, tenantId, email) });
+        }
+        if (method === 'POST' && url.pathname === '/api/v1/billing/cancel') { await billing.cancel(userId, tenantId); return send(response, 200, { data: await billing.summary(userId, tenantId) }); }
+      } catch (error) {
+        if (error instanceof BillingError) return send(response, error.code === 'NOT_CONFIGURED' ? 503 : error.code === 'PROVIDER_ERROR' ? 502 : 409, { error: { code: error.code, message: error.message } });
+        throw error;
+      }
+    }
+
+    // Account data: full export, and permanent deletion after a password check.
+    if (url.pathname === '/api/v1/account/export' && method === 'GET') {
+      if (!tenantId) return send(response, 403, { error: { code: 'AUTH_REQUIRED', message: 'Sign in to continue.' } });
+      if (!await rateLimit(response, `account-export:${tenantId}:${userId}`, 3, 60 * 60_000)) return;
+      const exported = await accountData.export(userId, tenantId);
+      response.writeHead(200, { 'content-type': 'application/json; charset=utf-8', 'content-disposition': 'attachment; filename="jobpilot-export.json"', 'cache-control': 'private, no-store' });
+      return response.end(JSON.stringify(exported, null, 2));
+    }
+    if (url.pathname === '/api/v1/account/delete' && method === 'POST') {
+      if (!tenantId || !session) return send(response, 403, { error: { code: 'AUTH_REQUIRED', message: 'Sign in to the web app to delete your account.' } });
+      if (!await rateLimit(response, `account-delete:${tenantId}:${userId}`, 5, 60 * 60_000)) return;
+      const body = await readJson(request);
+      if (body.confirm !== 'DELETE MY ACCOUNT') return send(response, 400, { error: { code: 'VALIDATION', message: 'Type DELETE MY ACCOUNT to confirm.' } });
+      if (!await auth.confirmPassword(userId, tenantId, body.password)) return send(response, 403, { error: { code: 'AUTH_INVALID', message: 'Password is incorrect.' } });
+      await accountData.delete(userId, tenantId);
+      clearSessionCookie(response);
+      return send(response, 200, { data: { deleted: true } });
+    }
+
     // Structured resume (JSON Resume). PUT requires the version being replaced, so devices cannot overwrite each other.
     if (url.pathname === '/api/v1/resume' || url.pathname === '/api/v1/resume/export') {
       if (!tenantId) return send(response, 403, { error: { code: 'AUTH_REQUIRED', message: 'Sign in to continue.' } });
@@ -634,6 +698,7 @@ const server = createServer(async (request, response) => {
       if (session.status !== 'EXTRACTED') return send(response, 409, { error: { code: 'CONFLICT', message: 'Prefill is available after extraction completes.' } });
       if (!await candidateProfiles.getSessionProfile(userId, tenantId, session.id)) return send(response, 409, { error: { code: 'PROFILE_REQUIRED', message: 'Select a candidate profile for this job before filling a form.' } });
       if (!await rateLimit(response, `prefill:${tenantId}:${userId}`, 5, 60 * 60_000)) return;
+      if (!await withinPlan(response, userId, tenantId, 'rehearsal')) return;
       const body = await readJson(request);
       try {
         const idempotencyKey = request.headers['idempotency-key'];
@@ -822,6 +887,7 @@ const server = createServer(async (request, response) => {
     const draftJob = url.pathname.match(/^\/api\/v1\/jobs\/([^/]+)\/draft-materials$/);
     if (draftJob && method === 'POST') {
       if (!tenantId) return send(response, 403, { error: { code: 'AUTH_REQUIRED', message: 'Drafting requires an authenticated account.' } });
+      if (!await withinPlan(response, userId, tenantId, 'draft')) return;
       const job = await persistence.getJobForMatching(decodeURIComponent(draftJob[1])) as any;
       if (!job) return send(response, 404, { error: { code: 'NOT_FOUND', message: 'Job not found.' } });
       const facts = await persistence.listProfileFacts(userId, tenantId);
@@ -1022,6 +1088,15 @@ async function draftWithModelOrTemplate<T extends { content: string; claims: unk
     const fallbackReason = error instanceof GenerationUnavailableError ? error.reason : 'PROVIDER_ERROR';
     const fallback = template();
     return { ...fallback, warnings: [...fallback.warnings, 'AI drafting was unavailable, so this uses the standard template.'], generator: { kind: 'TEMPLATE' as const, fallbackReason } };
+  }
+}
+
+/** Sends 402 and returns false when the user's plan has no allowance left this month. */
+async function withinPlan(response: ServerResponse, userId: string, tenantId: string, kind: 'rehearsal' | 'draft'): Promise<boolean> {
+  try { await billing.assertWithinLimit(userId, tenantId, kind); return true; }
+  catch (error) {
+    if (error instanceof BillingError && error.code === 'PLAN_LIMIT') { send(response, 402, { error: { code: 'PLAN_LIMIT', message: error.message } }); return false; }
+    throw error;
   }
 }
 

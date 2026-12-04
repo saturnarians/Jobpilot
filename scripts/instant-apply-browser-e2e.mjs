@@ -353,7 +353,22 @@ try {
   assert.ok(rehearsalFields.some((text) => /visa sponsorship\? · Your answer needed/.test(text)), rehearsalFields.join('\n'));
   await waitFor(() => evaluate(`(() => { const img = document.getElementById('prefill-shot'); return !img.hidden && img.complete && img.naturalWidth > 0; })()`), 'rehearsal screenshot loaded under the page CSP');
 
-  process.stdout.write('Instant Apply browser E2E passed: login, consent, analysis/instant launchers, extraction, profile creation/selection, shared facts, evidence confirmation, match, generation opt-in, bounded drafts, approval-gated handoff and prefill rehearsal.\n');
+  // Resume editor: save a structured resume, reload, and see it back with a new version.
+  await evaluate(`location.assign('/resume')`);
+  await waitFor(() => evaluate(`location.pathname === '/resume' && !document.getElementById('resume-form').hidden`), 'resume editor loaded');
+  await evaluate(`(() => { document.getElementById('b-name').value='Ada Lovelace'; document.getElementById('b-email').value='ada@example.com'; document.getElementById('add-work').click(); const box=document.querySelector('#work fieldset'); const inputs=box.querySelectorAll('input,textarea'); inputs[0].value='Paystack'; inputs[1].value='Senior Engineer'; inputs[2].value='2022-03'; inputs[4].value='Built payouts\\nCut failures'; document.getElementById('skills').value='Backend: TypeScript, Postgres'; document.getElementById('resume-form').requestSubmit(); })()`);
+  await waitFor(async () => /Saved · version 1/.test(await evaluate(`document.getElementById('status').textContent`)) || null, 'resume saved');
+  await evaluate(`location.reload()`);
+  await waitFor(() => evaluate(`!document.getElementById('resume-form').hidden && document.getElementById('b-name').value === 'Ada Lovelace' && document.querySelectorAll('#work fieldset').length === 1`), 'resume reloaded from the API');
+  const savedResume = await evaluate(`fetch('/api/v1/resume').then((r) => r.json()).then((r) => r.data)`);
+  assert.equal(savedResume.version, 1);
+  assert.deepEqual(savedResume.resume.work[0].highlights, ['Built payouts', 'Cut failures']);
+  assert.deepEqual(savedResume.resume.skills[0], { name: 'Backend', keywords: ['TypeScript', 'Postgres'] });
+  await evaluate(`location.assign('/account')`);
+  await waitFor(() => evaluate(`location.pathname === '/account' && !document.getElementById('billing').hidden`), 'account page loaded');
+  assert.match(await evaluate(`document.getElementById('plan').innerText`), /Self-hosted/);
+
+  process.stdout.write('Instant Apply browser E2E passed: login, consent, analysis/instant launchers, extraction, profile creation/selection, shared facts, evidence confirmation, match, generation opt-in, bounded drafts, approval-gated handoff, prefill rehearsal, resume editor and account page.\n');
 } finally {
   try { socket?.close(); } catch { /* already closed */ }
   for (const child of [browser, api]) {

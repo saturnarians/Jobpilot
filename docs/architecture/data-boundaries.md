@@ -11,7 +11,7 @@
 | Tailored materials (CV highlights, cover letters, screening answers) | JobPilot database | `generated_materials` with provenance and review status; screening answers generated via API from linked facts + resume lines, each answer citing its source | Implemented; approved answers flow to the extension |
 | Saved application answers | JobPilot database; sensitive categories **encrypted** | `application_answers` (`docs/operations/encryption-keys.md`) | Implemented (off by default) |
 | Job tracker and history | JobPilot database | `applications`, `application_events`, `saved_jobs`, `application_outcomes`, `prefill_rehearsals` | Implemented |
-| Billing and subscription | JobPilot database (customer and subscription ids only); card data stays with the payment provider | — | **Not built yet** |
+| Billing and subscription | JobPilot database (Paystack customer and subscription codes, plan state); card data stays with Paystack | `billing_accounts`, `billing_checkouts`, `billing_events` (`docs/features/billing.md`) | Implemented, off until configured |
 | External logins and cookies (LinkedIn, Workday, Indeed, Greenhouse accounts) | **User's browser only** | none, by design; a test fails if a credential or cookie table or column appears | Enforced |
 
 ## How a fill works
@@ -29,8 +29,8 @@ The server-side Stagehand rehearsal (`docs/features/prefill-rehearsal.md`) only 
 - Password changes and 2FA on external sites don't break anything: the user's own session keeps working.
 - No product value is lost: tailoring, tracking and billing all run on data JobPilot legitimately holds.
 
+Users can download everything above and delete their account permanently from `/account` (`docs/features/account-data.md`); the resume is edited at `/resume`.
+
 ## Gaps before launch
 
-1. Billing (subscription, plan limits, invoices) with a payment provider; store only provider ids and plan state.
-2. A resume editor in the web app (the API and storage exist; today the JSON is sent directly).
-3. A data export and account deletion flow covering every row above, including CV files and screenshots.
+1. A live Paystack test-mode run, and a privacy policy stating backup retention for deleted accounts.

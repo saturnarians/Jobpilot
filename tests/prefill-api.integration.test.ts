@@ -6,6 +6,7 @@ import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
+import { createHmac } from 'node:crypto';
 
 const LEVER_FORM = 'https://jobs.lever.co/fixture/0f1e2d3c-4b5a-6978-8a9b-0c1d2e3f4a5b';
 
@@ -35,8 +36,9 @@ async function startApi(env: Record<string, string>) {
     const data: any = type.includes('application/json') ? await response.json() : { bytes: Buffer.from(await response.arrayBuffer()) };
     return { status: response.status, data, type, cookie: response.headers.get('set-cookie')?.split(';')[0] };
   };
+  const raw = (path: string, init: RequestInit) => fetch(`${base}${path}`, init);
   const stop = () => { child.kill(); rmSync(directory, { recursive: true, force: true }); };
-  return { request, stop };
+  return { request, raw, stop };
 }
 
 async function signIn(request: Awaited<ReturnType<typeof startApi>>['request'], email: string) {
@@ -219,6 +221,46 @@ test('structured resume API: validated, versioned, exported, and used for the ex
     const after = (await api.request(`${sessionPath}/fill-data`, { cookie })).data.data.fields;
     assert.equal(after.find((field: any) => field.key === 'what is your full name please')?.value, 'Based on my profile: Ada Lovelace.');
     assert.ok(!after.some((field: any) => /salary/.test(field.key)), 'questions left for the user are not filled');
+  } finally { api.stop(); }
+});
+
+test('billing, account pages, data export and account deletion over HTTP', async () => {
+  const api = await startApi({ PAYSTACK_SECRET_KEY: 'sk_test_integration', PAYSTACK_PRO_PLAN_CODE: 'PLN_integration', PAYSTACK_PRO_AMOUNT_KOBO: '500000' });
+  try {
+    const cookie = await signIn(api.request, 'account-http@example.test');
+    const billing = (await api.request('/api/v1/billing', { cookie })).data.data;
+    assert.deepEqual([billing.billingEnabled, billing.plan, billing.limits.draftsPerMonth], [true, 'FREE', 15]);
+
+    const body = JSON.stringify({ event: 'charge.success', data: { reference: 'ref_nobody', customer: { customer_code: 'CUS_x' } } });
+    const unsigned = await api.request('/api/v1/billing/paystack/webhook', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.parse(body) });
+    assert.equal(unsigned.status, 401);
+    const signature = createHmac('sha512', 'sk_test_integration').update(body).digest('hex');
+    const signedResponse = await api.raw('/api/v1/billing/paystack/webhook', { method: 'POST', headers: { 'content-type': 'application/json', 'x-paystack-signature': signature }, body });
+    assert.equal(signedResponse.status, 200);
+
+    await api.request('/api/v1/resume', { method: 'PUT', cookie, body: { resume: { basics: { name: 'Delete Me', email: 'delete.me@example.com' } } } });
+    const exported = await api.request('/api/v1/account/export', { cookie });
+    assert.equal(exported.status, 200);
+    assert.equal(exported.data.account.email, 'account-http@example.test');
+    assert.ok(!JSON.stringify(exported.data).includes('password_hash'));
+
+    assert.equal((await api.request('/api/v1/account/delete', { method: 'POST', cookie, body: { password: 'correct-horse-battery-42', confirm: 'yes' } })).status, 400);
+    assert.equal((await api.request('/api/v1/account/delete', { method: 'POST', cookie, body: { password: 'wrong-password-123', confirm: 'DELETE MY ACCOUNT' } })).status, 403);
+    assert.equal((await api.request('/api/v1/account/delete', { method: 'POST', cookie, body: { password: 'correct-horse-battery-42', confirm: 'DELETE MY ACCOUNT' } })).status, 200);
+    assert.equal((await api.request('/api/v1/resume', { cookie })).status, 401, 'the session ended with the account');
+    assert.equal((await api.request('/api/v1/auth/login', { method: 'POST', body: { email: 'account-http@example.test', password: 'correct-horse-battery-42' } })).status, 401);
+  } finally { api.stop(); }
+});
+
+test('resume and account pages are served with the locked-down CSP', async () => {
+  const api = await startApi({});
+  try {
+    for (const page of ['/resume', '/account']) {
+      const response = await api.raw(page, {});
+      assert.equal(response.status, 200, page);
+      assert.match(response.headers.get('content-security-policy') ?? '', /script-src 'nonce-/);
+      assert.match(await response.text(), page === '/resume' ? /Your structured resume/ : /Account, billing and your data/);
+    }
   } finally { api.stop(); }
 });
 

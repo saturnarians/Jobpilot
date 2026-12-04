@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from 'node:crypto';
-import { chmodSync, copyFileSync, mkdirSync, mkdtempSync, rmSync, unlinkSync, writeFileSync } from 'node:fs';
+import { chmodSync, copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, unlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { execFileSync } from 'node:child_process';
 import { basename, extname, isAbsolute, join, resolve, sep } from 'node:path';
@@ -104,6 +104,16 @@ export class CvStorageService {
     copyFileSync(this.pathFor(row.storageKey), path);
     chmodSync(path, 0o600);
     return { path, cleanup: async () => { rmSync(directory, { recursive: true, force: true }); } };
+  }
+
+  /** Bytes of a stored CV by storage key (account export). Returns null if the file is missing. */
+  readByStorageKey(key: string): Buffer | null {
+    try { return readFileSync(this.pathFor(key)); } catch { return null; }
+  }
+
+  /** Removes a stored CV file by storage key (account deletion, after its metadata row is gone). */
+  removeByStorageKey(key: string): void {
+    try { unlinkSync(this.pathFor(key)); } catch { /* already gone */ }
   }
 
   private pathFor(key: string): string {
