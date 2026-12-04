@@ -91,8 +91,6 @@ export interface BrowserSession {
    * submit button and returns what the page showed afterwards. Never called in REHEARSAL mode.
    */
   submit?(): Promise<SubmitEvidence>;
-  /** Optional (autopilot atsLogin): types a stored login into the page's sign-in form. Never involves a model. */
-  login?(username: string, password: string): Promise<void>;
   screenshot(): Promise<Uint8Array>;
   close(): Promise<void>;
 }
@@ -140,8 +138,6 @@ export interface RehearsalInput {
   answers?: SavedAnswer[];
   mode?: 'REHEARSAL' | 'SUBMIT';
   submitConsent?: SubmitConsent | null;
-  /** Stored login lookup by host (autopilot atsLogin). */
-  loginFor?: (host: string) => Promise<{ username: string; password: string } | null>;
   /**
    * Dev only: with a visible browser, wait this long for the user to solve a verification check
    * themselves, then continue. 0 (default) hands over immediately. JobPilot never solves checks.
@@ -178,17 +174,10 @@ export async function runPrefillRehearsal(input: RehearsalInput, openSession: ()
 
     let challenge = await session.detectChallenge();
     if (challenge === 'VISIBLE_CHALLENGE' && input.humanChallengeWaitMs) challenge = await waitForHuman(session, input.humanChallengeWaitMs);
-    if (challenge === 'LOGIN_REQUIRED' && (input.flags ?? AUTOPILOT_OFF).atsLogin && session.login && input.loginFor) {
-      const login = await input.loginFor(new URL(finalUrl).hostname);
-      if (login) {
-        try { await session.login(login.username, login.password); } catch { /* reported below as still signed out */ }
-        challenge = await session.detectChallenge();
-        if (challenge === 'LOGIN_REQUIRED') return result('BLOCKED', 'Your stored login did not work for this portal. Sign in yourself and update it.', { adapterId: target.adapterId, formUrl: target.formUrl });
-      }
-    }
     if (challenge !== 'NONE') {
       // Never solve or bypass: hand over to the candidate.
-      return result('BLOCKED', challenge === 'LOGIN_REQUIRED' ? 'The portal asks you to sign in. Continue yourself.' : 'The portal shows a verification check. Continue yourself.',
+      // JobPilot never holds external logins: sign-in portals are filled by the extension in the user's own Chrome.
+      return result('BLOCKED', challenge === 'LOGIN_REQUIRED' ? 'The portal asks you to sign in. Sign in in your own Chrome and use the JobPilot extension to fill it.' : 'The portal shows a verification check. Continue yourself.',
         { adapterId: target.adapterId, formUrl: target.formUrl, screenshot: await session.screenshot() });
     }
 

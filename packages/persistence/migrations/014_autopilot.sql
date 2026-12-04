@@ -54,18 +54,4 @@ CREATE TABLE IF NOT EXISTS application_answers (
   UNIQUE(user_id,tenant_id,category)
 );
 
--- Stored portal logins, encrypted with JOBPILOT_DATA_ENCRYPTION_KEY. Passwords are never returned by the API,
--- logged, or sent to any model.
-CREATE TABLE IF NOT EXISTS ats_credentials (
-  id TEXT PRIMARY KEY,
-  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-  tenant_id TEXT NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
-  host TEXT NOT NULL CHECK (length(host) BETWEEN 3 AND 253),
-  username_encrypted TEXT NOT NULL CHECK (username_encrypted LIKE 'enc:v1:%'),
-  password_encrypted TEXT NOT NULL CHECK (password_encrypted LIKE 'enc:v1:%'),
-  created_at TEXT NOT NULL,
-  updated_at TEXT NOT NULL,
-  UNIQUE(user_id,tenant_id,host)
-);
-
 INSERT OR IGNORE INTO schema_migrations(version,applied_at) VALUES (14,CURRENT_TIMESTAMP);

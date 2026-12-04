@@ -14,7 +14,7 @@ import { AnswerError, ApplicationAnswersService } from '../packages/browser-pref
 import { SecretBox } from '../packages/security/src/secret-box.ts';
 import { randomBytes } from 'node:crypto';
 
-const ALL_ON: AutopilotFlags = { reuseAnswers: true, sensitiveDefaults: true, submit: true, submitAdapters: new Set<PrefillAdapterId>(['lever-rehearsal']), atsLogin: false };
+const ALL_ON: AutopilotFlags = { reuseAnswers: true, sensitiveDefaults: true, submit: true, submitAdapters: new Set<PrefillAdapterId>(['lever-rehearsal']) };
 const field = (ref: string, label: string, extra: Partial<FormField> = {}): FormField => ({ ref, label, kind: 'text', required: false, currentValue: '', ...extra });
 const answers: SavedAnswer[] = [
   { question: null, category: 'VISA_SPONSORSHIP', answer: 'No' },

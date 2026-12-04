@@ -373,12 +373,9 @@ See `docs/features/autopilot.md`.
 | `PUT` | `/api/v1/application-answers` | Body `{ "question": "...", "answer": "..." }` or `{ "category": "VISA_SPONSORSHIP", "answer": "No" }`. Upserts by question or category. Categories: `WORK_AUTHORIZATION`, `VISA_SPONSORSHIP`, `SALARY`, `NOTICE_PERIOD`, `RELOCATION`, `EEO_GENDER`, `EEO_RACE_ETHNICITY`, `EEO_VETERAN`, `EEO_DISABILITY`. Max 200 per user. |
 | `DELETE` | `/api/v1/application-answers/:id` | `200 { deleted: true }`, `404` for another user's answer. |
 
-| `GET` | `/api/v1/autopilot` | `{ submitAvailable, submitAdapters, executionMode, submitAllowedForYou, reuseAnswers, sensitiveDefaults, storedLogins, encryptionConfigured }` for the signed-in user. |
-| `GET` | `/api/v1/ats-credentials` | Stored logins: `{ id, host, username (masked), updatedAt }`. Passwords are never returned. |
-| `PUT` | `/api/v1/ats-credentials` | Body `{ host, username, password }`; upserts by host. `503 NOT_CONFIGURED` without `JOBPILOT_DATA_ENCRYPTION_KEY`. 20 per hour. |
-| `DELETE` | `/api/v1/ats-credentials/:id` | `200 { deleted: true }`. |
+| `GET` | `/api/v1/autopilot` | `{ submitAvailable, submitAdapters, executionMode, submitAllowedForYou, reuseAnswers, sensitiveDefaults, encryptionConfigured }` for the signed-in user. |
 
-Category answers require `JOBPILOT_DATA_ENCRYPTION_KEY` (`400` otherwise) and are stored encrypted.
+Category answers require `JOBPILOT_DATA_ENCRYPTION_KEY` (`400` otherwise) and are stored encrypted. When the matching switches are on, saved answers are also included in the extension's `fill-data` fields. There is no API for external logins: JobPilot never stores them.
 
 `POST .../prefill-rehearsals` also accepts `"mode": "SUBMIT"` with `"submitConsent": true`. While `JOBPILOT_AUTOPILOT_SUBMIT` is off (default), or the user's execution mode is not `AUTONOMOUS`, this returns `403 PREFILL_DISABLED`. When on, a job that already has a `SUBMITTED` or `SUBMISSION_UNKNOWN` run returns `409 CONFLICT`. Records gain `mode` and may end `SUBMITTED` (`submitted: true`) or `SUBMISSION_UNKNOWN`.
 

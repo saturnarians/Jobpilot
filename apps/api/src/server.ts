@@ -21,7 +21,6 @@ import { renderExtensionAuthorizePage, renderLauncherPage, renderLoginPage, rend
 import { PrefillError, PrefillRehearsalService } from '../../../packages/browser-prefill/src/prefill-service.ts';
 import { AnswerError, ApplicationAnswersService } from '../../../packages/browser-prefill/src/answers-service.ts';
 import { autopilotFlagsFromEnv } from '../../../packages/browser-prefill/src/autopilot.ts';
-import { AtsCredentialService, CredentialError } from '../../../packages/browser-prefill/src/credentials-service.ts';
 import { SecretBox } from '../../../packages/security/src/secret-box.ts';
 import { enabledPrefillAdapters, type BrowserSession } from '../../../packages/browser-prefill/src/prefill-rehearsal.ts';
 import { openStagehandSession, stagehandOptionsFromEnv } from '../../../packages/browser-prefill/src/stagehand-session.ts';
@@ -76,17 +75,15 @@ const instantApply = new InstantApplyService(store, useInstantApplyTestFixture ?
 // Prefill rehearsal (docs/features/prefill-rehearsal.md). Off unless JOBPILOT_PREFILL_ADAPTERS lists an adapter.
 // NODE_ENV=test can swap Chrome for an in-memory form so integration tests never launch a browser.
 const usePrefillTestFixture = process.env.NODE_ENV === 'test' && process.env.JOBPILOT_TEST_PREFILL_FIXTURE === '1';
-// Encryption at rest for sensitive answers and stored logins; null (and those features off) without a key.
+// Encryption at rest for sensitive answers; null (and sensitive defaults off) without a key. No external logins are stored.
 const secretBox = SecretBox.fromEnv();
 const applicationAnswers = new ApplicationAnswersService(store, secretBox);
-const atsCredentials = new AtsCredentialService(store, secretBox);
 const prefill = new PrefillRehearsalService(store, {
   enabledAdapters: () => enabledPrefillAdapters(),
   // Autopilot (saved answers, sensitive defaults, submit): every flag is off unless set; see docs/features/autopilot.md.
   autopilot: () => autopilotFlagsFromEnv(),
   // Each user opts in to automatic submission by choosing the Autonomous execution mode.
   userAllowsSubmit: async (userId, tenantId) => (await executionSettings.getPreference(userId, tenantId)).mode === 'AUTONOMOUS',
-  loginFor: ({ userId, tenantId }, host) => atsCredentials.forHost(userId, tenantId, host),
   // Dev only: in a visible browser, wait for the developer to solve a verification check themselves.
   humanChallengeWaitMs: process.env.NODE_ENV !== 'production' && process.env.JOBPILOT_PREFILL_HEADFUL === 'true'
     ? Math.max(0, Math.min(600_000, Number(process.env.JOBPILOT_PREFILL_HUMAN_WAIT_MS ?? 180_000) || 0)) : 0,
@@ -568,24 +565,7 @@ const server = createServer(async (request, response) => {
       const mode = (await executionSettings.getPreference(userId, tenantId)).mode;
       return send(response, 200, { data: { submitAvailable: flags.submit && flags.submitAdapters.size > 0, submitAdapters: [...flags.submitAdapters],
         executionMode: mode, submitAllowedForYou: flags.submit && mode === 'AUTONOMOUS', reuseAnswers: flags.reuseAnswers,
-        sensitiveDefaults: flags.sensitiveDefaults, storedLogins: flags.atsLogin, encryptionConfigured: secretBox !== null } });
-    }
-
-    // Stored portal logins (autopilot). Passwords are write-only: never returned.
-    const credentialsRoute = url.pathname.match(/^\/api\/v1\/ats-credentials(?:\/([0-9a-f-]{36}))?$/i);
-    if (credentialsRoute) {
-      if (!tenantId) return send(response, 403, { error: { code: 'AUTH_REQUIRED', message: 'Stored logins require an authenticated tenant session.' } });
-      try {
-        if (method === 'GET' && !credentialsRoute[1]) return send(response, 200, { data: await atsCredentials.list(userId, tenantId) });
-        if (method === 'PUT' && !credentialsRoute[1]) {
-          if (!await rateLimit(response, `ats-credentials:${tenantId}:${userId}`, 20, 60 * 60_000)) return;
-          return send(response, 200, { data: await atsCredentials.save(userId, tenantId, await readJson(request)) });
-        }
-        if (method === 'DELETE' && credentialsRoute[1]) { await atsCredentials.delete(userId, tenantId, credentialsRoute[1]); return send(response, 200, { data: { deleted: true } }); }
-      } catch (error) {
-        if (error instanceof CredentialError) return send(response, error.code === 'NOT_FOUND' ? 404 : error.code === 'NOT_CONFIGURED' ? 503 : 400, { error: { code: error.code, message: error.message } });
-        throw error;
-      }
+        sensitiveDefaults: flags.sensitiveDefaults, encryptionConfigured: secretBox !== null } });
     }
 
     // Saved application answers (autopilot). Stored only when the user types them; used only when the flags allow.
@@ -647,9 +627,17 @@ const server = createServer(async (request, response) => {
       const materials = (await persistence.listApprovedSessionMaterials(session.id, userId, tenantId))
         .filter((material) => material.profileId === profile.profileId && material.profileVersion === profile.version);
       const materialKeys: Record<string, string[]> = { COVER_LETTER: ['cover letter'], TAILORED_CV: ['resume', 'cv'] };
+      // Saved answers follow the same autopilot switches as the server rehearsal (off by default). The extension fills
+      // them in the user's own signed-in tab, so no external login ever reaches JobPilot.
+      const flags = autopilotFlagsFromEnv();
+      const categoryKeys: Record<string, string> = { WORK_AUTHORIZATION: 'authorized to work', VISA_SPONSORSHIP: 'sponsorship', SALARY: 'salary',
+        NOTICE_PERIOD: 'notice period', RELOCATION: 'relocation', EEO_GENDER: 'gender', EEO_RACE_ETHNICITY: 'ethnicity', EEO_VETERAN: 'veteran', EEO_DISABILITY: 'disability' };
+      const savedAnswers = (flags.reuseAnswers || flags.sensitiveDefaults ? await applicationAnswers.forPlanning(userId, tenantId) : [])
+        .flatMap((item) => item.question && flags.reuseAnswers ? [{ key: item.question, value: item.answer }]
+          : item.category && flags.sensitiveDefaults ? [{ key: categoryKeys[item.category], value: item.answer }] : []);
       const seen = new Set<string>();
       const fields = [...facts.map((fact) => ({ key: fact.key, value: fact.value })),
-        ...materials.flatMap((material) => (materialKeys[material.type] ?? []).map((key) => ({ key, value: material.content })))]
+        ...materials.flatMap((material) => (materialKeys[material.type] ?? []).map((key) => ({ key, value: material.content }))), ...savedAnswers]
         .filter((field) => !seen.has(field.key) && seen.add(field.key)); // newest approved draft per key wins
       return send(response, 200, { data: { instantApplySessionId: session.id, fields, automatedSubmission: false } });
     }

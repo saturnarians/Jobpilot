@@ -110,7 +110,7 @@ for (const [reply, expected] of [['THANKS', 'SUBMITTED'], ['SAME_FORM', 'SUBMISS
     try {
       const run = await runPrefillRehearsal({
         userId: 'u1', sessionId: 's1', jobUrl: leverUrl, mode: 'SUBMIT',
-        flags: { reuseAnswers: false, sensitiveDefaults: false, submit: true, submitAdapters: new Set(['lever-rehearsal']), atsLogin: false },
+        flags: { reuseAnswers: false, sensitiveDefaults: false, submit: true, submitAdapters: new Set(['lever-rehearsal']) },
         consent: { userId: 'u1', sessionId: 's1', scope: PREFILL_CONSENT_SCOPE, consentedAt: stamp },
         submitConsent: { userId: 'u1', sessionId: 's1', scope: SUBMIT_CONSENT_SCOPE, consentedAt: stamp },
         enabledAdapters: new Set(['lever-rehearsal']),
@@ -126,36 +126,3 @@ for (const [reply, expected] of [['THANKS', 'SUBMITTED'], ['SAME_FORM', 'SUBMISS
   });
 }
 
-test('stored login in Chrome: signs in with the stored login, then fills the form behind it', { skip: chrome ? false : 'Chrome is not installed', timeout: 90_000 }, async () => {
-  const seen: string[] = [];
-  const server = createServer((request, response) => {
-    response.setHeader('content-type', 'text/html; charset=utf-8');
-    if (request.method === 'POST' && request.url === '/login') {
-      let body = '';
-      request.on('data', (chunk) => { body += chunk; });
-      request.on('end', () => { seen.push(body); response.writeHead(303, { location: '/form' }); response.end(); });
-      return;
-    }
-    if (request.url === '/form') { response.end('<form><label>Email <input type="email" name="email" required></label><button type="submit">Submit application</button></form>'); return; }
-    response.end('<form method="post" action="/login"><label>Email <input type="email" name="user"></label><label>Password <input type="password" name="pass"></label><button type="submit">Sign in</button></form>');
-  }).listen(0, '127.0.0.1');
-  await new Promise((resolve) => server.once('listening', resolve));
-  const address = server.address();
-  const url = `http://127.0.0.1:${typeof address === 'object' && address ? address.port : 0}/`;
-  const leverUrl = 'https://jobs.lever.co/acme/0f1e2d3c-4b5a-6978-8a9b-0c1d2e3f4a5b';
-  try {
-    const run = await runPrefillRehearsal({
-      userId: 'u1', sessionId: 's1', jobUrl: leverUrl, enabledAdapters: new Set(['lever-rehearsal']),
-      flags: { reuseAnswers: false, sensitiveDefaults: false, submit: false, submitAdapters: new Set(), atsLogin: true },
-      consent: { userId: 'u1', sessionId: 's1', scope: PREFILL_CONSENT_SCOPE, consentedAt: new Date().toISOString() },
-      facts: [{ key: 'email', value: 'ada@example.com', verified: true }],
-      loginFor: async () => ({ username: 'ada@example.com', password: 'p@ss word' }),
-    }, async () => {
-      const real = await openStagehandSession({ executablePath: chrome, headless: true, disableSandbox: Boolean(process.env.CI), allowLogin: true });
-      return { ...real, open: async () => { await real.open(url); return { finalUrl: `${leverUrl}/apply` }; } };
-    });
-    assert.equal(run.status, 'READY_FOR_REVIEW', run.reason);
-    assert.deepEqual(seen, ['user=ada%40example.com&pass=p%40ss+word']);
-    assert.equal(run.fields[0].verified, true);
-  } finally { server.close(); }
-});

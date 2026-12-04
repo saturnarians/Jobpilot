@@ -66,7 +66,7 @@ const run = await runPrefillRehearsal({
   aiLookupLimit: Number(values['ai-lookups']) || 0,
   answers,
   // On your own machine the flags follow what you asked for on the command line.
-  flags: { reuseAnswers: answers.length > 0, sensitiveDefaults: answers.length > 0, atsLogin: false, submit: values.submit, submitAdapters: new Set<PrefillAdapterId>(['greenhouse-rehearsal', 'lever-rehearsal']) },
+  flags: { reuseAnswers: answers.length > 0, sensitiveDefaults: answers.length > 0, submit: values.submit, submitAdapters: new Set<PrefillAdapterId>(['greenhouse-rehearsal', 'lever-rehearsal']) },
   mode: values.submit ? 'SUBMIT' : 'REHEARSAL',
   submitConsent: values.submit ? { userId, sessionId, scope: SUBMIT_CONSENT_SCOPE, consentedAt: new Date().toISOString() } : null,
   humanChallengeWaitMs: values.headful ? 180_000 : 0,

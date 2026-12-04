@@ -9,6 +9,8 @@ import { ANSWER_CATEGORIES, normalizeQuestion, type AnswerCategory, type SavedAn
 import { SecretBox } from '../../security/src/secret-box.ts';
 
 export interface StoredAnswer { id: string; question: string | null; category: AnswerCategory | null; answer: string; updatedAt: string }
+export const answerAad = (userId: string, tenantId: string, category: string) => `application-answer:${userId}:${tenantId}:${category}`;
+
 export class AnswerError extends Error {
   readonly code: 'VALIDATION' | 'NOT_FOUND';
   constructor(message: string, code: AnswerError['code']) { super(message); this.code = code; this.name = 'AnswerError'; }
@@ -20,7 +22,7 @@ export class ApplicationAnswersService {
   private readonly box: SecretBox | null;
   constructor(database: DatabasePort, box: SecretBox | null = null) { this.database = database; this.box = box; }
 
-  private aad(userId: string, tenantId: string, category: string): string { return `application-answer:${userId}:${tenantId}:${category}`; }
+  private aad(userId: string, tenantId: string, category: string): string { return answerAad(userId, tenantId, category); }
 
   async list(userId: string, tenantId: string): Promise<StoredAnswer[]> {
     const rows = await this.database.query<StoredAnswer>(`SELECT id,question,category,answer,updated_at AS "updatedAt" FROM application_answers
@@ -71,4 +73,28 @@ export class ApplicationAnswersService {
     const result = await this.database.execute('DELETE FROM application_answers WHERE id=$1 AND user_id=$2 AND tenant_id=$3', [id, userId, tenantId]);
     if (!result.changes) throw new AnswerError('Answer not found.', 'NOT_FOUND');
   }
+}
+
+/**
+ * Re-encrypts every sensitive answer with the box's current key (rotation step 3 in
+ * docs/operations/encryption-keys.md). Each row is updated only if it still holds the value that was read.
+ * Rows no loaded key can decrypt are counted, never changed or deleted.
+ */
+export async function rotateAnswerEncryption(database: DatabasePort, box: SecretBox, options: { dryRun?: boolean } = {}) {
+  const rows = await database.query<{ id: string; userId: string; tenantId: string; category: string | null; answer: string }>(
+    'SELECT id,user_id AS "userId",tenant_id AS "tenantId",category,answer FROM application_answers WHERE category IS NOT NULL');
+  const report = { total: rows.length, alreadyCurrent: 0, rotated: 0, unreadable: 0, plaintext: 0 };
+  for (const row of rows) {
+    if (!SecretBox.isEncrypted(row.answer)) { report.plaintext += 1; continue; }
+    const aad = answerAad(row.userId, row.tenantId, row.category!);
+    let plain: string;
+    try { plain = box.decrypt(row.answer, aad); } catch { report.unreadable += 1; continue; }
+    if (!box.needsRotation(row.answer)) { report.alreadyCurrent += 1; continue; }
+    if (!options.dryRun) {
+      const updated = await database.execute('UPDATE application_answers SET answer=$1 WHERE id=$2 AND answer=$3', [box.encrypt(plain, aad), row.id, row.answer]);
+      if (!updated.changes) continue; // changed concurrently; the next run picks it up
+    }
+    report.rotated += 1;
+  }
+  return report;
 }

@@ -39,7 +39,6 @@ export interface PrefillServiceDependencies {
   autopilot?: () => AutopilotFlags;
   /** Each user chooses autopilot submit for themselves (execution mode AUTONOMOUS). */
   userAllowsSubmit?: (userId: string, tenantId: string) => Promise<boolean>;
-  loginFor?: (task: { userId: string; tenantId: string }, host: string) => Promise<{ username: string; password: string } | null>;
   /** Dev-only wait for a person to solve a visible check (see runPrefillRehearsal). */
   humanChallengeWaitMs?: number;
   now?: () => Date;
@@ -189,7 +188,6 @@ export class PrefillRehearsalService {
         consent: { userId: task.userId, sessionId: task.sessionId, scope: PREFILL_CONSENT_SCOPE, consentedAt: task.consentedAt },
         facts: inputs.facts, materials: inputs.materials, enabledAdapters: this.deps.enabledAdapters(), aiLookupLimit: this.deps.aiLookupLimit ?? 0,
         flags: this.flags(), answers: inputs.answers ?? [], mode: task.mode,
-        loginFor: this.deps.loginFor ? (host) => this.deps.loginFor!(task, host) : undefined,
         humanChallengeWaitMs: this.deps.humanChallengeWaitMs ?? 0,
         submitConsent: submitAllowed && task.submitConsentedAt
           ? { userId: task.userId, sessionId: task.sessionId, scope: SUBMIT_CONSENT_SCOPE, consentedAt: task.submitConsentedAt } : null,

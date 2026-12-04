@@ -7,10 +7,10 @@
  * - submit: after every required field is filled and verified, the rehearsal clicks submit and checks
  *   for a confirmation page. An unconfirmed result is SUBMISSION_UNKNOWN and is never retried.
  *
- * - atsLogin: when a portal shows a sign-in page, the user's stored (encrypted) login for that host is
- *   typed in. Passwords never reach a model.
+ * sensitiveDefaults also requires JOBPILOT_DATA_ENCRYPTION_KEY; without it the flag stays off.
  *
- * sensitiveDefaults and atsLogin also require JOBPILOT_DATA_ENCRYPTION_KEY; without it they stay off.
+ * JobPilot never stores external logins or session cookies (LinkedIn, Workday, Indeed…): users sign in
+ * to those sites in their own Chrome and the extension fills the page there (docs/features/autopilot.md §1a).
  *
  * Deliberately not implemented: CAPTCHA solving (defeats the site's access control; see
  * docs/automation-safety.md §3). In a visible dev browser the run waits for the user to solve it instead.
@@ -27,10 +27,9 @@ export interface AutopilotFlags {
   submit: boolean;
   /** Portals allowed to submit; also requires `submit`. */
   submitAdapters: Set<PrefillAdapterId>;
-  atsLogin: boolean;
 }
 
-export const AUTOPILOT_OFF: AutopilotFlags = Object.freeze({ reuseAnswers: false, sensitiveDefaults: false, submit: false, submitAdapters: new Set<PrefillAdapterId>(), atsLogin: false });
+export const AUTOPILOT_OFF: AutopilotFlags = Object.freeze({ reuseAnswers: false, sensitiveDefaults: false, submit: false, submitAdapters: new Set<PrefillAdapterId>() });
 
 export function autopilotFlagsFromEnv(env: Record<string, string | undefined> = process.env): AutopilotFlags {
   const on = (name: string) => env[name] === 'true';
@@ -39,7 +38,6 @@ export function autopilotFlagsFromEnv(env: Record<string, string | undefined> = 
   return {
     reuseAnswers: on('JOBPILOT_AUTOPILOT_REUSE_ANSWERS'),
     sensitiveDefaults: on('JOBPILOT_AUTOPILOT_SENSITIVE_DEFAULTS') && encrypted,
-    atsLogin: on('JOBPILOT_AUTOPILOT_ATS_LOGIN') && encrypted,
     submit: on('JOBPILOT_AUTOPILOT_SUBMIT'),
     submitAdapters: new Set((['greenhouse-rehearsal', 'lever-rehearsal'] as PrefillAdapterId[]).filter((id) => listed.includes(id))),
   };

@@ -11,9 +11,11 @@ These are the ApplyPilot-style behaviours JobPilot can now represent, each gated
 | Remembered screening answers | `JOBPILOT_AUTOPILOT_REUSE_ANSWERS=true` | A question the user saved an answer for (`question` entries) is filled with that answer on later forms. |
 | Sensitive defaults | `JOBPILOT_AUTOPILOT_SENSITIVE_DEFAULTS=true` | Work authorization, sponsorship, salary, notice period, relocation and EEO questions are filled from the user's own category defaults instead of pausing. |
 | Autonomous submit | `JOBPILOT_AUTOPILOT_SUBMIT=true` and `JOBPILOT_AUTOPILOT_SUBMIT_ADAPTERS=lever-rehearsal,greenhouse-rehearsal` | A `SUBMIT` run clicks the form's single submit button after every gate passes, then waits for a confirmation page. **Each user chooses it** by setting their execution mode to `AUTONOMOUS`; everyone else keeps "fill, you submit". |
-| Stored logins | `JOBPILOT_AUTOPILOT_ATS_LOGIN=true` | On a sign-in page, the user's stored login for that host is typed in by selector. Never sent to a model, never returned by the API. |
+`JOBPILOT_DATA_ENCRYPTION_KEY` (32 bytes, base64) is required for sensitive defaults: without it the flag stays off and those answers cannot be saved. Category answers (including EEO) are AES-256-GCM encrypted, bound to owner and purpose. Key backup and rotation: `docs/operations/encryption-keys.md`.
 
-`JOBPILOT_DATA_ENCRYPTION_KEY` (32 bytes, base64) is required for sensitive defaults and stored logins: without it those flags stay off and the data cannot be saved. Category answers (including EEO) and both login fields are AES-256-GCM encrypted, bound to owner and purpose. `GET /api/v1/autopilot` tells the session page what is available to the signed-in user.
+## 1a. No external logins
+
+JobPilot does not store passwords or session cookies for LinkedIn, Workday, Indeed or any other site (`docs/architecture/data-boundaries.md`). Users sign in in their own Chrome; the extension fetches profile data and saved answers (`fill-data`, same switches as above) and fills the page in that tab. The server rehearsal only opens public forms and hands sign-in pages back to the user. `GET /api/v1/autopilot` tells the session page what is available to the signed-in user.
 
 Saved answers are managed at `GET/PUT /api/v1/application-answers` and `DELETE /api/v1/application-answers/:id` (`docs/api_contract.md` §7.7). They are only ever what the user typed; nothing is inferred from facts.
 

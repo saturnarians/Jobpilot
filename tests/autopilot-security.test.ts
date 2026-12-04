@@ -4,8 +4,10 @@ import { randomBytes } from 'node:crypto';
 import { SecretBox } from '../packages/security/src/secret-box.ts';
 import { AuthService } from '../packages/identity/src/auth-service.ts';
 import { SqliteStore } from '../packages/persistence/src/sqlite-store.ts';
-import { ApplicationAnswersService } from '../packages/browser-prefill/src/answers-service.ts';
-import { AtsCredentialService, CredentialError } from '../packages/browser-prefill/src/credentials-service.ts';
+import { ApplicationAnswersService, rotateAnswerEncryption } from '../packages/browser-prefill/src/answers-service.ts';
+import { keyId } from '../packages/security/src/secret-box.ts';
+import { readFileSync, readdirSync } from 'node:fs';
+import { join } from 'node:path';
 import { autopilotFlagsFromEnv, type AutopilotFlags } from '../packages/browser-prefill/src/autopilot.ts';
 import {
   PREFILL_CONSENT_SCOPE, classifySubmission, runPrefillRehearsal, type BrowserSession, type ChallengeState, type PrefillAdapterId, type RehearsalInput,
@@ -18,19 +20,17 @@ test('SecretBox round-trips, binds to its context, and rejects tampering and bad
   assert.doesNotMatch(sealed, /Prefer/);
   assert.equal(box.decrypt(sealed, 'answer:u1:t1:EEO_GENDER'), 'Prefer not to say');
   assert.throws(() => box.decrypt(sealed, 'answer:u2:t1:EEO_GENDER'));
-  const raw = Buffer.from(sealed.slice('enc:v1:'.length), 'base64'); raw[raw.length - 1] ^= 1;
-  assert.throws(() => box.decrypt(`enc:v1:${raw.toString('base64')}`, 'answer:u1:t1:EEO_GENDER'));
+  const { kid, data } = SecretBox.parse(sealed); data[data.length - 1] ^= 1;
+  assert.throws(() => box.decrypt(`enc:v1:${kid}:${data.toString('base64')}`, 'answer:u1:t1:EEO_GENDER'));
   assert.throws(() => new SecretBox(randomBytes(16)));
   assert.equal(SecretBox.fromEnv({}), null);
   assert.equal(SecretBox.fromEnv({ JOBPILOT_DATA_ENCRYPTION_KEY: 'short' }), null);
   assert.ok(SecretBox.fromEnv({ JOBPILOT_DATA_ENCRYPTION_KEY: randomBytes(32).toString('base64') }));
 });
 
-test('sensitive defaults and stored logins stay off without an encryption key', () => {
-  const env = { JOBPILOT_AUTOPILOT_SENSITIVE_DEFAULTS: 'true', JOBPILOT_AUTOPILOT_ATS_LOGIN: 'true' };
-  assert.deepEqual([autopilotFlagsFromEnv(env).sensitiveDefaults, autopilotFlagsFromEnv(env).atsLogin], [false, false]);
-  const keyed = autopilotFlagsFromEnv({ ...env, JOBPILOT_DATA_ENCRYPTION_KEY: randomBytes(32).toString('base64') });
-  assert.deepEqual([keyed.sensitiveDefaults, keyed.atsLogin], [true, true]);
+test('sensitive defaults stay off without an encryption key', () => {
+  assert.equal(autopilotFlagsFromEnv({ JOBPILOT_AUTOPILOT_SENSITIVE_DEFAULTS: 'true' }).sensitiveDefaults, false);
+  assert.equal(autopilotFlagsFromEnv({ JOBPILOT_AUTOPILOT_SENSITIVE_DEFAULTS: 'true', JOBPILOT_DATA_ENCRYPTION_KEY: randomBytes(32).toString('base64') }).sensitiveDefaults, true);
 });
 
 async function users() {
@@ -55,30 +55,48 @@ test('EEO and other category answers are encrypted at rest and unreadable with a
   } finally { store.close(); }
 });
 
-test('stored logins are encrypted, masked, tenant-scoped and need a key', async () => {
+test('key rotation: the previous key still decrypts, the script re-encrypts everything, and a missing key is reported', async () => {
   const { store, a, b } = await users();
   try {
-    await assert.rejects(new AtsCredentialService(store, null).save(a.userId, a.tenantId, { host: 'acme.myworkdayjobs.com', username: 'ada@example.com', password: 'pw' }),
-      (error: CredentialError) => error.code === 'NOT_CONFIGURED');
-    const service = new AtsCredentialService(store, new SecretBox(randomBytes(32)));
-    await assert.rejects(service.save(a.userId, a.tenantId, { host: 'not a host', username: 'x', password: 'y' }), (error: CredentialError) => error.code === 'VALIDATION');
-    const saved = await service.save(a.userId, a.tenantId, { host: 'ACME.myworkdayjobs.com', username: 'ada@example.com', password: 'correct horse' });
-    assert.equal(saved.host, 'acme.myworkdayjobs.com');
-    assert.equal(saved.username, 'ad***m');
-    const row = await store.queryOne<{ u: string; p: string }>('SELECT username_encrypted AS u,password_encrypted AS p FROM ats_credentials');
-    assert.doesNotMatch(`${row!.u}${row!.p}`, /ada@example|correct horse/);
-    assert.deepEqual(await service.forHost(a.userId, a.tenantId, 'acme.myworkdayjobs.com'), { username: 'ada@example.com', password: 'correct horse' });
-    assert.equal(await service.forHost(b.userId, b.tenantId, 'acme.myworkdayjobs.com'), null);
-    assert.ok(!JSON.stringify(await service.list(a.userId, a.tenantId)).includes('correct horse'));
-    await assert.rejects(service.delete(b.userId, b.tenantId, saved.id), (error: CredentialError) => error.code === 'NOT_FOUND');
+    const oldKey = randomBytes(32); const newKey = randomBytes(32);
+    const oldBox = new SecretBox(oldKey);
+    const oldService = new ApplicationAnswersService(store, oldBox);
+    await oldService.save(a.userId, a.tenantId, { category: 'EEO_GENDER', answer: 'Female' });
+    await oldService.save(b.userId, b.tenantId, { category: 'SALARY', answer: '900000' });
+    const rotating = new SecretBox(newKey, [oldKey]);
+    assert.equal(rotating.currentKeyId, keyId(newKey));
+    // During the rotation window both keys are loaded, so users keep working.
+    assert.equal((await new ApplicationAnswersService(store, rotating).forPlanning(a.userId, a.tenantId))[0].answer, 'Female');
+    assert.deepEqual(await rotateAnswerEncryption(store, rotating, { dryRun: true }), { total: 2, alreadyCurrent: 0, rotated: 2, unreadable: 0, plaintext: 0 });
+    assert.equal((await rotateAnswerEncryption(store, rotating)).rotated, 2);
+    assert.equal((await rotateAnswerEncryption(store, rotating)).alreadyCurrent, 2); // safe to re-run
+    // After rotation the old key can be retired.
+    const newOnly = new ApplicationAnswersService(store, new SecretBox(newKey));
+    assert.equal((await newOnly.forPlanning(b.userId, b.tenantId))[0].answer, '900000');
+    // Rotating with a box that has neither key reports unreadable values instead of losing them.
+    const lost = await rotateAnswerEncryption(store, new SecretBox(randomBytes(32)));
+    assert.equal(lost.unreadable, 2);
+    assert.equal((await newOnly.forPlanning(a.userId, a.tenantId))[0].answer, 'Female');
   } finally { store.close(); }
+});
+
+test('JobPilot has no place to keep external logins or session cookies', async () => {
+  const { store } = await users();
+  try {
+    const tables = (await store.query<{ name: string }>("SELECT name FROM sqlite_master WHERE type='table'")).map((row) => row.name);
+    assert.ok(!tables.some((name) => /credential|cookie|external_login/i.test(name)), tables.join(','));
+  } finally { store.close(); }
+  const sources = (dir: string): string[] => readdirSync(dir, { withFileTypes: true }).flatMap((entry) => entry.isDirectory() ? sources(join(dir, entry.name)) : /\.(ts|sql)$/.test(entry.name) ? [join(dir, entry.name)] : []);
+  for (const file of [...sources('packages'), ...sources('apps/api/src')]) {
+    assert.doesNotMatch(readFileSync(file, 'utf8'), /ats_credentials|password_encrypted|session_cookie/i, file);
+  }
 });
 
 // ---------------------------------------------------------------------------------------------------
 
 const LEVER = 'https://jobs.lever.co/acme/0f1e2d3c-4b5a-6978-8a9b-0c1d2e3f4a5b';
-const FLAGS: AutopilotFlags = { reuseAnswers: false, sensitiveDefaults: false, submit: false, submitAdapters: new Set(), atsLogin: true };
-function scripted(states: ChallengeState[], loginWorks = true) {
+const FLAGS: AutopilotFlags = { reuseAnswers: false, sensitiveDefaults: false, submit: false, submitAdapters: new Set() };
+function scripted(states: ChallengeState[]) {
   const log: string[] = [];
   let index = 0;
   const values = new Map<string, string>();
@@ -88,7 +106,6 @@ function scripted(states: ChallengeState[], loginWorks = true) {
     listFields: async () => [{ ref: '0', label: 'Email', kind: 'email', required: true, currentValue: '' }],
     fill: async (ref, value) => { values.set(ref, value); }, selectOption: async () => undefined, upload: async () => undefined,
     readValue: async (ref) => values.get(ref) ?? '',
-    login: async (username, password) => { log.push(`login ${username}:${password.length}`); if (!loginWorks) throw new Error('bad'); },
     screenshot: async () => new Uint8Array([1]), close: async () => undefined,
   };
   return { session, log };
@@ -96,23 +113,14 @@ function scripted(states: ChallengeState[], loginWorks = true) {
 const input = (extra: Partial<RehearsalInput> = {}): RehearsalInput => ({
   userId: 'u1', sessionId: 's1', jobUrl: LEVER, flags: FLAGS, facts: [{ key: 'email', value: 'ada@example.com', verified: true }],
   consent: { userId: 'u1', sessionId: 's1', scope: PREFILL_CONSENT_SCOPE, consentedAt: new Date().toISOString() },
-  enabledAdapters: new Set<PrefillAdapterId>(['lever-rehearsal']),
-  loginFor: async (host) => host === 'jobs.lever.co' ? { username: 'ada@example.com', password: 'secret-pass' } : null, ...extra,
+  enabledAdapters: new Set<PrefillAdapterId>(['lever-rehearsal']), ...extra,
 });
 
-test('a stored login is used on a sign-in wall only when the flag is on, and a failed login stops the run', async () => {
-  const ok = scripted(['LOGIN_REQUIRED', 'NONE']);
-  const run = await runPrefillRehearsal(input(), async () => ok.session);
-  assert.equal(run.status, 'READY_FOR_REVIEW');
-  assert.deepEqual(ok.log, ['login ada@example.com:11']);
-  assert.ok(!JSON.stringify(run).includes('secret-pass'), 'the password never appears in the result');
-  const off = scripted(['LOGIN_REQUIRED']);
-  assert.equal((await runPrefillRehearsal(input({ flags: { ...FLAGS, atsLogin: false } }), async () => off.session)).status, 'BLOCKED');
-  assert.deepEqual(off.log, []);
-  const bad = scripted(['LOGIN_REQUIRED', 'LOGIN_REQUIRED'], false);
-  const failed = await runPrefillRehearsal(input(), async () => bad.session);
-  assert.equal(failed.status, 'BLOCKED');
-  assert.match(failed.reason, /stored login did not work/);
+test('a sign-in page stops the server run and points the user to the extension in their own Chrome', async () => {
+  const run = await runPrefillRehearsal(input(), async () => scripted(['LOGIN_REQUIRED']).session);
+  assert.equal(run.status, 'BLOCKED');
+  assert.match(run.reason, /your own Chrome and use the JobPilot extension/);
+  assert.deepEqual(run.fields, []);
 });
 
 test('in a visible dev browser the run waits for the person to clear a check, then continues', async () => {

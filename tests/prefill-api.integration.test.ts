@@ -118,13 +118,12 @@ test('prefill rehearsal is refused when no adapter is enabled', async () => {
       headers: { 'idempotency-key': 'x' }, body: { consent: true, formUrl: LEVER_FORM } });
     assert.equal(refused.status, 403);
     assert.equal(refused.data.error.code, 'PREFILL_DISABLED');
-    // Without an encryption key, sensitive answers and stored logins cannot be saved at all.
-    assert.equal((await api.request('/api/v1/ats-credentials', { method: 'PUT', cookie, body: { host: 'acme.myworkdayjobs.com', username: 'a@b.co', password: 'pw' } })).status, 503);
+    // Without an encryption key, sensitive answers cannot be saved at all.
     assert.equal((await api.request('/api/v1/application-answers', { method: 'PUT', cookie, body: { category: 'EEO_GENDER', answer: 'Female' } })).status, 400);
   } finally { api.stop(); }
 });
 
-test('autopilot is off by default over HTTP; saved answers and stored logins are encrypted and per user', async () => {
+test('autopilot is off by default over HTTP; saved answers are encrypted and per user; no external-login API exists', async () => {
   const api = await startApi({ JOBPILOT_PREFILL_ADAPTERS: 'lever-rehearsal', JOBPILOT_TEST_PREFILL_FIXTURE: '1', JOBPILOT_DATA_ENCRYPTION_KEY: Buffer.alloc(32, 7).toString('base64') });
   try {
     const cookie = await signIn(api.request, 'autopilot-http@example.test');
@@ -137,12 +136,8 @@ test('autopilot is off by default over HTTP; saved answers and stored logins are
     assert.equal(submit.data.error.code, 'PREFILL_DISABLED');
 
     const status = (await api.request('/api/v1/autopilot', { cookie })).data.data;
-    assert.deepEqual([status.submitAvailable, status.submitAllowedForYou, status.sensitiveDefaults, status.storedLogins, status.encryptionConfigured], [false, false, false, false, true]);
-    const login = await api.request('/api/v1/ats-credentials', { method: 'PUT', cookie, body: { host: 'acme.myworkdayjobs.com', username: 'ada@example.com', password: 'hunter2-long' } });
-    assert.equal(login.status, 200);
-    const listed = await api.request('/api/v1/ats-credentials', { cookie });
-    assert.ok(!JSON.stringify(listed.data).includes('hunter2') && !JSON.stringify(listed.data).includes('ada@example.com'));
-    assert.deepEqual((await api.request('/api/v1/ats-credentials', { cookie: other })).data.data, []);
+    assert.deepEqual([status.submitAvailable, status.submitAllowedForYou, status.sensitiveDefaults, status.encryptionConfigured], [false, false, false, true]);
+    assert.equal((await api.request('/api/v1/ats-credentials', { method: 'PUT', cookie, body: { host: 'acme.myworkdayjobs.com', username: 'a@b.co', password: 'pw' } })).status, 404);
     const saved = await api.request('/api/v1/application-answers', { method: 'PUT', cookie, body: { category: 'VISA_SPONSORSHIP', answer: 'No' } });
     assert.equal(saved.status, 200);
     assert.equal((await api.request('/api/v1/application-answers', { method: 'PUT', cookie, body: { category: 'BOGUS', answer: 'x' } })).status, 400);
@@ -162,6 +157,22 @@ test('autopilot is off by default over HTTP; saved answers and stored logins are
     }
     assert.equal(run.fields.find((item: any) => item.label.startsWith('Do you require visa')).status, 'NEEDS_USER_INPUT');
     assert.equal(run.submitted, false);
+    // The extension's fill data carries no saved answers while the switches are off.
+    const fill = await api.request(`/api/v1/instant-apply/sessions/${sessionId}/fill-data`, { cookie });
+    assert.ok(!fill.data.data.fields.some((field: any) => field.key === 'sponsorship'));
+  } finally { api.stop(); }
+});
+
+test('with the answer switches on, the extension receives saved answers to fill in the user\'s own tab', async () => {
+  const api = await startApi({ JOBPILOT_AUTOPILOT_REUSE_ANSWERS: 'true', JOBPILOT_AUTOPILOT_SENSITIVE_DEFAULTS: 'true', JOBPILOT_DATA_ENCRYPTION_KEY: Buffer.alloc(32, 9).toString('base64') });
+  try {
+    const cookie = await signIn(api.request, 'extension-answers@example.test');
+    const { sessionId, profileId } = await extractedSessionWithProfile(api.request, cookie);
+    await api.request(`/api/v1/instant-apply/sessions/${sessionId}/profile`, { method: 'POST', cookie, body: { profileId } });
+    await api.request('/api/v1/application-answers', { method: 'PUT', cookie, body: { category: 'VISA_SPONSORSHIP', answer: 'No' } });
+    await api.request('/api/v1/application-answers', { method: 'PUT', cookie, body: { question: 'How did you hear about this job?', answer: 'LinkedIn' } });
+    const fields = (await api.request(`/api/v1/instant-apply/sessions/${sessionId}/fill-data`, { cookie })).data.data.fields;
+    assert.deepEqual(fields.filter((field: any) => ['sponsorship', 'how did you hear about this job'].includes(field.key)).map((field: any) => field.value).sort(), ['LinkedIn', 'No']);
   } finally { api.stop(); }
 });
 
