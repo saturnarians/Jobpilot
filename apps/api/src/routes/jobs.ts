@@ -1,0 +1,101 @@
+/** Routes: jobs. Each function returns NEXT when the request is not one of its routes. */
+import { draftApplicationMaterials, scoreJob } from '../../../../packages/matching/src/matching.ts';
+import { persistence, service } from '../composition.ts';
+import { boundedInteger, send, readJson } from '../http/http.ts';
+import { readMatchPreferences, withinPlan, saveMaterial } from '../application/drafting.ts';
+import { NEXT, type AuthedContext } from './context.ts';
+
+export async function jobRoutes(ctx: AuthedContext): Promise<unknown> {
+  const { request, response, url, method, userId, tenantId } = ctx;
+  if (url.pathname === '/api/v1/jobs' && method === 'GET') {
+    const query = (url.searchParams.get('query') ?? '').trim().slice(0, 100);
+    const location = (url.searchParams.get('location') ?? '').trim().slice(0, 100);
+    const workMode = (url.searchParams.get('workMode') ?? '').trim().toUpperCase();
+    if (workMode && !['REMOTE', 'HYBRID', 'ONSITE', 'UNKNOWN'].includes(workMode)) {
+      return send(response, 400, { error: { code: 'VALIDATION', message: 'workMode is not recognized.' } });
+    }
+    const limit = boundedInteger(url.searchParams.get('limit'), 20, 1, 50);
+    const offset = boundedInteger(url.searchParams.get('offset'), 0, 0, 10_000);
+    const { rows, total } = await persistence.listJobs({ query, location, workMode, limit, offset });
+    return send(response, 200, { data: rows, pagination: { limit, offset, total, hasMore: offset + rows.length < total } });
+  }
+
+  if (url.pathname === '/api/v1/jobs/saved' && method === 'GET') {
+    if (!tenantId) return send(response, 403, { error: { code: 'AUTH_REQUIRED', message: 'Saved jobs require an authenticated account.' } });
+    const status = (url.searchParams.get('status') ?? 'SAVED').toUpperCase();
+    if (!['SAVED', 'APPLIED', 'DISMISSED'].includes(status)) return send(response, 400, { error: { code: 'VALIDATION', message: 'status is not recognized.' } });
+    const rows = await persistence.listSavedJobs(userId, tenantId, status);
+    return send(response, 200, { data: rows });
+  }
+
+  const savedJobMatch = url.pathname.match(/^\/api\/v1\/jobs\/([^/]+)\/save$/);
+  if (savedJobMatch && method === 'POST') {
+    if (!tenantId) return send(response, 403, { error: { code: 'AUTH_REQUIRED', message: 'Saving jobs requires an authenticated account.' } });
+    const jobId = decodeURIComponent(savedJobMatch[1]);
+    const saved = await persistence.saveJob(userId, tenantId, jobId, new Date().toISOString());
+    if (!saved) return send(response, 404, { error: { code: 'NOT_FOUND', message: 'Job not found.' } });
+    return send(response, 201, { data: { jobId, status: 'SAVED' } });
+  }
+
+  if (savedJobMatch && method === 'PATCH') {
+    if (!tenantId) return send(response, 403, { error: { code: 'AUTH_REQUIRED', message: 'Saved jobs require an authenticated account.' } });
+    const body = await readJson(request);
+    const status = typeof body.status === 'string' ? body.status.toUpperCase() : '';
+    if (!['SAVED', 'APPLIED', 'DISMISSED'].includes(status)) return send(response, 400, { error: { code: 'VALIDATION', message: 'status must be SAVED, APPLIED, or DISMISSED.' } });
+    const updated = await persistence.updateSavedJob(userId, tenantId, decodeURIComponent(savedJobMatch[1]), status, new Date().toISOString());
+    if (!updated) return send(response, 404, { error: { code: 'NOT_FOUND', message: 'Saved job not found.' } });
+    return send(response, 200, { data: { jobId: decodeURIComponent(savedJobMatch[1]), status } });
+  }
+
+  if (savedJobMatch && method === 'DELETE') {
+    if (!tenantId) return send(response, 403, { error: { code: 'AUTH_REQUIRED', message: 'Saved jobs require an authenticated account.' } });
+    const deleted = await persistence.deleteSavedJob(userId, tenantId, decodeURIComponent(savedJobMatch[1]));
+    if (!deleted) return send(response, 404, { error: { code: 'NOT_FOUND', message: 'Saved job not found.' } });
+    return send(response, 200, { data: { deleted: true } });
+  }
+
+  const jobMatch = url.pathname.match(/^\/api\/v1\/jobs\/([^/]+)$/);
+  if (jobMatch && method === 'GET') {
+    const row = await persistence.getJob(decodeURIComponent(jobMatch[1]));
+    return row ? send(response, 200, { data: row }) : send(response, 404, { error: { code: 'NOT_FOUND', message: 'Job not found.' } });
+  }
+
+  const prepareJob = url.pathname.match(/^\/api\/v1\/jobs\/([^/]+)\/prepare$/);
+  if (prepareJob && method === 'POST') {
+    if (!tenantId) return send(response, 403, { error: { code: 'AUTH_REQUIRED', message: 'Preparation requires an authenticated account.' } });
+    const body = await readJson(request);
+    if (body.consent !== true) return send(response, 400, { error: { code: 'CONSENT_REQUIRED', message: 'Explicit consent is required to prepare a user-guided application.' } });
+    const jobId = decodeURIComponent(prepareJob[1]);
+    const job = await persistence.getJobForPreparation(jobId) as any;
+    if (!job) return send(response, 404, { error: { code: 'NOT_FOUND', message: 'Job not found.' } });
+    const application = await service.create({ userId, jobTitle: job.title, companyName: job.company }, `prepare:${jobId}`, tenantId);
+    const now = new Date().toISOString();
+    await persistence.insertApplicationEvent({ applicationId: application.id, userId, tenantId, eventType: 'APPLICATION_PREPARED', metadata: { jobId, adapter: 'manual-web', consent: true, consentScope: 'PREPARE_MATERIALS_AND_OPEN_EMPLOYER_SITE' }, now });
+    return send(response, 200, { data: { applicationId: application.id, jobId, status: application.status,
+      adapter: 'manual-web', applyUrl: job.applyUrl, sourceUrl: job.sourceUrl, consentRecorded: true,
+      nextAction: 'USER_OPENS_EMPLOYER_SITE', automatedSubmission: false,
+      notice: 'Review your draft, open the employer site yourself, and submit only after checking every field.' } });
+  }
+
+  const matchJob = url.pathname.match(/^\/api\/v1\/jobs\/([^/]+)\/match$/);
+  if (matchJob && method === 'POST') {
+    if (!tenantId) return send(response, 403, { error: { code: 'AUTH_REQUIRED', message: 'Matching requires an authenticated account.' } });
+    const job = await persistence.getJobForMatching(decodeURIComponent(matchJob[1])) as any;
+    if (!job) return send(response, 404, { error: { code: 'NOT_FOUND', message: 'Job not found.' } });
+    const facts = await persistence.listProfileFacts(userId, tenantId);
+    return send(response, 200, { data: scoreJob(job, facts, readMatchPreferences(await readJson(request))) });
+  }
+
+  const draftJob = url.pathname.match(/^\/api\/v1\/jobs\/([^/]+)\/draft-materials$/);
+  if (draftJob && method === 'POST') {
+    if (!tenantId) return send(response, 403, { error: { code: 'AUTH_REQUIRED', message: 'Drafting requires an authenticated account.' } });
+    if (!await withinPlan(response, userId, tenantId, 'draft')) return;
+    const job = await persistence.getJobForMatching(decodeURIComponent(draftJob[1])) as any;
+    if (!job) return send(response, 404, { error: { code: 'NOT_FOUND', message: 'Job not found.' } });
+    const facts = await persistence.listProfileFacts(userId, tenantId);
+    const draft = draftApplicationMaterials(job, facts);
+    return send(response, 201, { data: await saveMaterial(userId, tenantId, { jobId: job.id }, 'COVER_LETTER', draft.coverLetter, draft) });
+  }
+
+  return NEXT;
+}

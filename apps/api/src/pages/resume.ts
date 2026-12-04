@@ -1,0 +1,48 @@
+/** Structured resume editor page. */
+import { page } from './layout.ts';
+
+/** Structured resume editor (JSON Resume). All data is loaded and saved through the authenticated API. */
+export function renderResumePage(): { html: string; nonce: string } {
+  const body = `<div class="eyebrow">JobPilot · Resume</div><h1>Your structured resume</h1>
+<p class="muted">JobPilot fills forms and tailors answers from this resume and your confirmed facts. It never stores your logins for job sites.</p>
+<div id="status" role="status" aria-live="polite">Loading…</div>
+<form id="resume-form" hidden>
+<h2>Basics</h2>
+<label for="b-name">Full name</label><input id="b-name" maxlength="200" autocomplete="name">
+<label for="b-label">Headline</label><input id="b-label" maxlength="200" placeholder="e.g. Backend Engineer">
+<label for="b-email">Email</label><input id="b-email" type="email" maxlength="200" autocomplete="email">
+<label for="b-phone">Phone</label><input id="b-phone" maxlength="40" autocomplete="tel">
+<label for="b-city">City</label><input id="b-city" maxlength="200" autocomplete="address-level2">
+<label for="b-country">Country code</label><input id="b-country" maxlength="2" placeholder="NG">
+<label for="b-linkedin">LinkedIn URL</label><input id="b-linkedin" type="url" maxlength="1000">
+<label for="b-github">GitHub URL</label><input id="b-github" type="url" maxlength="1000">
+<label for="b-url">Website</label><input id="b-url" type="url" maxlength="1000">
+<label for="b-summary">Summary</label><textarea id="b-summary" rows="4" maxlength="4000"></textarea>
+<h2>Work history</h2><div id="work"></div><button id="add-work" type="button">Add a job</button>
+<h2>Education</h2><div id="education"></div><button id="add-education" type="button">Add education</button>
+<h2>Skills</h2><p class="muted">One per line, e.g. <code>Backend: TypeScript, Postgres</code></p><textarea id="skills" rows="5" maxlength="8000"></textarea>
+<p><button id="save" type="submit">Save resume</button> <a id="download" class="button" href="/api/v1/resume/export" download>Download JSON</a></p>
+</form>
+<details><summary>Import JSON Resume</summary><p class="muted">Paste a JSON Resume document (jsonresume.org). It replaces the form above; save to keep it.</p>
+<textarea id="import-json" rows="8" maxlength="200000"></textarea><button id="import" type="button">Load into the form</button></details>
+<p><a href="/account">Account and billing</a> · <a href="/launch">Analyse a job</a></p>`;
+  const script = `const statusNode=document.getElementById('status');const form=document.getElementById('resume-form');let version=0;
+function el(tag,text,attributes){const node=document.createElement(tag);if(text)node.textContent=text;for(const name in (attributes||{}))node.setAttribute(name,attributes[name]);return node;}
+function field(parent,label,value,extra){const id='f'+Math.random().toString(36).slice(2);parent.append(el('label',label,{for:id}));const input=el(extra&&extra.area?'textarea':'input',null,Object.assign({id},extra&&extra.attrs||{}));input.value=value||'';parent.append(input);return input;}
+function workBlock(job){const box=el('fieldset',null,{class:'entry'});box.append(el('legend','Job'));const inputs={name:field(box,'Company',job.name,{attrs:{maxlength:'200'}}),position:field(box,'Title',job.position,{attrs:{maxlength:'200'}}),startDate:field(box,'Start (YYYY-MM)',job.startDate,{attrs:{maxlength:'10',placeholder:'2022-03'}}),endDate:field(box,'End (blank if current)',job.endDate,{attrs:{maxlength:'10'}}),highlights:field(box,'Highlights (one per line)',(job.highlights||[]).join('\\n'),{area:true,attrs:{rows:'4',maxlength:'20000'}})};const remove=el('button','Remove',{type:'button'});remove.addEventListener('click',()=>box.remove());box.append(remove);box.read=()=>({name:inputs.name.value,position:inputs.position.value,startDate:inputs.startDate.value,endDate:inputs.endDate.value,highlights:inputs.highlights.value.split(/\\r?\\n/).map((line)=>line.trim()).filter(Boolean)});return box;}
+function educationBlock(school){const box=el('fieldset',null,{class:'entry'});box.append(el('legend','Education'));const inputs={institution:field(box,'Institution',school.institution,{attrs:{maxlength:'200'}}),studyType:field(box,'Degree',school.studyType,{attrs:{maxlength:'200'}}),area:field(box,'Field of study',school.area,{attrs:{maxlength:'200'}}),endDate:field(box,'Finished (YYYY)',school.endDate,{attrs:{maxlength:'10'}})};const remove=el('button','Remove',{type:'button'});remove.addEventListener('click',()=>box.remove());box.append(remove);box.read=()=>({institution:inputs.institution.value,studyType:inputs.studyType.value,area:inputs.area.value,endDate:inputs.endDate.value});return box;}
+function profileUrl(resume,network){return ((resume.basics&&resume.basics.profiles)||[]).find((item)=>(item.network||'').toLowerCase()===network)?.url||'';}
+function show(resume){const basics=resume.basics||{};const location=basics.location||{};const set=(id,value)=>{document.getElementById(id).value=value||'';};set('b-name',basics.name);set('b-label',basics.label);set('b-email',basics.email);set('b-phone',basics.phone);set('b-city',location.city);set('b-country',location.countryCode);set('b-linkedin',profileUrl(resume,'linkedin'));set('b-github',profileUrl(resume,'github'));set('b-url',basics.url);set('b-summary',basics.summary);
+const work=document.getElementById('work');work.replaceChildren(...(resume.work||[]).map(workBlock));const education=document.getElementById('education');education.replaceChildren(...(resume.education||[]).map(educationBlock));document.getElementById('skills').value=(resume.skills||[]).map((skill)=>skill.name+((skill.keywords||[]).length?': '+skill.keywords.join(', '):'')).join('\\n');}
+function read(){const value=(id)=>document.getElementById(id).value.trim();const profiles=[['LinkedIn',value('b-linkedin')],['GitHub',value('b-github')]].filter((item)=>item[1]).map((item)=>({network:item[0],url:item[1]}));
+return {basics:{name:value('b-name'),label:value('b-label'),email:value('b-email'),phone:value('b-phone'),url:value('b-url'),summary:value('b-summary'),location:{city:value('b-city'),countryCode:value('b-country')},profiles},
+work:[...document.querySelectorAll('#work fieldset')].map((box)=>box.read()),education:[...document.querySelectorAll('#education fieldset')].map((box)=>box.read()),
+skills:value('skills').split(/\\r?\\n/).map((line)=>line.trim()).filter(Boolean).map((line)=>{const parts=line.split(':');return {name:parts[0].trim(),keywords:parts.slice(1).join(':').split(',').map((word)=>word.trim()).filter(Boolean)};})};}
+async function load(){try{const response=await fetch('/api/v1/resume');if(response.status===401){statusNode.replaceChildren(el('a','Sign in to edit your resume',{href:'/login?returnTo=/resume'}));return;}const result=await response.json();const stored=result.data;version=stored?stored.version:0;show(stored?stored.resume:{});form.hidden=false;statusNode.textContent=stored?'Version '+stored.version+' · saved '+new Date(stored.updatedAt).toLocaleString():'No resume yet. Fill in the form and save.';}catch{statusNode.textContent='Could not load your resume.';}}
+document.getElementById('add-work').addEventListener('click',()=>document.getElementById('work').append(workBlock({})));
+document.getElementById('add-education').addEventListener('click',()=>document.getElementById('education').append(educationBlock({})));
+document.getElementById('import').addEventListener('click',()=>{try{show(JSON.parse(document.getElementById('import-json').value));statusNode.textContent='Imported into the form. Review it, then save.';}catch{statusNode.textContent='That is not valid JSON.';}});
+form.addEventListener('submit',async(event)=>{event.preventDefault();const button=document.getElementById('save');button.disabled=true;statusNode.textContent='Saving…';try{const response=await fetch('/api/v1/resume',{method:'PUT',headers:{'content-type':'application/json'},body:JSON.stringify(version?{resume:read(),expectedVersion:version}:{resume:read()})});const result=await response.json();if(response.status===409){statusNode.textContent='This resume was changed on another device. Reload the page to get the latest version before saving.';return;}if(!response.ok)throw new Error(result.error?.message||'Could not save.');version=result.data.version;statusNode.textContent='Saved · version '+version;}catch(error){statusNode.textContent=error instanceof Error?error.message:'Could not save.';}finally{button.disabled=false;}});
+load();`;
+  return page(body, script);
+}

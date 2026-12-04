@@ -9,7 +9,7 @@
  */
 import { SqliteStore } from '../packages/persistence/src/sqlite-store.ts';
 import { SecretBox } from '../packages/security/src/secret-box.ts';
-import { rotateAnswerEncryption } from '../packages/browser-prefill/src/answers-service.ts';
+import { rotateAnswerEncryption } from '../packages/application-answers/src/answers-service.ts';
 
 const box = SecretBox.fromEnv();
 if (!box) { console.error('Set JOBPILOT_DATA_ENCRYPTION_KEY (the new key, 32 bytes base64) and JOBPILOT_DATA_ENCRYPTION_KEY_PREVIOUS (the old key).'); process.exit(2); }

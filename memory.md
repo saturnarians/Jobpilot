@@ -714,3 +714,10 @@ This work is being continued in `/mnt/data/jobpilot-git-work`, cloned from the e
 
 - PR #18 was based on `8a2c07a` (before PRs #19–#26). Its net diff was replayed onto `main` at `dce5eb4`; its migration 013 collided with `013_prefill_rehearsals.sql` and was renumbered to `017_instant_apply_worker_queue.sql` (version 17). Doc conflicts resolved in favour of the accepted same-host worker architecture.
 - The prefill rehearsal worker now follows the same split: production API processes only queue rehearsals; `pnpm worker` executes Instant Apply extraction and prefill rehearsals. Test mode keeps inline execution for the HTTP/browser harnesses.
+
+## 2026-12-04 — PR A: API split and folder renames (no behaviour change)
+
+- User agreed to three PRs: (A) structure, (B) Google sign-in + roles, (C) dashboard + admin CLI.
+- PR A, branch `refactor/split-api-server`: `apps/api/src/server.ts` 1,229 → ~140 lines. Routes mechanically moved into `apps/api/src/routes/*.ts` (each returns `NEXT` when not theirs, so order and early returns are unchanged), HTTP helpers into `http/`, use-case helpers into `application/`, services into `composition.ts`, error mapping into `http/errors.ts`, pages into `pages/` (`instant-apply-pages.ts` removed). `packages/runtime` → `packages/composition`; saved answers moved from `browser-prefill` to new `packages/application-answers`.
+- Layout and naming rules in `docs/architecture/code-layout.md`, enforced in `tests/architecture-boundaries.test.ts` (packages never import apps; routes never construct services; pages never import packages).
+- Verification (local): 168 tests, 167 pass, 1 pre-existing skip; tsc, project check (69 files) and the Chromium browser E2E pass.

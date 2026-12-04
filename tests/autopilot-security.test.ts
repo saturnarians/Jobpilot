@@ -4,7 +4,7 @@ import { randomBytes } from 'node:crypto';
 import { SecretBox } from '../packages/security/src/secret-box.ts';
 import { AuthService } from '../packages/identity/src/auth-service.ts';
 import { SqliteStore } from '../packages/persistence/src/sqlite-store.ts';
-import { ApplicationAnswersService, rotateAnswerEncryption } from '../packages/browser-prefill/src/answers-service.ts';
+import { ApplicationAnswersService, rotateAnswerEncryption } from '../packages/application-answers/src/answers-service.ts';
 import { keyId } from '../packages/security/src/secret-box.ts';
 import { readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
