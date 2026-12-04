@@ -104,6 +104,8 @@ try {
       JOBPILOT_DB_PATH: databasePath,
       CV_STORAGE_DIR: storagePath,
       JOBPILOT_TEST_INSTANT_APPLY_FIXTURE: '1',
+      JOBPILOT_PREFILL_ADAPTERS: 'lever-rehearsal',
+      JOBPILOT_TEST_PREFILL_FIXTURE: '1',
     },
     stdio: ['ignore', 'ignore', 'inherit'],
   });
@@ -338,7 +340,20 @@ try {
   await evaluate(`document.getElementById('handoff').click()`);
   await waitFor(async () => /submit only after checking every field/i.test(await prepText()) || null, 'handoff accepted after approval');
 
-  process.stdout.write('Instant Apply browser E2E passed: login, consent, analysis/instant launchers, extraction, profile creation/selection, shared facts, evidence confirmation, match, generation opt-in, bounded drafts and approval-gated handoff.\n');
+  // Prefill rehearsal: needs explicit consent, runs on the worker, shows the report and screenshot, never submits.
+  await evaluate(`(() => { document.getElementById('prefill-url').value='https://jobs.lever.co/fixture/0f1e2d3c-4b5a-6978-8a9b-0c1d2e3f4a5b'; document.getElementById('prefill').click(); })()`);
+  await waitFor(async () => /fill a copy of the form without submitting/i.test(await prepText()) || null, 'rehearsal refused without consent');
+  await evaluate(`(() => { document.getElementById('prefill-consent').checked=true; document.getElementById('prefill').click(); })()`);
+  const rehearsal = await waitFor(async () => { const value = await evaluate(`document.getElementById('prefill-status').textContent`); return /Needs your answers/.test(value) ? value : null; }, 'rehearsal report', 15_000);
+  assert.match(rehearsal, /Nothing is ever submitted/);
+  const rehearsalFields = await evaluate(`[...document.querySelectorAll('#prefill-fields li')].map((item) => item.textContent)`);
+  assert.equal(rehearsalFields.length, 3);
+  // This profile only has a skills fact, so name and email are left for the candidate rather than guessed.
+  assert.ok(rehearsalFields.some((text) => /Full name · Your answer needed · Required\. None of your facts/.test(text)), rehearsalFields.join('\n'));
+  assert.ok(rehearsalFields.some((text) => /visa sponsorship\? · Your answer needed/.test(text)), rehearsalFields.join('\n'));
+  await waitFor(() => evaluate(`(() => { const img = document.getElementById('prefill-shot'); return !img.hidden && img.complete && img.naturalWidth > 0; })()`), 'rehearsal screenshot loaded under the page CSP');
+
+  process.stdout.write('Instant Apply browser E2E passed: login, consent, analysis/instant launchers, extraction, profile creation/selection, shared facts, evidence confirmation, match, generation opt-in, bounded drafts, approval-gated handoff and prefill rehearsal.\n');
 } finally {
   try { socket?.close(); } catch { /* already closed */ }
   for (const child of [browser, api]) {
