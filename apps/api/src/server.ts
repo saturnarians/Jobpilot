@@ -10,6 +10,7 @@ import { pageRoutes } from './routes/pages.ts';
 import { extensionTokenRoutes } from './routes/extension-auth.ts';
 import { billingWebhookRoute, billingRoutes } from './routes/billing.ts';
 import { healthRoutes } from './routes/health.ts';
+import { dashboardRoutes } from './routes/dashboard.ts';
 import { googleAuthRoutes } from './routes/google-auth.ts';
 import { authRoutes, sessionRoutes } from './routes/auth.ts';
 import { instantApplyRoutes, instantApplyHandoffRoutes } from './routes/instant-apply.ts';
@@ -108,6 +109,7 @@ const server = createServer(async (request, response) => {
     if ((await profileRoutes(authed)) !== NEXT) return;
     if ((await billingRoutes(authed)) !== NEXT) return;
     if ((await accountRoutes(authed)) !== NEXT) return;
+    if ((await dashboardRoutes(authed)) !== NEXT) return;
     if ((await resumeRoutes(authed)) !== NEXT) return;
     if ((await autopilotRoutes(authed)) !== NEXT) return;
     if ((await prefillRoutes(authed)) !== NEXT) return;

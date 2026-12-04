@@ -57,3 +57,8 @@ The script creates a SQLite snapshot with `VACUUM INTO`, checks SQLite integrity
 ## Operational SLOs to agree before launch
 
 No production SLO is claimed yet. Define targets for API availability/latency, collector freshness, email delivery, CV scan time, persisted-job recovery, SQLite busy/lock rates, backup RPO/RTO, and incident response. Alert thresholds must be tied to measured baselines rather than invented from this local build.
+
+## Admin access
+
+- Make the first admin after the first sign-up: `docker compose exec api node --experimental-strip-types apps/admin-cli/src/main.ts users role you@example.com ADMIN`.
+- Suspend, comp plans, export or delete users with the same CLI; see docs/operations/admin-cli.md. Every change is in `admin_audit_log`.

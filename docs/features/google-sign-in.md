@@ -83,8 +83,8 @@ extension tokens. While suspended, password sign-in, Google sign-in, session loo
 extension tokens all refuse. Password sign-in reports suspension only after the password is proven, so
 suspension status cannot be used to probe which emails exist. Unsuspending does not revive old sessions.
 
-The last active admin cannot be demoted or suspended (`LAST_ADMIN`). Recovery goes through the operator CLI
-(PR C), which works on the database directly.
+The last active admin cannot be demoted or suspended (`LAST_ADMIN`). The first admin is made, and a lost one
+recovered, with the operator CLI: `pnpm admin users role <email> ADMIN` (docs/operations/admin-cli.md).
 
 ## Audit log
 

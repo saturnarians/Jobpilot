@@ -15,7 +15,7 @@ export function renderAccountPage(): { html: string; nonce: string } {
 <label for="delete-password">Password (if you sign in with Google: your account email)</label><input id="delete-password" type="password" autocomplete="current-password">
 <label for="delete-confirm">Type DELETE MY ACCOUNT</label><input id="delete-confirm" autocomplete="off">
 <button id="delete" type="button">Delete my account permanently</button></section>
-<p><a href="/resume">Resume</a> · <a href="/launch">Analyse a job</a></p>`;
+<p><a href="/dashboard">Dashboard</a> · <a href="/resume">Resume</a> · <a href="/launch">Analyse a job</a></p>`;
   const script = `const statusNode=document.getElementById('status');
 function el(tag,text,attributes){const node=document.createElement(tag);if(text)node.textContent=text;for(const name in (attributes||{}))node.setAttribute(name,attributes[name]);return node;}
 async function api(path,options){const response=await fetch(path,Object.assign({headers:{'content-type':'application/json'}},options||{}));const result=await response.json().catch(()=>({}));if(!response.ok){const error=new Error(result.error?.message||'Request failed.');error.status=response.status;throw error;}return result.data;}
