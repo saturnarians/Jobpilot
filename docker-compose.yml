@@ -21,7 +21,26 @@ services:
       - jobpilot_data:/app/.data
       - jobpilot_cvs:/app/.private/cvs
     depends_on:
-      email-mock:
+      # Runs Instant Apply extraction and prefill rehearsals. Same image, same SQLite file and CV volume as the API
+  # (same host only; ADR-0002). The API only queues work outside tests.
+  worker:
+    build: .
+    init: true
+    restart: unless-stopped
+    command: ["node", "--experimental-strip-types", "apps/worker/src/main.ts"]
+    environment:
+      NODE_ENV: development
+      JOBPILOT_DB_PATH: /app/.data/jobpilot.sqlite
+      CV_STORAGE_DIR: /app/.private/cvs
+    volumes:
+      - jobpilot_data:/app/.data
+      - jobpilot_cvs:/app/.private/cvs
+    depends_on:
+      api:
+        condition: service_healthy
+    security_opt: [no-new-privileges:true]
+
+  email-mock:
         condition: service_healthy
     healthcheck:
       test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/ready').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]

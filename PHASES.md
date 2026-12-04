@@ -110,7 +110,7 @@ Completed:
 - Smoke-load script with configurable concurrency/request count and latency percentiles; it reports measurements without claiming an SLO.
 
 Blocked before production:
-- Single-instance SQLite is the accepted initial deployment model, not a blocker. Production still requires durable persistent storage, verified WAL/busy-timeout behavior, coordinated database/CV backups, and tested recovery. PostgreSQL, private shared object storage, distributed queues and independent workers are deferred until measured scale or availability requirements justify them.
+- Single-instance SQLite is the accepted initial deployment model, not a blocker. Production still requires durable persistent storage, verified WAL/busy-timeout behavior, coordinated database/CV backups, and tested recovery. PostgreSQL, private shared object storage and multi-host workers are deferred until measured scale or availability requirements justify them. Instant Apply now uses a separate same-host worker process backed by the existing SQLite outbox (M4.3).
 - Real email delivery, real ClamAV scanning, production Secure-cookie/CSRF checks, remote backup durability/restore objectives, accessibility, external security review, and representative load tests remain unverified. The retry/timeout behavior is covered only against a local mock webhook.
 - No production SLO or launch approval is claimed. Follow `docs/operations/production-runbook.md` and ADR-0002. The PostgreSQL plan is a deferred future reference, not a current release gate.
 
@@ -234,3 +234,37 @@ Instant Apply has a separate evidence-gated plan so it does not silently change 
 - [ ] IA-6 — PostgreSQL, durable workers, private storage, security review and measured production capacity.
 
 Phase completion requires the evidence in the feature phase plan and updates to `memory.md`; checkboxes are not proof.
+
+## M4.3 — Separate-process SQLite worker execution
+
+**Status: In progress — core implementation and CI are verified; production operational evidence remains open.**
+
+**Accepted deployment shape**
+- Exactly one API process and a separate Instant Apply worker process run on the same host.
+- Both processes open the same JOBPILOT_DB_PATH on durable local persistent storage. SQLite WAL and the bounded busy timeout remain enabled.
+- The worker is not an API replica. Do not share the SQLite file across hosts, network filesystems or multiple API replicas.
+- The queue remains the transactional instant_apply_outbox; no Redis, Kafka, managed queue or microservice is introduced.
+
+**Implementation**
+- pnpm worker starts apps/worker/src/main.ts; the API only commits intake/retry state and returns. Inline execution remains available only in NODE_ENV=test for legacy HTTP test harnesses.
+- Migration 013 adds lease_owner, max_attempts, safe error codes and dead_lettered_at.
+- Claims are transactionally serialized by SQLite BEGIN IMMEDIATE; lease_owner fences stale workers from completing work after another worker has reclaimed it.
+- Delivery is at-least-once. Handlers must remain idempotent; exactly-once execution is not promised.
+- Transient extraction failures use bounded exponential backoff with jitter (default five attempts, 1-second base and 15-minute cap). Exhausted or expired final attempts move to terminal FAILED with a dead-letter timestamp. A user-authorized retry resets the attempt budget.
+- Startup migrations re-check their version after acquiring the SQLite write lock so API and worker can start concurrently without applying the same additive migration twice.
+- Worker logs contain lifecycle events and error classes only; job URLs, page content and secrets are not logged.
+
+**Exit criteria**
+- [x] Node 24 and 26 CI passes all existing tests, new worker tests, TypeScript and project checks (run #609, head `eba4449c64f070692df59963574fa92c9cd98159`).
+- [x] Two independent SQLite connections cannot claim the same live lease.
+- [x] Transient failures retry and eventually complete; exhausted jobs are dead-lettered; owner-authorized retry recovers them.
+- [x] Separate worker processes consume outbox items created by another process using the same database file without duplicate claims.
+- [x] API process restart does not lose queued work; a restarted worker process reclaims expired leases; exhausted crashed claims are dead-lettered; stale-worker fencing is tested.
+- [x] Graceful SIGTERM/SIGINT shutdown closes the worker database connection (child-process acceptance tests).
+- [x] Production runbook documents one API plus same-host worker, shared local DB path, persistent storage, backup/restore and monitoring.
+- [ ] Representative contention, queue-age, throughput and failure-injection evidence is recorded before production approval.
+
+**Known limitations**
+- This is single-host process isolation, not high availability or horizontal scaling.
+- SQLite remains a single-writer database. Worker concurrency must be bounded and measured.
+- Public production readiness and the 10,000 requests/minute objective remain unverified.

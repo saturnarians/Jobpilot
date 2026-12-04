@@ -28,6 +28,8 @@ See [`docs/local-development.md`](./docs/local-development.md) for account verif
 pnpm install
 cp .env.example .env # reference template; export values separately (no dotenv loader is included)
 pnpm dev
+# In a second terminal, start the separate worker (job extraction and prefill rehearsals):
+pnpm dev:worker
 ```
 
 The API listens on `http://127.0.0.1:3000`. It binds to loopback by default in development; production defaults to `0.0.0.0` for container networking and must sit behind a correctly configured reverse proxy/firewall. Set `HOST` explicitly if needed. `GET /health` is liveness; `GET /ready` checks database readiness.
@@ -43,7 +45,7 @@ The supported local setup uses the committed pnpm lockfile and native `better-sq
 - `GET /api/v1/instant-apply/sessions/:sessionId` returns the owner-scoped session and normalized extracted job fields. The review page is `/instant-apply/sessions/:sessionId`.
 - `POST /api/v1/instant-apply/sessions/:sessionId/retry` retries a failed extraction; `/cancel` cancels pending work.
 - Extraction prefers schema.org `JobPosting` JSON-LD, then falls back to page metadata. Retrieval is bounded to 1 MB, 8 seconds and three redirects. Only public HTTPS hostnames on port 443 are allowed; DNS A records are checked and pinned for each connection.
-- The Chrome extension is implemented in `apps/extension` (Manifest V3) and uses the same authenticated intake/session lifecycle. Load it unpacked in Chrome for local testing; see [`apps/extension/README.md`](./apps/extension/README.md). The current outbox executor runs in the API process and SQLite is single-node oriented. PostgreSQL adapter, independent production workers, browser-rendered extraction and ATS automation are not included.
+- The Chrome extension is implemented in `apps/extension` (Manifest V3) and uses the same authenticated intake/session lifecycle. Load it unpacked in Chrome for local testing; see [`apps/extension/README.md`](./apps/extension/README.md). Production API processes only enqueue work; run `pnpm worker` as a separate process on the same host with the same `JOBPILOT_DB_PATH`. The SQLite file must remain on local durable storage and must never be shared across hosts or API replicas. The worker uses leases, bounded retries and a terminal dead-letter state. PostgreSQL, multi-host workers, browser-rendered extraction and ATS automation are not included.
 - Run `pnpm test:network` for the blocking hermetic HTTPS adapter acceptance suite. The separate public-page staging probes are non-blocking and configured through `JOBPILOT_STAGING_PROBE_URLS`; see [the network acceptance plan](./docs/instant-apply-network-acceptance.md).
 - IA-1/IA-2 automated Node 24/26 and Chromium browser checks pass on main. A manual Chrome unpacked-extension smoke test is still required. The extension currently allows local JobPilot origins only; production distribution requires reviewed origin/permission configuration.
 

@@ -213,13 +213,19 @@ CREATE TABLE IF NOT EXISTS instant_apply_outbox (
   session_id TEXT NOT NULL UNIQUE REFERENCES instant_apply_sessions(id) ON DELETE CASCADE,
   status TEXT NOT NULL CHECK (status IN ('PENDING','PROCESSING','COMPLETED','FAILED','CANCELLED')),
   attempts INTEGER NOT NULL DEFAULT 0 CHECK (attempts >= 0),
+  max_attempts INTEGER NOT NULL DEFAULT 5,
   available_at TEXT NOT NULL,
+  lease_owner TEXT,
   lease_until TEXT,
+  last_error_code TEXT,
+  dead_lettered_at TEXT,
   created_at TEXT NOT NULL,
   updated_at TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS instant_apply_outbox_ready_idx
   ON instant_apply_outbox(status, available_at, lease_until);
+CREATE INDEX IF NOT EXISTS instant_apply_outbox_claim_idx
+  ON instant_apply_outbox(status, available_at, lease_until, created_at);
 
 
 

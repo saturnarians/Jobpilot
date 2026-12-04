@@ -16,8 +16,10 @@ test('accepted Instant Apply work survives an API process restart and resumes fr
   const secondPort = await findFreePort();
   let first: ChildProcess | undefined;
   let second: ChildProcess | undefined;
+  let worker: ChildProcess | undefined;
   let firstStderr = '';
   let secondStderr = '';
+  let workerStderr = '';
 
   const startApi = (port: number, disableWorker: boolean, onStderr: (chunk: string) => void) => {
     const child = spawn(process.execPath, ['--experimental-strip-types', 'apps/api/src/server.ts'], {
@@ -111,8 +113,16 @@ test('accepted Instant Apply work survives an API process restart and resumes fr
     await stop(first);
     first = undefined;
 
-    second = startApi(secondPort, false, (chunk) => { secondStderr += chunk; });
+    // The API stays out of the worker role; a distinct process drains the persisted outbox.
+    second = startApi(secondPort, true, (chunk) => { secondStderr += chunk; });
     const secondBase = await waitHealthy(second, secondPort, () => secondStderr);
+    worker = spawn(process.execPath, ['--experimental-strip-types', 'apps/worker/src/main.ts'], {
+      cwd: process.cwd(),
+      env: { ...process.env, NODE_ENV: 'test', JOBPILOT_DB_PATH: databasePath,
+        JOBPILOT_TEST_INSTANT_APPLY_FIXTURE: '1', JOBPILOT_WORKER_POLL_MS: '100' },
+      stdio: ['ignore', 'ignore', 'pipe'],
+    });
+    worker.stderr?.on('data', (chunk: Buffer) => { workerStderr += chunk.toString(); });
     let recovered: any;
     for (let attempt = 0; attempt < 80; attempt++) {
       const response = await fetch(`${secondBase}/api/v1/instant-apply/sessions/${sessionId}`, { headers: { cookie } });
@@ -123,7 +133,7 @@ test('accepted Instant Apply work survives an API process restart and resumes fr
       await delay(100);
     }
 
-    assert.equal(recovered?.status, 'EXTRACTED', `pending intake was not resumed after restart. ${secondStderr}`);
+    assert.equal(recovered?.status, 'EXTRACTED', `pending intake was not resumed by the separate worker. ${secondStderr} ${workerStderr}`);
     assert.equal(recovered.job.title, 'Fixture Platform Engineer');
     assert.equal(recovered.job.company, 'Fixture Systems Ltd');
 
@@ -133,6 +143,7 @@ test('accepted Instant Apply work survives an API process restart and resumes fr
   } finally {
     await stop(first);
     await stop(second);
+    await stop(worker);
     rmSync(directory, { recursive: true, force: true });
   }
 });

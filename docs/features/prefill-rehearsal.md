@@ -73,7 +73,7 @@ The report marks each field `OK` (filled and verified), `YOU` (your answer neede
 ## 8. API, worker and UI
 
 - Routes: `docs/api_contract.md` §7.6. Consent is recorded when the run is queued and re-checked when it starts; a run that waited past 30 minutes is `BLOCKED`, not executed.
-- Storage: migration `013_prefill_rehearsals.sql`. The row is its own work item; QUEUED rows, and RUNNING rows with an expired 3-minute lease, are claimed by the in-process worker that already polls every 5 seconds. Reclaiming a crashed run is safe because rehearsals never submit; after 2 attempts it becomes `FAILED`.
+- Storage: migration `013_prefill_rehearsals.sql`. The row is its own work item; QUEUED rows, and RUNNING rows with an expired 3-minute lease, are claimed by `pnpm worker` (the API only queues them outside tests; Docker Compose runs a `worker` service). Reclaiming a crashed run is safe because rehearsals never submit; after 2 attempts it becomes `FAILED`.
 - Inputs are loaded at run time, exactly like the extension's `fill-data`: confirmed facts from the pinned profile, the newest approved cover letter for that profile version, and the profile's first CV document. That CV is copied under its original name into a private temporary folder, released only if its malware scan is `CLEAN` in production, and deleted after the run.
 - One active run per job, 5 requests per hour per user, one Chrome at a time.
 - The session page has a "Rehearse the application form" section: optional form link for job pages that embed the form, explicit consent checkbox, live status, field report and screenshot. The page CSP gained `img-src 'self'` for the screenshot.
