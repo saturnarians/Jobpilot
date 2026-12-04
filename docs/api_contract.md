@@ -421,6 +421,11 @@ See docs/features/google-sign-in.md.
 New error codes: `ACCOUNT_SUSPENDED` (403), `REAUTH_REQUIRED` (403, Google-only account deletion), `ADMIN_REQUIRED` (403), `LAST_ADMIN` (409).
 `POST /api/v1/account/delete`: Google-only accounts put their account email in `password` and must have signed in within 15 minutes.
 
+### 7.11 Dashboard (implemented)
+
+`GET /api/v1/dashboard` (web session only): `account`, `resume`, `savedAnswers`, `applications`, `prefill`, `nextActions`. See docs/features/dashboard.md. Page: `GET /dashboard`.
+Operators use `pnpm admin` (docs/operations/admin-cli.md); it has no HTTP surface.
+
 ## 9. Proposed interview-outcome integration contract (Not implemented)
 
 This section records planned API behavior only. These endpoints are **not live** and must not be added to the endpoint inventory above until routes, schemas, authorization, and tests exist.

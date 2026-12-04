@@ -1,0 +1,53 @@
+# Admin CLI (`pnpm admin`)
+
+The operator CLI for JobPilot. It runs on the machine that holds the database, with the same environment as
+the API, and talks to SQLite directly. It needs no web session, so it works when no web admin exists yet
+(bootstrap) or when every admin is locked out (recovery).
+
+Every change is written to `admin_audit_log` with actor `cli:<OS user>`, in the same transaction as the change.
+
+## Commands
+
+```bash
+pnpm admin users list [--search ada] [--limit 50] [--json]
+pnpm admin users show <email|id> [--json]
+pnpm admin users role <email|id> USER|ADMIN
+pnpm admin users suspend <email|id> --reason "abuse report #12"
+pnpm admin users unsuspend <email|id>
+pnpm admin users set-plan <email|id> FREE|PRO --reason "beta tester"
+pnpm admin users export <email|id> --out ./ada-export.json
+pnpm admin users delete <email|id> --confirm ada@example.com
+pnpm admin sources health [--json]
+pnpm admin audit [--limit 50] [--json]
+```
+
+Where it runs:
+
+- **Fedora workstation (local dev):** `pnpm admin users list` from the repository. `.env` is loaded if present.
+- **Docker Compose:** `docker compose exec api node --experimental-strip-types apps/admin-cli/src/main.ts users list`.
+  This uses the container's environment and volume, so it targets the same database and CV store as the API.
+
+## Making the first admin
+
+1. Sign up through the web app (password or Google).
+2. `pnpm admin users role you@example.com ADMIN`
+3. Sign in again or reload. Roles are read on every request, so no restart is needed.
+
+## Safety rules built in
+
+| Command | Guard |
+|---|---|
+| `role`, `suspend` | Refuses to remove the last active admin (`LAST_ADMIN`). |
+| `suspend` | `--reason` is required and kept in the audit log. Sessions and extension tokens are revoked. Unsuspending does not revive them. |
+| `set-plan` | Refused when billing is off (everyone is SELF_HOSTED) and while a live Paystack subscription exists, so a manual change never fights the webhook. `--reason` required. |
+| `export` | Writes the file with mode 600 and never overwrites. The file holds the user's CVs and decrypted answers, so it needs `JOBPILOT_DATA_ENCRYPTION_KEY`. Delete it once it has been handed over. |
+| `delete` | The user's email must be repeated with `--confirm`. Admins must be demoted first. The audit entry keeps the opaque user id. |
+
+## Trade-offs
+
+- **Direct database access instead of an HTTP admin API.** There is nothing extra to expose or secure on the
+  network, and recovery works when the web side cannot. The cost: it must run where the database is. This
+  holds while JobPilot is single-instance SQLite (ADR-0002). A Postgres deployment can keep the CLI as long as
+  it runs with database credentials.
+- **The OS user name as the actor.** It is useful on a shared server. It is not proof of identity; anyone with
+  shell access to the database can also edit it directly.

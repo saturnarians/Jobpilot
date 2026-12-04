@@ -17,9 +17,39 @@ export class UserAdminError extends Error {
 
 export interface AuditEntry { id: string; actor: string; action: string; targetUserId: string | null; details: Record<string, unknown>; createdAt: string; }
 
+export interface UserSummary {
+  id: string; tenantId: string; email: string; role: Role; createdAt: string;
+  emailVerifiedAt: string | null; suspendedAt: string | null; hasPassword: boolean; googleLinked: boolean;
+}
+
+const USER_COLUMNS = `u.id, u.tenant_id AS "tenantId", u.email, u.role, u.created_at AS "createdAt",
+  u.email_verified_at AS "emailVerifiedAt", u.suspended_at AS "suspendedAt",
+  CASE WHEN u.password_hash LIKE '%:%' THEN 1 ELSE 0 END AS "hasPassword",
+  CASE WHEN EXISTS (SELECT 1 FROM oauth_identities o WHERE o.user_id = u.id AND o.provider = 'google') THEN 1 ELSE 0 END AS "googleLinked"`;
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
 export class UserAdminService {
   private readonly database: DatabasePort;
   constructor(database: DatabasePort) { this.database = database; }
+
+  /** Finds a user by id or email (case-insensitive). */
+  async findUser(reference: string): Promise<UserSummary> {
+    const value = reference.trim();
+    const row = await this.database.queryOne<UserSummary & { hasPassword: number; googleLinked: number }>(
+      `SELECT ${USER_COLUMNS} FROM users u WHERE ${UUID_RE.test(value) ? 'u.id = $1' : 'u.email = $1'}`, [UUID_RE.test(value) ? value : value.toLowerCase()]);
+    if (!row) throw new UserAdminError('NOT_FOUND', `No user matches "${value}".`);
+    return toSummary(row);
+  }
+
+  /** Newest first. `search` matches part of the email. */
+  async listUsers(options: { search?: string; limit?: number } = {}): Promise<UserSummary[]> {
+    const limit = Math.min(Math.max(1, Math.trunc(options.limit ?? 50)), 1000);
+    const search = options.search?.trim().toLowerCase();
+    const rows = await this.database.query<UserSummary & { hasPassword: number; googleLinked: number }>(
+      `SELECT ${USER_COLUMNS} FROM users u ${search ? "WHERE u.email LIKE $2 ESCAPE '\\'" : ''} ORDER BY u.created_at DESC, u.id LIMIT $1`,
+      search ? [limit, `%${search.replace(/[\\%_]/g, (match) => `\\${match}`)}%`] : [limit]);
+    return rows.map(toSummary);
+  }
 
   async setRole(actor: string, userId: string, role: unknown): Promise<void> {
     if (typeof role !== 'string' || !ROLES.includes(role as Role)) throw new UserAdminError('VALIDATION', `Role must be one of ${ROLES.join(', ')}.`);
@@ -68,6 +98,10 @@ export class UserAdminService {
        FROM admin_audit_log ORDER BY created_at DESC, id DESC LIMIT $1`, [Math.min(Math.max(1, Math.trunc(limit)), 500)]);
     return rows.map(({ detailsJson, ...row }) => ({ ...row, details: JSON.parse(detailsJson) as Record<string, unknown> }));
   }
+}
+
+function toSummary(row: UserSummary & { hasPassword: number | boolean; googleLinked: number | boolean }): UserSummary {
+  return { ...row, hasPassword: Boolean(row.hasPassword), googleLinked: Boolean(row.googleLinked) };
 }
 
 async function requireUser(tx: QueryExecutor, userId: string): Promise<{ role: Role; suspendedAt: string | null }> {

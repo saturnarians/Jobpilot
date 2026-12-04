@@ -731,3 +731,12 @@ This work is being continued in `/mnt/data/jobpilot-git-work`, cloned from the e
 - Found by the new integration test: migration 018 initially did not record its version, so a second start would have failed. Added `tests/migrations.test.ts` to guard all gated migrations.
 - Verification (local, Node 22.23.5): 183 tests, 182 pass, 0 fail, 1 pre-existing skip (13 new Google/role tests incl. end-to-end against a local RS256 fake issuer through the real openid-client; 2 migration guards); tsc, project check and the Chromium browser E2E pass.
 - Not verified: live Google OAuth client.
+
+## 2026-12-04 — PR C: user dashboard and admin CLI
+
+- Branch `feat/dashboard-admin-cli`, stacked on PR B (#29).
+- `/dashboard` + `GET /api/v1/dashboard`: next actions (SUBMISSION_UNKNOWN → check by hand, NEEDS_USER_INPUT, BLOCKED, READY_FOR_REVIEW, resume gaps, no saved answers, near plan limit), plan/usage, resume completeness, applications by status, latest prefill run per session. Composed in `apps/api/src/application/dashboard.ts`; web session only.
+- `apps/admin-cli` (`pnpm admin`): users list/show/role/suspend/unsuspend/set-plan/export/delete, sources health, audit. Direct DB access so bootstrap and recovery work without a web admin; every change audited as `cli:<os user>`.
+- `packages/composition/src/account-runtime.ts`: billing + account-data wiring shared by API and CLI. `BillingService.setPlanByAdmin` (refused when billing off or a live Paystack subscription exists).
+- `tests/support/start-api.ts` shared by integration tests.
+- Verification (local, Node 22.23.5): 191 tests, 190 pass, 0 fail, 1 pre-existing skip (7 CLI, 1 dashboard integration); tsc, project check and the Chromium browser E2E (now including the dashboard with a real rehearsal row) pass.

@@ -6,12 +6,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash, createSign, generateKeyPairSync, randomBytes } from 'node:crypto';
-import { spawn, type ChildProcess } from 'node:child_process';
 import { mkdtempSync } from 'node:fs';
 import { createServer, type Server } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { setTimeout as delay } from 'node:timers/promises';
+import { startApi } from './support/start-api.ts';
 import type { AddressInfo } from 'node:net';
 
 const CLIENT_ID = 'jobpilot-test.apps.googleusercontent.com';
@@ -67,28 +66,6 @@ async function startFakeIssuer(claims: () => Record<string, unknown>) {
     return { redirectUri, query: new URLSearchParams({ code, state: url.searchParams.get('state')! }).toString() };
   };
   return { base, authorize, close: () => server.close() };
-}
-
-async function startApi(env: Record<string, string>) {
-  const directory = mkdtempSync(join(tmpdir(), 'jobpilot-google-api-'));
-  const probe = createServer();
-  await new Promise<void>((resolve) => probe.listen(0, '127.0.0.1', resolve));
-  const port = (probe.address() as AddressInfo).port;
-  await new Promise<void>((resolve) => probe.close(() => resolve()));
-  const base = `http://127.0.0.1:${port}`;
-  let stderr = '';
-  const child: ChildProcess = spawn(process.execPath, ['--experimental-strip-types', 'apps/api/src/server.ts'], {
-    cwd: process.cwd(), stdio: ['ignore', 'ignore', 'pipe'],
-    env: { ...process.env, NODE_ENV: 'test', ENABLE_DEV_AUTH: 'false', PORT: String(port), JOBPILOT_DB_PATH: join(directory, 'jobpilot.sqlite'),
-      CV_STORAGE_DIR: join(directory, 'cvs'), JOBPILOT_DISABLE_INSTANT_APPLY_WORKER: '1', ...env },
-  });
-  child.stderr?.on('data', (chunk: Buffer) => { stderr += chunk.toString(); });
-  for (let attempt = 0; attempt < 80; attempt++) {
-    if (child.exitCode !== null) throw new Error(`API exited early. ${stderr}`);
-    try { if ((await fetch(`${base}/health`)).status === 200) break; } catch { /* starting */ }
-    await delay(100);
-  }
-  return { base, stop: () => child.kill('SIGTERM') };
 }
 
 const cookieValue = (response: Response, name: string) => response.headers.getSetCookie()

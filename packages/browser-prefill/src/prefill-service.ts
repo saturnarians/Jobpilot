@@ -123,6 +123,14 @@ export class PrefillRehearsalService {
     return row ? toRecord(row) : null;
   }
 
+  /** The user's newest run per Instant Apply session, newest first (for the dashboard). */
+  async recentForUser(userId: string, tenantId: string, limit = 20): Promise<RehearsalRecord[]> {
+    const rows = await this.database.query<Row>(`SELECT ${COLUMNS} FROM prefill_rehearsals p WHERE user_id=$1 AND tenant_id=$2
+      AND created_at = (SELECT MAX(created_at) FROM prefill_rehearsals q WHERE q.session_id = p.session_id AND q.user_id = p.user_id)
+      ORDER BY updated_at DESC LIMIT $3`, [userId, tenantId, Math.min(Math.max(1, Math.trunc(limit)), 100)]);
+    return rows.map(toRecord);
+  }
+
   async screenshot(userId: string, tenantId: string, sessionId: string, id: string): Promise<Buffer | null> {
     const row = await this.database.queryOne<{ shot: string | null }>(`SELECT screenshot_base64 AS shot FROM prefill_rehearsals
       WHERE id=$1 AND session_id=$2 AND user_id=$3 AND tenant_id=$4`, [id, sessionId, userId, tenantId]);
