@@ -60,6 +60,17 @@ export class AuthService {
     return this.createSession(user.id, user.tenantId);
   }
 
+  /** Re-checks the signed-in user's password before a destructive action such as account deletion. */
+  async confirmPassword(userId: string, tenantId: string, passwordInput: unknown): Promise<boolean> {
+    const user = await this.database.queryOne<{ passwordHash: string }>('SELECT password_hash AS "passwordHash" FROM users WHERE id=$1 AND tenant_id=$2', [userId, tenantId]);
+    if (typeof passwordInput !== 'string') return false;
+    return user ? verifyPassword(passwordInput, user.passwordHash) : verifyPassword(passwordInput, DUMMY_PASSWORD_HASH) && false;
+  }
+
+  async emailFor(userId: string, tenantId: string): Promise<string | null> {
+    return (await this.database.queryOne<{ email: string }>('SELECT email FROM users WHERE id=$1 AND tenant_id=$2', [userId, tenantId]))?.email ?? null;
+  }
+
   async verifyEmail(tokenInput: unknown): Promise<void> {
     const token = requireToken(tokenInput);
     const now = new Date().toISOString();

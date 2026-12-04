@@ -68,7 +68,7 @@ Tick an item only when its evidence is recorded in `memory.md`. Tags: **[done]**
 - [ ] **[in progress]** Prefill only on supported, tested workflows: user-clicked fill with confirmed facts and approved drafts in PR #21; manual Chrome checks outstanding.
 - [ ] **[in progress]** Server-side prefill rehearsal (Stagehand, Greenhouse/Lever, never submits) and optional grounded AI drafting merged in PR #23; HTTP API, durable worker and session-page UI on `feat/prefill-rehearsal-api-ui`. See `docs/features/prefill-rehearsal.md`. Live-portal fixtures and adapter enablement outstanding; both adapters registered `DISABLED`.
 - [ ] **[not started]** Practice rotation of `JOBPILOT_DATA_ENCRYPTION_KEY` on a staging copy and key backups in place (`docs/operations/encryption-keys.md`).
-- [ ] **[not started]** Billing and subscriptions; structured work history; data export and account deletion (`docs/architecture/data-boundaries.md`).
+- [ ] **[in progress]** Billing (Paystack, off until configured), resume editor, data export and account deletion implemented on `feat/resume-editor-billing-account-data`; live Paystack test-mode run and privacy policy outstanding.
 - [ ] **[in progress]** Safe handling of `SUBMISSION_UNKNOWN`: implemented for autopilot submit runs (never retried, crashed runs recorded as unknown, duplicates refused) on `feat/autopilot-features-disabled`; autopilot is off by default. See `docs/features/autopilot.md`.
 
 **4. IA-5**

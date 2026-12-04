@@ -684,3 +684,14 @@ This work is being continued in `/mnt/data/jobpilot-git-work`, cloned from the e
 - Decision (user, 2026-12-04): JobPilot stores no external logins or session cookies. Removed the stored-login feature from this branch before merge (`ats_credentials`, credentials service and API, login step, `atsLogin` flag); sign-in portals are filled by the extension in the user's own Chrome. A test fails if a credential/cookie table or column appears. Saved answers now also flow to the extension's `fill-data` behind the same switches.
 - Encryption limited to sensitive answers; SecretBox ciphertexts carry a key id, `JOBPILOT_DATA_ENCRYPTION_KEY_PREVIOUS` supports rotation, `pnpm data-key:rotate` re-encrypts (exits 1 on unreadable values). Procedures in `docs/operations/encryption-keys.md`; data split in `docs/architecture/data-boundaries.md`. Gaps recorded: billing, structured work history, export/deletion.
 - Structured resume (user request: "backend stores structured resume/profile JSON and generates tailored answers via API"): JSON Resume subset (`packages/resume`, MIT schema v1.x) with strict validation, migration 015 `resume_profiles` (one versioned document per user, optimistic concurrency), `GET/PUT/DELETE /api/v1/resume` and `/export`; resume fields feed `fill-data` and the rehearsal (confirmed facts win on the same key); AI screening answers grounded in linked facts + cited resume lines, sensitive questions never sent, template fallback; approved screening answers reach the extension via `fill-data`. 151 tests locally: 150 pass, 0 fail, 1 pre-existing skip; tsc, project check and Chromium browser E2E pass.
+
+## 2026-12-04 — PR #25 merged; resume editor, billing, data export and deletion
+
+- PR #25 merged to `main` at `96332d5` on the user's instruction (CI green).
+- Branch `feat/resume-editor-billing-account-data`:
+  - `/resume` editor page over the JSON Resume API (basics, links, work, education, skills, JSON import/download, version-checked saves).
+  - Billing with Paystack (`packages/billing`): FREE/PRO plans with monthly rehearsal and draft limits (402 PLAN_LIMIT), hosted checkout (HTTPS paystack.com only), cancellation, webhook verifying `Paystack-Signature` (t + v1, ±300 s) and legacy `X-Paystack-Signature`, idempotent per delivery; plan changes only through verified webhooks; SELF_HOSTED (no limits) when not configured. Migration 016.
+  - Account data (`packages/account`): JSON export of every user-owned row without secrets, decrypted answers and CV files; deletion with password + typed confirmation, subscription stop, one transaction with deferred FK checks, tenant removal, CV file removal.
+  - `/account` page for plan, usage, upgrade/cancel, export and deletion.
+- Verification (local, Node 22.23.5): 159 tests, 158 pass, 0 fail, 1 pre-existing skip; tsc, project check and Chromium browser E2E (now covering the resume editor and account page) pass.
+- Not verified: live Paystack test mode.

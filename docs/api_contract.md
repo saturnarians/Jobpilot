@@ -392,6 +392,20 @@ The backend's record of the person is a [JSON Resume](https://jsonresume.org/sch
 
 `POST /api/v1/instant-apply/sessions/:id/screening-answers` (existing, generation consent required) now uses the configured model when available: non-sensitive questions are answered from facts linked to the job plus resume lines, each answer cites its sources (`resume:work.0.highlights.1` style ids), sensitive questions are never sent to the model, and any failure falls back to the deterministic drafter (`generator.kind` says which). Approved answers are included in `fill-data` keyed by the normalized question.
 
+### 7.9 Billing, resume editor and account data (implemented)
+
+| Method | Path | Notes |
+|---|---|---|
+| `GET` | `/resume`, `/account` | Pages: resume editor; plan, usage, upgrade/cancel, export, delete. |
+| `GET` | `/api/v1/billing` | `{ billingEnabled, plan, status, currentPeriodEnd, canCancel, limits, usage }`. |
+| `POST` | `/api/v1/billing/checkout` | `{ authorizationUrl }` (Paystack hosted checkout). `503 NOT_CONFIGURED`, `409 CONFLICT` if already Pro, `502 PROVIDER_ERROR`. 10 per hour. |
+| `POST` | `/api/v1/billing/cancel` | Stops renewal; returns the summary. |
+| `POST` | `/api/v1/billing/paystack/webhook` | Paystack only; signature-verified (`docs/features/billing.md`). `401` on a bad signature, `404` when billing is off. |
+| `GET` | `/api/v1/account/export` | JSON download of everything the user owns (`docs/features/account-data.md`). 3 per hour. |
+| `POST` | `/api/v1/account/delete` | `{ password, confirm: "DELETE MY ACCOUNT" }`; web session only. Permanent. |
+
+Draft routes and `POST .../prefill-rehearsals` return `402 PLAN_LIMIT` when the month's allowance is used.
+
 ## 9. Proposed interview-outcome integration contract (Not implemented)
 
 This section records planned API behavior only. These endpoints are **not live** and must not be added to the endpoint inventory above until routes, schemas, authorization, and tests exist.
