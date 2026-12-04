@@ -1,6 +1,6 @@
 # Prefill rehearsal and grounded AI drafting
 
-**Status:** Implemented on `feat/stagehand-prefill-and-grounded-generation`; not wired to an HTTP route or UI yet.
+**Status:** Rehearsal engine merged in PR #23. HTTP API, durable worker and session-page UI added on `feat/prefill-rehearsal-api-ui`. Both adapters stay `DISABLED` in the registry and are enabled per deployment.
 **Decisions:** ADR-0001 (APPROVAL_REQUIRED mode), ADR-0002 (single instance, no new infrastructure), `docs/automation-safety.md`, `docs/llm-strategy.md`.
 
 ## 1. What this adds
@@ -70,10 +70,19 @@ JOBPILOT_CHROME_PATH=/usr/bin/chromium-browser pnpm prefill:rehearse \
 
 The report marks each field `OK` (filled and verified), `YOU` (your answer needed) or `-` (skipped). A screenshot is saved next to the facts file. Nothing is submitted.
 
-## 8. Not done yet
+## 8. API, worker and UI
 
-1. HTTP route and persisted consent/run records (`POST /api/v1/instant-apply/sessions/:id/prefill-rehearsals`), reusing the outbox worker so runs survive restarts.
-2. Session-page UI showing the report and screenshot; handing the approved plan to the extension so it fills the candidate's own tab identically.
-3. Fixtures captured from real Greenhouse and Lever forms, and a manual check against live postings, before either adapter leaves `DISABLED`.
-4. Chromium in the production Docker image (only needed once the route exists).
-5. Quality evaluation of AI drafts against the template baseline before enabling generation for users.
+- Routes: `docs/api_contract.md` §7.6. Consent is recorded when the run is queued and re-checked when it starts; a run that waited past 30 minutes is `BLOCKED`, not executed.
+- Storage: migration `013_prefill_rehearsals.sql`. The row is its own work item; QUEUED rows, and RUNNING rows with an expired 3-minute lease, are claimed by the in-process worker that already polls every 5 seconds. Reclaiming a crashed run is safe because rehearsals never submit; after 2 attempts it becomes `FAILED`.
+- Inputs are loaded at run time, exactly like the extension's `fill-data`: confirmed facts from the pinned profile, the newest approved cover letter for that profile version, and the profile's first CV document. That CV is copied under its original name into a private temporary folder, released only if its malware scan is `CLEAN` in production, and deleted after the run.
+- One active run per job, 5 requests per hour per user, one Chrome at a time.
+- The session page has a "Rehearse the application form" section: optional form link for job pages that embed the form, explicit consent checkbox, live status, field report and screenshot. The page CSP gained `img-src 'self'` for the screenshot.
+- Production needs Chrome/Chromium on the host or image and `JOBPILOT_CHROME_PATH`.
+
+## 9. Not done yet
+
+1. Fixtures captured from real Greenhouse and Lever forms, and a manual check against live postings, before either adapter is enabled for users.
+2. Handing the reviewed plan to the extension so it fills the candidate's own tab identically.
+3. Chromium in the production Docker image.
+4. Quality evaluation of AI drafts against the template baseline before enabling generation for users.
+5. Port migration 013 when the deferred PostgreSQL migration happens (the SQL uses portable types).

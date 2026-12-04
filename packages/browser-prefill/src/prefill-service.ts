@@ -1,0 +1,174 @@
+/**
+ * Durable, tenant-scoped prefill rehearsals. The table row is the work item (ADR-0002: one process,
+ * persisted work that survives restarts). Never submits: it delegates to runPrefillRehearsal.
+ */
+import { randomUUID } from 'node:crypto';
+import type { DatabasePort } from '../../persistence/src/database-port.ts';
+import type { PlanFact, PlanMaterials } from './field-plan.ts';
+import {
+  PREFILL_CONSENT_SCOPE, resolveAtsTarget, runPrefillRehearsal,
+  type BrowserSession, type FieldReport, type PrefillAdapterId, type RehearsalStatus,
+} from './prefill-rehearsal.ts';
+
+export type RehearsalRecordStatus = 'QUEUED' | 'RUNNING' | RehearsalStatus;
+export interface StoredFieldReport {
+  label: string; kind: FieldReport['kind']; required: boolean; status: FieldReport['status'];
+  filled: boolean; verified: boolean; locatedByAi: boolean; source: FieldReport['source'] | null; reason: string;
+}
+export interface RehearsalRecord {
+  id: string; sessionId: string; formUrl: string; adapterId: PrefillAdapterId; status: RehearsalRecordStatus;
+  reason: string | null; fields: StoredFieldReport[]; hasScreenshot: boolean; submitted: false;
+  createdAt: string; updatedAt: string; completedAt: string | null;
+}
+
+export class PrefillError extends Error {
+  readonly code: 'VALIDATION' | 'NOT_FOUND' | 'CONFLICT' | 'PREFILL_DISABLED';
+  constructor(message: string, code: PrefillError['code']) { super(message); this.code = code; this.name = 'PrefillError'; }
+}
+
+/** Everything a run needs, loaded at run time so it reflects the latest confirmed facts and approvals. */
+export interface RehearsalInputs { facts: PlanFact[]; materials: PlanMaterials; cleanup?: () => Promise<void> }
+export interface PrefillServiceDependencies {
+  loadInputs: (task: { sessionId: string; userId: string; tenantId: string }) => Promise<RehearsalInputs>;
+  openSession: () => Promise<BrowserSession>;
+  enabledAdapters: () => Set<PrefillAdapterId>;
+  aiLookupLimit?: number;
+  now?: () => Date;
+}
+
+const MAX_ATTEMPTS = 2;
+const LEASE_MS = 3 * 60_000;
+const MAX_SCREENSHOT_BYTES = 3 * 1024 * 1024;
+const SCREENSHOT_RETENTION_MS = 7 * 24 * 60 * 60_000;
+const COLUMNS = `id,session_id AS "sessionId",form_url AS "formUrl",adapter_id AS "adapterId",status,reason,report_json AS "reportJson",
+  screenshot_base64 IS NOT NULL AS "hasScreenshot",created_at AS "createdAt",updated_at AS "updatedAt",completed_at AS "completedAt"`;
+
+type Row = Omit<RehearsalRecord, 'fields' | 'hasScreenshot' | 'submitted'> & { reportJson: string | null; hasScreenshot: number | boolean };
+const toRecord = (row: Row): RehearsalRecord => {
+  const { reportJson, hasScreenshot, ...rest } = row;
+  return { ...rest, fields: reportJson ? JSON.parse(reportJson) as StoredFieldReport[] : [], hasScreenshot: Boolean(hasScreenshot), submitted: false };
+};
+
+export class PrefillRehearsalService {
+  private readonly database: DatabasePort;
+  private readonly deps: PrefillServiceDependencies;
+  private processing = false;
+
+  constructor(database: DatabasePort, deps: PrefillServiceDependencies) { this.database = database; this.deps = deps; }
+  private now(): Date { return this.deps.now?.() ?? new Date(); }
+
+  /**
+   * Records consent and queues a rehearsal. `formUrl` defaults to the session's job URL; it must be an
+   * exact Greenhouse/Lever form whose adapter this deployment has enabled.
+   */
+  async request(input: { userId: string; tenantId: string; sessionId: string; sourceUrl: string; formUrl?: string | null; idempotencyKey: string; consent: unknown }): Promise<{ record: RehearsalRecord; created: boolean }> {
+    if (input.consent !== true) throw new PrefillError('Confirm that JobPilot may fill (never submit) this form with your confirmed facts.', 'VALIDATION');
+    const key = input.idempotencyKey;
+    if (typeof key !== 'string' || !key.trim() || key.length > 128 || /[\r\n]/.test(key)) throw new PrefillError('A valid Idempotency-Key header is required.', 'VALIDATION');
+    if (input.formUrl !== undefined && input.formUrl !== null && (typeof input.formUrl !== 'string' || input.formUrl.length > 2048)) throw new PrefillError('The form URL is invalid.', 'VALIDATION');
+    const target = resolveAtsTarget(input.formUrl || input.sourceUrl);
+    if (!target) throw new PrefillError('Prefill supports public Greenhouse and Lever application forms. Paste the form link if the job page embeds one.', 'VALIDATION');
+    if (!this.deps.enabledAdapters().has(target.adapterId)) throw new PrefillError('Prefill is not enabled for this portal on this server.', 'PREFILL_DISABLED');
+
+    const id = randomUUID();
+    const now = this.now().toISOString();
+    return this.database.transaction(async (tx) => {
+      const existing = await tx.queryOne<Row & { formUrlKey: string; sessionKey: string }>(`SELECT ${COLUMNS},form_url AS "formUrlKey",session_id AS "sessionKey" FROM prefill_rehearsals
+        WHERE user_id=$1 AND tenant_id=$2 AND idempotency_key=$3`, [input.userId, input.tenantId, key]);
+      if (existing) {
+        if (existing.sessionKey !== input.sessionId || existing.formUrlKey !== target.formUrl) throw new PrefillError('This idempotency key was already used for a different rehearsal.', 'CONFLICT');
+        const { formUrlKey: _f, sessionKey: _s, ...row } = existing;
+        return { record: toRecord(row), created: false };
+      }
+      const active = await tx.queryOne<{ id: string }>(`SELECT id FROM prefill_rehearsals WHERE session_id=$1 AND user_id=$2 AND tenant_id=$3 AND status IN ('QUEUED','RUNNING')`,
+        [input.sessionId, input.userId, input.tenantId]);
+      if (active) throw new PrefillError('A rehearsal for this job is already running.', 'CONFLICT');
+      await tx.execute(`INSERT INTO prefill_rehearsals(id,session_id,user_id,tenant_id,idempotency_key,form_url,adapter_id,consent_scope,consented_at,status,created_at,updated_at)
+        VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,'QUEUED',$10,$11)`,
+        [id, input.sessionId, input.userId, input.tenantId, key, target.formUrl, target.adapterId, PREFILL_CONSENT_SCOPE, now, now, now]);
+      const row = await tx.queryOne<Row>(`SELECT ${COLUMNS} FROM prefill_rehearsals WHERE id=$1`, [id]);
+      return { record: toRecord(row!), created: true };
+    });
+  }
+
+  async latest(userId: string, tenantId: string, sessionId: string): Promise<RehearsalRecord | null> {
+    const row = await this.database.queryOne<Row>(`SELECT ${COLUMNS} FROM prefill_rehearsals WHERE session_id=$1 AND user_id=$2 AND tenant_id=$3
+      ORDER BY created_at DESC LIMIT 1`, [sessionId, userId, tenantId]);
+    return row ? toRecord(row) : null;
+  }
+
+  async screenshot(userId: string, tenantId: string, sessionId: string, id: string): Promise<Buffer | null> {
+    const row = await this.database.queryOne<{ shot: string | null }>(`SELECT screenshot_base64 AS shot FROM prefill_rehearsals
+      WHERE id=$1 AND session_id=$2 AND user_id=$3 AND tenant_id=$4`, [id, sessionId, userId, tenantId]);
+    return row?.shot ? Buffer.from(row.shot, 'base64') : null;
+  }
+
+  /** Claims and runs queued rehearsals one at a time (each opens a Chrome instance). */
+  async processPending(): Promise<void> {
+    if (this.processing) return;
+    this.processing = true;
+    try {
+      await this.expireScreenshots();
+      while (true) {
+        const task = await this.claimNext();
+        if (!task) break;
+        await this.execute(task);
+      }
+    } finally { this.processing = false; }
+  }
+
+  private async claimNext() {
+    const now = this.now();
+    const nowIso = now.toISOString();
+    return this.database.transaction(async (tx) => {
+      // A RUNNING row with an expired lease belonged to a process that died; rehearsals never submit, so re-running is safe.
+      const row = await tx.queryOne<{ id: string; sessionId: string; userId: string; tenantId: string; formUrl: string; consentedAt: string; attempts: number }>(
+        `SELECT id,session_id AS "sessionId",user_id AS "userId",tenant_id AS "tenantId",form_url AS "formUrl",consented_at AS "consentedAt",attempts
+         FROM prefill_rehearsals WHERE status='QUEUED' OR (status='RUNNING' AND lease_until<=$1) ORDER BY created_at LIMIT 1 FOR UPDATE`, [nowIso]);
+      if (!row) return null;
+      if (Number(row.attempts) >= MAX_ATTEMPTS) {
+        await tx.execute(`UPDATE prefill_rehearsals SET status='FAILED',reason=$1,lease_until=NULL,updated_at=$2,completed_at=$2 WHERE id=$3`,
+          ['The rehearsal stopped unexpectedly twice. Nothing was submitted.', nowIso, row.id]);
+        return { skip: true as const };
+      }
+      await tx.execute(`UPDATE prefill_rehearsals SET status='RUNNING',attempts=attempts+1,lease_until=$1,updated_at=$2 WHERE id=$3`,
+        [new Date(now.getTime() + LEASE_MS).toISOString(), nowIso, row.id]);
+      return row;
+    });
+  }
+
+  private async execute(task: NonNullable<Awaited<ReturnType<PrefillRehearsalService['claimNext']>>>): Promise<void> {
+    if ('skip' in task) return;
+    let inputs: RehearsalInputs | null = null;
+    let status: RehearsalStatus = 'FAILED';
+    let reason = 'The rehearsal could not finish. Nothing was submitted.';
+    let fields: StoredFieldReport[] = [];
+    let shot: string | null = null;
+    try {
+      inputs = await this.deps.loadInputs(task);
+      const run = await runPrefillRehearsal({
+        userId: task.userId, sessionId: task.sessionId, jobUrl: task.formUrl,
+        // Consent is re-checked here: a run that waited past the 30-minute window is blocked, not executed.
+        consent: { userId: task.userId, sessionId: task.sessionId, scope: PREFILL_CONSENT_SCOPE, consentedAt: task.consentedAt },
+        facts: inputs.facts, materials: inputs.materials, enabledAdapters: this.deps.enabledAdapters(), aiLookupLimit: this.deps.aiLookupLimit ?? 0,
+      }, this.deps.openSession);
+      status = run.status; reason = run.reason;
+      fields = run.fields.map((field) => ({ label: field.label, kind: field.kind, required: field.required, status: field.status, filled: field.filled,
+        verified: field.verified, locatedByAi: field.locatedByAi, source: field.source ?? null, reason: field.reason }));
+      if (run.screenshot && run.screenshot.length <= MAX_SCREENSHOT_BYTES) shot = Buffer.from(run.screenshot).toString('base64');
+    } catch {
+      // loadInputs can fail when the profile was unpinned or a CV was deleted; report it without detail.
+      reason = 'Your profile or approved files changed before the rehearsal started. Try again.';
+    } finally {
+      await inputs?.cleanup?.().catch(() => undefined);
+    }
+    const now = this.now().toISOString();
+    await this.database.execute(`UPDATE prefill_rehearsals SET status=$1,reason=$2,report_json=$3,screenshot_base64=$4,lease_until=NULL,updated_at=$5,completed_at=$5
+      WHERE id=$6 AND status='RUNNING'`, [status, reason, JSON.stringify(fields), shot, now, task.id]);
+  }
+
+  private async expireScreenshots(): Promise<void> {
+    const cutoff = new Date(this.now().getTime() - SCREENSHOT_RETENTION_MS).toISOString();
+    await this.database.execute('UPDATE prefill_rehearsals SET screenshot_base64=NULL WHERE screenshot_base64 IS NOT NULL AND completed_at<$1', [cutoff]);
+  }
+}

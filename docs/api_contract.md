@@ -351,6 +351,18 @@ The server allowlists snapshot fields, bounds field lengths and total serialized
 
 See `docs/instant-apply.md`, `docs/instant-apply-security.md` and `docs/phases/instant-apply.md` for the feature design and phase gates.
 
+### 7.6 Prefill rehearsal (implemented; off unless `JOBPILOT_PREFILL_ADAPTERS` is set)
+
+Fills a server-side copy of a public Greenhouse/Lever form for review. **Never submits.** Cookie sessions only; extension tokens are not accepted. See `docs/features/prefill-rehearsal.md`.
+
+| Method | Path | Notes |
+|---|---|---|
+| `POST` | `/api/v1/instant-apply/sessions/:sessionId/prefill-rehearsals` | Body `{ "consent": true, "formUrl": "https://jobs.lever.co/..." }` (`formUrl` optional; defaults to the session's job URL). Requires `Idempotency-Key`. `202` with the queued record; `200` on idempotent replay. Errors: `400 VALIDATION` (no consent, unsupported URL), `403 PREFILL_DISABLED`, `409 PROFILE_REQUIRED`, `409 CONFLICT` (extraction not complete, a run already active for this job, or key reused differently), `429` (5 per hour per user). |
+| `GET` | `/api/v1/instant-apply/sessions/:sessionId/prefill-rehearsals` | Latest rehearsal for the session or `null`. |
+| `GET` | `/api/v1/instant-apply/sessions/:sessionId/prefill-rehearsals/:rehearsalId/screenshot` | `image/png`, `cache-control: private, no-store`. Screenshots are deleted after 7 days. |
+
+Record: `{ id, sessionId, formUrl, adapterId, status, reason, fields[], hasScreenshot, submitted: false, createdAt, updatedAt, completedAt }`. `status` is `QUEUED`, `RUNNING`, `READY_FOR_REVIEW`, `NEEDS_USER_INPUT`, `BLOCKED` or `FAILED`. Each field reports `label, kind, required, status, filled, verified, locatedByAi, source, reason`; reports never contain fact values.
+
 ## 9. Proposed interview-outcome integration contract (Not implemented)
 
 This section records planned API behavior only. These endpoints are **not live** and must not be added to the endpoint inventory above until routes, schemas, authorization, and tests exist.

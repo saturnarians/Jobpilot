@@ -18,6 +18,9 @@ import { InstantApplyError, InstantApplyService } from '../../../packages/instan
 import { ExtensionAuthError, ExtensionAuthService, EXTENSION_SCOPES } from '../../../packages/identity/src/extension-auth-service.ts';
 import { exportContentTypes, exportFormats, toDocx, toPdf, type ExportFormat } from '../../../packages/documents/src/document-export.ts';
 import { renderExtensionAuthorizePage, renderLauncherPage, renderLoginPage, renderSessionPage } from './instant-apply-pages.ts';
+import { PrefillError, PrefillRehearsalService } from '../../../packages/browser-prefill/src/prefill-service.ts';
+import { enabledPrefillAdapters, type BrowserSession } from '../../../packages/browser-prefill/src/prefill-rehearsal.ts';
+import { openStagehandSession, stagehandOptionsFromEnv } from '../../../packages/browser-prefill/src/stagehand-session.ts';
 
 const store = new SqliteStore();
 const persistence = new ApiPersistence(store);
@@ -66,6 +69,41 @@ const instantApply = new InstantApplyService(store, useInstantApplyTestFixture ?
     };
   },
 } : {});
+// Prefill rehearsal (docs/features/prefill-rehearsal.md). Off unless JOBPILOT_PREFILL_ADAPTERS lists an adapter.
+// NODE_ENV=test can swap Chrome for an in-memory form so integration tests never launch a browser.
+const usePrefillTestFixture = process.env.NODE_ENV === 'test' && process.env.JOBPILOT_TEST_PREFILL_FIXTURE === '1';
+const prefill = new PrefillRehearsalService(store, {
+  enabledAdapters: () => enabledPrefillAdapters(),
+  openSession: usePrefillTestFixture ? async () => fixturePrefillSession() : () => openStagehandSession(stagehandOptionsFromEnv()),
+  aiLookupLimit: Math.max(0, Math.min(10, Number(process.env.JOBPILOT_PREFILL_AI_LOOKUPS ?? 0) || 0)),
+  // Same inputs as the extension's fill-data: confirmed facts and drafts approved for the pinned profile version.
+  loadInputs: async ({ sessionId, userId, tenantId }) => {
+    const profile = await candidateProfiles.getSessionProfile(userId, tenantId, sessionId);
+    if (!profile) throw new Error('PROFILE_REQUIRED');
+    const facts = (await candidateProfiles.getSessionFacts(userId, tenantId, sessionId)).map((fact) => ({ key: fact.key, value: fact.value, verified: Boolean(fact.verified) }));
+    const coverLetter = (await persistence.listApprovedSessionMaterials(sessionId, userId, tenantId))
+      .find((material) => material.type === 'COVER_LETTER' && material.profileId === profile.profileId && material.profileVersion === profile.version)?.content;
+    // The profile's own CV file is uploaded, never generated highlights; it must have passed the malware scan.
+    const cv = profile.cvDocuments[0] ? await cvStorage.copyForUpload(userId, tenantId, profile.cvDocuments[0].id) : null;
+    return { facts, materials: { coverLetter, resumePath: cv?.path }, cleanup: cv?.cleanup };
+  },
+});
+function fixturePrefillSession(): BrowserSession {
+  const fields = [
+    { ref: '0', label: 'Full name', kind: 'text' as const, required: true, currentValue: '' },
+    { ref: '1', label: 'Email', kind: 'email' as const, required: true, currentValue: '' },
+    { ref: '2', label: 'Do you require visa sponsorship?', kind: 'text' as const, required: true, currentValue: '' },
+  ];
+  const values = new Map<string, string>();
+  return {
+    open: async (url) => ({ finalUrl: url }), detectChallenge: async () => 'NONE', listFields: async () => fields,
+    fill: async (ref, value) => { values.set(ref, value); }, selectOption: async (ref, value) => { values.set(ref, value); },
+    upload: async (ref, path) => { values.set(ref, path); }, readValue: async (ref) => values.get(ref) ?? '',
+    screenshot: async () => new Uint8Array(Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64')),
+    close: async () => undefined,
+  };
+}
+const runPrefillWorker = () => { void prefill.processPending().catch(() => console.error('Prefill worker failed to claim work.')); };
 const port = Number(process.env.PORT ?? 3000);
 const isProduction = process.env.NODE_ENV === 'production';
 const disableTestInstantApplyWorker = process.env.NODE_ENV === 'test'
@@ -504,6 +542,37 @@ const server = createServer(async (request, response) => {
       const row = await persistence.upsertProfileFact({ id, userId, tenantId, key, value, source, now });
       if (row) await candidateProfiles.refreshProfilesForFact(userId,tenantId,row.id,true);
       return send(response, 201, { data: row });
+    }
+
+    // Prefill rehearsal: fills a server-side copy of a Greenhouse/Lever form for review. Never submits.
+    const prefillRoute = url.pathname.match(/^\/api\/v1\/instant-apply\/sessions\/([0-9a-f-]{36})\/prefill-rehearsals(?:\/([0-9a-f-]{36})\/screenshot)?$/i);
+    if (prefillRoute && ((method === 'POST' && !prefillRoute[2]) || method === 'GET')) {
+      if (!tenantId) return send(response, 403, { error: { code: 'AUTH_REQUIRED', message: 'Instant Apply requires an authenticated tenant session.' } });
+      const session = await instantApply.getSession(prefillRoute[1], userId, tenantId);
+      if (!session) return send(response, 404, { error: { code: 'NOT_FOUND', message: 'Intake session not found.' } });
+      if (method === 'GET' && prefillRoute[2]) {
+        const image = await prefill.screenshot(userId, tenantId, session.id, prefillRoute[2]);
+        if (!image) return send(response, 404, { error: { code: 'NOT_FOUND', message: 'Screenshot not found.' } });
+        response.writeHead(200, { 'content-type': 'image/png', 'cache-control': 'private, no-store', 'x-content-type-options': 'nosniff' });
+        return response.end(image);
+      }
+      if (method === 'GET') return send(response, 200, { data: await prefill.latest(userId, tenantId, session.id) });
+      if (session.status !== 'EXTRACTED') return send(response, 409, { error: { code: 'CONFLICT', message: 'Prefill is available after extraction completes.' } });
+      if (!await candidateProfiles.getSessionProfile(userId, tenantId, session.id)) return send(response, 409, { error: { code: 'PROFILE_REQUIRED', message: 'Select a candidate profile for this job before filling a form.' } });
+      if (!await rateLimit(response, `prefill:${tenantId}:${userId}`, 5, 60 * 60_000)) return;
+      const body = await readJson(request);
+      try {
+        const idempotencyKey = request.headers['idempotency-key'];
+        const result = await prefill.request({ userId, tenantId, sessionId: session.id, sourceUrl: session.sourceUrl,
+          formUrl: typeof body.formUrl === 'string' && body.formUrl.trim() ? body.formUrl.trim() : null,
+          idempotencyKey: typeof idempotencyKey === 'string' ? idempotencyKey : '', consent: body.consent });
+        if (result.created) setImmediate(runPrefillWorker);
+        return send(response, result.created ? 202 : 200, { data: result.record });
+      } catch (error) {
+        if (!(error instanceof PrefillError)) throw error;
+        const statusCode = error.code === 'VALIDATION' ? 400 : error.code === 'NOT_FOUND' ? 404 : error.code === 'PREFILL_DISABLED' ? 403 : 409;
+        return send(response, statusCode, { error: { code: error.code, message: error.message } });
+      }
     }
 
     // IA-3d: the guided employer handoff for a session. Every material brought along must already be APPROVED by the user.
@@ -948,7 +1017,7 @@ function sendHtml(response: ServerResponse, html: string, nonce: string): void {
   response.setHeader('x-content-type-options', 'nosniff');
   response.setHeader('referrer-policy', 'no-referrer');
   response.setHeader('x-frame-options', 'DENY');
-  response.setHeader('content-security-policy', `default-src 'none'; style-src 'unsafe-inline'; script-src 'nonce-${nonce}'; connect-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'`);
+  response.setHeader('content-security-policy', `default-src 'none'; style-src 'unsafe-inline'; script-src 'nonce-${nonce}'; connect-src 'self'; img-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'`);
   response.end(html);
 }
 function setJsonHeaders(response: ServerResponse): void {
@@ -1001,8 +1070,10 @@ server.listen(port, host, () => {
   if (!disableTestInstantApplyWorker) {
     // Resume durable intake work left pending by a previous process.
     void instantApply.processPending().catch(() => console.error('Instant Apply worker failed to claim work.'));
+    runPrefillWorker();
     const workerPoll = setInterval(() => {
       void instantApply.processPending().catch(() => console.error('Instant Apply worker failed to claim work.'));
+      runPrefillWorker();
     }, 5_000);
     workerPoll.unref();
   }

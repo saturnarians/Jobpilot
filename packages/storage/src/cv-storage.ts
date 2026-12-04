@@ -1,7 +1,8 @@
 import { createHash, randomUUID } from 'node:crypto';
-import { chmodSync, mkdirSync, unlinkSync, writeFileSync } from 'node:fs';
+import { chmodSync, copyFileSync, mkdirSync, mkdtempSync, rmSync, unlinkSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { execFileSync } from 'node:child_process';
-import { basename, isAbsolute, join, resolve, sep } from 'node:path';
+import { basename, extname, isAbsolute, join, resolve, sep } from 'node:path';
 import type { DatabasePort } from '../../persistence/src/database-port.ts';
 
 const MAX_CV_BYTES = 5 * 1024 * 1024;
@@ -82,6 +83,27 @@ export class CvStorageService {
       'DELETE FROM cv_documents WHERE id=$1 AND user_id=$2 AND tenant_id=$3', [documentId,userId,tenantId]);
     if (!deleted.changes) throw new CvStorageError('NOT_FOUND');
     try { unlinkSync(path); } catch { /* metadata deletion must not disclose other users' objects */ }
+  }
+
+  /**
+   * Copies an owned CV into a private temporary folder under its original file name, for a form upload
+   * that the user approved. Production only releases files that passed the malware scan.
+   * The caller must run the returned cleanup.
+   */
+  async copyForUpload(userId: string, tenantId: string, documentId: string): Promise<{ path: string; cleanup: () => Promise<void> } | null> {
+    const row = await this.database.queryOne<{ storageKey: string; originalName: string; scanStatus: string }>(
+      'SELECT storage_key AS "storageKey",original_name AS "originalName",scan_status AS "scanStatus" FROM cv_documents WHERE id=$1 AND user_id=$2 AND tenant_id=$3',
+      [documentId,userId,tenantId]);
+    if (!row) return null;
+    if (row.scanStatus !== 'CLEAN' && (this.production || row.scanStatus !== 'UNSCANNED_DEV')) return null;
+    const directory = mkdtempSync(join(tmpdir(), 'jobpilot-upload-'));
+    chmodSync(directory, 0o700);
+    const extension = extname(row.storageKey);
+    const safeName = `${basename(row.originalName, extname(row.originalName)).replace(/[^\p{L}\p{N} ._-]/gu, '').trim().slice(0, 80) || 'CV'}${extension}`;
+    const path = join(directory, safeName);
+    copyFileSync(this.pathFor(row.storageKey), path);
+    chmodSync(path, 0o600);
+    return { path, cleanup: async () => { rmSync(directory, { recursive: true, force: true }); } };
   }
 
   private pathFor(key: string): string {

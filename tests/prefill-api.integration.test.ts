@@ -1,0 +1,132 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { spawn, type ChildProcess } from 'node:child_process';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { createServer } from 'node:net';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { setTimeout as delay } from 'node:timers/promises';
+
+const LEVER_FORM = 'https://jobs.lever.co/fixture/0f1e2d3c-4b5a-6978-8a9b-0c1d2e3f4a5b';
+
+async function startApi(env: Record<string, string>) {
+  const directory = mkdtempSync(join(tmpdir(), 'jobpilot-prefill-api-'));
+  const port = await findFreePort();
+  const base = `http://127.0.0.1:${port}`;
+  let stderr = '';
+  const child: ChildProcess = spawn(process.execPath, ['--experimental-strip-types', 'apps/api/src/server.ts'], {
+    cwd: process.cwd(), stdio: ['ignore', 'ignore', 'pipe'],
+    env: { ...process.env, NODE_ENV: 'test', ENABLE_DEV_AUTH: 'false', PORT: String(port), JOBPILOT_DB_PATH: join(directory, 'jobpilot.sqlite'),
+      CV_STORAGE_DIR: join(directory, 'private-cvs'), JOBPILOT_TEST_INSTANT_APPLY_FIXTURE: '1', ...env },
+  });
+  child.stderr?.on('data', (chunk: Buffer) => { stderr += chunk.toString(); });
+  for (let attempt = 0; attempt < 80; attempt++) {
+    if (child.exitCode !== null) throw new Error(`API exited early. ${stderr}`);
+    try { if ((await fetch(`${base}/health`)).status === 200) break; } catch { /* starting */ }
+    await delay(100);
+  }
+  const request = async (path: string, options: { method?: string; body?: unknown; cookie?: string; headers?: Record<string, string> } = {}) => {
+    const response = await fetch(`${base}${path}`, {
+      method: options.method ?? 'GET',
+      headers: { ...(options.body !== undefined ? { 'content-type': 'application/json' } : {}), ...(options.cookie ? { cookie: options.cookie } : {}), ...(options.headers ?? {}) },
+      body: options.body === undefined ? undefined : JSON.stringify(options.body),
+    });
+    const type = response.headers.get('content-type') ?? '';
+    const data: any = type.includes('application/json') ? await response.json() : { bytes: Buffer.from(await response.arrayBuffer()) };
+    return { status: response.status, data, type, cookie: response.headers.get('set-cookie')?.split(';')[0] };
+  };
+  const stop = () => { child.kill(); rmSync(directory, { recursive: true, force: true }); };
+  return { request, stop };
+}
+
+async function signIn(request: Awaited<ReturnType<typeof startApi>>['request'], email: string) {
+  const created = await request('/api/v1/auth/register', { method: 'POST', body: { email, password: 'correct-horse-battery-42' } });
+  await request('/api/v1/auth/verify-email', { method: 'POST', body: { token: created.data.data.developmentVerificationToken } });
+  return (await request('/api/v1/auth/login', { method: 'POST', body: { email, password: 'correct-horse-battery-42' } })).cookie!;
+}
+
+async function extractedSessionWithProfile(request: Awaited<ReturnType<typeof startApi>>['request'], cookie: string) {
+  const intake = await request('/api/v1/instant-apply/intakes', { method: 'POST', cookie, headers: { 'idempotency-key': 'prefill-intake' },
+    body: { sourceUrl: 'https://example.com/jobs/success', consent: { processJobPage: true, policyVersion: '1' } } });
+  const sessionId = intake.data.data.sessionId as string;
+  for (let attempt = 0; attempt < 50; attempt++) {
+    if ((await request(`/api/v1/instant-apply/sessions/${sessionId}`, { cookie })).data.data.status === 'EXTRACTED') break;
+    await delay(100);
+  }
+  const facts = [];
+  for (const [key, value] of [['full name', 'Ada Lovelace'], ['email', 'ada@example.com']]) {
+    const fact = await request('/api/v1/profile/facts', { method: 'POST', cookie, body: { key, value } });
+    await request(`/api/v1/profile/facts/${fact.data.data.id}/confirm`, { method: 'POST', cookie });
+    facts.push({ factId: fact.data.data.id });
+  }
+  const profile = await request('/api/v1/candidate-profiles', { method: 'POST', cookie, body: { name: 'Engineer', facts, cvDocumentIds: [] } });
+  return { sessionId, profileId: profile.data.data.id as string };
+}
+
+test('prefill rehearsal API queues, runs on the worker, reports and serves the screenshot; never submits', async () => {
+  const api = await startApi({ JOBPILOT_PREFILL_ADAPTERS: 'lever-rehearsal', JOBPILOT_TEST_PREFILL_FIXTURE: '1' });
+  try {
+    const cookie = await signIn(api.request, 'prefill-owner@example.test');
+    const other = await signIn(api.request, 'prefill-other@example.test');
+    const { sessionId, profileId } = await extractedSessionWithProfile(api.request, cookie);
+    const path = `/api/v1/instant-apply/sessions/${sessionId}/prefill-rehearsals`;
+    const post = (body: unknown, key = 'prefill-1', who = cookie) => api.request(path, { method: 'POST', cookie: who, headers: { 'idempotency-key': key }, body });
+
+    assert.equal((await post({ consent: true, formUrl: LEVER_FORM })).data.error.code, 'PROFILE_REQUIRED');
+    await api.request(`/api/v1/instant-apply/sessions/${sessionId}/profile`, { method: 'POST', cookie, body: { profileId } });
+    assert.equal((await post({ consent: false, formUrl: LEVER_FORM })).status, 400);
+    // The fixture job page is on example.com, which is not a supported form; the user pastes the Lever form link.
+    assert.equal((await post({ consent: true })).status, 400);
+    assert.equal((await post({ consent: true, formUrl: 'https://boards.greenhouse.io/acme/jobs/1' })).data.error.code, 'PREFILL_DISABLED');
+    assert.equal((await post({ consent: true, formUrl: LEVER_FORM }, 'prefill-1', other)).status, 404); // other tenant
+
+    const queued = await post({ consent: true, formUrl: LEVER_FORM });
+    assert.equal(queued.status, 202);
+    assert.equal(queued.data.data.submitted, false);
+    assert.equal((await post({ consent: true, formUrl: LEVER_FORM })).status, 200); // idempotent replay
+
+    let run: any = null;
+    for (let attempt = 0; attempt < 50; attempt++) {
+      run = (await api.request(path, { cookie })).data.data;
+      if (run && !['QUEUED', 'RUNNING'].includes(run.status)) break;
+      await delay(100);
+    }
+    assert.equal(run.status, 'NEEDS_USER_INPUT'); // the fixture form asks a visa question
+    assert.equal(run.submitted, false);
+    const by = (label: string) => run.fields.find((field: any) => field.label.startsWith(label));
+    assert.equal(by('Full name').verified, true);
+    assert.equal(by('Email').verified, true);
+    assert.equal(by('Do you require visa').status, 'NEEDS_USER_INPUT');
+    assert.ok(!JSON.stringify(run).includes('ada@example.com'), 'reports carry no fact values');
+
+    const shot = await api.request(`${path}/${run.id}/screenshot`, { cookie });
+    assert.equal(shot.status, 200);
+    assert.equal(shot.type, 'image/png');
+    assert.ok(shot.data.bytes.length > 0);
+    assert.equal((await api.request(`${path}/${run.id}/screenshot`, { cookie: other })).status, 404);
+    assert.equal((await api.request(path, { cookie: other })).status, 404);
+  } finally { api.stop(); }
+});
+
+test('prefill rehearsal is refused when no adapter is enabled', async () => {
+  const api = await startApi({ JOBPILOT_TEST_PREFILL_FIXTURE: '1' });
+  try {
+    const cookie = await signIn(api.request, 'prefill-disabled@example.test');
+    const { sessionId, profileId } = await extractedSessionWithProfile(api.request, cookie);
+    await api.request(`/api/v1/instant-apply/sessions/${sessionId}/profile`, { method: 'POST', cookie, body: { profileId } });
+    const refused = await api.request(`/api/v1/instant-apply/sessions/${sessionId}/prefill-rehearsals`, { method: 'POST', cookie,
+      headers: { 'idempotency-key': 'x' }, body: { consent: true, formUrl: LEVER_FORM } });
+    assert.equal(refused.status, 403);
+    assert.equal(refused.data.error.code, 'PREFILL_DISABLED');
+  } finally { api.stop(); }
+});
+
+async function findFreePort(): Promise<number> {
+  const server = createServer();
+  await new Promise<void>((resolve, reject) => server.once('error', reject).listen(0, '127.0.0.1', resolve));
+  const address = server.address();
+  if (!address || typeof address === 'string') throw new Error('Could not allocate a test port.');
+  const port = address.port;
+  await new Promise<void>((resolve, reject) => server.close((error) => error ? reject(error) : resolve()));
+  return port;
+}
