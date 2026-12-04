@@ -11,7 +11,7 @@ import { AuthService } from '../packages/identity/src/auth-service.ts';
 import { SqliteStore } from '../packages/persistence/src/sqlite-store.ts';
 import { ApiPersistence } from '../packages/persistence/src/api-persistence.ts';
 import { CvStorageService } from '../packages/storage/src/cv-storage.ts';
-import { ApplicationAnswersService } from '../packages/browser-prefill/src/answers-service.ts';
+import { ApplicationAnswersService } from '../packages/application-answers/src/answers-service.ts';
 import { ResumeService } from '../packages/resume/src/resume-service.ts';
 import { SecretBox } from '../packages/security/src/secret-box.ts';
 

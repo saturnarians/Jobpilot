@@ -197,6 +197,7 @@ Do not guess silently. Record the conflict, the affected files/behavior, the ris
 
 - Read the amended deployment decision in docs/adr/0002-single-instance-sqlite.md before changing worker placement or database topology.
 - Worker entry point: apps/worker/src/main.ts; start with pnpm worker.
+- Code layout and naming rules: docs/architecture/code-layout.md.
 - Durable queue and retry/lease state: packages/instant-apply/src/instant-apply-service.ts plus migration packages/persistence/migrations/017_instant_apply_worker_queue.sql.
 - API and worker must use the same JOBPILOT_DB_PATH on the same host. Never place SQLite on a network filesystem or run the worker on a different host.
 - M4.3 acceptance tests: tests/instant-apply-worker.test.ts; current status and evidence are recorded in docs/PROJECT_STATUS.md and memory.md.

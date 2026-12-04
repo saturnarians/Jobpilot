@@ -1,0 +1,98 @@
+/**
+ * Composition root for the API process: every service is constructed here once, and route modules import
+ * what they need. Startup checks for production configuration also live here.
+ */
+import { isAbsolute } from 'node:path';
+import { ApplicationService } from '../../../packages/applications/src/application-service.ts';
+import { AuthService } from '../../../packages/identity/src/auth-service.ts';
+import { SqliteStore } from '../../../packages/persistence/src/sqlite-store.ts';
+import { ApiPersistence } from '../../../packages/persistence/src/api-persistence.ts';
+import { CvStorageService } from '../../../packages/storage/src/cv-storage.ts';
+import { generatorFromEnv } from '../../../packages/generation/src/text-generation.ts';
+import { OutcomeService } from '../../../packages/outcomes/src/outcome-service.ts';
+import { createHash } from 'node:crypto';
+import { ExecutionSettingsService } from '../../../packages/execution/src/execution-settings.ts';
+import { CandidateProfileService } from '../../../packages/candidate-profiles/src/candidate-profile-service.ts';
+import { InstantApplyService } from '../../../packages/instant-apply/src/instant-apply-service.ts';
+import { ExtensionAuthService } from '../../../packages/identity/src/extension-auth-service.ts';
+import { createPrefillRuntime, mergeResumeFacts, type FillFact } from '../../../packages/composition/src/prefill-runtime.ts';
+import { SecretBox } from '../../../packages/security/src/secret-box.ts';
+import { BillingService, billingConfigFromEnv } from '../../../packages/billing/src/billing-service.ts';
+import { AccountDataService } from '../../../packages/account/src/account-data-service.ts';
+
+export const store = new SqliteStore();
+export const persistence = new ApiPersistence(store);
+export const service = new ApplicationService(store);
+export const auth = new AuthService(store);
+export const extensionAuth = new ExtensionAuthService(store);
+export const cvStorage = new CvStorageService(store);
+export const outcomeService = new OutcomeService(store);
+export const executionSettings = new ExecutionSettingsService(store);
+export const candidateProfiles = new CandidateProfileService(store);
+// Optional AI drafting; null unless explicitly configured (see docs/llm-strategy.md). Templates are the fallback.
+export const textGeneration = generatorFromEnv();
+
+// The fixture adapter is available only to explicit NODE_ENV=test integration runs.
+// It is pinned to example.com and never changes production URL validation or fetching.
+export const useInstantApplyTestFixture = process.env.NODE_ENV === 'test'
+  && process.env.JOBPILOT_TEST_INSTANT_APPLY_FIXTURE === '1';
+let failOnceAttempts = 0;
+export const instantApply = new InstantApplyService(store, useInstantApplyTestFixture ? {
+  validateUrl: async (value) => {
+    const url = new URL(value);
+    if (url.protocol !== 'https:' || url.hostname !== 'example.com' || url.port || url.username || url.password) {
+      throw new Error('Test fixture accepts only HTTPS URLs on example.com.');
+    }
+    return url;
+  },
+  maxAttempts: process.env.NODE_ENV === 'test' ? 1 : 5,
+  extract: async (sourceUrl) => {
+    const url = new URL(sourceUrl);
+    if (url.pathname.endsWith('/always-fail')) throw new Error('TEST_FIXTURE_EXTRACTION_FAILURE');
+    if (url.pathname.endsWith('/fail-once') && failOnceAttempts++ === 0) throw new Error('TEST_FIXTURE_TRANSIENT_FAILURE');
+    if (url.pathname.endsWith('/slow')) await new Promise((resolve) => setTimeout(resolve, 1_000));
+    return {
+      method: 'JSON_LD',
+      contentHash: createHash('sha256').update(sourceUrl).digest('hex'),
+      job: {
+        title: 'Fixture Platform Engineer',
+        company: 'Fixture Systems Ltd',
+        location: 'Remote',
+        description: 'Build reliable systems from a deterministic integration fixture.',
+        employmentType: 'FULL_TIME',
+        datePosted: null,
+        requirements: ['TypeScript services in production', 'Experience with on-call rotations'],
+        sourceUrl,
+        finalUrl: sourceUrl,
+      },
+    };
+  },
+} : {});
+// Prefill rehearsal (docs/features/prefill-rehearsal.md). Off unless JOBPILOT_PREFILL_ADAPTERS lists an adapter.
+// Shared with `pnpm worker`; outside tests the API only queues rehearsals and the worker runs them.
+// Encryption at rest for sensitive answers; null (and sensitive defaults off) without a key. No external logins are stored.
+export const secretBox = SecretBox.fromEnv();
+// Billing (Paystack). Off unless PAYSTACK_SECRET_KEY, PAYSTACK_PRO_PLAN_CODE and PAYSTACK_PRO_AMOUNT_KOBO are set.
+export const billing = new BillingService(store, billingConfigFromEnv());
+export const accountData = new AccountDataService(store, {
+  answers: (userId, tenantId) => applicationAnswers.list(userId, tenantId),
+  readCv: (key) => cvStorage.readByStorageKey(key),
+  removeCv: (key) => cvStorage.removeByStorageKey(key),
+  cancelBilling: (userId, tenantId) => billing.cancelForDeletion(userId, tenantId),
+});
+export const { service: prefill, resumes, applicationAnswers } = createPrefillRuntime(store);
+export const fillFacts = (userId: string, tenantId: string, facts: FillFact[]) => mergeResumeFacts(resumes, userId, tenantId, facts);
+export const runPrefillWorker = () => { void prefill.processPending().catch(() => console.error('Prefill worker failed to claim work.')); };
+export const port = Number(process.env.PORT ?? 3000);
+export const isProduction = process.env.NODE_ENV === 'production';
+// Production API processes only accept and persist work. Inline execution is a test harness compatibility path.
+export const enableInlineTestWorker = process.env.NODE_ENV === 'test'
+  && process.env.JOBPILOT_DISABLE_INSTANT_APPLY_WORKER !== '1';
+// Containers need a non-loopback bind; local development remains loopback-only.
+export const host = process.env.HOST ?? (isProduction ? '0.0.0.0' : '127.0.0.1');
+
+if (isProduction) {
+  if (!process.env.APP_ORIGIN) throw new Error('APP_ORIGIN is required in production for CSRF validation.');
+  if (!process.env.EMAIL_DELIVERY_URL || !process.env.EMAIL_DELIVERY_TOKEN) throw new Error('EMAIL_DELIVERY_URL and EMAIL_DELIVERY_TOKEN are required in production.');
+  if (!process.env.CV_STORAGE_DIR || !isAbsolute(process.env.CV_STORAGE_DIR)) throw new Error('Set CV_STORAGE_DIR to an absolute private storage path in production.');
+}

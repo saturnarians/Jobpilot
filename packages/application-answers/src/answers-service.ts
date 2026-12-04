@@ -5,7 +5,7 @@
  */
 import { randomUUID } from 'node:crypto';
 import type { DatabasePort } from '../../persistence/src/database-port.ts';
-import { ANSWER_CATEGORIES, normalizeQuestion, type AnswerCategory, type SavedAnswer } from './autopilot.ts';
+import { ANSWER_CATEGORIES, normalizeQuestion, type AnswerCategory, type SavedAnswer } from './answers.ts';
 import { SecretBox } from '../../security/src/secret-box.ts';
 
 export interface StoredAnswer { id: string; question: string | null; category: AnswerCategory | null; answer: string; updatedAt: string }

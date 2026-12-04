@@ -3,7 +3,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { SqliteStore } from '../../../packages/persistence/src/sqlite-store.ts';
 import { InstantApplyService } from '../../../packages/instant-apply/src/instant-apply-service.ts';
 import type { JobExtractionResult } from '../../../packages/extraction/src/job-posting-extractor.ts';
-import { createPrefillRuntime } from '../../../packages/runtime/src/prefill-runtime.ts';
+import { createPrefillRuntime } from '../../../packages/composition/src/prefill-runtime.ts';
 
 const pollMs = readBoundedInteger(process.env.JOBPILOT_WORKER_POLL_MS, 1_000, 100, 30_000);
 const workerId = 'instant-apply:' + randomUUID();

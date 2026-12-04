@@ -2,11 +2,11 @@
 
 **Status:** Implemented API inventory and change contract  
 **Last reviewed:** 2026-11-27  
-**Current consolidated status:** [`docs/PROJECT_STATUS.md`](PROJECT_STATUS.md). **Source of truth for runtime behavior:** `apps/api/src/server.ts`, domain packages, and tests. This document describes the current implementation; it does not imply that planned integrations or production gates are complete.
+**Current consolidated status:** [`docs/PROJECT_STATUS.md`](PROJECT_STATUS.md). **Source of truth for runtime behavior:** `apps/api/src/routes/` (one file per feature, wired in order by `apps/api/src/server.ts`), domain packages, and tests. This document describes the current implementation; it does not imply that planned integrations or production gates are complete.
 
 ## 1. Contract rules
 
-1. Keep HTTP transport concerns in `apps/api/src/server.ts`; keep business rules in domain packages.
+1. Keep HTTP transport concerns in `apps/api/src/routes/` and `apps/api/src/http/` (see `docs/architecture/code-layout.md`); keep business rules in domain packages.
 2. Treat this document as the human-readable API contract. When a route changes, update this file and its tests in the same change.
 3. Do not invent routes or response fields. Verify actual implementation and tests before documenting a feature as available.
 4. Use explicit `/api/v1` versioning. Breaking changes require a versioning decision rather than silently changing existing consumers.

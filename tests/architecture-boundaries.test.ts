@@ -21,6 +21,21 @@ test('API source stays behind the persistence boundary', () => {
     if (/from\s+['"](?:better-sqlite3|node:sqlite|postgres)['"]/.test(source)) violations.push(file);
   }
   assert.deepEqual(violations, [], 'API handlers must call persistence operations, never database drivers or raw SQL APIs');
-  const server = readFileSync(join(process.cwd(), 'apps/api/src/server.ts'), 'utf8');
-  assert.match(server, /new ApiPersistence\(store\)/, 'the API composition root should wire the persistence adapter through ApiPersistence');
+  const composition = readFileSync(join(process.cwd(), 'apps/api/src/composition.ts'), 'utf8');
+  assert.match(composition, /new ApiPersistence\(store\)/, 'the API composition root should wire the persistence adapter through ApiPersistence');
+  // server.ts is only the HTTP entry point; routes live in apps/api/src/routes and never construct services.
+  for (const file of sourceFiles(join(process.cwd(), 'apps/api/src/routes'))) {
+    assert.doesNotMatch(readFileSync(file, 'utf8'), /new [A-Z]\w+(Service|Persistence|Store)\(/, `${file} must take services from composition.ts`);
+  }
+});
+
+test('layering: packages never import apps; pages never import services', () => {
+  const violations: string[] = [];
+  for (const file of sourceFiles(join(process.cwd(), 'packages'))) {
+    if (/from\s+['"][^'"]*\/apps\//.test(readFileSync(file, 'utf8'))) violations.push(file);
+  }
+  for (const file of sourceFiles(join(process.cwd(), 'apps/api/src/pages'))) {
+    if (/from\s+['"][^'"]*(packages\/|composition\.ts)/.test(readFileSync(file, 'utf8'))) violations.push(file);
+  }
+  assert.deepEqual(violations, []);
 });

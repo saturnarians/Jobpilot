@@ -19,7 +19,7 @@ import { parseArgs } from 'node:util';
 import { openStagehandSession, stagehandOptionsFromEnv } from '../packages/browser-prefill/src/stagehand-session.ts';
 import { PREFILL_CONSENT_SCOPE, SUBMIT_CONSENT_SCOPE, runPrefillRehearsal, type PrefillAdapterId } from '../packages/browser-prefill/src/prefill-rehearsal.ts';
 import type { PlanFact } from '../packages/browser-prefill/src/field-plan.ts';
-import { normalizeQuestion } from '../packages/browser-prefill/src/autopilot.ts';
+import { normalizeQuestion } from '../packages/application-answers/src/answers.ts';
 
 const { values } = parseArgs({
   options: {

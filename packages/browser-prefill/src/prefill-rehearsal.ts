@@ -8,7 +8,8 @@
  * port operation after every gate in maybeSubmit() passes.
  */
 import { planFields, type FormField, type PlanFact, type PlanMaterials, type PlannedField } from './field-plan.ts';
-import { AUTOPILOT_OFF, type AutopilotFlags, type SavedAnswer } from './autopilot.ts';
+import { AUTOPILOT_OFF, type AutopilotFlags } from './autopilot.ts';
+import type { SavedAnswer } from '../../application-answers/src/answers.ts';
 
 // ---------------------------------------------------------------------------------------------------
 // Supported portals. Exact hosts only, matching the extension's opt-in ATS host permissions.

@@ -5,7 +5,8 @@
  * server-side rehearsal fill the same field with the same fact; tests/browser-prefill.test.ts checks parity.
  */
 import { SENSITIVE_QUESTION } from '../../matching/src/matching.ts';
-import { AUTOPILOT_OFF, findSavedAnswer, type AutopilotFlags, type SavedAnswer } from './autopilot.ts';
+import { AUTOPILOT_OFF, findSavedAnswer, type AutopilotFlags } from './autopilot.ts';
+import type { SavedAnswer } from '../../application-answers/src/answers.ts';
 
 export type FieldKind = 'text' | 'email' | 'tel' | 'url' | 'number' | 'textarea' | 'select' | 'file' | 'checkbox' | 'radio' | 'password' | 'other';
 export interface FormField {
