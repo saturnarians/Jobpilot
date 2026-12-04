@@ -7,13 +7,19 @@
  * - submit: after every required field is filled and verified, the rehearsal clicks submit and checks
  *   for a confirmation page. An unconfirmed result is SUBMISSION_UNKNOWN and is never retried.
  *
- * Deliberately not implemented: CAPTCHA solving (defeats site access controls; see
- * docs/automation-safety.md §3) and stored ATS logins (Greenhouse/Lever forms need no account).
+ * - atsLogin: when a portal shows a sign-in page, the user's stored (encrypted) login for that host is
+ *   typed in. Passwords never reach a model.
+ *
+ * sensitiveDefaults and atsLogin also require JOBPILOT_DATA_ENCRYPTION_KEY; without it they stay off.
+ *
+ * Deliberately not implemented: CAPTCHA solving (defeats the site's access control; see
+ * docs/automation-safety.md §3). In a visible dev browser the run waits for the user to solve it instead.
  *
  * Turning any of these on changes the safety policy in docs/automation-safety.md §5–§7 and §12;
  * record that decision (ADR) and the per-portal review before enabling them in production.
  */
 import type { PrefillAdapterId } from './prefill-rehearsal.ts';
+import { SecretBox } from '../../security/src/secret-box.ts';
 
 export interface AutopilotFlags {
   reuseAnswers: boolean;
@@ -21,16 +27,19 @@ export interface AutopilotFlags {
   submit: boolean;
   /** Portals allowed to submit; also requires `submit`. */
   submitAdapters: Set<PrefillAdapterId>;
+  atsLogin: boolean;
 }
 
-export const AUTOPILOT_OFF: AutopilotFlags = Object.freeze({ reuseAnswers: false, sensitiveDefaults: false, submit: false, submitAdapters: new Set<PrefillAdapterId>() });
+export const AUTOPILOT_OFF: AutopilotFlags = Object.freeze({ reuseAnswers: false, sensitiveDefaults: false, submit: false, submitAdapters: new Set<PrefillAdapterId>(), atsLogin: false });
 
 export function autopilotFlagsFromEnv(env: Record<string, string | undefined> = process.env): AutopilotFlags {
   const on = (name: string) => env[name] === 'true';
   const listed = (env.JOBPILOT_AUTOPILOT_SUBMIT_ADAPTERS ?? '').split(',').map((item) => item.trim());
+  const encrypted = SecretBox.fromEnv(env) !== null;
   return {
     reuseAnswers: on('JOBPILOT_AUTOPILOT_REUSE_ANSWERS'),
-    sensitiveDefaults: on('JOBPILOT_AUTOPILOT_SENSITIVE_DEFAULTS'),
+    sensitiveDefaults: on('JOBPILOT_AUTOPILOT_SENSITIVE_DEFAULTS') && encrypted,
+    atsLogin: on('JOBPILOT_AUTOPILOT_ATS_LOGIN') && encrypted,
     submit: on('JOBPILOT_AUTOPILOT_SUBMIT'),
     submitAdapters: new Set((['greenhouse-rehearsal', 'lever-rehearsal'] as PrefillAdapterId[]).filter((id) => listed.includes(id))),
   };

@@ -45,12 +45,27 @@ CREATE TABLE IF NOT EXISTS application_answers (
   question TEXT CHECK (question IS NULL OR length(question) BETWEEN 10 AND 300),
   category TEXT CHECK (category IS NULL OR category IN ('WORK_AUTHORIZATION','VISA_SPONSORSHIP','SALARY','NOTICE_PERIOD','RELOCATION',
     'EEO_GENDER','EEO_RACE_ETHNICITY','EEO_VETERAN','EEO_DISABILITY')),
-  answer TEXT NOT NULL CHECK (length(trim(answer)) BETWEEN 1 AND 2000),
+  -- Category answers (sensitive) are stored encrypted (enc:v1:...), so the column allows the ciphertext length.
+  answer TEXT NOT NULL CHECK (length(trim(answer)) BETWEEN 1 AND 4000),
   created_at TEXT NOT NULL,
   updated_at TEXT NOT NULL,
   CHECK ((question IS NULL) <> (category IS NULL)),
   UNIQUE(user_id,tenant_id,question),
   UNIQUE(user_id,tenant_id,category)
+);
+
+-- Stored portal logins, encrypted with JOBPILOT_DATA_ENCRYPTION_KEY. Passwords are never returned by the API,
+-- logged, or sent to any model.
+CREATE TABLE IF NOT EXISTS ats_credentials (
+  id TEXT PRIMARY KEY,
+  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  tenant_id TEXT NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
+  host TEXT NOT NULL CHECK (length(host) BETWEEN 3 AND 253),
+  username_encrypted TEXT NOT NULL CHECK (username_encrypted LIKE 'enc:v1:%'),
+  password_encrypted TEXT NOT NULL CHECK (password_encrypted LIKE 'enc:v1:%'),
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL,
+  UNIQUE(user_id,tenant_id,host)
 );
 
 INSERT OR IGNORE INTO schema_migrations(version,applied_at) VALUES (14,CURRENT_TIMESTAMP);

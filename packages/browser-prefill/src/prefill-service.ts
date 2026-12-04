@@ -37,6 +37,11 @@ export interface PrefillServiceDependencies {
   aiLookupLimit?: number;
   /** Autopilot flags; all off when omitted. */
   autopilot?: () => AutopilotFlags;
+  /** Each user chooses autopilot submit for themselves (execution mode AUTONOMOUS). */
+  userAllowsSubmit?: (userId: string, tenantId: string) => Promise<boolean>;
+  loginFor?: (task: { userId: string; tenantId: string }, host: string) => Promise<{ username: string; password: string } | null>;
+  /** Dev-only wait for a person to solve a visible check (see runPrefillRehearsal). */
+  humanChallengeWaitMs?: number;
   now?: () => Date;
 }
 
@@ -61,6 +66,7 @@ export class PrefillRehearsalService {
   constructor(database: DatabasePort, deps: PrefillServiceDependencies) { this.database = database; this.deps = deps; }
   private now(): Date { return this.deps.now?.() ?? new Date(); }
   private flags(): AutopilotFlags { return this.deps.autopilot?.() ?? AUTOPILOT_OFF; }
+  private async userAllowsSubmit(userId: string, tenantId: string): Promise<boolean> { return this.deps.userAllowsSubmit ? this.deps.userAllowsSubmit(userId, tenantId) : false; }
 
   /**
    * Records consent and queues a rehearsal. `formUrl` defaults to the session's job URL; it must be an
@@ -81,6 +87,7 @@ export class PrefillRehearsalService {
       const flags = this.flags();
       if (!flags.submit || !flags.submitAdapters.has(target.adapterId)) throw new PrefillError('Automatic submission is turned off on this server.', 'PREFILL_DISABLED');
       if (input.submitConsent !== true) throw new PrefillError('Confirm that JobPilot may submit this application for you.', 'VALIDATION');
+      if (!await this.userAllowsSubmit(input.userId, input.tenantId)) throw new PrefillError('Automatic submission is off in your settings. Set your execution mode to Autonomous to use it.', 'PREFILL_DISABLED');
     }
 
     const id = randomUUID();
@@ -174,13 +181,17 @@ export class PrefillRehearsalService {
     let submitted = false;
     try {
       inputs = await this.deps.loadInputs(task);
+      // The user's choice is re-checked when the run starts: switching back to manual stops a queued submit.
+      const submitAllowed = task.mode === 'SUBMIT' && await this.userAllowsSubmit(task.userId, task.tenantId);
       const run = await runPrefillRehearsal({
         userId: task.userId, sessionId: task.sessionId, jobUrl: task.formUrl,
         // Consent is re-checked here: a run that waited past the 30-minute window is blocked, not executed.
         consent: { userId: task.userId, sessionId: task.sessionId, scope: PREFILL_CONSENT_SCOPE, consentedAt: task.consentedAt },
         facts: inputs.facts, materials: inputs.materials, enabledAdapters: this.deps.enabledAdapters(), aiLookupLimit: this.deps.aiLookupLimit ?? 0,
         flags: this.flags(), answers: inputs.answers ?? [], mode: task.mode,
-        submitConsent: task.mode === 'SUBMIT' && task.submitConsentedAt
+        loginFor: this.deps.loginFor ? (host) => this.deps.loginFor!(task, host) : undefined,
+        humanChallengeWaitMs: this.deps.humanChallengeWaitMs ?? 0,
+        submitConsent: submitAllowed && task.submitConsentedAt
           ? { userId: task.userId, sessionId: task.sessionId, scope: SUBMIT_CONSENT_SCOPE, consentedAt: task.submitConsentedAt } : null,
       }, this.deps.openSession);
       status = run.status; reason = run.reason; submitted = run.submitted;

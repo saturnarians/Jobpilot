@@ -10,29 +10,41 @@ These are the ApplyPilot-style behaviours JobPilot can now represent, each gated
 |---|---|---|
 | Remembered screening answers | `JOBPILOT_AUTOPILOT_REUSE_ANSWERS=true` | A question the user saved an answer for (`question` entries) is filled with that answer on later forms. |
 | Sensitive defaults | `JOBPILOT_AUTOPILOT_SENSITIVE_DEFAULTS=true` | Work authorization, sponsorship, salary, notice period, relocation and EEO questions are filled from the user's own category defaults instead of pausing. |
-| Autonomous submit | `JOBPILOT_AUTOPILOT_SUBMIT=true` and `JOBPILOT_AUTOPILOT_SUBMIT_ADAPTERS=lever-rehearsal,greenhouse-rehearsal` | A `SUBMIT` run clicks the form's single submit button after every gate passes, then waits for a confirmation page. |
+| Autonomous submit | `JOBPILOT_AUTOPILOT_SUBMIT=true` and `JOBPILOT_AUTOPILOT_SUBMIT_ADAPTERS=lever-rehearsal,greenhouse-rehearsal` | A `SUBMIT` run clicks the form's single submit button after every gate passes, then waits for a confirmation page. **Each user chooses it** by setting their execution mode to `AUTONOMOUS`; everyone else keeps "fill, you submit". |
+| Stored logins | `JOBPILOT_AUTOPILOT_ATS_LOGIN=true` | On a sign-in page, the user's stored login for that host is typed in by selector. Never sent to a model, never returned by the API. |
+
+`JOBPILOT_DATA_ENCRYPTION_KEY` (32 bytes, base64) is required for sensitive defaults and stored logins: without it those flags stay off and the data cannot be saved. Category answers (including EEO) and both login fields are AES-256-GCM encrypted, bound to owner and purpose. `GET /api/v1/autopilot` tells the session page what is available to the signed-in user.
 
 Saved answers are managed at `GET/PUT /api/v1/application-answers` and `DELETE /api/v1/application-answers/:id` (`docs/api_contract.md` §7.7). They are only ever what the user typed; nothing is inferred from facts.
 
 ## 2. Submit gates (all must pass, else the run stays a rehearsal)
 
 1. Submit flag on and the portal listed in `JOBPILOT_AUTOPILOT_SUBMIT_ADAPTERS`.
-2. Separate submit consent for this job (`submitConsent: true`, scope `SUBMIT_APPLICATION`, 30 minutes), in addition to the fill consent.
-3. No field needs the user's input, and every required field was filled and read back correctly.
-4. No visible CAPTCHA, verification check or sign-in wall at the moment of submitting.
-5. Exactly one visible submit button in the form; otherwise nothing is clicked.
-6. No earlier `SUBMITTED` or `SUBMISSION_UNKNOWN` run for this job.
+2. The user's execution mode is `AUTONOMOUS`, checked when the run is queued and again when it starts.
+3. Separate submit consent for this job (`submitConsent: true`, scope `SUBMIT_APPLICATION`, 30 minutes), in addition to the fill consent.
+4. No field needs the user's input, and every required field was filled and read back correctly.
+5. No visible CAPTCHA, verification check or sign-in wall at the moment of submitting.
+6. Exactly one visible submit button in the form; otherwise nothing is clicked.
+7. No earlier `SUBMITTED` or `SUBMISSION_UNKNOWN` run for this job.
 
 ## 3. Outcomes
 
 - `SUBMITTED` only when the page after the click shows a confirmation ("Thank you for applying", "Application submitted", a `/thanks` or `/confirmation` page). A database CHECK refuses `submitted=1` on anything else.
-- `SUBMISSION_UNKNOWN` when the click happened but no confirmation appeared, the browser failed after the click, or the process died during a submit run. It is **never retried**: the user must check their email or the portal first.
+- `SUBMISSION_UNKNOWN`, shown to users as **"Submission not yet confirmed: finish it manually"**, when the click happened but no confirmation appeared, the browser failed after the click, or the process died during a submit run. It is **never retried automatically**; the job moves to manual submit with a link to the form, so the user checks their email or the portal and submits it themselves if needed. (The internal code stays `SUBMISSION_UNKNOWN` to match ADR-0001.)
 - `NEEDS_USER_INPUT` with "Not submitted: …" when a gate failed before any click.
 
-## 4. Deliberately not built
+## 4. Verification checks (CAPTCHAs)
 
-- **CAPTCHA solving** (ApplyPilot's optional CapSolver). It defeats the employer's bot protection, breaks portal terms and the policy in `docs/automation-safety.md` §3. JobPilot keeps pausing and handing the check to the user.
-- **Stored ATS logins.** Greenhouse and Lever forms need no account. This becomes relevant only with a Workday adapter; then credentials must be encrypted at rest and never placed in a model prompt (ApplyPilot includes them in LLM prompts).
+JobPilot does not solve CAPTCHAs, in any environment. Solving one defeats the employer's bot protection, breaks portal terms and `docs/automation-safety.md` §3, and the code would behave the same in dev as in production. Instead:
+
+- Default: the run stops as `BLOCKED` and hands over to the user.
+- Dev (`NODE_ENV` not production, `JOBPILOT_PREFILL_HEADFUL=true`): the visible browser waits up to `JOBPILOT_PREFILL_HUMAN_WAIT_MS` (default 3 minutes) for **you** to solve it in the window, then continues. The CLI does the same with `--headful`.
+
+## 4a. Confirmation pages (checked 2026-12-04)
+
+- **Greenhouse:** public confirmation pages live at `job-boards.greenhouse.io/<board>/jobs/<id>/confirmation` and say "Thank you for applying" with varying follow-up text; some boards show only the MyGreenhouse sign-in prompt. Both the URL and the text are recognised (fixtures in `tests/autopilot-security.test.ts`).
+- **Lever:** the hosted flow ends on the posting's `/thanks` page, recognised by URL or "Application submitted". Employers can configure their own success page instead (Lever's "Application Success Page"); an unrecognised page becomes "not yet confirmed" and goes to manual.
+- Not done: a real end-to-end submission. Sending test applications to real employers (or Lever's demo account, which Lever asks people not to use) is not appropriate; verify with your own test posting or an employer who agrees.
 
 ## 5. Trade-offs
 

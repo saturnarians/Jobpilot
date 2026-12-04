@@ -91,6 +91,8 @@ export interface BrowserSession {
    * submit button and returns what the page showed afterwards. Never called in REHEARSAL mode.
    */
   submit?(): Promise<SubmitEvidence>;
+  /** Optional (autopilot atsLogin): types a stored login into the page's sign-in form. Never involves a model. */
+  login?(username: string, password: string): Promise<void>;
   screenshot(): Promise<Uint8Array>;
   close(): Promise<void>;
 }
@@ -138,6 +140,24 @@ export interface RehearsalInput {
   answers?: SavedAnswer[];
   mode?: 'REHEARSAL' | 'SUBMIT';
   submitConsent?: SubmitConsent | null;
+  /** Stored login lookup by host (autopilot atsLogin). */
+  loginFor?: (host: string) => Promise<{ username: string; password: string } | null>;
+  /**
+   * Dev only: with a visible browser, wait this long for the user to solve a verification check
+   * themselves, then continue. 0 (default) hands over immediately. JobPilot never solves checks.
+   */
+  humanChallengeWaitMs?: number;
+}
+
+/** Waits for a person to clear a visible check in a headful browser. Nothing here interacts with the check. */
+async function waitForHuman(session: BrowserSession, waitMs: number): Promise<ChallengeState> {
+  const deadline = Date.now() + Math.min(waitMs, 10 * 60_000);
+  let state = await session.detectChallenge();
+  while (state === 'VISIBLE_CHALLENGE' && Date.now() < deadline) {
+    await new Promise((resolve) => setTimeout(resolve, 2000));
+    state = await session.detectChallenge();
+  }
+  return state;
 }
 
 const result = (status: RehearsalStatus, reason: string, extra: Partial<RehearsalResult> = {}): RehearsalResult =>
@@ -156,7 +176,16 @@ export async function runPrefillRehearsal(input: RehearsalInput, openSession: ()
     const landed = resolveAtsTarget(finalUrl);
     if (!landed || landed.adapterId !== target.adapterId) return result('BLOCKED', 'The form moved to a page JobPilot does not support. Open it yourself.', { adapterId: target.adapterId, formUrl: target.formUrl });
 
-    const challenge = await session.detectChallenge();
+    let challenge = await session.detectChallenge();
+    if (challenge === 'VISIBLE_CHALLENGE' && input.humanChallengeWaitMs) challenge = await waitForHuman(session, input.humanChallengeWaitMs);
+    if (challenge === 'LOGIN_REQUIRED' && (input.flags ?? AUTOPILOT_OFF).atsLogin && session.login && input.loginFor) {
+      const login = await input.loginFor(new URL(finalUrl).hostname);
+      if (login) {
+        try { await session.login(login.username, login.password); } catch { /* reported below as still signed out */ }
+        challenge = await session.detectChallenge();
+        if (challenge === 'LOGIN_REQUIRED') return result('BLOCKED', 'Your stored login did not work for this portal. Sign in yourself and update it.', { adapterId: target.adapterId, formUrl: target.formUrl });
+      }
+    }
     if (challenge !== 'NONE') {
       // Never solve or bypass: hand over to the candidate.
       return result('BLOCKED', challenge === 'LOGIN_REQUIRED' ? 'The portal asks you to sign in. Continue yourself.' : 'The portal shows a verification check. Continue yourself.',
@@ -215,7 +244,9 @@ async function maybeSubmit(session: BrowserSession, input: RehearsalInput, flags
   if (!validateSubmitConsent(input.submitConsent, input.userId, input.sessionId)) return notSubmitted('submission needs your consent for this job (valid for 30 minutes).');
   const pending = reports.filter((item) => item.status === 'NEEDS_USER_INPUT' || (item.required && !item.verified && item.status !== 'ALREADY_FILLED'));
   if (pending.length) return notSubmitted(`${pending.length} field(s) still need your answer.`);
-  if ((await session.detectChallenge()) !== 'NONE') return result('BLOCKED', 'Not submitted: the portal shows a verification check. Continue yourself.', { ...base, screenshot: await session.screenshot() });
+  let challenge = await session.detectChallenge();
+  if (challenge === 'VISIBLE_CHALLENGE' && input.humanChallengeWaitMs) challenge = await waitForHuman(session, input.humanChallengeWaitMs);
+  if (challenge !== 'NONE') return result('BLOCKED', 'Not submitted: the portal shows a verification check. Continue yourself.', { ...base, screenshot: await session.screenshot() });
 
   let evidence: SubmitEvidence;
   try {
@@ -223,13 +254,13 @@ async function maybeSubmit(session: BrowserSession, input: RehearsalInput, flags
   } catch (error) {
     // The adapter signals "never clicked" explicitly; anything else may have sent the form.
     if (error instanceof Error && error.name === 'SubmitNotAttemptedError') return notSubmitted(error.message);
-    return result('SUBMISSION_UNKNOWN', 'The submit click may or may not have gone through. Check your email or the portal before trying again.',
+    return result('SUBMISSION_UNKNOWN', `Submission not yet confirmed. Check your email or the portal; if there is no confirmation, submit it yourself at ${target.formUrl}`,
       { ...base, screenshot: await session.screenshot().catch(() => null) });
   }
   const screenshot = await session.screenshot().catch(() => null);
   return classifySubmission(evidence, target.formUrl) === 'CONFIRMED'
     ? result('SUBMITTED', 'Submitted. The portal showed a confirmation page.', { ...base, screenshot, submitted: true })
-    : result('SUBMISSION_UNKNOWN', 'Submitted the form but no confirmation page appeared. Check your email or the portal before trying again.', { ...base, screenshot });
+    : result('SUBMISSION_UNKNOWN', `Submission not yet confirmed: no confirmation page appeared. Check your email or the portal; if there is no confirmation, submit it yourself at ${target.formUrl}`, { ...base, screenshot });
 }
 
 /**

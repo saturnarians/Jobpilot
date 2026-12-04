@@ -118,11 +118,14 @@ test('prefill rehearsal is refused when no adapter is enabled', async () => {
       headers: { 'idempotency-key': 'x' }, body: { consent: true, formUrl: LEVER_FORM } });
     assert.equal(refused.status, 403);
     assert.equal(refused.data.error.code, 'PREFILL_DISABLED');
+    // Without an encryption key, sensitive answers and stored logins cannot be saved at all.
+    assert.equal((await api.request('/api/v1/ats-credentials', { method: 'PUT', cookie, body: { host: 'acme.myworkdayjobs.com', username: 'a@b.co', password: 'pw' } })).status, 503);
+    assert.equal((await api.request('/api/v1/application-answers', { method: 'PUT', cookie, body: { category: 'EEO_GENDER', answer: 'Female' } })).status, 400);
   } finally { api.stop(); }
 });
 
-test('autopilot is off by default over HTTP; saved answers can be managed per user', async () => {
-  const api = await startApi({ JOBPILOT_PREFILL_ADAPTERS: 'lever-rehearsal', JOBPILOT_TEST_PREFILL_FIXTURE: '1' });
+test('autopilot is off by default over HTTP; saved answers and stored logins are encrypted and per user', async () => {
+  const api = await startApi({ JOBPILOT_PREFILL_ADAPTERS: 'lever-rehearsal', JOBPILOT_TEST_PREFILL_FIXTURE: '1', JOBPILOT_DATA_ENCRYPTION_KEY: Buffer.alloc(32, 7).toString('base64') });
   try {
     const cookie = await signIn(api.request, 'autopilot-http@example.test');
     const other = await signIn(api.request, 'autopilot-http-other@example.test');
@@ -133,6 +136,13 @@ test('autopilot is off by default over HTTP; saved answers can be managed per us
     assert.equal(submit.status, 403);
     assert.equal(submit.data.error.code, 'PREFILL_DISABLED');
 
+    const status = (await api.request('/api/v1/autopilot', { cookie })).data.data;
+    assert.deepEqual([status.submitAvailable, status.submitAllowedForYou, status.sensitiveDefaults, status.storedLogins, status.encryptionConfigured], [false, false, false, false, true]);
+    const login = await api.request('/api/v1/ats-credentials', { method: 'PUT', cookie, body: { host: 'acme.myworkdayjobs.com', username: 'ada@example.com', password: 'hunter2-long' } });
+    assert.equal(login.status, 200);
+    const listed = await api.request('/api/v1/ats-credentials', { cookie });
+    assert.ok(!JSON.stringify(listed.data).includes('hunter2') && !JSON.stringify(listed.data).includes('ada@example.com'));
+    assert.deepEqual((await api.request('/api/v1/ats-credentials', { cookie: other })).data.data, []);
     const saved = await api.request('/api/v1/application-answers', { method: 'PUT', cookie, body: { category: 'VISA_SPONSORSHIP', answer: 'No' } });
     assert.equal(saved.status, 200);
     assert.equal((await api.request('/api/v1/application-answers', { method: 'PUT', cookie, body: { category: 'BOGUS', answer: 'x' } })).status, 400);

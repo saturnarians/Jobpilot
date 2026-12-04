@@ -11,8 +11,10 @@ import { AuthService } from '../packages/identity/src/auth-service.ts';
 import { SqliteStore } from '../packages/persistence/src/sqlite-store.ts';
 import { PrefillError, PrefillRehearsalService } from '../packages/browser-prefill/src/prefill-service.ts';
 import { AnswerError, ApplicationAnswersService } from '../packages/browser-prefill/src/answers-service.ts';
+import { SecretBox } from '../packages/security/src/secret-box.ts';
+import { randomBytes } from 'node:crypto';
 
-const ALL_ON: AutopilotFlags = { reuseAnswers: true, sensitiveDefaults: true, submit: true, submitAdapters: new Set<PrefillAdapterId>(['lever-rehearsal']) };
+const ALL_ON: AutopilotFlags = { reuseAnswers: true, sensitiveDefaults: true, submit: true, submitAdapters: new Set<PrefillAdapterId>(['lever-rehearsal']), atsLogin: false };
 const field = (ref: string, label: string, extra: Partial<FormField> = {}): FormField => ({ ref, label, kind: 'text', required: false, currentValue: '', ...extra });
 const answers: SavedAnswer[] = [
   { question: null, category: 'VISA_SPONSORSHIP', answer: 'No' },
@@ -143,6 +145,7 @@ test('ambiguous or interrupted submits are SUBMISSION_UNKNOWN, a challenge block
 
 // ---------------------------------------------------------------------------------------------------
 
+const userChoice = { autonomous: true };
 async function serviceSetup(flags: AutopilotFlags, submit: () => Promise<SubmitEvidence> = confirmed) {
   const store = new SqliteStore(':memory:');
   const user = await new AuthService(store).register('autopilot@example.com', 'correct-horse-battery-42');
@@ -153,7 +156,7 @@ async function serviceSetup(flags: AutopilotFlags, submit: () => Promise<SubmitE
     VALUES($1,$2,$3,$4,'jobs.lever.co','1',$5,'EXTRACTED',$5,$5)`, [sessionId, user.userId, user.tenantId, LEVER, stamp]);
   const browsers: Array<ReturnType<typeof session>> = [];
   const service = new PrefillRehearsalService(store, {
-    enabledAdapters: () => new Set<PrefillAdapterId>(['lever-rehearsal']), autopilot: () => flags,
+    enabledAdapters: () => new Set<PrefillAdapterId>(['lever-rehearsal']), autopilot: () => flags, userAllowsSubmit: async () => userChoice.autonomous,
     openSession: async () => { const created = session(formFields, submit); browsers.push(created); return created.browser; },
     loadInputs: async () => ({ facts: [{ key: 'email', value: 'ada@example.com', verified: true }], materials: {}, answers }),
   });
@@ -203,13 +206,30 @@ test('the database refuses a submitted flag on anything but a SUBMITTED submit r
   } finally { ctx.store.close(); }
 });
 
+test('autopilot submit is each user\'s choice, checked when queued and again when the run starts', async () => {
+  const ctx = await serviceSetup(ALL_ON);
+  try {
+    userChoice.autonomous = false;
+    await assert.rejects(ctx.request('off'), (error: PrefillError) => error.code === 'PREFILL_DISABLED' && /Autonomous/.test(error.message));
+    userChoice.autonomous = true;
+    await ctx.request('on');
+    userChoice.autonomous = false; // the user switched back to manual before the worker ran
+    await ctx.service.processPending();
+    const done = await ctx.service.latest(ctx.user.userId, ctx.user.tenantId, ctx.sessionId);
+    assert.equal(done?.submitted, false);
+    assert.equal(ctx.submits(), 0);
+    assert.match(done!.reason!, /Not submitted/);
+  } finally { userChoice.autonomous = true; ctx.store.close(); }
+});
+
 test('saved answers are validated, upserted and tenant-scoped', async () => {
   const store = new SqliteStore(':memory:');
   try {
     const auth = new AuthService(store);
     const a = await auth.register('answers-a@example.com', 'correct-horse-battery-42');
     const b = await auth.register('answers-b@example.com', 'correct-horse-battery-43');
-    const answersService = new ApplicationAnswersService(store);
+    await assert.rejects(new ApplicationAnswersService(store).save(a.userId, a.tenantId, { category: 'SALARY', answer: '100' }), /ENCRYPTION_KEY/);
+    const answersService = new ApplicationAnswersService(store, new SecretBox(randomBytes(32)));
     await assert.rejects(answersService.save(a.userId, a.tenantId, { category: 'SALARY' }), AnswerError);
     await assert.rejects(answersService.save(a.userId, a.tenantId, { category: 'NOT_A_CATEGORY', answer: 'x' }), AnswerError);
     await assert.rejects(answersService.save(a.userId, a.tenantId, { question: 'short', answer: 'x' }), AnswerError);
