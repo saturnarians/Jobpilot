@@ -3,9 +3,15 @@ import assert from 'node:assert/strict';
 import { applicationAdapters, reconcileSubmission, validatePreparationConsent } from '../packages/automation/src/adapter-registry.ts';
 
 test('only user-guided adapter is enabled and automatic submission is unavailable', () => {
-  assert.equal(applicationAdapters.length, 1);
+  const enabled = applicationAdapters.filter((adapter) => adapter.state !== 'DISABLED');
+  assert.deepEqual(enabled.map((adapter) => adapter.id), ['manual-web']);
   assert.equal(applicationAdapters[0].state, 'USER_GUIDED_ONLY');
-  assert.equal(applicationAdapters[0].supportsSubmit, false);
+  assert.ok(applicationAdapters.every((adapter) => adapter.supportsSubmit === false));
+});
+test('prefill rehearsal adapters are registered disabled and cannot submit', () => {
+  const rehearsal = applicationAdapters.filter((adapter) => adapter.capabilities.includes('PREFILL_REHEARSAL'));
+  assert.deepEqual(rehearsal.map((adapter) => adapter.id).sort(), ['greenhouse-rehearsal', 'lever-rehearsal']);
+  assert.ok(rehearsal.every((adapter) => adapter.state === 'DISABLED' && adapter.supportsSubmit === false));
 });
 test('preparation consent is scoped, explicit, and expires', () => {
   const now = new Date().toISOString();

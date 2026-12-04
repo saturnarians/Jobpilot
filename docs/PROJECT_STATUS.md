@@ -66,6 +66,7 @@ Tick an item only when its evidence is recorded in `memory.md`. Tags: **[done]**
 - [ ] **[not started]** Append-only audit trail of every step (extend `application_events`).
 - [ ] **[not started]** Pause, cancel and revoke.
 - [ ] **[in progress]** Prefill only on supported, tested workflows: user-clicked fill with confirmed facts and approved drafts in PR #21; manual Chrome checks outstanding.
+- [ ] **[in progress]** Server-side prefill rehearsal (Stagehand, Greenhouse/Lever, never submits) and optional grounded AI drafting on `feat/stagehand-prefill-and-grounded-generation`; see `docs/features/prefill-rehearsal.md`. HTTP route, UI, live-portal fixtures and adapter enablement outstanding; both adapters registered `DISABLED`.
 - [ ] **[not started]** Safe handling of `SUBMISSION_UNKNOWN`.
 
 **4. IA-5**

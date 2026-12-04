@@ -128,6 +128,12 @@ CI verifies the native `better-sqlite3` install and test matrix. Email webhook c
 
 Do not implement application automation outside documented and authorized workflows. Do not use stealth or fingerprint manipulation to defeat access controls, bypass CAPTCHAs, or reverse-engineer private ATS endpoints.
 
+## Prefill rehearsal and AI drafting (in progress)
+
+- `pnpm prefill:rehearse --url <greenhouse-or-lever-url> --facts <facts.json> --i-consent` fills a public application form in a local Chrome with your confirmed facts, reads every value back and prints a field-by-field report with a screenshot. It never submits, and stops on sign-in walls and verification checks.
+- Tailored CV and cover-letter drafts can use Gemini when `JOBPILOT_LLM_PROVIDER`, key, model and `JOBPILOT_LLM_DATA_USE_REVIEWED=true` are set; otherwise the existing templates are used.
+- See [`docs/features/prefill-rehearsal.md`](./docs/features/prefill-rehearsal.md) for rules, privacy, trade-offs and what is not done yet.
+
 ## Application confirmation mode (CLI)
 
 Final application confirmation is **required by default**. From the repository root:

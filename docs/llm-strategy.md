@@ -1,11 +1,11 @@
 # JobPilot LLM Strategy
 
-**Status:** Proposed architecture; no provider is currently configured or used by the core matching/drafting code.
+**Status:** `TextGenerationPort` and a Gemini REST adapter are implemented for tailored-CV and cover-letter drafts (`packages/generation`, see `docs/features/prefill-rehearsal.md`). Off unless explicitly configured; deterministic templates remain the default and the fallback.
 **Decision principle:** deterministic first, optional LLM where language understanding creates measurable value.
 
 ## Current implementation truth
 
-`packages/matching/src/matching.ts` currently uses explainable keyword/preference scoring and template-based cover-letter drafting from explicit profile facts. No active LLM provider or model is configured in the inspected code or `.env.example`. The interview-outcome service currently consumes a typed detection input; it does not read mailboxes or call an LLM.
+`packages/matching/src/matching.ts` currently uses explainable keyword/preference scoring and template-based cover-letter drafting from explicit profile facts. Session drafts for `TAILORED_CV` and `COVER_LETTER` can optionally use `packages/generation/src/text-generation.ts`: only facts linked to the job are sent, every item must cite linked fact ids, items with untraceable numbers are dropped, and any failure falls back to the template. Matching and screening answers stay deterministic. No provider is configured by default. The interview-outcome service currently consumes a typed detection input; it does not read mailboxes or call an LLM.
 
 ## Recommended MVP approach
 

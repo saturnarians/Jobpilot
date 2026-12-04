@@ -6,12 +6,26 @@ export interface ApplicationAdapter {
   authorizationUrl?: string;
   limitations: string[];
   successSignals: string[];
+  /** GUIDE: send the user to the employer form. PREFILL_REHEARSAL: fill a server-side copy for review, never submit. */
+  capabilities: ReadonlyArray<'GUIDE' | 'PREFILL_REHEARSAL'>;
   supportsSubmit: false;
 }
 
-/** Safe initial registry: no ATS adapter is authorized to submit automatically. */
+const rehearsalLimits = [
+  'Fills a server-side copy of the public form for review; it never submits.',
+  'Pauses on sign-in walls and verification checks instead of solving them.',
+  'Sensitive questions, declarations and unconfirmed facts are left for the user.',
+];
+
+/**
+ * Safe registry: no adapter is authorized to submit automatically. Prefill rehearsal adapters are
+ * DISABLED here and only enabled per deployment through JOBPILOT_PREFILL_ADAPTERS, pending the
+ * per-portal authorization review required by ADR-0001 and docs/automation-safety.md §9.
+ */
 export const applicationAdapters: readonly ApplicationAdapter[] = Object.freeze([
-  { id: 'manual-web', displayName: 'User-guided application', state: 'USER_GUIDED_ONLY', limitations: ['User opens the employer site and completes every field.', 'No credential sharing, stealth, CAPTCHA bypass, or automated submission.'], successSignals: ['User confirms the employer displayed a submission receipt or confirmation email.'], supportsSubmit: false },
+  { id: 'manual-web', displayName: 'User-guided application', state: 'USER_GUIDED_ONLY', capabilities: ['GUIDE'], limitations: ['User opens the employer site and completes every field.', 'No credential sharing, stealth, CAPTCHA bypass, or automated submission.'], successSignals: ['User confirms the employer displayed a submission receipt or confirmation email.'], supportsSubmit: false },
+  { id: 'greenhouse-rehearsal', displayName: 'Greenhouse prefill rehearsal', state: 'DISABLED', capabilities: ['PREFILL_REHEARSAL'], limitations: rehearsalLimits, successSignals: ['None: a rehearsal is never a submission.'], supportsSubmit: false },
+  { id: 'lever-rehearsal', displayName: 'Lever prefill rehearsal', state: 'DISABLED', capabilities: ['PREFILL_REHEARSAL'], limitations: rehearsalLimits, successSignals: ['None: a rehearsal is never a submission.'], supportsSubmit: false },
 ]);
 
 export interface PreparationConsent { userId: string; jobId: string; consentedAt: string; scope: 'PREPARE_MATERIALS_AND_OPEN_EMPLOYER_SITE' }
