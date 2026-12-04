@@ -27,4 +27,4 @@ Composite owner/tenant foreign keys are used for fact and CV associations. The p
 
 ## PostgreSQL migration
 
-Migration 012 is the SQLite development migration only. The PostgreSQL production adapter and equivalent PostgreSQL migrations remain a separate production-readiness task. Before cutover, port all constraints and transactions, verify foreign-key behavior, test tenant isolation, compare row counts/checksums, and perform a rollback-capable migration rehearsal. Do not claim PostgreSQL support based on this migration.
+SQLite is the production database for the initial single-instance deployment (ADR-0002), so migration 012 is the production migration. A PostgreSQL port is deferred future-scale work. If it is ever needed, before cutover port all constraints and transactions, verify foreign-key behavior, test tenant isolation, compare row counts/checksums, and perform a rollback-capable migration rehearsal. Do not claim PostgreSQL support based on this migration.

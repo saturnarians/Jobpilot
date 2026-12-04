@@ -205,7 +205,7 @@ Before adding endpoints, inspect current route handlers, consent utilities, appl
 
 Exact routes, payloads and error codes must be reconciled with existing implementation and API conventions before coding. Preference and consent endpoints are implemented below.
 
-## 7. Execution preferences and consent (implemented in current branch)
+## 7. Execution preferences and consent (implemented)
 
 These endpoints require an authenticated account session and derive user/tenant ownership from the session. Client-supplied user or tenant IDs are ignored. Requests are rate-limited per authenticated user/tenant.
 
