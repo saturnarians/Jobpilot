@@ -10,7 +10,7 @@ export interface GenerationFact { id: string; key: string; value: string; verifi
 export interface GenerationEvidence { requirement: string; fact: GenerationFact }
 export interface GenerationJob { title: string; company: string; description?: string | null; requirements?: string[] }
 
-export type GenerationPurpose = 'TAILORED_CV' | 'COVER_LETTER';
+export type GenerationPurpose = 'TAILORED_CV' | 'COVER_LETTER' | 'SCREENING_ANSWERS';
 export interface GenerationRequest {
   purpose: GenerationPurpose;
   /** Prompt + output schema version, recorded with every material so outputs stay reproducible. */
@@ -189,16 +189,23 @@ export function validateGrounding(raw: string, listField: 'highlights' | 'paragr
   const items: GroundedItem[] = [];
   let rejected = 0;
   for (const entry of list.slice(0, 20)) {
-    const text = typeof entry?.text === 'string' ? entry.text.replace(/\s+/g, ' ').trim() : '';
-    const ids: string[] = Array.isArray(entry?.factIds) ? [...new Set<string>(entry.factIds.filter((id: unknown): id is string => typeof id === 'string'))] : [];
-    const facts = ids.map((id) => allowed.get(id));
-    const grounded = text && text.length <= MAX_ITEM_CHARS && ids.length > 0 && facts.every(Boolean);
-    const factText = facts.map((fact) => `${fact?.key} ${fact?.value}`).join(' ');
-    const sourceNumbers = new Set(numbersIn(factText));
-    if (!grounded || numbersIn(text).some((number) => !sourceNumbers.has(number))) { rejected += 1; continue; }
-    items.push({ text, factIds: ids });
+    const item = groundItem(entry, allowed);
+    if (!item) { rejected += 1; continue; }
+    items.push(item);
   }
   return { items, rejected };
+}
+
+/** One model item → a grounded item, or null if it cites unknown ids or adds numbers its sources lack. */
+function groundItem(entry: unknown, allowed: Map<string, GenerationFact>): GroundedItem | null {
+  const record = entry as { text?: unknown; factIds?: unknown } | null;
+  const text = typeof record?.text === 'string' ? record.text.replace(/\s+/g, ' ').trim() : '';
+  const ids: string[] = Array.isArray(record?.factIds) ? [...new Set<string>(record.factIds.filter((id: unknown): id is string => typeof id === 'string'))] : [];
+  const facts = ids.map((id) => allowed.get(id));
+  if (!text || text.length > MAX_ITEM_CHARS || !ids.length || !facts.every(Boolean)) return null;
+  const sourceNumbers = new Set(numbersIn(facts.map((fact) => `${fact?.key} ${fact?.value}`).join(' ')));
+  if (numbersIn(text).some((number) => !sourceNumbers.has(number))) return null;
+  return { text, factIds: ids };
 }
 
 // ---------------------------------------------------------------------------------------------------
@@ -241,6 +248,77 @@ export async function generateGroundedMaterial(config: GeneratorConfig, purpose:
     warnings: [
       'AI-written draft: check every sentence against your facts before use.',
       ...(used.some((fact) => !fact.verified) ? ['Some facts used are not confirmed yet; confirm them or remove those lines.'] : []),
+      ...(rejected ? [`${rejected} AI suggestion(s) were dropped because they could not be traced to your facts.`] : []),
+    ],
+    generator: { kind: 'MODEL', model: response.model, promptVersion: request.promptVersion, inputTokens: response.inputTokens, outputTokens: response.outputTokens, rejectedItems: rejected },
+  };
+}
+
+// ---------------------------------------------------------------------------------------------------
+// Screening answers: tailored answers to an employer's questions, grounded in confirmed facts and the
+// user's structured resume. Sensitive questions are never sent to the model.
+
+export interface ScreeningResult {
+  answers: Array<{ question: string; status: 'DRAFTED' | 'NEEDS_USER_INPUT'; answer: string | null; reason: string; factIds: string[] }>;
+  content: string;
+  claims: Array<{ key: string; value: string; source: string; verified: boolean }>;
+  warnings: string[];
+  generator: GeneratedMaterial['generator'];
+}
+
+export async function generateScreeningAnswers(config: GeneratorConfig, job: GenerationJob, questions: string[], evidence: GenerationFact[],
+  isSensitive: (question: string) => boolean): Promise<ScreeningResult> {
+  const askable = questions.map((question, index) => ({ question, index })).filter((item) => !isSensitive(item.question));
+  if (!askable.length || !evidence.length) throw new GenerationUnavailableError('NO_GROUNDED_CONTENT', 'Nothing the model may answer from your facts.');
+  if (!config.budget.tryConsume()) throw new GenerationUnavailableError('BUDGET_EXHAUSTED', 'Daily AI generation limit reached.');
+  const allowed = new Map(evidence.map((fact) => [fact.id, fact]));
+  const request: GenerationRequest = {
+    purpose: 'SCREENING_ANSWERS', promptVersion: PROMPT_VERSION, systemInstruction: SYSTEM_INSTRUCTION, maxOutputTokens: 1800,
+    userContent: [
+      'Answer each employer question in 1 to 3 sentences (max 80 words), first person, using only the candidate facts. Skip a question you cannot answer from the facts.',
+      `<job_posting>\nTitle: ${fence(job.title)}\nCompany: ${fence(job.company)}\n${fence((job.description ?? '').slice(0, MAX_JOB_TEXT))}\n</job_posting>`,
+      `<candidate_facts>\n${evidence.map((fact) => `${fact.id}: ${fence(fact.key)} = ${fence(fact.value)}`).join('\n')}\n</candidate_facts>`,
+      `Questions:\n${askable.map((item) => `${item.index}. ${fence(item.question)}`).join('\n')}`,
+    ].join('\n\n'),
+    responseSchema: { type: 'OBJECT', properties: { answers: { type: 'ARRAY', items: { type: 'OBJECT',
+      properties: { questionIndex: { type: 'INTEGER' }, text: { type: 'STRING' }, factIds: { type: 'ARRAY', items: { type: 'STRING' } } }, required: ['questionIndex', 'text', 'factIds'] } } }, required: ['answers'] },
+  };
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), config.timeoutMs);
+  let response: GenerationResponse;
+  try { response = await config.generator.generate(request, controller.signal); }
+  catch (error) {
+    if (error instanceof GenerationUnavailableError) throw error;
+    throw new GenerationUnavailableError(controller.signal.aborted ? 'TIMEOUT' : 'PROVIDER_ERROR', 'The AI provider did not respond.');
+  } finally { clearTimeout(timer); }
+  let parsed: unknown;
+  try { parsed = JSON.parse(response.text); } catch { throw new GenerationUnavailableError('INVALID_OUTPUT', 'Model output was not valid JSON.'); }
+  const list = (parsed as { answers?: unknown } | null)?.answers;
+  if (!Array.isArray(list)) throw new GenerationUnavailableError('INVALID_OUTPUT', 'Model output is missing "answers".');
+  const askableIndexes = new Set(askable.map((item) => item.index));
+  const drafted = new Map<number, GroundedItem>();
+  let rejected = 0;
+  for (const entry of list.slice(0, 30)) {
+    const index = Number((entry as { questionIndex?: unknown })?.questionIndex);
+    const item = Number.isInteger(index) && askableIndexes.has(index) && !drafted.has(index) ? groundItem(entry, allowed) : null;
+    if (item) drafted.set(index, item); else rejected += 1;
+  }
+  if (!drafted.size) throw new GenerationUnavailableError('NO_GROUNDED_CONTENT', 'No AI answer could be traced to your facts.');
+  const answers = questions.map((question, index): ScreeningResult['answers'][number] => {
+    if (isSensitive(question)) return { question, status: 'NEEDS_USER_INPUT', answer: null, reason: 'Sensitive or personal: answer this yourself.', factIds: [] };
+    const item = drafted.get(index);
+    if (!item) return { question, status: 'NEEDS_USER_INPUT', answer: null, reason: 'Your facts and resume do not support an answer.', factIds: [] };
+    return { question, status: 'DRAFTED', answer: item.text, reason: `From: ${item.factIds.map((id) => allowed.get(id)!.key).join(', ')}.`, factIds: item.factIds };
+  });
+  const used = [...new Set(answers.flatMap((answer) => answer.factIds))].map((id) => allowed.get(id)!);
+  const needsInput = answers.filter((answer) => answer.status === 'NEEDS_USER_INPUT').length;
+  return {
+    answers,
+    content: answers.map((answer) => `Q: ${answer.question}\nA: ${answer.answer ?? `[Needs your input: ${answer.reason}]`}`).join('\n\n'),
+    claims: used.map((fact) => ({ key: fact.key, value: fact.value, source: fact.id.startsWith('resume:') ? 'resume' : 'user_provided', verified: fact.verified })),
+    warnings: [
+      'AI-written draft: check every answer against your facts before use.',
+      ...(needsInput ? [`${needsInput} question(s) need your own answer.`] : []),
       ...(rejected ? [`${rejected} AI suggestion(s) were dropped because they could not be traced to your facts.`] : []),
     ],
     generator: { kind: 'MODEL', model: response.model, promptVersion: request.promptVersion, inputTokens: response.inputTokens, outputTokens: response.outputTokens, rejectedItems: rejected },

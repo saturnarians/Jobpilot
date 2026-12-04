@@ -5,6 +5,7 @@
  * server-side rehearsal fill the same field with the same fact; tests/browser-prefill.test.ts checks parity.
  */
 import { SENSITIVE_QUESTION } from '../../matching/src/matching.ts';
+import { AUTOPILOT_OFF, findSavedAnswer, type AutopilotFlags, type SavedAnswer } from './autopilot.ts';
 
 export type FieldKind = 'text' | 'email' | 'tel' | 'url' | 'number' | 'textarea' | 'select' | 'file' | 'checkbox' | 'radio' | 'password' | 'other';
 export interface FormField {
@@ -32,7 +33,7 @@ export interface PlannedField {
   /** What will be written: text for FILL, option value for SELECT, file path for UPLOAD. */
   value?: string;
   /** Where the value came from, for the review screen and provenance. */
-  source?: { type: 'FACT'; key: string } | { type: 'MATERIAL'; name: 'COVER_LETTER' | 'RESUME' };
+  source?: { type: 'FACT'; key: string } | { type: 'MATERIAL'; name: 'COVER_LETTER' | 'RESUME' } | { type: 'SAVED_ANSWER'; category: string | null };
   reason: string;
 }
 
@@ -58,13 +59,21 @@ const RESUME_LABEL = /\b(resume|résumé|cv|curriculum)\b/i;
 const COVER_LETTER_LABEL = /cover\s*letter/i;
 const MAX_TEXT = 10_000;
 
-export function planFields(fields: FormField[], facts: PlanFact[], materials: PlanMaterials = {}): PlannedField[] {
+export interface PlanOptions { answers?: SavedAnswer[]; flags?: AutopilotFlags }
+
+export function planFields(fields: FormField[], facts: PlanFact[], materials: PlanMaterials = {}, options: PlanOptions = {}): PlannedField[] {
+  const flags = options.flags ?? AUTOPILOT_OFF;
+  const answers = options.answers ?? [];
   return fields.map((field): PlannedField => {
     const base = { ref: field.ref, label: field.label.slice(0, 120), kind: field.kind, required: field.required };
     if (field.kind === 'password') return { ...base, status: 'NOT_SUPPORTED', reason: 'Passwords are never filled.' };
     if (field.currentValue.trim()) return { ...base, status: 'ALREADY_FILLED', reason: 'Already has a value; left as it is.' };
     // Sensitive questions are always the candidate's own answer, even when a fact seems to match.
-    if (SENSITIVE_QUESTION.test(field.label)) return { ...base, status: 'NEEDS_USER_INPUT', reason: 'Sensitive or personal: answer this yourself.' };
+    const sensitive = SENSITIVE_QUESTION.test(field.label);
+    // Saved answers apply only when an autopilot flag allows them (all off by default).
+    const saved = findSavedAnswer(field.label, sensitive, answers, flags);
+    if (saved && ['text', 'textarea', 'select', 'number'].includes(field.kind)) return fromSavedAnswer(base, field, saved);
+    if (sensitive) return { ...base, status: 'NEEDS_USER_INPUT', reason: 'Sensitive or personal: answer this yourself.' };
 
     if (field.kind === 'file') {
       if (RESUME_LABEL.test(field.label) && materials.resumePath) {
@@ -94,6 +103,17 @@ export function planFields(fields: FormField[], facts: PlanFact[], materials: Pl
     if (field.kind === 'other') return { ...base, status: 'NOT_SUPPORTED', reason: 'This kind of field is not filled automatically.' };
     return { ...base, status: 'PLANNED', action: 'FILL', value: fact.value.slice(0, MAX_TEXT), source: { type: 'FACT', key: fact.key }, reason: `From your fact "${fact.key}".` };
   });
+}
+
+function fromSavedAnswer(base: Pick<PlannedField, 'ref' | 'label' | 'kind' | 'required'>, field: FormField, saved: SavedAnswer): PlannedField {
+  const source = { type: 'SAVED_ANSWER' as const, category: saved.category };
+  const reason = saved.category ? `Your saved default for ${saved.category.toLowerCase().replace(/_/g, ' ')}.` : 'Your saved answer to this question.';
+  if (field.kind === 'select') {
+    const option = field.options?.find((item) => item.text.trim().toLowerCase() === saved.answer.trim().toLowerCase());
+    if (!option) return { ...base, status: 'NEEDS_USER_INPUT', source, reason: 'No option matches your saved answer exactly.' };
+    return { ...base, status: 'PLANNED', action: 'SELECT', value: option.value, source, reason };
+  }
+  return { ...base, status: 'PLANNED', action: 'FILL', value: saved.answer.slice(0, MAX_TEXT), source, reason };
 }
 
 function outcomeForUnmatched(base: Pick<PlannedField, 'ref' | 'label' | 'kind' | 'required'>, reason: string): PlannedField {

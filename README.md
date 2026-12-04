@@ -133,6 +133,7 @@ Do not implement application automation outside documented and authorized workfl
 - `pnpm prefill:rehearse --url <greenhouse-or-lever-url> --facts <facts.json> --i-consent` fills a public application form in a local Chrome with your confirmed facts, reads every value back and prints a field-by-field report with a screenshot. It never submits, and stops on sign-in walls and verification checks.
 - Tailored CV and cover-letter drafts can use Gemini when `JOBPILOT_LLM_PROVIDER`, key, model and `JOBPILOT_LLM_DATA_USE_REVIEWED=true` are set; otherwise the existing templates are used.
 - See [`docs/features/prefill-rehearsal.md`](./docs/features/prefill-rehearsal.md) for rules, privacy, trade-offs and what is not done yet.
+- Autopilot (remembered answers, sensitive-question defaults, autonomous submit with confirmation checks) is built but **off**; see [`docs/features/autopilot.md`](./docs/features/autopilot.md). CAPTCHA solving is deliberately not built.
 
 ## Application confirmation mode (CLI)
 

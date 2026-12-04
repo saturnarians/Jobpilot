@@ -33,7 +33,9 @@
     "test:postgres": "node --env-file-if-exists=.env --experimental-strip-types --test tests/postgres-database.integration.test.ts",
     "prefill:rehearse": "node --experimental-strip-types scripts/prefill-rehearsal.ts",
     "test:prefill": "node --experimental-strip-types --test tests/browser-prefill.test.ts tests/stagehand-session.integration.test.ts",
-    "test:generation": "node --experimental-strip-types --test tests/text-generation.test.ts"
+    "test:generation": "node --experimental-strip-types --test tests/text-generation.test.ts",
+    "data-key:rotate": "node --env-file-if-exists=.env --experimental-strip-types scripts/rotate-data-key.ts",
+    "data-key:generate": "node -e \"console.log(require('node:crypto').randomBytes(32).toString('base64'))\""
   },
   "dependencies": {
     "@browserbasehq/stagehand": "^4.5.0",

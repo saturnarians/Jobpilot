@@ -118,6 +118,107 @@ test('prefill rehearsal is refused when no adapter is enabled', async () => {
       headers: { 'idempotency-key': 'x' }, body: { consent: true, formUrl: LEVER_FORM } });
     assert.equal(refused.status, 403);
     assert.equal(refused.data.error.code, 'PREFILL_DISABLED');
+    // Without an encryption key, sensitive answers cannot be saved at all.
+    assert.equal((await api.request('/api/v1/application-answers', { method: 'PUT', cookie, body: { category: 'EEO_GENDER', answer: 'Female' } })).status, 400);
+  } finally { api.stop(); }
+});
+
+test('autopilot is off by default over HTTP; saved answers are encrypted and per user; no external-login API exists', async () => {
+  const api = await startApi({ JOBPILOT_PREFILL_ADAPTERS: 'lever-rehearsal', JOBPILOT_TEST_PREFILL_FIXTURE: '1', JOBPILOT_DATA_ENCRYPTION_KEY: Buffer.alloc(32, 7).toString('base64') });
+  try {
+    const cookie = await signIn(api.request, 'autopilot-http@example.test');
+    const other = await signIn(api.request, 'autopilot-http-other@example.test');
+    const { sessionId, profileId } = await extractedSessionWithProfile(api.request, cookie);
+    await api.request(`/api/v1/instant-apply/sessions/${sessionId}/profile`, { method: 'POST', cookie, body: { profileId } });
+    const submit = await api.request(`/api/v1/instant-apply/sessions/${sessionId}/prefill-rehearsals`, { method: 'POST', cookie,
+      headers: { 'idempotency-key': 'submit-1' }, body: { consent: true, mode: 'SUBMIT', submitConsent: true, formUrl: LEVER_FORM } });
+    assert.equal(submit.status, 403);
+    assert.equal(submit.data.error.code, 'PREFILL_DISABLED');
+
+    const status = (await api.request('/api/v1/autopilot', { cookie })).data.data;
+    assert.deepEqual([status.submitAvailable, status.submitAllowedForYou, status.sensitiveDefaults, status.encryptionConfigured], [false, false, false, true]);
+    assert.equal((await api.request('/api/v1/ats-credentials', { method: 'PUT', cookie, body: { host: 'acme.myworkdayjobs.com', username: 'a@b.co', password: 'pw' } })).status, 404);
+    const saved = await api.request('/api/v1/application-answers', { method: 'PUT', cookie, body: { category: 'VISA_SPONSORSHIP', answer: 'No' } });
+    assert.equal(saved.status, 200);
+    assert.equal((await api.request('/api/v1/application-answers', { method: 'PUT', cookie, body: { category: 'BOGUS', answer: 'x' } })).status, 400);
+    assert.equal((await api.request('/api/v1/application-answers', { cookie })).data.data.length, 1);
+    assert.deepEqual((await api.request('/api/v1/application-answers', { cookie: other })).data.data, []);
+    assert.equal((await api.request(`/api/v1/application-answers/${saved.data.data.id}`, { method: 'DELETE', cookie: other })).status, 404);
+    assert.equal((await api.request(`/api/v1/application-answers/${saved.data.data.id}`, { method: 'DELETE', cookie })).status, 200);
+
+    // Even with a saved sponsorship default, the flag is off, so the rehearsal still leaves the visa question to the user.
+    await api.request('/api/v1/application-answers', { method: 'PUT', cookie, body: { category: 'VISA_SPONSORSHIP', answer: 'No' } });
+    await api.request(`/api/v1/instant-apply/sessions/${sessionId}/prefill-rehearsals`, { method: 'POST', cookie, headers: { 'idempotency-key': 'r-1' }, body: { consent: true, formUrl: LEVER_FORM } });
+    let run: any = null;
+    for (let attempt = 0; attempt < 50; attempt++) {
+      run = (await api.request(`/api/v1/instant-apply/sessions/${sessionId}/prefill-rehearsals`, { cookie })).data.data;
+      if (run && !['QUEUED', 'RUNNING'].includes(run.status)) break;
+      await delay(100);
+    }
+    assert.equal(run.fields.find((item: any) => item.label.startsWith('Do you require visa')).status, 'NEEDS_USER_INPUT');
+    assert.equal(run.submitted, false);
+    // The extension's fill data carries no saved answers while the switches are off.
+    const fill = await api.request(`/api/v1/instant-apply/sessions/${sessionId}/fill-data`, { cookie });
+    assert.ok(!fill.data.data.fields.some((field: any) => field.key === 'sponsorship'));
+  } finally { api.stop(); }
+});
+
+test('with the answer switches on, the extension receives saved answers to fill in the user\'s own tab', async () => {
+  const api = await startApi({ JOBPILOT_AUTOPILOT_REUSE_ANSWERS: 'true', JOBPILOT_AUTOPILOT_SENSITIVE_DEFAULTS: 'true', JOBPILOT_DATA_ENCRYPTION_KEY: Buffer.alloc(32, 9).toString('base64') });
+  try {
+    const cookie = await signIn(api.request, 'extension-answers@example.test');
+    const { sessionId, profileId } = await extractedSessionWithProfile(api.request, cookie);
+    await api.request(`/api/v1/instant-apply/sessions/${sessionId}/profile`, { method: 'POST', cookie, body: { profileId } });
+    await api.request('/api/v1/application-answers', { method: 'PUT', cookie, body: { category: 'VISA_SPONSORSHIP', answer: 'No' } });
+    await api.request('/api/v1/application-answers', { method: 'PUT', cookie, body: { question: 'How did you hear about this job?', answer: 'LinkedIn' } });
+    const fields = (await api.request(`/api/v1/instant-apply/sessions/${sessionId}/fill-data`, { cookie })).data.data.fields;
+    assert.deepEqual(fields.filter((field: any) => ['sponsorship', 'how did you hear about this job'].includes(field.key)).map((field: any) => field.value).sort(), ['LinkedIn', 'No']);
+  } finally { api.stop(); }
+});
+
+test('structured resume API: validated, versioned, exported, and used for the extension\'s fill data', async () => {
+  const api = await startApi({});
+  try {
+    const cookie = await signIn(api.request, 'resume-http@example.test');
+    const other = await signIn(api.request, 'resume-http-other@example.test');
+    const resume = { basics: { name: 'Ada Lovelace', email: 'ada.resume@example.com', phone: '+234 800 000 0000', profiles: [{ network: 'LinkedIn', url: 'https://linkedin.com/in/ada' }] },
+      work: [{ name: 'Paystack', position: 'Senior Engineer', startDate: '2022-03' }] };
+    assert.equal((await api.request('/api/v1/resume', { method: 'PUT', cookie, body: { resume: { basics: { email: 'nope' } } } })).status, 400);
+    const saved = await api.request('/api/v1/resume', { method: 'PUT', cookie, body: { resume } });
+    assert.equal(saved.data.data.version, 1);
+    const stale = await api.request('/api/v1/resume', { method: 'PUT', cookie, body: { resume, expectedVersion: 0 } });
+    assert.equal(stale.status, 409);
+    assert.equal(stale.data.error.currentVersion, 1);
+    assert.equal((await api.request('/api/v1/resume', { cookie: other })).data.data, null);
+    const exported = await api.request('/api/v1/resume/export', { cookie });
+    assert.equal(exported.status, 200);
+    assert.match(exported.data.basics.name, /Ada/);
+
+    const { sessionId, profileId } = await extractedSessionWithProfile(api.request, cookie);
+    await api.request(`/api/v1/instant-apply/sessions/${sessionId}/profile`, { method: 'POST', cookie, body: { profileId } });
+    const fields = (await api.request(`/api/v1/instant-apply/sessions/${sessionId}/fill-data`, { cookie })).data.data.fields;
+    const by = Object.fromEntries(fields.map((field: any) => [field.key, field.value]));
+    assert.equal(by.email, 'ada@example.com', 'a confirmed fact wins over the resume for the same key');
+    assert.equal(by.linkedin, 'https://linkedin.com/in/ada');
+    assert.equal(by['current company'], 'Paystack');
+    assert.ok(!JSON.stringify(fields).toLowerCase().includes('password'));
+
+    // Tailored answers generated through the API reach the extension once the user approves them.
+    const sessionPath = `/api/v1/instant-apply/sessions/${sessionId}`;
+    const profileFacts = (await api.request(`${sessionPath}/profile`, { cookie })).data.data.facts;
+    const nameFact = profileFacts.find((fact: any) => fact.key === 'full name');
+    await api.request(`${sessionPath}/requirements/0`, { method: 'PUT', cookie, body: { status: 'HAVE', factId: nameFact.id } });
+    await api.request('/api/v1/generation-preference', { method: 'PATCH', cookie, body: { enabled: true, maxMaterialsPerJob: 3 } });
+    await api.request(`${sessionPath}/generation-consent`, { method: 'POST', cookie, body: { materialTypes: ['SCREENING_ANSWERS'], maxMaterials: 3 } });
+    const drafted = await api.request(`${sessionPath}/screening-answers`, { method: 'POST', cookie, body: { questions: ['What is your full name please?', 'What salary do you expect?'] } });
+    assert.equal(drafted.status, 201);
+    assert.equal(drafted.data.data.generator.kind, 'TEMPLATE'); // no AI provider configured in tests
+    const before = (await api.request(`${sessionPath}/fill-data`, { cookie })).data.data.fields;
+    assert.ok(!before.some((field: any) => field.key === 'what is your full name please'), 'unapproved answers are not filled');
+    await api.request(`/api/v1/materials/${drafted.data.data.id}/review`, { method: 'PATCH', cookie, body: { status: 'APPROVED' } });
+    const after = (await api.request(`${sessionPath}/fill-data`, { cookie })).data.data.fields;
+    assert.equal(after.find((field: any) => field.key === 'what is your full name please')?.value, 'Based on my profile: Ada Lovelace.');
+    assert.ok(!after.some((field: any) => /salary/.test(field.key)), 'questions left for the user are not filled');
   } finally { api.stop(); }
 });
 

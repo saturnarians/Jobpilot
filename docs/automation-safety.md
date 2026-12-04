@@ -134,3 +134,8 @@ A mode preference is not consent. Consent must be explicit, scoped, expiring and
 JobPilot's chosen product model is **trusted automation for pre-authorized supported portals**, starting with Nigeria-first candidates and eligible global remote roles. The north-star metric is interviews earned per 100 applications. This does not mean automatic submission is currently available: the current `manual-web` adapter remains `USER_GUIDED_ONLY` with `supportsSubmit: false` until a specific adapter passes its documented permission, security, reliability, and release gates.
 
 Before enabling any trusted auto-submit pilot, require all gates in Section 12 plus: a tested adapter-specific authorization record; scoped and revocable user grant; verified profile/material version; durable execution state and audit evidence; per-user/per-portal budgets; monitoring and a kill switch; tested incident/rollback procedure; and explicit release approval. A product-wide preference never overrides a portal's rules or required confirmation. If a gate cannot be evaluated, fail closed.
+
+
+## 14. Autopilot features (built, disabled)
+
+`docs/features/autopilot.md` describes remembered answers, sensitive-question defaults and autonomous submit. They exist behind environment flags that are off by default, so §5–§7 and §12 still describe runtime behaviour. Enabling any flag is a policy change: record an ADR, the per-portal authorization review and the evidence in `memory.md` first. CAPTCHA solving and stored ATS logins were deliberately not built; §3 still applies.

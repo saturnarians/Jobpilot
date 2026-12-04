@@ -1,12 +1,14 @@
 /**
  * Durable, tenant-scoped prefill rehearsals. The table row is the work item (ADR-0002: one process,
- * persisted work that survives restarts). Never submits: it delegates to runPrefillRehearsal.
+ * persisted work that survives restarts). REHEARSAL runs never submit. SUBMIT runs exist behind the
+ * autopilot flags (off by default) and are never re-run after a crash: they become SUBMISSION_UNKNOWN.
  */
 import { randomUUID } from 'node:crypto';
 import type { DatabasePort } from '../../persistence/src/database-port.ts';
 import type { PlanFact, PlanMaterials } from './field-plan.ts';
+import { AUTOPILOT_OFF, type AutopilotFlags, type SavedAnswer } from './autopilot.ts';
 import {
-  PREFILL_CONSENT_SCOPE, resolveAtsTarget, runPrefillRehearsal,
+  PREFILL_CONSENT_SCOPE, SUBMIT_CONSENT_SCOPE, resolveAtsTarget, runPrefillRehearsal,
   type BrowserSession, type FieldReport, type PrefillAdapterId, type RehearsalStatus,
 } from './prefill-rehearsal.ts';
 
@@ -16,8 +18,8 @@ export interface StoredFieldReport {
   filled: boolean; verified: boolean; locatedByAi: boolean; source: FieldReport['source'] | null; reason: string;
 }
 export interface RehearsalRecord {
-  id: string; sessionId: string; formUrl: string; adapterId: PrefillAdapterId; status: RehearsalRecordStatus;
-  reason: string | null; fields: StoredFieldReport[]; hasScreenshot: boolean; submitted: false;
+  id: string; sessionId: string; formUrl: string; adapterId: PrefillAdapterId; mode: 'REHEARSAL' | 'SUBMIT'; status: RehearsalRecordStatus;
+  reason: string | null; fields: StoredFieldReport[]; hasScreenshot: boolean; submitted: boolean;
   createdAt: string; updatedAt: string; completedAt: string | null;
 }
 
@@ -27,12 +29,18 @@ export class PrefillError extends Error {
 }
 
 /** Everything a run needs, loaded at run time so it reflects the latest confirmed facts and approvals. */
-export interface RehearsalInputs { facts: PlanFact[]; materials: PlanMaterials; cleanup?: () => Promise<void> }
+export interface RehearsalInputs { facts: PlanFact[]; materials: PlanMaterials; answers?: SavedAnswer[]; cleanup?: () => Promise<void> }
 export interface PrefillServiceDependencies {
   loadInputs: (task: { sessionId: string; userId: string; tenantId: string }) => Promise<RehearsalInputs>;
   openSession: () => Promise<BrowserSession>;
   enabledAdapters: () => Set<PrefillAdapterId>;
   aiLookupLimit?: number;
+  /** Autopilot flags; all off when omitted. */
+  autopilot?: () => AutopilotFlags;
+  /** Each user chooses autopilot submit for themselves (execution mode AUTONOMOUS). */
+  userAllowsSubmit?: (userId: string, tenantId: string) => Promise<boolean>;
+  /** Dev-only wait for a person to solve a visible check (see runPrefillRehearsal). */
+  humanChallengeWaitMs?: number;
   now?: () => Date;
 }
 
@@ -40,13 +48,13 @@ const MAX_ATTEMPTS = 2;
 const LEASE_MS = 3 * 60_000;
 const MAX_SCREENSHOT_BYTES = 3 * 1024 * 1024;
 const SCREENSHOT_RETENTION_MS = 7 * 24 * 60 * 60_000;
-const COLUMNS = `id,session_id AS "sessionId",form_url AS "formUrl",adapter_id AS "adapterId",status,reason,report_json AS "reportJson",
+const COLUMNS = `id,session_id AS "sessionId",form_url AS "formUrl",adapter_id AS "adapterId",mode,status,reason,report_json AS "reportJson",submitted,
   screenshot_base64 IS NOT NULL AS "hasScreenshot",created_at AS "createdAt",updated_at AS "updatedAt",completed_at AS "completedAt"`;
 
-type Row = Omit<RehearsalRecord, 'fields' | 'hasScreenshot' | 'submitted'> & { reportJson: string | null; hasScreenshot: number | boolean };
+type Row = Omit<RehearsalRecord, 'fields' | 'hasScreenshot' | 'submitted'> & { reportJson: string | null; hasScreenshot: number | boolean; submitted: number | boolean };
 const toRecord = (row: Row): RehearsalRecord => {
-  const { reportJson, hasScreenshot, ...rest } = row;
-  return { ...rest, fields: reportJson ? JSON.parse(reportJson) as StoredFieldReport[] : [], hasScreenshot: Boolean(hasScreenshot), submitted: false };
+  const { reportJson, hasScreenshot, submitted, ...rest } = row;
+  return { ...rest, fields: reportJson ? JSON.parse(reportJson) as StoredFieldReport[] : [], hasScreenshot: Boolean(hasScreenshot), submitted: Boolean(submitted) };
 };
 
 export class PrefillRehearsalService {
@@ -56,12 +64,17 @@ export class PrefillRehearsalService {
 
   constructor(database: DatabasePort, deps: PrefillServiceDependencies) { this.database = database; this.deps = deps; }
   private now(): Date { return this.deps.now?.() ?? new Date(); }
+  private flags(): AutopilotFlags { return this.deps.autopilot?.() ?? AUTOPILOT_OFF; }
+  private async userAllowsSubmit(userId: string, tenantId: string): Promise<boolean> { return this.deps.userAllowsSubmit ? this.deps.userAllowsSubmit(userId, tenantId) : false; }
 
   /**
    * Records consent and queues a rehearsal. `formUrl` defaults to the session's job URL; it must be an
    * exact Greenhouse/Lever form whose adapter this deployment has enabled.
    */
-  async request(input: { userId: string; tenantId: string; sessionId: string; sourceUrl: string; formUrl?: string | null; idempotencyKey: string; consent: unknown }): Promise<{ record: RehearsalRecord; created: boolean }> {
+  async request(input: { userId: string; tenantId: string; sessionId: string; sourceUrl: string; formUrl?: string | null; idempotencyKey: string; consent: unknown;
+    mode?: 'REHEARSAL' | 'SUBMIT'; submitConsent?: unknown }): Promise<{ record: RehearsalRecord; created: boolean }> {
+    const mode = input.mode ?? 'REHEARSAL';
+    if (mode !== 'REHEARSAL' && mode !== 'SUBMIT') throw new PrefillError('Unknown mode.', 'VALIDATION');
     if (input.consent !== true) throw new PrefillError('Confirm that JobPilot may fill (never submit) this form with your confirmed facts.', 'VALIDATION');
     const key = input.idempotencyKey;
     if (typeof key !== 'string' || !key.trim() || key.length > 128 || /[\r\n]/.test(key)) throw new PrefillError('A valid Idempotency-Key header is required.', 'VALIDATION');
@@ -69,6 +82,12 @@ export class PrefillRehearsalService {
     const target = resolveAtsTarget(input.formUrl || input.sourceUrl);
     if (!target) throw new PrefillError('Prefill supports public Greenhouse and Lever application forms. Paste the form link if the job page embeds one.', 'VALIDATION');
     if (!this.deps.enabledAdapters().has(target.adapterId)) throw new PrefillError('Prefill is not enabled for this portal on this server.', 'PREFILL_DISABLED');
+    if (mode === 'SUBMIT') {
+      const flags = this.flags();
+      if (!flags.submit || !flags.submitAdapters.has(target.adapterId)) throw new PrefillError('Automatic submission is turned off on this server.', 'PREFILL_DISABLED');
+      if (input.submitConsent !== true) throw new PrefillError('Confirm that JobPilot may submit this application for you.', 'VALIDATION');
+      if (!await this.userAllowsSubmit(input.userId, input.tenantId)) throw new PrefillError('Automatic submission is off in your settings. Set your execution mode to Autonomous to use it.', 'PREFILL_DISABLED');
+    }
 
     const id = randomUUID();
     const now = this.now().toISOString();
@@ -83,9 +102,15 @@ export class PrefillRehearsalService {
       const active = await tx.queryOne<{ id: string }>(`SELECT id FROM prefill_rehearsals WHERE session_id=$1 AND user_id=$2 AND tenant_id=$3 AND status IN ('QUEUED','RUNNING')`,
         [input.sessionId, input.userId, input.tenantId]);
       if (active) throw new PrefillError('A rehearsal for this job is already running.', 'CONFLICT');
-      await tx.execute(`INSERT INTO prefill_rehearsals(id,session_id,user_id,tenant_id,idempotency_key,form_url,adapter_id,consent_scope,consented_at,status,created_at,updated_at)
-        VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,'QUEUED',$10,$11)`,
-        [id, input.sessionId, input.userId, input.tenantId, key, target.formUrl, target.adapterId, PREFILL_CONSENT_SCOPE, now, now, now]);
+      if (mode === 'SUBMIT') {
+        // Never submit twice, and never after an unknown outcome: the user must check the portal first.
+        const prior = await tx.queryOne<{ id: string }>(`SELECT id FROM prefill_rehearsals WHERE session_id=$1 AND user_id=$2 AND tenant_id=$3 AND status IN ('SUBMITTED','SUBMISSION_UNKNOWN')`,
+          [input.sessionId, input.userId, input.tenantId]);
+        if (prior) throw new PrefillError('This application was already submitted, or its submission is unknown. Check the portal before trying again.', 'CONFLICT');
+      }
+      await tx.execute(`INSERT INTO prefill_rehearsals(id,session_id,user_id,tenant_id,idempotency_key,form_url,adapter_id,mode,consent_scope,consented_at,submit_consented_at,status,created_at,updated_at)
+        VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,'QUEUED',$12,$13)`,
+        [id, input.sessionId, input.userId, input.tenantId, key, target.formUrl, target.adapterId, mode, PREFILL_CONSENT_SCOPE, now, mode === 'SUBMIT' ? now : null, now, now]);
       const row = await tx.queryOne<Row>(`SELECT ${COLUMNS} FROM prefill_rehearsals WHERE id=$1`, [id]);
       return { record: toRecord(row!), created: true };
     });
@@ -122,10 +147,18 @@ export class PrefillRehearsalService {
     const nowIso = now.toISOString();
     return this.database.transaction(async (tx) => {
       // A RUNNING row with an expired lease belonged to a process that died; rehearsals never submit, so re-running is safe.
-      const row = await tx.queryOne<{ id: string; sessionId: string; userId: string; tenantId: string; formUrl: string; consentedAt: string; attempts: number }>(
-        `SELECT id,session_id AS "sessionId",user_id AS "userId",tenant_id AS "tenantId",form_url AS "formUrl",consented_at AS "consentedAt",attempts
+      const row = await tx.queryOne<{ id: string; sessionId: string; userId: string; tenantId: string; formUrl: string; consentedAt: string; attempts: number;
+        status: string; mode: 'REHEARSAL' | 'SUBMIT'; submitConsentedAt: string | null }>(
+        `SELECT id,session_id AS "sessionId",user_id AS "userId",tenant_id AS "tenantId",form_url AS "formUrl",consented_at AS "consentedAt",attempts,
+         status,mode,submit_consented_at AS "submitConsentedAt"
          FROM prefill_rehearsals WHERE status='QUEUED' OR (status='RUNNING' AND lease_until<=$1) ORDER BY created_at LIMIT 1 FOR UPDATE`, [nowIso]);
       if (!row) return null;
+      if (row.status === 'RUNNING' && row.mode === 'SUBMIT') {
+        // A submit run that died may already have sent the form: record it as unknown, never run it again.
+        await tx.execute(`UPDATE prefill_rehearsals SET status='SUBMISSION_UNKNOWN',reason=$1,lease_until=NULL,updated_at=$2,completed_at=$2 WHERE id=$3`,
+          ['The submission was interrupted and may or may not have gone through. Check your email or the portal before trying again.', nowIso, row.id]);
+        return { skip: true as const };
+      }
       if (Number(row.attempts) >= MAX_ATTEMPTS) {
         await tx.execute(`UPDATE prefill_rehearsals SET status='FAILED',reason=$1,lease_until=NULL,updated_at=$2,completed_at=$2 WHERE id=$3`,
           ['The rehearsal stopped unexpectedly twice. Nothing was submitted.', nowIso, row.id]);
@@ -144,15 +177,22 @@ export class PrefillRehearsalService {
     let reason = 'The rehearsal could not finish. Nothing was submitted.';
     let fields: StoredFieldReport[] = [];
     let shot: string | null = null;
+    let submitted = false;
     try {
       inputs = await this.deps.loadInputs(task);
+      // The user's choice is re-checked when the run starts: switching back to manual stops a queued submit.
+      const submitAllowed = task.mode === 'SUBMIT' && await this.userAllowsSubmit(task.userId, task.tenantId);
       const run = await runPrefillRehearsal({
         userId: task.userId, sessionId: task.sessionId, jobUrl: task.formUrl,
         // Consent is re-checked here: a run that waited past the 30-minute window is blocked, not executed.
         consent: { userId: task.userId, sessionId: task.sessionId, scope: PREFILL_CONSENT_SCOPE, consentedAt: task.consentedAt },
         facts: inputs.facts, materials: inputs.materials, enabledAdapters: this.deps.enabledAdapters(), aiLookupLimit: this.deps.aiLookupLimit ?? 0,
+        flags: this.flags(), answers: inputs.answers ?? [], mode: task.mode,
+        humanChallengeWaitMs: this.deps.humanChallengeWaitMs ?? 0,
+        submitConsent: submitAllowed && task.submitConsentedAt
+          ? { userId: task.userId, sessionId: task.sessionId, scope: SUBMIT_CONSENT_SCOPE, consentedAt: task.submitConsentedAt } : null,
       }, this.deps.openSession);
-      status = run.status; reason = run.reason;
+      status = run.status; reason = run.reason; submitted = run.submitted;
       fields = run.fields.map((field) => ({ label: field.label, kind: field.kind, required: field.required, status: field.status, filled: field.filled,
         verified: field.verified, locatedByAi: field.locatedByAi, source: field.source ?? null, reason: field.reason }));
       if (run.screenshot && run.screenshot.length <= MAX_SCREENSHOT_BYTES) shot = Buffer.from(run.screenshot).toString('base64');
@@ -163,8 +203,8 @@ export class PrefillRehearsalService {
       await inputs?.cleanup?.().catch(() => undefined);
     }
     const now = this.now().toISOString();
-    await this.database.execute(`UPDATE prefill_rehearsals SET status=$1,reason=$2,report_json=$3,screenshot_base64=$4,lease_until=NULL,updated_at=$5,completed_at=$5
-      WHERE id=$6 AND status='RUNNING'`, [status, reason, JSON.stringify(fields), shot, now, task.id]);
+    await this.database.execute(`UPDATE prefill_rehearsals SET status=$1,reason=$2,report_json=$3,screenshot_base64=$4,submitted=$5,lease_until=NULL,updated_at=$6,completed_at=$6
+      WHERE id=$7 AND status='RUNNING'`, [status, reason, JSON.stringify(fields), shot, submitted && status === 'SUBMITTED' ? 1 : 0, now, task.id]);
   }
 
   private async expireScreenshots(): Promise<void> {
