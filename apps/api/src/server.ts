@@ -18,18 +18,17 @@ import { InstantApplyError, InstantApplyService } from '../../../packages/instan
 import { ExtensionAuthError, ExtensionAuthService, EXTENSION_SCOPES } from '../../../packages/identity/src/extension-auth-service.ts';
 import { exportContentTypes, exportFormats, toDocx, toPdf, type ExportFormat } from '../../../packages/documents/src/document-export.ts';
 import { renderAccountPage, renderExtensionAuthorizePage, renderLauncherPage, renderLoginPage, renderResumePage, renderSessionPage } from './instant-apply-pages.ts';
-import { PrefillError, PrefillRehearsalService } from '../../../packages/browser-prefill/src/prefill-service.ts';
-import { AnswerError, ApplicationAnswersService } from '../../../packages/browser-prefill/src/answers-service.ts';
+import { PrefillError } from '../../../packages/browser-prefill/src/prefill-service.ts';
+import { createPrefillRuntime, mergeResumeFacts, type FillFact } from '../../../packages/runtime/src/prefill-runtime.ts';
+import { AnswerError } from '../../../packages/browser-prefill/src/answers-service.ts';
 import { autopilotFlagsFromEnv } from '../../../packages/browser-prefill/src/autopilot.ts';
 import { SecretBox } from '../../../packages/security/src/secret-box.ts';
-import { ResumeConflictError, ResumeService } from '../../../packages/resume/src/resume-service.ts';
+import { ResumeConflictError } from '../../../packages/resume/src/resume-service.ts';
 import { BillingError, BillingService, billingConfigFromEnv } from '../../../packages/billing/src/billing-service.ts';
 import { verifyPaystackWebhook } from '../../../packages/billing/src/paystack.ts';
 import { AccountDataService } from '../../../packages/account/src/account-data-service.ts';
-import { ResumeValidationError, resumeEvidence, resumeFillFields } from '../../../packages/resume/src/resume.ts';
+import { ResumeValidationError, resumeEvidence } from '../../../packages/resume/src/resume.ts';
 import { normalizeQuestion } from '../../../packages/browser-prefill/src/autopilot.ts';
-import { enabledPrefillAdapters, type BrowserSession } from '../../../packages/browser-prefill/src/prefill-rehearsal.ts';
-import { openStagehandSession, stagehandOptionsFromEnv } from '../../../packages/browser-prefill/src/stagehand-session.ts';
 
 const store = new SqliteStore();
 const persistence = new ApiPersistence(store);
@@ -56,6 +55,7 @@ const instantApply = new InstantApplyService(store, useInstantApplyTestFixture ?
     }
     return url;
   },
+  maxAttempts: process.env.NODE_ENV === 'test' ? 1 : 5,
   extract: async (sourceUrl) => {
     const url = new URL(sourceUrl);
     if (url.pathname.endsWith('/always-fail')) throw new Error('TEST_FIXTURE_EXTRACTION_FAILURE');
@@ -79,13 +79,9 @@ const instantApply = new InstantApplyService(store, useInstantApplyTestFixture ?
   },
 } : {});
 // Prefill rehearsal (docs/features/prefill-rehearsal.md). Off unless JOBPILOT_PREFILL_ADAPTERS lists an adapter.
-// NODE_ENV=test can swap Chrome for an in-memory form so integration tests never launch a browser.
-const usePrefillTestFixture = process.env.NODE_ENV === 'test' && process.env.JOBPILOT_TEST_PREFILL_FIXTURE === '1';
+// Shared with `pnpm worker`; outside tests the API only queues rehearsals and the worker runs them.
 // Encryption at rest for sensitive answers; null (and sensitive defaults off) without a key. No external logins are stored.
 const secretBox = SecretBox.fromEnv();
-const applicationAnswers = new ApplicationAnswersService(store, secretBox);
-// Structured resume (JSON Resume). The backend's record of the person; external logins stay in their browser.
-const resumes = new ResumeService(store);
 // Billing (Paystack). Off unless PAYSTACK_SECRET_KEY, PAYSTACK_PRO_PLAN_CODE and PAYSTACK_PRO_AMOUNT_KOBO are set.
 const billing = new BillingService(store, billingConfigFromEnv());
 const accountData = new AccountDataService(store, {
@@ -94,56 +90,14 @@ const accountData = new AccountDataService(store, {
   removeCv: (key) => cvStorage.removeByStorageKey(key),
   cancelBilling: (userId, tenantId) => billing.cancelForDeletion(userId, tenantId),
 });
-/** Confirmed facts first; resume fields fill keys the facts don't cover (the resume is the user's own statement). */
-async function fillFacts(userId: string, tenantId: string, facts: Array<{ key: string; value: string; verified: boolean }>) {
-  const resume = (await resumes.get(userId, tenantId))?.resume;
-  const known = new Set(facts.map((fact) => fact.key.trim().toLowerCase()));
-  return [...facts, ...(resume ? resumeFillFields(resume).filter((field) => !known.has(field.key)).map((field) => ({ ...field, verified: true })) : [])];
-}
-const prefill = new PrefillRehearsalService(store, {
-  enabledAdapters: () => enabledPrefillAdapters(),
-  // Autopilot (saved answers, sensitive defaults, submit): every flag is off unless set; see docs/features/autopilot.md.
-  autopilot: () => autopilotFlagsFromEnv(),
-  // Each user opts in to automatic submission by choosing the Autonomous execution mode.
-  userAllowsSubmit: async (userId, tenantId) => (await executionSettings.getPreference(userId, tenantId)).mode === 'AUTONOMOUS',
-  // Dev only: in a visible browser, wait for the developer to solve a verification check themselves.
-  humanChallengeWaitMs: process.env.NODE_ENV !== 'production' && process.env.JOBPILOT_PREFILL_HEADFUL === 'true'
-    ? Math.max(0, Math.min(600_000, Number(process.env.JOBPILOT_PREFILL_HUMAN_WAIT_MS ?? 180_000) || 0)) : 0,
-  openSession: usePrefillTestFixture ? async () => fixturePrefillSession() : () => openStagehandSession(stagehandOptionsFromEnv()),
-  aiLookupLimit: Math.max(0, Math.min(10, Number(process.env.JOBPILOT_PREFILL_AI_LOOKUPS ?? 0) || 0)),
-  // Same inputs as the extension's fill-data: confirmed facts and drafts approved for the pinned profile version.
-  loadInputs: async ({ sessionId, userId, tenantId }) => {
-    const profile = await candidateProfiles.getSessionProfile(userId, tenantId, sessionId);
-    if (!profile) throw new Error('PROFILE_REQUIRED');
-    const facts = await fillFacts(userId, tenantId, (await candidateProfiles.getSessionFacts(userId, tenantId, sessionId)).map((fact) => ({ key: fact.key, value: fact.value, verified: Boolean(fact.verified) })));
-    const coverLetter = (await persistence.listApprovedSessionMaterials(sessionId, userId, tenantId))
-      .find((material) => material.type === 'COVER_LETTER' && material.profileId === profile.profileId && material.profileVersion === profile.version)?.content;
-    // The profile's own CV file is uploaded, never generated highlights; it must have passed the malware scan.
-    const cv = profile.cvDocuments[0] ? await cvStorage.copyForUpload(userId, tenantId, profile.cvDocuments[0].id) : null;
-    const answers = await applicationAnswers.forPlanning(userId, tenantId);
-    return { facts, materials: { coverLetter, resumePath: cv?.path }, answers, cleanup: cv?.cleanup };
-  },
-});
-function fixturePrefillSession(): BrowserSession {
-  const fields = [
-    { ref: '0', label: 'Full name', kind: 'text' as const, required: true, currentValue: '' },
-    { ref: '1', label: 'Email', kind: 'email' as const, required: true, currentValue: '' },
-    { ref: '2', label: 'Do you require visa sponsorship?', kind: 'text' as const, required: true, currentValue: '' },
-  ];
-  const values = new Map<string, string>();
-  return {
-    open: async (url) => ({ finalUrl: url }), detectChallenge: async () => 'NONE', listFields: async () => fields,
-    fill: async (ref, value) => { values.set(ref, value); }, selectOption: async (ref, value) => { values.set(ref, value); },
-    upload: async (ref, path) => { values.set(ref, path); }, readValue: async (ref) => values.get(ref) ?? '',
-    screenshot: async () => new Uint8Array(Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64')),
-    close: async () => undefined,
-  };
-}
+const { service: prefill, resumes, applicationAnswers } = createPrefillRuntime(store);
+const fillFacts = (userId: string, tenantId: string, facts: FillFact[]) => mergeResumeFacts(resumes, userId, tenantId, facts);
 const runPrefillWorker = () => { void prefill.processPending().catch(() => console.error('Prefill worker failed to claim work.')); };
 const port = Number(process.env.PORT ?? 3000);
 const isProduction = process.env.NODE_ENV === 'production';
-const disableTestInstantApplyWorker = process.env.NODE_ENV === 'test'
-  && process.env.JOBPILOT_DISABLE_INSTANT_APPLY_WORKER === '1';
+// Production API processes only accept and persist work. Inline execution is a test harness compatibility path.
+const enableInlineTestWorker = process.env.NODE_ENV === 'test'
+  && process.env.JOBPILOT_DISABLE_INSTANT_APPLY_WORKER !== '1';
 // Containers need a non-loopback bind; local development remains loopback-only.
 const host = process.env.HOST ?? (isProduction ? '0.0.0.0' : '127.0.0.1');
 const COOKIE_NAME = 'jobpilot_session';
@@ -404,7 +358,7 @@ const server = createServer(async (request, response) => {
         return send(response, 400, { error: { code: 'CONSENT_REQUIRED', message: 'Confirm that JobPilot may retrieve and extract this public job page.' } });
       }
       const intake = await instantApply.createIntake(userId, tenantId, sourceUrl, idempotencyKey, '1', body.snapshot);
-      if (intake.created && !disableTestInstantApplyWorker) setImmediate(() => { void instantApply.processPending().catch(() => console.error('Instant Apply worker failed to claim work.')); });
+      if (intake.created && enableInlineTestWorker) setImmediate(() => { void instantApply.processPending().catch(() => console.error('Instant Apply worker failed to claim work.')); });
       return send(response, 202, { data: { sessionId: intake.session.id, status: intake.session.status, created: intake.created } });
     }
 
@@ -423,7 +377,7 @@ const server = createServer(async (request, response) => {
       const session = instantSessionAction[2] === 'cancel'
         ? await instantApply.cancelSession(instantSessionAction[1], userId, tenantId)
         : await instantApply.retrySession(instantSessionAction[1], userId, tenantId);
-      if (instantSessionAction[2] === 'retry' && !disableTestInstantApplyWorker) setImmediate(() => { void instantApply.processPending().catch(() => console.error('Instant Apply worker failed to claim work.')); });
+      if (instantSessionAction[2] === 'retry' && enableInlineTestWorker) setImmediate(() => { void instantApply.processPending().catch(() => console.error('Instant Apply worker failed to claim work.')); });
       return send(response, 200, { data: session });
     }
 
@@ -706,7 +660,7 @@ const server = createServer(async (request, response) => {
           formUrl: typeof body.formUrl === 'string' && body.formUrl.trim() ? body.formUrl.trim() : null,
           idempotencyKey: typeof idempotencyKey === 'string' ? idempotencyKey : '', consent: body.consent,
           mode: body.mode === 'SUBMIT' ? 'SUBMIT' : body.mode === undefined || body.mode === 'REHEARSAL' ? 'REHEARSAL' : body.mode as never, submitConsent: body.submitConsent });
-        if (result.created) setImmediate(runPrefillWorker);
+        if (result.created && enableInlineTestWorker) setImmediate(runPrefillWorker);
         return send(response, result.created ? 202 : 200, { data: result.record });
       } catch (error) {
         if (!(error instanceof PrefillError)) throw error;
@@ -1258,7 +1212,7 @@ async function readRaw(request: IncomingMessage, maxBytes: number): Promise<Buff
 server.listen(port, host, () => {
   console.log(`JobPilot API listening on ${host}:${port}`);
   // A test-only switch lets recovery tests prove that committed outbox work survives process restart.
-  if (!disableTestInstantApplyWorker) {
+  if (enableInlineTestWorker) {
     // Resume durable intake work left pending by a previous process.
     void instantApply.processPending().catch(() => console.error('Instant Apply worker failed to claim work.'));
     runPrefillWorker();

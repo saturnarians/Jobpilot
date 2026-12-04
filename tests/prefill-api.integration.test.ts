@@ -37,8 +37,18 @@ async function startApi(env: Record<string, string>) {
     return { status: response.status, data, type, cookie: response.headers.get('set-cookie')?.split(';')[0] };
   };
   const raw = (path: string, init: RequestInit) => fetch(`${base}${path}`, init);
-  const stop = () => { child.kill(); rmSync(directory, { recursive: true, force: true }); };
-  return { request, raw, stop };
+  const workers: ChildProcess[] = [];
+  /** Starts `apps/worker` against the same SQLite file and env, as production does. */
+  const startWorker = () => {
+    const worker = spawn(process.execPath, ['--experimental-strip-types', 'apps/worker/src/main.ts'], {
+      cwd: process.cwd(), stdio: ['ignore', 'ignore', 'pipe'],
+      env: { ...process.env, NODE_ENV: 'test', JOBPILOT_DB_PATH: join(directory, 'jobpilot.sqlite'), CV_STORAGE_DIR: join(directory, 'private-cvs'),
+        JOBPILOT_TEST_INSTANT_APPLY_FIXTURE: '1', JOBPILOT_WORKER_POLL_MS: '100', ...env },
+    });
+    workers.push(worker);
+  };
+  const stop = () => { for (const worker of workers) worker.kill(); child.kill(); rmSync(directory, { recursive: true, force: true }); };
+  return { request, raw, stop, startWorker };
 }
 
 async function signIn(request: Awaited<ReturnType<typeof startApi>>['request'], email: string) {
@@ -261,6 +271,28 @@ test('resume and account pages are served with the locked-down CSP', async () =>
       assert.match(response.headers.get('content-security-policy') ?? '', /script-src 'nonce-/);
       assert.match(await response.text(), page === '/resume' ? /Your structured resume/ : /Account, billing and your data/);
     }
+  } finally { api.stop(); }
+});
+
+test('with inline execution off, the separate worker process runs extraction and prefill rehearsals', async () => {
+  const env = { JOBPILOT_DISABLE_INSTANT_APPLY_WORKER: '1', JOBPILOT_PREFILL_ADAPTERS: 'lever-rehearsal', JOBPILOT_TEST_PREFILL_FIXTURE: '1' };
+  const api = await startApi(env);
+  try {
+    api.startWorker();
+    const cookie = await signIn(api.request, 'worker-process@example.test');
+    const { sessionId, profileId } = await extractedSessionWithProfile(api.request, cookie);
+    assert.equal((await api.request(`/api/v1/instant-apply/sessions/${sessionId}`, { cookie })).data.data.status, 'EXTRACTED', 'the worker extracted the job');
+    await api.request(`/api/v1/instant-apply/sessions/${sessionId}/profile`, { method: 'POST', cookie, body: { profileId } });
+    const queued = await api.request(`/api/v1/instant-apply/sessions/${sessionId}/prefill-rehearsals`, { method: 'POST', cookie, headers: { 'idempotency-key': 'w-1' }, body: { consent: true, formUrl: LEVER_FORM } });
+    assert.equal(queued.status, 202);
+    let run: any = null;
+    for (let attempt = 0; attempt < 100; attempt++) {
+      run = (await api.request(`/api/v1/instant-apply/sessions/${sessionId}/prefill-rehearsals`, { cookie })).data.data;
+      if (run && !['QUEUED', 'RUNNING'].includes(run.status)) break;
+      await delay(100);
+    }
+    assert.equal(run.status, 'NEEDS_USER_INPUT');
+    assert.equal(run.fields.find((field: any) => field.label === 'Full name').verified, true);
   } finally { api.stop(); }
 });
 
