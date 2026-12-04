@@ -1,10 +1,29 @@
 /** Sign-in page. */
-import { page } from './layout.ts';
+import { escapeHtml, page } from './layout.ts';
+import { safeReturnTo as safeReturnToPath } from '../http/http.ts';
 
-export function renderLoginPage(returnTo = '/launch'): { html: string; nonce: string } {
-  const safeReturnTo = returnTo === '/launch' || returnTo.startsWith('/extension/authorize?') ? returnTo : '/launch';
+export interface LoginPageOptions {
+  /** Shows "Continue with Google" when Google sign-in is configured. */
+  googleEnabled?: boolean;
+  /** A short code from a failed Google sign-in, mapped to a fixed message (never echoed raw). */
+  error?: string | null;
+}
+
+const GOOGLE_ERRORS: Record<string, string> = {
+  google: 'Google sign-in did not complete. Try again.',
+  email_unverified: 'Google has not verified that email address, so it cannot be used to sign in.',
+  suspended: 'This account is suspended. Contact support if you think this is a mistake.',
+};
+
+export function renderLoginPage(returnTo = '/launch', options: LoginPageOptions = {}): { html: string; nonce: string } {
+  const safeReturnTo = safeReturnToPath(returnTo);
+  const errorMessage = options.error ? GOOGLE_ERRORS[options.error] ?? GOOGLE_ERRORS.google : '';
+  const google = options.googleEnabled
+    ? `<p><a class="button" id="google" href="/api/v1/auth/google/start?returnTo=${encodeURIComponent(safeReturnTo)}">Continue with Google</a></p><p class="muted">or use your email and password</p>`
+    : '';
   const body = `<div class="eyebrow">JobPilot · Account</div><h1>Welcome back.</h1>
 <p>Sign in with your verified JobPilot account to continue.</p>
+${errorMessage ? `<p class="error" role="alert">${escapeHtml(errorMessage)}</p>` : ''}${google}
 <form id="login"><label for="email">Email</label><input id="email" name="email" type="email" autocomplete="username" required>
 <label for="password">Password</label><input id="password" name="password" type="password" autocomplete="current-password" required>
 <button id="submit" type="submit">Sign in</button></form><div id="status" role="status" aria-live="polite"></div>

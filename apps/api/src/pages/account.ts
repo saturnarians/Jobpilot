@@ -12,7 +12,7 @@ export function renderAccountPage(): { html: string; nonce: string } {
 <p class="muted">Download everything JobPilot holds about you: account, resume, facts, CVs, drafts, saved answers and application history. Logins for job sites are not included because JobPilot never stores them.</p>
 <a class="button" href="/api/v1/account/export" download>Download my data (JSON)</a>
 <h3>Delete account</h3><p class="muted">This permanently deletes your account, resume, CVs, drafts, answers and history, and stops any subscription. It cannot be undone.</p>
-<label for="delete-password">Password</label><input id="delete-password" type="password" autocomplete="current-password">
+<label for="delete-password">Password (if you sign in with Google: your account email)</label><input id="delete-password" type="password" autocomplete="current-password">
 <label for="delete-confirm">Type DELETE MY ACCOUNT</label><input id="delete-confirm" autocomplete="off">
 <button id="delete" type="button">Delete my account permanently</button></section>
 <p><a href="/resume">Resume</a> · <a href="/launch">Analyse a job</a></p>`;

@@ -8,6 +8,7 @@ import { OutcomeError } from '../../../../packages/outcomes/src/outcome-service.
 import { ExecutionSettingsError } from '../../../../packages/execution/src/execution-settings.ts';
 import { CandidateProfileError } from '../../../../packages/candidate-profiles/src/candidate-profile-service.ts';
 import { InstantApplyError } from '../../../../packages/instant-apply/src/instant-apply-service.ts';
+import { UserAdminError } from '../../../../packages/identity/src/user-admin-service.ts';
 import { ExtensionAuthError } from '../../../../packages/identity/src/extension-auth-service.ts';
 import { send } from '../http/http.ts';
 
@@ -43,6 +44,13 @@ export function sendError(response: ServerResponse, error: unknown, requestId: s
   if (error instanceof ApplicationError) {
     const status = error.code === 'NOT_FOUND' ? 404 : error.code === 'VALIDATION' ? 400 : 409;
     return send(response, status, { error: { code: error.code, message: error.message } });
+  }
+  if (error instanceof UserAdminError) {
+    const status = error.code === 'NOT_FOUND' ? 404 : error.code === 'VALIDATION' ? 400 : 409;
+    return send(response, status, { error: { code: error.code, message: error.message } });
+  }
+  if (error instanceof IdentityError && error.code === 'ACCOUNT_SUSPENDED') {
+    return send(response, 403, { error: { code: 'ACCOUNT_SUSPENDED', message: 'This account is suspended. Contact support if you think this is a mistake.' } });
   }
   if (error instanceof IdentityError) {
     const status = error.code === 'VALIDATION' || error.code === 'TOKEN_INVALID' ? 400 : error.code === 'EMAIL_TAKEN' ? 409 : 401;

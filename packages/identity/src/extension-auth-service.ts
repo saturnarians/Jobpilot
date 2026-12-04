@@ -83,10 +83,12 @@ export class ExtensionAuthService {
     if (!token || !OPAQUE_TOKEN_RE.test(token)) return null;
     const row = await this.database.queryOne<{
       userId: string; tenantId: string; extensionId: string; scopesJson: string; expiresAt: string; revokedAt: string | null;
-    }>(`SELECT user_id AS "userId",tenant_id AS "tenantId",extension_id AS "extensionId",
-      scopes_json AS "scopesJson",expires_at AS "expiresAt",revoked_at AS "revokedAt"
-      FROM extension_access_tokens WHERE token_hash=$1`,[hashCredential(token)]);
-    if (!row || row.revokedAt || row.extensionId !== this.allowedExtensionId || Date.parse(row.expiresAt) <= Date.now()) return null;
+      suspendedAt: string | null;
+    }>(`SELECT t.user_id AS "userId",t.tenant_id AS "tenantId",t.extension_id AS "extensionId",
+      t.scopes_json AS "scopesJson",t.expires_at AS "expiresAt",t.revoked_at AS "revokedAt",u.suspended_at AS "suspendedAt"
+      FROM extension_access_tokens t JOIN users u ON u.id=t.user_id WHERE t.token_hash=$1`,[hashCredential(token)]);
+    // A suspended account's extension tokens stop working with its sessions.
+    if (!row || row.revokedAt || row.suspendedAt || row.extensionId !== this.allowedExtensionId || Date.parse(row.expiresAt) <= Date.now()) return null;
     try { return { userId:row.userId,tenantId:row.tenantId,extensionId:row.extensionId,scopes:this.parseStoredScopes(row.scopesJson),expiresAt:row.expiresAt }; }
     catch { return null; }
   }
