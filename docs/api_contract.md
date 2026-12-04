@@ -363,6 +363,18 @@ Fills a server-side copy of a public Greenhouse/Lever form for review. **Never s
 
 Record: `{ id, sessionId, formUrl, adapterId, status, reason, fields[], hasScreenshot, submitted: false, createdAt, updatedAt, completedAt }`. `status` is `QUEUED`, `RUNNING`, `READY_FOR_REVIEW`, `NEEDS_USER_INPUT`, `BLOCKED` or `FAILED`. Each field reports `label, kind, required, status, filled, verified, locatedByAi, source, reason`; reports never contain fact values.
 
+### 7.7 Autopilot: saved answers and submit mode (implemented; off by default)
+
+See `docs/features/autopilot.md`.
+
+| Method | Path | Notes |
+|---|---|---|
+| `GET` | `/api/v1/application-answers` | The user's saved answers. |
+| `PUT` | `/api/v1/application-answers` | Body `{ "question": "...", "answer": "..." }` or `{ "category": "VISA_SPONSORSHIP", "answer": "No" }`. Upserts by question or category. Categories: `WORK_AUTHORIZATION`, `VISA_SPONSORSHIP`, `SALARY`, `NOTICE_PERIOD`, `RELOCATION`, `EEO_GENDER`, `EEO_RACE_ETHNICITY`, `EEO_VETERAN`, `EEO_DISABILITY`. Max 200 per user. |
+| `DELETE` | `/api/v1/application-answers/:id` | `200 { deleted: true }`, `404` for another user's answer. |
+
+`POST .../prefill-rehearsals` also accepts `"mode": "SUBMIT"` with `"submitConsent": true`. While `JOBPILOT_AUTOPILOT_SUBMIT` is off (default) this returns `403 PREFILL_DISABLED`. When on, a job that already has a `SUBMITTED` or `SUBMISSION_UNKNOWN` run returns `409 CONFLICT`. Records gain `mode` and may end `SUBMITTED` (`submitted: true`) or `SUBMISSION_UNKNOWN`.
+
 ## 9. Proposed interview-outcome integration contract (Not implemented)
 
 This section records planned API behavior only. These endpoints are **not live** and must not be added to the endpoint inventory above until routes, schemas, authorization, and tests exist.

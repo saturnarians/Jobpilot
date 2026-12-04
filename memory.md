@@ -670,3 +670,11 @@ This work is being continued in `/mnt/data/jobpilot-git-work`, cloned from the e
 - Tests: `tests/prefill-service.test.ts` (6), `tests/prefill-api.integration.test.ts` (2, real API process with `JOBPILOT_TEST_PREFILL_FIXTURE`), and the Chromium browser E2E now drives the rehearsal from the session page, including consent refusal, report rendering and the screenshot loading under the CSP.
 - **Verification (local, Node 22.23.5):** full Node suite 121 tests, 120 pass, 0 fail, 1 pre-existing skip; `tsc --noEmit`, project check and the Chromium browser E2E pass.
 - **Not verified:** live Greenhouse/Lever postings; Chrome in the production image.
+
+## 2026-12-04 — PR #24 merged; autopilot features built and disabled
+
+- PR #24 (prefill rehearsal API, worker, UI) merged to `main` at `bf674e2` on the user's instruction after CI passed.
+- Branch `feat/autopilot-features-disabled`, at the user's request to add ApplyPilot-style behaviour switched off: remembered screening answers, sensitive-question defaults (work authorization, sponsorship, salary, notice, relocation, EEO) and autonomous submit with confirmation detection. Flags `JOBPILOT_AUTOPILOT_*` all default off.
+- Deliberately not built: CAPTCHA solving (conflicts with `docs/automation-safety.md` §3) and stored ATS logins (not needed for Greenhouse/Lever).
+- **Verification (local, Node 22.23.5):** 136 tests, 135 pass, 0 fail, 1 pre-existing skip; real-Chrome submit tests (thank-you page → SUBMITTED, unchanged form → SUBMISSION_UNKNOWN, one POST each); tsc, project check and Chromium browser E2E pass. Not verified: live Greenhouse/Lever confirmation pages.
+- Migration 014 rebuilds `prefill_rehearsals` (mode, submit consent, SUBMITTED/SUBMISSION_UNKNOWN, CHECK that `submitted=1` only on a SUBMITTED submit run) and adds `application_answers`. Crashed submit runs become SUBMISSION_UNKNOWN and are never re-run; a job with a SUBMITTED or unknown run refuses another submit.

@@ -5,7 +5,7 @@ import { createServer, type Server } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { openStagehandSession } from '../packages/browser-prefill/src/stagehand-session.ts';
-import { PREFILL_CONSENT_SCOPE, runPrefillRehearsal, type BrowserSession } from '../packages/browser-prefill/src/prefill-rehearsal.ts';
+import { PREFILL_CONSENT_SCOPE, SUBMIT_CONSENT_SCOPE, runPrefillRehearsal, type BrowserSession } from '../packages/browser-prefill/src/prefill-rehearsal.ts';
 
 // Real Chrome through Stagehand's local driver. Skipped when no Chrome is installed.
 const chrome = [process.env.JOBPILOT_CHROME_PATH, process.env.CHROME_BIN, '/usr/bin/google-chrome', '/usr/bin/chromium-browser', '/usr/bin/chromium'].find((path) => path && existsSync(path));
@@ -84,3 +84,44 @@ test('Stagehand session rehearses a real form in Chrome without submitting', { s
     fixture.server.close();
   }
 });
+
+// Autopilot submit against a real browser: exactly one POST, and only a confirmation page counts.
+const SUBMIT_FORM = `<!doctype html><html><body><form method="post" action="/submit">
+  <label>Full name <input name="name" required></label><label>Email <input type="email" name="email" required></label>
+  <button type="submit">Submit application</button></form></body></html>`;
+
+async function serveSubmitForm(reply: 'THANKS' | 'SAME_FORM'): Promise<{ server: Server; url: string; posts: () => number }> {
+  let posts = 0;
+  const server = createServer((request, response) => {
+    response.setHeader('content-type', 'text/html; charset=utf-8');
+    if (request.method === 'POST') { posts += 1; request.resume(); response.end(reply === 'THANKS' ? '<h1>Thank you for applying!</h1>' : SUBMIT_FORM); return; }
+    response.end(SUBMIT_FORM);
+  }).listen(0, '127.0.0.1');
+  await new Promise((resolve) => server.once('listening', resolve));
+  const address = server.address();
+  return { server, url: `http://127.0.0.1:${typeof address === 'object' && address ? address.port : 0}/`, posts: () => posts };
+}
+
+for (const [reply, expected] of [['THANKS', 'SUBMITTED'], ['SAME_FORM', 'SUBMISSION_UNKNOWN']] as const) {
+  test(`autopilot submit in Chrome: ${reply} page → ${expected}, one POST`, { skip: chrome ? false : 'Chrome is not installed', timeout: 90_000 }, async () => {
+    const fixture = await serveSubmitForm(reply);
+    const leverUrl = 'https://jobs.lever.co/acme/0f1e2d3c-4b5a-6978-8a9b-0c1d2e3f4a5b';
+    const stamp = new Date().toISOString();
+    try {
+      const run = await runPrefillRehearsal({
+        userId: 'u1', sessionId: 's1', jobUrl: leverUrl, mode: 'SUBMIT',
+        flags: { reuseAnswers: false, sensitiveDefaults: false, submit: true, submitAdapters: new Set(['lever-rehearsal']) },
+        consent: { userId: 'u1', sessionId: 's1', scope: PREFILL_CONSENT_SCOPE, consentedAt: stamp },
+        submitConsent: { userId: 'u1', sessionId: 's1', scope: SUBMIT_CONSENT_SCOPE, consentedAt: stamp },
+        enabledAdapters: new Set(['lever-rehearsal']),
+        facts: [{ key: 'full name', value: 'Ada Lovelace', verified: true }, { key: 'email', value: 'ada@example.com', verified: true }],
+      }, async () => {
+        const real = await openStagehandSession({ executablePath: chrome, headless: true, disableSandbox: Boolean(process.env.CI), allowSubmit: true });
+        return { ...real, open: async () => { await real.open(fixture.url); return { finalUrl: `${leverUrl}/apply` }; } };
+      });
+      assert.equal(run.status, expected, run.reason);
+      assert.equal(run.submitted, expected === 'SUBMITTED');
+      assert.equal(fixture.posts(), 1, 'exactly one submission');
+    } finally { fixture.server.close(); }
+  });
+}

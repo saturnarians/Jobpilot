@@ -10,6 +10,7 @@
  */
 import type { FormField } from './field-plan.ts';
 import type { BrowserSession, ChallengeState } from './prefill-rehearsal.ts';
+import { submitForm } from './stagehand-submit.ts';
 
 export interface StagehandSessionOptions {
   /** Chrome/Chromium binary. On Fedora: /usr/bin/chromium-browser (dnf install chromium) or /usr/bin/google-chrome. */
@@ -20,6 +21,8 @@ export interface StagehandSessionOptions {
   navigationTimeoutMs?: number;
   /** Disable Chrome's sandbox. Only for CI containers that cannot provide it; keep the sandbox on elsewhere. */
   disableSandbox?: boolean;
+  /** Attach the autopilot submit operation. Only true when JOBPILOT_AUTOPILOT_SUBMIT is on. */
+  allowSubmit?: boolean;
 }
 
 export function stagehandOptionsFromEnv(env: Record<string, string | undefined> = process.env): StagehandSessionOptions {
@@ -30,6 +33,7 @@ export function stagehandOptionsFromEnv(env: Record<string, string | undefined> 
     headless: env.JOBPILOT_PREFILL_HEADFUL !== 'true',
     aiModel: modelName && apiKey ? { modelName, apiKey } : null,
     disableSandbox: env.JOBPILOT_CHROME_DISABLE_SANDBOX === 'true',
+    allowSubmit: env.JOBPILOT_AUTOPILOT_SUBMIT === 'true',
   };
 }
 
@@ -123,6 +127,7 @@ export async function openStagehandSession(options: StagehandSessionOptions = {}
           if (!e) { try { e = document.evaluate(s, document, null, 9, null).singleNodeValue; } catch {} }
           return e && e.getAttribute ? e.getAttribute('data-jobpilot-ref') : null; })()`) as string | null;
       } : undefined,
+      submit: options.allowSubmit ? () => submitForm(page as never) : undefined,
       async screenshot() { return await page.screenshot({ fullPage: true } as never); },
       async close() {
         await stagehand?.close().catch(() => undefined);

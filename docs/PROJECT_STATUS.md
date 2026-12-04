@@ -67,7 +67,7 @@ Tick an item only when its evidence is recorded in `memory.md`. Tags: **[done]**
 - [ ] **[not started]** Pause, cancel and revoke.
 - [ ] **[in progress]** Prefill only on supported, tested workflows: user-clicked fill with confirmed facts and approved drafts in PR #21; manual Chrome checks outstanding.
 - [ ] **[in progress]** Server-side prefill rehearsal (Stagehand, Greenhouse/Lever, never submits) and optional grounded AI drafting merged in PR #23; HTTP API, durable worker and session-page UI on `feat/prefill-rehearsal-api-ui`. See `docs/features/prefill-rehearsal.md`. Live-portal fixtures and adapter enablement outstanding; both adapters registered `DISABLED`.
-- [ ] **[not started]** Safe handling of `SUBMISSION_UNKNOWN`.
+- [ ] **[in progress]** Safe handling of `SUBMISSION_UNKNOWN`: implemented for autopilot submit runs (never retried, crashed runs recorded as unknown, duplicates refused) on `feat/autopilot-features-disabled`; autopilot is off by default. See `docs/features/autopilot.md`.
 
 **4. IA-5**
 - [ ] **[not started]** One authorized ATS integration.

@@ -19,6 +19,8 @@ import { ExtensionAuthError, ExtensionAuthService, EXTENSION_SCOPES } from '../.
 import { exportContentTypes, exportFormats, toDocx, toPdf, type ExportFormat } from '../../../packages/documents/src/document-export.ts';
 import { renderExtensionAuthorizePage, renderLauncherPage, renderLoginPage, renderSessionPage } from './instant-apply-pages.ts';
 import { PrefillError, PrefillRehearsalService } from '../../../packages/browser-prefill/src/prefill-service.ts';
+import { AnswerError, ApplicationAnswersService } from '../../../packages/browser-prefill/src/answers-service.ts';
+import { autopilotFlagsFromEnv } from '../../../packages/browser-prefill/src/autopilot.ts';
 import { enabledPrefillAdapters, type BrowserSession } from '../../../packages/browser-prefill/src/prefill-rehearsal.ts';
 import { openStagehandSession, stagehandOptionsFromEnv } from '../../../packages/browser-prefill/src/stagehand-session.ts';
 
@@ -72,8 +74,11 @@ const instantApply = new InstantApplyService(store, useInstantApplyTestFixture ?
 // Prefill rehearsal (docs/features/prefill-rehearsal.md). Off unless JOBPILOT_PREFILL_ADAPTERS lists an adapter.
 // NODE_ENV=test can swap Chrome for an in-memory form so integration tests never launch a browser.
 const usePrefillTestFixture = process.env.NODE_ENV === 'test' && process.env.JOBPILOT_TEST_PREFILL_FIXTURE === '1';
+const applicationAnswers = new ApplicationAnswersService(store);
 const prefill = new PrefillRehearsalService(store, {
   enabledAdapters: () => enabledPrefillAdapters(),
+  // Autopilot (saved answers, sensitive defaults, submit): every flag is off unless set; see docs/features/autopilot.md.
+  autopilot: () => autopilotFlagsFromEnv(),
   openSession: usePrefillTestFixture ? async () => fixturePrefillSession() : () => openStagehandSession(stagehandOptionsFromEnv()),
   aiLookupLimit: Math.max(0, Math.min(10, Number(process.env.JOBPILOT_PREFILL_AI_LOOKUPS ?? 0) || 0)),
   // Same inputs as the extension's fill-data: confirmed facts and drafts approved for the pinned profile version.
@@ -85,7 +90,8 @@ const prefill = new PrefillRehearsalService(store, {
       .find((material) => material.type === 'COVER_LETTER' && material.profileId === profile.profileId && material.profileVersion === profile.version)?.content;
     // The profile's own CV file is uploaded, never generated highlights; it must have passed the malware scan.
     const cv = profile.cvDocuments[0] ? await cvStorage.copyForUpload(userId, tenantId, profile.cvDocuments[0].id) : null;
-    return { facts, materials: { coverLetter, resumePath: cv?.path }, cleanup: cv?.cleanup };
+    const answers = await applicationAnswers.forPlanning(userId, tenantId);
+    return { facts, materials: { coverLetter, resumePath: cv?.path }, answers, cleanup: cv?.cleanup };
   },
 });
 function fixturePrefillSession(): BrowserSession {
@@ -544,6 +550,20 @@ const server = createServer(async (request, response) => {
       return send(response, 201, { data: row });
     }
 
+    // Saved application answers (autopilot). Stored only when the user types them; used only when the flags allow.
+    const answersRoute = url.pathname.match(/^\/api\/v1\/application-answers(?:\/([0-9a-f-]{36}))?$/i);
+    if (answersRoute) {
+      if (!tenantId) return send(response, 403, { error: { code: 'AUTH_REQUIRED', message: 'Saved answers require an authenticated tenant session.' } });
+      try {
+        if (method === 'GET' && !answersRoute[1]) return send(response, 200, { data: await applicationAnswers.list(userId, tenantId) });
+        if (method === 'PUT' && !answersRoute[1]) return send(response, 200, { data: await applicationAnswers.save(userId, tenantId, await readJson(request)) });
+        if (method === 'DELETE' && answersRoute[1]) { await applicationAnswers.delete(userId, tenantId, answersRoute[1]); return send(response, 200, { data: { deleted: true } }); }
+      } catch (error) {
+        if (error instanceof AnswerError) return send(response, error.code === 'NOT_FOUND' ? 404 : 400, { error: { code: error.code, message: error.message } });
+        throw error;
+      }
+    }
+
     // Prefill rehearsal: fills a server-side copy of a Greenhouse/Lever form for review. Never submits.
     const prefillRoute = url.pathname.match(/^\/api\/v1\/instant-apply\/sessions\/([0-9a-f-]{36})\/prefill-rehearsals(?:\/([0-9a-f-]{36})\/screenshot)?$/i);
     if (prefillRoute && ((method === 'POST' && !prefillRoute[2]) || method === 'GET')) {
@@ -565,7 +585,8 @@ const server = createServer(async (request, response) => {
         const idempotencyKey = request.headers['idempotency-key'];
         const result = await prefill.request({ userId, tenantId, sessionId: session.id, sourceUrl: session.sourceUrl,
           formUrl: typeof body.formUrl === 'string' && body.formUrl.trim() ? body.formUrl.trim() : null,
-          idempotencyKey: typeof idempotencyKey === 'string' ? idempotencyKey : '', consent: body.consent });
+          idempotencyKey: typeof idempotencyKey === 'string' ? idempotencyKey : '', consent: body.consent,
+          mode: body.mode === 'SUBMIT' ? 'SUBMIT' : body.mode === undefined || body.mode === 'REHEARSAL' ? 'REHEARSAL' : body.mode as never, submitConsent: body.submitConsent });
         if (result.created) setImmediate(runPrefillWorker);
         return send(response, result.created ? 202 : 200, { data: result.record });
       } catch (error) {

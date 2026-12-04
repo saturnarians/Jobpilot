@@ -121,6 +121,40 @@ test('prefill rehearsal is refused when no adapter is enabled', async () => {
   } finally { api.stop(); }
 });
 
+test('autopilot is off by default over HTTP; saved answers can be managed per user', async () => {
+  const api = await startApi({ JOBPILOT_PREFILL_ADAPTERS: 'lever-rehearsal', JOBPILOT_TEST_PREFILL_FIXTURE: '1' });
+  try {
+    const cookie = await signIn(api.request, 'autopilot-http@example.test');
+    const other = await signIn(api.request, 'autopilot-http-other@example.test');
+    const { sessionId, profileId } = await extractedSessionWithProfile(api.request, cookie);
+    await api.request(`/api/v1/instant-apply/sessions/${sessionId}/profile`, { method: 'POST', cookie, body: { profileId } });
+    const submit = await api.request(`/api/v1/instant-apply/sessions/${sessionId}/prefill-rehearsals`, { method: 'POST', cookie,
+      headers: { 'idempotency-key': 'submit-1' }, body: { consent: true, mode: 'SUBMIT', submitConsent: true, formUrl: LEVER_FORM } });
+    assert.equal(submit.status, 403);
+    assert.equal(submit.data.error.code, 'PREFILL_DISABLED');
+
+    const saved = await api.request('/api/v1/application-answers', { method: 'PUT', cookie, body: { category: 'VISA_SPONSORSHIP', answer: 'No' } });
+    assert.equal(saved.status, 200);
+    assert.equal((await api.request('/api/v1/application-answers', { method: 'PUT', cookie, body: { category: 'BOGUS', answer: 'x' } })).status, 400);
+    assert.equal((await api.request('/api/v1/application-answers', { cookie })).data.data.length, 1);
+    assert.deepEqual((await api.request('/api/v1/application-answers', { cookie: other })).data.data, []);
+    assert.equal((await api.request(`/api/v1/application-answers/${saved.data.data.id}`, { method: 'DELETE', cookie: other })).status, 404);
+    assert.equal((await api.request(`/api/v1/application-answers/${saved.data.data.id}`, { method: 'DELETE', cookie })).status, 200);
+
+    // Even with a saved sponsorship default, the flag is off, so the rehearsal still leaves the visa question to the user.
+    await api.request('/api/v1/application-answers', { method: 'PUT', cookie, body: { category: 'VISA_SPONSORSHIP', answer: 'No' } });
+    await api.request(`/api/v1/instant-apply/sessions/${sessionId}/prefill-rehearsals`, { method: 'POST', cookie, headers: { 'idempotency-key': 'r-1' }, body: { consent: true, formUrl: LEVER_FORM } });
+    let run: any = null;
+    for (let attempt = 0; attempt < 50; attempt++) {
+      run = (await api.request(`/api/v1/instant-apply/sessions/${sessionId}/prefill-rehearsals`, { cookie })).data.data;
+      if (run && !['QUEUED', 'RUNNING'].includes(run.status)) break;
+      await delay(100);
+    }
+    assert.equal(run.fields.find((item: any) => item.label.startsWith('Do you require visa')).status, 'NEEDS_USER_INPUT');
+    assert.equal(run.submitted, false);
+  } finally { api.stop(); }
+});
+
 async function findFreePort(): Promise<number> {
   const server = createServer();
   await new Promise<void>((resolve, reject) => server.once('error', reject).listen(0, '127.0.0.1', resolve));

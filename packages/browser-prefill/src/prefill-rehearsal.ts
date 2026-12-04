@@ -3,10 +3,12 @@
  *
  * A rehearsal opens the employer's public application form in a server-controlled browser, fills
  * what the candidate's confirmed facts and approved materials support, reads every value back, and
- * returns a field-by-field report and screenshot for review. It never submits: the BrowserSession
- * port has no click or submit operation, so submission cannot happen through this module.
+ * returns a field-by-field report and screenshot for review. In the default REHEARSAL mode it never
+ * submits. SUBMIT mode exists behind the autopilot flags (all off) and only uses the optional submit()
+ * port operation after every gate in maybeSubmit() passes.
  */
 import { planFields, type FormField, type PlanFact, type PlanMaterials, type PlannedField } from './field-plan.ts';
+import { AUTOPILOT_OFF, type AutopilotFlags, type SavedAnswer } from './autopilot.ts';
 
 // ---------------------------------------------------------------------------------------------------
 // Supported portals. Exact hosts only, matching the extension's opt-in ATS host permissions.
@@ -52,6 +54,14 @@ export function enabledPrefillAdapters(env: Record<string, string | undefined> =
 export const PREFILL_CONSENT_SCOPE = 'PREFILL_REHEARSAL_NO_SUBMIT';
 export interface PrefillConsent { userId: string; sessionId: string; scope: typeof PREFILL_CONSENT_SCOPE; consentedAt: string }
 
+export const SUBMIT_CONSENT_SCOPE = 'SUBMIT_APPLICATION';
+export interface SubmitConsent { userId: string; sessionId: string; scope: typeof SUBMIT_CONSENT_SCOPE; consentedAt: string }
+export function validateSubmitConsent(consent: SubmitConsent | null | undefined, userId: string, sessionId: string, now = Date.now()): boolean {
+  if (!consent || consent.userId !== userId || consent.sessionId !== sessionId || consent.scope !== SUBMIT_CONSENT_SCOPE) return false;
+  const time = Date.parse(consent.consentedAt);
+  return Number.isFinite(time) && time <= now && now - time < 30 * 60_000;
+}
+
 export function validatePrefillConsent(consent: PrefillConsent | null | undefined, userId: string, sessionId: string, now = Date.now()): boolean {
   if (!consent || consent.userId !== userId || consent.sessionId !== sessionId || consent.scope !== PREFILL_CONSENT_SCOPE) return false;
   const time = Date.parse(consent.consentedAt);
@@ -76,14 +86,31 @@ export interface BrowserSession {
    * Returns a ref from listFields(), or null.
    */
   locateField?(description: string): Promise<string | null>;
+  /**
+   * Optional and only provided when the operator enabled autopilot submit. Clicks the form's single
+   * submit button and returns what the page showed afterwards. Never called in REHEARSAL mode.
+   */
+  submit?(): Promise<SubmitEvidence>;
   screenshot(): Promise<Uint8Array>;
   close(): Promise<void>;
+}
+export interface SubmitEvidence { finalUrl: string; pageText: string }
+
+// A confirmation page, not a button click, is the only proof of submission (docs/automation-safety.md §7).
+const CONFIRMATION_TEXT = /thank(s| you) for (applying|your application|your interest|submitting)|application (was |has been )?(successfully )?(submitted|received|sent)|we('ve| have) received your application/i;
+export function classifySubmission(evidence: SubmitEvidence, formUrl: string): 'CONFIRMED' | 'UNKNOWN' {
+  if (CONFIRMATION_TEXT.test(evidence.pageText.slice(0, 20_000))) return 'CONFIRMED';
+  try {
+    const after = new URL(evidence.finalUrl);
+    if (after.href !== new URL(formUrl).href && /\/(thanks|thank-you|confirmation|submitted)(\/|$)/i.test(after.pathname)) return 'CONFIRMED';
+  } catch { /* fall through */ }
+  return 'UNKNOWN';
 }
 
 // ---------------------------------------------------------------------------------------------------
 // Use case.
 
-export type RehearsalStatus = 'READY_FOR_REVIEW' | 'NEEDS_USER_INPUT' | 'BLOCKED' | 'FAILED';
+export type RehearsalStatus = 'READY_FOR_REVIEW' | 'NEEDS_USER_INPUT' | 'BLOCKED' | 'FAILED' | 'SUBMITTED' | 'SUBMISSION_UNKNOWN';
 export interface FieldReport extends PlannedField { filled: boolean; verified: boolean; locatedByAi: boolean }
 export interface RehearsalResult {
   status: RehearsalStatus;
@@ -92,8 +119,8 @@ export interface RehearsalResult {
   reason: string;
   fields: FieldReport[];
   screenshot: Uint8Array | null;
-  /** Always false. Present so callers and audit records state it explicitly. */
-  submitted: false;
+  /** True only for SUBMITTED (a confirmation page was seen). SUBMISSION_UNKNOWN stays false but must never be retried. */
+  submitted: boolean;
 }
 
 export interface RehearsalInput {
@@ -106,10 +133,15 @@ export interface RehearsalInput {
   enabledAdapters: Set<PrefillAdapterId>;
   /** Max AI field lookups per run; 0 disables the AI fallback. */
   aiLookupLimit?: number;
+  /** Autopilot (all off unless passed). */
+  flags?: AutopilotFlags;
+  answers?: SavedAnswer[];
+  mode?: 'REHEARSAL' | 'SUBMIT';
+  submitConsent?: SubmitConsent | null;
 }
 
 const result = (status: RehearsalStatus, reason: string, extra: Partial<RehearsalResult> = {}): RehearsalResult =>
-  ({ status, reason, adapterId: null, formUrl: null, fields: [], screenshot: null, ...extra, submitted: false });
+  ({ status, reason, adapterId: null, formUrl: null, fields: [], screenshot: null, submitted: false, ...extra });
 
 export async function runPrefillRehearsal(input: RehearsalInput, openSession: () => Promise<BrowserSession>): Promise<RehearsalResult> {
   if (!validatePrefillConsent(input.consent, input.userId, input.sessionId)) return result('BLOCKED', 'Prefill needs your consent for this job (valid for 30 minutes).');
@@ -134,7 +166,8 @@ export async function runPrefillRehearsal(input: RehearsalInput, openSession: ()
     const fields = await session.listFields();
     if (!fields.length) return result('FAILED', 'No application form was found on the page.', { adapterId: target.adapterId, formUrl: target.formUrl, screenshot: await session.screenshot() });
 
-    const plan = planFields(fields, input.facts, input.materials);
+    const flags = input.flags ?? AUTOPILOT_OFF;
+    const plan = planFields(fields, input.facts, input.materials, { answers: input.answers, flags });
     const locatedByAi = await placeWithAi(session, fields, plan, input);
     const reports: FieldReport[] = [];
     for (const field of plan) {
@@ -155,6 +188,10 @@ export async function runPrefillRehearsal(input: RehearsalInput, openSession: ()
       }
       reports.push(report);
     }
+    if (input.mode === 'SUBMIT') {
+      const submitted = await maybeSubmit(session, input, flags, target, reports);
+      if (submitted) return submitted;
+    }
     const screenshot = await session.screenshot();
     const open = reports.filter((item) => item.status === 'NEEDS_USER_INPUT' && item.required).length;
     return result(open ? 'NEEDS_USER_INPUT' : 'READY_FOR_REVIEW',
@@ -165,6 +202,34 @@ export async function runPrefillRehearsal(input: RehearsalInput, openSession: ()
   } finally {
     await session.close().catch(() => undefined);
   }
+}
+
+/**
+ * Autopilot submit. Returns null (leave the run as a rehearsal) unless every gate passes.
+ * Once the click is attempted, any failure is SUBMISSION_UNKNOWN: the form may have been sent.
+ */
+async function maybeSubmit(session: BrowserSession, input: RehearsalInput, flags: AutopilotFlags, target: AtsTarget, reports: FieldReport[]): Promise<RehearsalResult | null> {
+  const base = { adapterId: target.adapterId, formUrl: target.formUrl, fields: reports };
+  const notSubmitted = (reason: string) => result('NEEDS_USER_INPUT', `Not submitted: ${reason}`, base);
+  if (!flags.submit || !flags.submitAdapters.has(target.adapterId) || !session.submit) return notSubmitted('automatic submission is turned off.');
+  if (!validateSubmitConsent(input.submitConsent, input.userId, input.sessionId)) return notSubmitted('submission needs your consent for this job (valid for 30 minutes).');
+  const pending = reports.filter((item) => item.status === 'NEEDS_USER_INPUT' || (item.required && !item.verified && item.status !== 'ALREADY_FILLED'));
+  if (pending.length) return notSubmitted(`${pending.length} field(s) still need your answer.`);
+  if ((await session.detectChallenge()) !== 'NONE') return result('BLOCKED', 'Not submitted: the portal shows a verification check. Continue yourself.', { ...base, screenshot: await session.screenshot() });
+
+  let evidence: SubmitEvidence;
+  try {
+    evidence = await session.submit();
+  } catch (error) {
+    // The adapter signals "never clicked" explicitly; anything else may have sent the form.
+    if (error instanceof Error && error.name === 'SubmitNotAttemptedError') return notSubmitted(error.message);
+    return result('SUBMISSION_UNKNOWN', 'The submit click may or may not have gone through. Check your email or the portal before trying again.',
+      { ...base, screenshot: await session.screenshot().catch(() => null) });
+  }
+  const screenshot = await session.screenshot().catch(() => null);
+  return classifySubmission(evidence, target.formUrl) === 'CONFIRMED'
+    ? result('SUBMITTED', 'Submitted. The portal showed a confirmation page.', { ...base, screenshot, submitted: true })
+    : result('SUBMISSION_UNKNOWN', 'Submitted the form but no confirmation page appeared. Check your email or the portal before trying again.', { ...base, screenshot });
 }
 
 /**
