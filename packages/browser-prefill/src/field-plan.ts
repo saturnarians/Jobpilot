@@ -1,0 +1,101 @@
+/**
+ * Decides what goes into each form field, without touching a browser. Pure, so every rule is unit-tested.
+ *
+ * The label-matching rules mirror apps/extension/fill-form.js (click-to-fill) so the extension and the
+ * server-side rehearsal fill the same field with the same fact; tests/browser-prefill.test.ts checks parity.
+ */
+import { SENSITIVE_QUESTION } from '../../matching/src/matching.ts';
+
+export type FieldKind = 'text' | 'email' | 'tel' | 'url' | 'number' | 'textarea' | 'select' | 'file' | 'checkbox' | 'radio' | 'password' | 'other';
+export interface FormField {
+  /** Opaque selector the browser adapter understands; never shown to users. */
+  ref: string;
+  label: string;
+  kind: FieldKind;
+  required: boolean;
+  currentValue: string;
+  options?: Array<{ value: string; text: string }>;
+}
+export interface PlanFact { key: string; value: string; verified: boolean }
+export interface PlanMaterials {
+  /** Approved cover-letter text (status APPROVED in the materials table). */
+  coverLetter?: string;
+  /** Path to an approved CV export on the server's private storage. */
+  resumePath?: string;
+}
+
+export type PlanStatus = 'PLANNED' | 'ALREADY_FILLED' | 'NEEDS_USER_INPUT' | 'NOT_SUPPORTED' | 'SKIPPED';
+export interface PlannedField {
+  ref: string; label: string; kind: FieldKind; required: boolean;
+  status: PlanStatus;
+  action?: 'FILL' | 'SELECT' | 'UPLOAD';
+  /** What will be written: text for FILL, option value for SELECT, file path for UPLOAD. */
+  value?: string;
+  /** Where the value came from, for the review screen and provenance. */
+  source?: { type: 'FACT'; key: string } | { type: 'MATERIAL'; name: 'COVER_LETTER' | 'RESUME' };
+  reason: string;
+}
+
+// Same qualifier list and matching as the extension.
+const QUALIFIERS = ['first', 'last', 'middle', 'given', 'family', 'company', 'employer', 'reference', 'referee', 'emergency', 'manager', 'confirm'];
+const words = (text: string) => String(text || '').toLowerCase().split(/[^a-z0-9]+/).filter(Boolean);
+const labelWords = (text: string) => words(text).concat(words(String(text || '').replace(/([a-z])([A-Z])/g, '$1 $2')));
+
+/** The fact whose key words all appear in the label; the most specific key wins. */
+export function matchFact<T extends { key: string }>(labelText: string, facts: T[]): T | null {
+  const label = labelWords(labelText);
+  let best: T | null = null; let bestSize = 0;
+  for (const fact of facts) {
+    const key = words(fact.key);
+    if (!key.length || !key.every((word) => label.includes(word))) continue;
+    if (label.some((word) => QUALIFIERS.includes(word) && !key.includes(word))) continue;
+    if (key.length > bestSize) { best = fact; bestSize = key.length; }
+  }
+  return best;
+}
+
+const RESUME_LABEL = /\b(resume|résumé|cv|curriculum)\b/i;
+const COVER_LETTER_LABEL = /cover\s*letter/i;
+const MAX_TEXT = 10_000;
+
+export function planFields(fields: FormField[], facts: PlanFact[], materials: PlanMaterials = {}): PlannedField[] {
+  return fields.map((field): PlannedField => {
+    const base = { ref: field.ref, label: field.label.slice(0, 120), kind: field.kind, required: field.required };
+    if (field.kind === 'password') return { ...base, status: 'NOT_SUPPORTED', reason: 'Passwords are never filled.' };
+    if (field.currentValue.trim()) return { ...base, status: 'ALREADY_FILLED', reason: 'Already has a value; left as it is.' };
+    // Sensitive questions are always the candidate's own answer, even when a fact seems to match.
+    if (SENSITIVE_QUESTION.test(field.label)) return { ...base, status: 'NEEDS_USER_INPUT', reason: 'Sensitive or personal: answer this yourself.' };
+
+    if (field.kind === 'file') {
+      if (RESUME_LABEL.test(field.label) && materials.resumePath) {
+        return { ...base, status: 'PLANNED', action: 'UPLOAD', value: materials.resumePath, source: { type: 'MATERIAL', name: 'RESUME' }, reason: 'Your approved CV export.' };
+      }
+      return outcomeForUnmatched(base, 'No approved file for this upload.');
+    }
+    // Ticking boxes is usually a declaration ("I confirm...", "I agree..."); the candidate does that.
+    if (field.kind === 'checkbox' || field.kind === 'radio') return outcomeForUnmatched(base, 'Choices and declarations are yours to make.');
+
+    if ((field.kind === 'textarea' || field.kind === 'text') && COVER_LETTER_LABEL.test(field.label)) {
+      if (materials.coverLetter?.trim()) {
+        return { ...base, status: 'PLANNED', action: 'FILL', value: materials.coverLetter.trim().slice(0, MAX_TEXT), source: { type: 'MATERIAL', name: 'COVER_LETTER' }, reason: 'Your approved cover letter.' };
+      }
+      return outcomeForUnmatched(base, 'No approved cover letter yet.');
+    }
+
+    const fact = matchFact(field.label, facts.filter((item) => item.key.trim() && item.value.trim()));
+    if (!fact) return outcomeForUnmatched(base, 'None of your facts matches this field.');
+    if (!fact.verified) return { ...base, status: 'NEEDS_USER_INPUT', source: { type: 'FACT', key: fact.key }, reason: `"${fact.key}" is not confirmed yet; confirm it to use it.` };
+
+    if (field.kind === 'select') {
+      const option = field.options?.find((item) => item.text.trim().toLowerCase() === fact.value.trim().toLowerCase());
+      if (!option) return { ...base, status: 'NEEDS_USER_INPUT', source: { type: 'FACT', key: fact.key }, reason: `No option matches your "${fact.key}" exactly.` };
+      return { ...base, status: 'PLANNED', action: 'SELECT', value: option.value, source: { type: 'FACT', key: fact.key }, reason: `From your fact "${fact.key}".` };
+    }
+    if (field.kind === 'other') return { ...base, status: 'NOT_SUPPORTED', reason: 'This kind of field is not filled automatically.' };
+    return { ...base, status: 'PLANNED', action: 'FILL', value: fact.value.slice(0, MAX_TEXT), source: { type: 'FACT', key: fact.key }, reason: `From your fact "${fact.key}".` };
+  });
+}
+
+function outcomeForUnmatched(base: Pick<PlannedField, 'ref' | 'label' | 'kind' | 'required'>, reason: string): PlannedField {
+  return base.required ? { ...base, status: 'NEEDS_USER_INPUT', reason: `Required. ${reason}` } : { ...base, status: 'SKIPPED', reason };
+}

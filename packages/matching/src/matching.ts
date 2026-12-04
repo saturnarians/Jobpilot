@@ -118,7 +118,7 @@ export function draftTailoredCv(job: MatchJob, assessments: RequirementAssessmen
 }
 
 // Personal, legal or negotiable topics: the user must always answer these, even when a fact seems to match.
-const SENSITIVE_QUESTION = /salary|compensation|\bpay\b|\brate\b|visa|sponsor|right to work|work permit|citizen|nationality|disab|gender|\bsex\b|race|ethnic|religio|\bage\b|date of birth|criminal|convict|health|medical|pregnan|marital|\bunion\b|veteran/i;
+export const SENSITIVE_QUESTION = /salary|compensation|\bpay\b|\brate\b|visa|sponsor|right to work|work permit|citizen|nationality|disab|gender|\bsex\b|race|ethnic|religio|\bage\b|date of birth|criminal|convict|health|medical|pregnan|marital|\bunion\b|veteran/i;
 export interface ScreeningAnswer { question: string; status: 'DRAFTED' | 'NEEDS_USER_INPUT'; answer: string | null; reason: string; factIds: string[] }
 
 /** Answers only from facts linked to this job; anything sensitive or unsupported asks the user instead of guessing. */

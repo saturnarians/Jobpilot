@@ -1,0 +1,137 @@
+/**
+ * BrowserSession adapter built on Stagehand (MIT, @browserbasehq/stagehand v4).
+ *
+ * The deterministic path uses only Stagehand's local Chrome driver (CDP): it lists fields with one
+ * in-page script, fills by selector and reads values back. No model is called unless an AI model is
+ * configured, and even then the model only receives field descriptions and fact keys, never values,
+ * because observe() returns selectors and the values are written locally.
+ *
+ * Stagehand is loaded lazily so the API and test suite do not need Chrome unless a rehearsal runs.
+ */
+import type { FormField } from './field-plan.ts';
+import type { BrowserSession, ChallengeState } from './prefill-rehearsal.ts';
+
+export interface StagehandSessionOptions {
+  /** Chrome/Chromium binary. On Fedora: /usr/bin/chromium-browser (dnf install chromium) or /usr/bin/google-chrome. */
+  executablePath?: string;
+  headless?: boolean;
+  /** Optional model for the AI field locator, e.g. "google/<model-name>". Omit to stay deterministic. */
+  aiModel?: { modelName: string; apiKey: string } | null;
+  navigationTimeoutMs?: number;
+  /** Disable Chrome's sandbox. Only for CI containers that cannot provide it; keep the sandbox on elsewhere. */
+  disableSandbox?: boolean;
+}
+
+export function stagehandOptionsFromEnv(env: Record<string, string | undefined> = process.env): StagehandSessionOptions {
+  const modelName = env.JOBPILOT_PREFILL_AI_MODEL;
+  const apiKey = env.JOBPILOT_PREFILL_AI_API_KEY;
+  return {
+    executablePath: env.JOBPILOT_CHROME_PATH || undefined,
+    headless: env.JOBPILOT_PREFILL_HEADFUL !== 'true',
+    aiModel: modelName && apiKey ? { modelName, apiKey } : null,
+    disableSandbox: env.JOBPILOT_CHROME_DISABLE_SANDBOX === 'true',
+  };
+}
+
+// Runs inside the page. Tags each usable control with data-jobpilot-ref and reports its label the
+// same way the extension's jobpilotLabelOf() does. Returns plain data only.
+const LIST_FIELDS_SCRIPT = `(() => {
+  const kinds = { text: 'text', email: 'email', tel: 'tel', url: 'url', number: 'number', search: 'text', file: 'file', checkbox: 'checkbox', radio: 'radio', password: 'password' };
+  const skip = ['hidden', 'submit', 'button', 'reset', 'image'];
+  const labelOf = (element) => {
+    const parts = [];
+    for (const label of element.labels || []) parts.push(label.innerText.replace(element.innerText || '', ''));
+    const labelledBy = element.getAttribute('aria-labelledby');
+    if (labelledBy) for (const id of labelledBy.split(/\\s+/)) parts.push(document.getElementById(id)?.innerText || '');
+    parts.push(element.getAttribute('aria-label'), element.getAttribute('placeholder'), element.getAttribute('autocomplete'), element.name, element.id);
+    return parts.filter(Boolean).join(' ').replace(/\\s+/g, ' ').trim().slice(0, 300);
+  };
+  const out = [];
+  let index = 0;
+  for (const element of document.querySelectorAll('input, textarea, select')) {
+    if (element.disabled || element.readOnly || skip.includes(element.type)) continue;
+    // File inputs are often visually hidden behind a styled button; keep them.
+    if (element.type !== 'file' && !element.getClientRects().length) continue;
+    const ref = String(index++);
+    element.setAttribute('data-jobpilot-ref', ref);
+    const kind = element.tagName === 'TEXTAREA' ? 'textarea' : element.tagName === 'SELECT' ? 'select' : (kinds[element.type] || 'other');
+    out.push({
+      ref, kind, label: labelOf(element),
+      required: element.required || element.getAttribute('aria-required') === 'true',
+      currentValue: kind === 'file' ? (element.files && element.files.length ? 'file' : '') : (kind === 'checkbox' || kind === 'radio') ? (element.checked ? 'on' : '') : String(element.value || ''),
+      options: element.tagName === 'SELECT' ? [...element.options].filter((option) => option.value).map((option) => ({ value: option.value, text: option.text.trim() })).slice(0, 300) : undefined,
+    });
+  }
+  return out.slice(0, 200);
+})()`;
+
+// Visible challenge widgets and sign-in walls. Invisible reCAPTCHA badges do not block filling.
+const CHALLENGE_SCRIPT = `(() => {
+  const visible = (element) => { const box = element.getBoundingClientRect(); return box.width >= 50 && box.height >= 50; };
+  const frames = [...document.querySelectorAll('iframe')].filter((frame) => /recaptcha\\/api2\\/(anchor|bframe)|hcaptcha\\.com|challenges\\.cloudflare\\.com/.test(frame.src) && visible(frame));
+  if (frames.length || [...document.querySelectorAll('.cf-turnstile, .h-captcha')].some(visible)) return 'VISIBLE_CHALLENGE';
+  if (document.querySelector('input[type=password]')) return 'LOGIN_REQUIRED';
+  return 'NONE';
+})()`;
+
+const selectorFor = (ref: string) => {
+  if (!/^\d{1,3}$/.test(ref)) throw new Error('Unexpected field ref.');
+  return `[data-jobpilot-ref="${ref}"]`;
+};
+
+export async function openStagehandSession(options: StagehandSessionOptions = {}): Promise<BrowserSession> {
+  const { localBrowser, Stagehand } = await import('@browserbasehq/stagehand');
+  const browser = await localBrowser.launch({
+    headless: options.headless ?? true,
+    executablePath: options.executablePath,
+    viewport: { width: 1280, height: 1600 },
+    acceptDownloads: false,
+    ...(options.disableSandbox ? { chromiumSandbox: false } : {}),
+  });
+  let stagehand: Awaited<ReturnType<typeof Stagehand.create>> | null = null;
+  try {
+    // v4 attaches the browser through create(); the model is only used by observe() (AI locator).
+    stagehand = await Stagehand.create(options.aiModel ? { browser, model: options.aiModel as never } : { browser } as never);
+    const aiEnabled = Boolean(options.aiModel);
+    const [page] = await browser.context.pages();
+    if (!page) throw new Error('Chrome opened without a page.');
+    const timeout = options.navigationTimeoutMs ?? 30_000;
+
+    return {
+      async open(url) {
+        await page.goto(url, { timeout } as never);
+        await page.waitForLoadState('domcontentloaded', timeout).catch(() => undefined);
+        return { finalUrl: await page.url() };
+      },
+      async detectChallenge() { return await page.evaluate(CHALLENGE_SCRIPT) as ChallengeState; },
+      async listFields() { return await page.evaluate(LIST_FIELDS_SCRIPT) as FormField[]; },
+      async fill(ref, value) { await page.locator(selectorFor(ref)).fill(value); },
+      async selectOption(ref, value) { await page.locator(selectorFor(ref)).selectOption(value); },
+      async upload(ref, path) { await page.locator(selectorFor(ref)).setInputFiles(path); },
+      async readValue(ref) {
+        const selector = selectorFor(ref);
+        return await page.evaluate(`(() => { const e = document.querySelector(${JSON.stringify(selector)}); if (!e) return ''; return e.type === 'file' ? (e.files && e.files.length ? e.files[0].name : '') : String(e.value || ''); })()`) as string;
+      },
+      locateField: aiEnabled ? async (description) => {
+        const { data } = await stagehand!.observe(`Find the form input where an applicant enters their ${description.slice(0, 80)}`);
+        const selector = data[0]?.selector;
+        if (!selector) return null;
+        // Map the model's selector back to one of our tagged fields; anything else is ignored.
+        const query = selector.replace(/^xpath=/, '');
+        return await page.evaluate(`(() => { const s = ${JSON.stringify(query)}; let e = null;
+          try { e = document.querySelector(s); } catch {}
+          if (!e) { try { e = document.evaluate(s, document, null, 9, null).singleNodeValue; } catch {} }
+          return e && e.getAttribute ? e.getAttribute('data-jobpilot-ref') : null; })()`) as string | null;
+      } : undefined,
+      async screenshot() { return await page.screenshot({ fullPage: true } as never); },
+      async close() {
+        await stagehand?.close().catch(() => undefined);
+        await browser.close();
+      },
+    };
+  } catch (error) {
+    await stagehand?.close().catch(() => undefined);
+    await browser.close().catch(() => undefined);
+    throw error;
+  }
+}

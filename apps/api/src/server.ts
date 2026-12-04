@@ -7,7 +7,8 @@ import { SqliteStore } from '../../../packages/persistence/src/sqlite-store.ts';
 import { ApiPersistence, GenerationPolicyError } from '../../../packages/persistence/src/api-persistence.ts';
 import { CvStorageError, CvStorageService } from '../../../packages/storage/src/cv-storage.ts';
 import { isApplicationStatus } from '../../../packages/contracts/src/application.ts';
-import { assessRequirements, draftApplicationMaterials, draftScreeningAnswers, draftTailoredCv, scoreJob, type RequirementAnswer } from '../../../packages/matching/src/matching.ts';
+import { assessRequirements, draftApplicationMaterials, draftScreeningAnswers, draftTailoredCv, linkedEvidence, scoreJob, type RequirementAnswer } from '../../../packages/matching/src/matching.ts';
+import { generateGroundedMaterial, generatorFromEnv, GenerationUnavailableError, type GenerationPurpose } from '../../../packages/generation/src/text-generation.ts';
 import { OutcomeError, OutcomeService } from '../../../packages/outcomes/src/outcome-service.ts';
 import { isApplicationOutcomeType } from '../../../packages/contracts/src/outcomes.ts';
 import { createHash, timingSafeEqual } from 'node:crypto';
@@ -27,6 +28,8 @@ const cvStorage = new CvStorageService(store);
 const outcomeService = new OutcomeService(store);
 const executionSettings = new ExecutionSettingsService(store);
 const candidateProfiles = new CandidateProfileService(store);
+// Optional AI drafting; null unless explicitly configured (see docs/llm-strategy.md). Templates are the fallback.
+const textGeneration = generatorFromEnv();
 
 // The fixture adapter is available only to explicit NODE_ENV=test integration runs.
 // It is pinned to example.com and never changes production URL validation or fetching.
@@ -361,7 +364,7 @@ const server = createServer(async (request, response) => {
         sourceFactIds: assessments.filter((item) => item.status === 'HAVE' && item.factId).map((item) => item.factId!) ,
         sourceCvDocumentId: null }; // CV bytes are not parsed by this feature; do not claim they were used.
       if (instantSessionPrep[2] === 'tailored-cv') {
-        const cv = draftTailoredCv(job, assessments, facts);
+        const cv = await draftWithModelOrTemplate('TAILORED_CV', job, assessments, facts, () => draftTailoredCv(job, assessments, facts));
         return send(response, 201, { data: await saveMaterial(userId, tenantId, link, 'TAILORED_CV', cv.content, cv, provenance) });
       }
       if (instantSessionPrep[2] === 'screening-answers') {
@@ -374,8 +377,11 @@ const server = createServer(async (request, response) => {
         return send(response, 201, { data: await saveMaterial(userId, tenantId, link, 'SCREENING_ANSWERS', screening.content, screening, provenance) });
       }
       const linked = new Set(assessments.filter((item) => item.status === 'HAVE' && item.factId).map((item) => item.factId));
-      const draft = draftApplicationMaterials(job, facts.filter((fact) => linked.has(fact.id)));
-      return send(response, 201, { data: await saveMaterial(userId, tenantId, link, 'COVER_LETTER', draft.coverLetter, draft, provenance) });
+      const letter = await draftWithModelOrTemplate('COVER_LETTER', job, assessments, facts, () => {
+        const draft = draftApplicationMaterials(job, facts.filter((fact) => linked.has(fact.id)));
+        return { ...draft, content: draft.coverLetter };
+      });
+      return send(response, 201, { data: await saveMaterial(userId, tenantId, link, 'COVER_LETTER', letter.content, letter, provenance) });
     }
 
     const requirementRoute = url.pathname.match(/^\/api\/v1\/instant-apply\/sessions\/([0-9a-f-]{36})\/requirements(?:\/(\d{1,2}))?$/i);
@@ -845,6 +851,25 @@ function readMatchPreferences(body: Record<string, unknown>) {
   const strings = (value: unknown, max: number) => Array.isArray(value) ? value.filter((item): item is string => typeof item === 'string').slice(0, max) : [];
   return { keywords: strings(body.keywords, 30), preferredLocations: strings(body.preferredLocations, 10), preferredWorkModes: strings(body.preferredWorkModes, 4) };
 }
+/**
+ * Uses the configured model when available and falls back to the deterministic template on any failure.
+ * The model only sees facts the user linked to this job's requirements.
+ */
+async function draftWithModelOrTemplate<T extends { content: string; claims: unknown[]; warnings: string[] }>(purpose: GenerationPurpose,
+  job: { title: string; company: string; description?: string | null }, assessments: ReturnType<typeof assessRequirements>,
+  facts: Parameters<typeof linkedEvidence>[1], template: () => T) {
+  if (!textGeneration) return { ...template(), generator: { kind: 'TEMPLATE' as const } };
+  const evidence = linkedEvidence(assessments, facts)
+    .map(({ requirement, fact }) => ({ requirement, fact: { id: fact.id, key: fact.key, value: fact.value, verified: Boolean(fact.verified) } }));
+  try {
+    return await generateGroundedMaterial(textGeneration, purpose, job, evidence);
+  } catch (error) {
+    const fallbackReason = error instanceof GenerationUnavailableError ? error.reason : 'PROVIDER_ERROR';
+    const fallback = template();
+    return { ...fallback, warnings: [...fallback.warnings, 'AI drafting was unavailable, so this uses the standard template.'], generator: { kind: 'TEMPLATE' as const, fallbackReason } };
+  }
+}
+
 async function saveMaterial<T extends { claims: unknown[]; warnings: string[] }>(userId: string, tenantId: string, link: { jobId?: string; instantApplySessionId?: string },
   type: 'COVER_LETTER' | 'TAILORED_CV' | 'SCREENING_ANSWERS', content: string, draft: T,
   provenance?: { profileId: string; profileVersion: number; generationConsentId: string; sourceFactIds: string[]; sourceCvDocumentId: string | null }) {
