@@ -379,6 +379,19 @@ Category answers require `JOBPILOT_DATA_ENCRYPTION_KEY` (`400` otherwise) and ar
 
 `POST .../prefill-rehearsals` also accepts `"mode": "SUBMIT"` with `"submitConsent": true`. While `JOBPILOT_AUTOPILOT_SUBMIT` is off (default), or the user's execution mode is not `AUTONOMOUS`, this returns `403 PREFILL_DISABLED`. When on, a job that already has a `SUBMITTED` or `SUBMISSION_UNKNOWN` run returns `409 CONFLICT`. Records gain `mode` and may end `SUBMITTED` (`submitted: true`) or `SUBMISSION_UNKNOWN`.
 
+### 7.8 Structured resume and tailored answers (implemented)
+
+The backend's record of the person is a [JSON Resume](https://jsonresume.org/schema) document (subset: `basics`, `work`, `education`, `skills`, `projects`, `certificates`, `languages`; unknown keys are dropped). See `docs/architecture/data-boundaries.md`.
+
+| Method | Path | Notes |
+|---|---|---|
+| `GET` | `/api/v1/resume` | `{ resume, version, updatedAt }` or `null`. |
+| `PUT` | `/api/v1/resume` | Body `{ "resume": {...}, "expectedVersion": 1 }`. Omit `expectedVersion` only for the first save. `400 VALIDATION` names the failing path; `409 CONFLICT` includes `currentVersion`. 200 KB limit, 60 per hour. |
+| `DELETE` | `/api/v1/resume` | `{ deleted: boolean }`. |
+| `GET` | `/api/v1/resume/export` | Downloadable `resume.json` with the JSON Resume `$schema`. |
+
+`POST /api/v1/instant-apply/sessions/:id/screening-answers` (existing, generation consent required) now uses the configured model when available: non-sensitive questions are answered from facts linked to the job plus resume lines, each answer cites its sources (`resume:work.0.highlights.1` style ids), sensitive questions are never sent to the model, and any failure falls back to the deterministic drafter (`generator.kind` says which). Approved answers are included in `fill-data` keyed by the normalized question.
+
 ## 9. Proposed interview-outcome integration contract (Not implemented)
 
 This section records planned API behavior only. These endpoints are **not live** and must not be added to the endpoint inventory above until routes, schemas, authorization, and tests exist.

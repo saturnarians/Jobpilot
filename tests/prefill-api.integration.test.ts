@@ -176,6 +176,52 @@ test('with the answer switches on, the extension receives saved answers to fill 
   } finally { api.stop(); }
 });
 
+test('structured resume API: validated, versioned, exported, and used for the extension\'s fill data', async () => {
+  const api = await startApi({});
+  try {
+    const cookie = await signIn(api.request, 'resume-http@example.test');
+    const other = await signIn(api.request, 'resume-http-other@example.test');
+    const resume = { basics: { name: 'Ada Lovelace', email: 'ada.resume@example.com', phone: '+234 800 000 0000', profiles: [{ network: 'LinkedIn', url: 'https://linkedin.com/in/ada' }] },
+      work: [{ name: 'Paystack', position: 'Senior Engineer', startDate: '2022-03' }] };
+    assert.equal((await api.request('/api/v1/resume', { method: 'PUT', cookie, body: { resume: { basics: { email: 'nope' } } } })).status, 400);
+    const saved = await api.request('/api/v1/resume', { method: 'PUT', cookie, body: { resume } });
+    assert.equal(saved.data.data.version, 1);
+    const stale = await api.request('/api/v1/resume', { method: 'PUT', cookie, body: { resume, expectedVersion: 0 } });
+    assert.equal(stale.status, 409);
+    assert.equal(stale.data.error.currentVersion, 1);
+    assert.equal((await api.request('/api/v1/resume', { cookie: other })).data.data, null);
+    const exported = await api.request('/api/v1/resume/export', { cookie });
+    assert.equal(exported.status, 200);
+    assert.match(exported.data.basics.name, /Ada/);
+
+    const { sessionId, profileId } = await extractedSessionWithProfile(api.request, cookie);
+    await api.request(`/api/v1/instant-apply/sessions/${sessionId}/profile`, { method: 'POST', cookie, body: { profileId } });
+    const fields = (await api.request(`/api/v1/instant-apply/sessions/${sessionId}/fill-data`, { cookie })).data.data.fields;
+    const by = Object.fromEntries(fields.map((field: any) => [field.key, field.value]));
+    assert.equal(by.email, 'ada@example.com', 'a confirmed fact wins over the resume for the same key');
+    assert.equal(by.linkedin, 'https://linkedin.com/in/ada');
+    assert.equal(by['current company'], 'Paystack');
+    assert.ok(!JSON.stringify(fields).toLowerCase().includes('password'));
+
+    // Tailored answers generated through the API reach the extension once the user approves them.
+    const sessionPath = `/api/v1/instant-apply/sessions/${sessionId}`;
+    const profileFacts = (await api.request(`${sessionPath}/profile`, { cookie })).data.data.facts;
+    const nameFact = profileFacts.find((fact: any) => fact.key === 'full name');
+    await api.request(`${sessionPath}/requirements/0`, { method: 'PUT', cookie, body: { status: 'HAVE', factId: nameFact.id } });
+    await api.request('/api/v1/generation-preference', { method: 'PATCH', cookie, body: { enabled: true, maxMaterialsPerJob: 3 } });
+    await api.request(`${sessionPath}/generation-consent`, { method: 'POST', cookie, body: { materialTypes: ['SCREENING_ANSWERS'], maxMaterials: 3 } });
+    const drafted = await api.request(`${sessionPath}/screening-answers`, { method: 'POST', cookie, body: { questions: ['What is your full name please?', 'What salary do you expect?'] } });
+    assert.equal(drafted.status, 201);
+    assert.equal(drafted.data.data.generator.kind, 'TEMPLATE'); // no AI provider configured in tests
+    const before = (await api.request(`${sessionPath}/fill-data`, { cookie })).data.data.fields;
+    assert.ok(!before.some((field: any) => field.key === 'what is your full name please'), 'unapproved answers are not filled');
+    await api.request(`/api/v1/materials/${drafted.data.data.id}/review`, { method: 'PATCH', cookie, body: { status: 'APPROVED' } });
+    const after = (await api.request(`${sessionPath}/fill-data`, { cookie })).data.data.fields;
+    assert.equal(after.find((field: any) => field.key === 'what is your full name please')?.value, 'Based on my profile: Ada Lovelace.');
+    assert.ok(!after.some((field: any) => /salary/.test(field.key)), 'questions left for the user are not filled');
+  } finally { api.stop(); }
+});
+
 async function findFreePort(): Promise<number> {
   const server = createServer();
   await new Promise<void>((resolve, reject) => server.once('error', reject).listen(0, '127.0.0.1', resolve));

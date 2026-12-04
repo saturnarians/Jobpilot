@@ -51,6 +51,7 @@ export class SqliteStore implements DatabasePort {
     this.applyOnce(12, '012_candidate_profiles_and_generation.sql');
     this.applyOnce(13, '013_prefill_rehearsals.sql');
     this.rebuildOnce(14, 'prefill_rehearsals', '014_autopilot.sql');
+    this.applyOnce(15, '015_resume_profiles.sql');
     // Lightweight forward migration for databases created by earlier JobPilot phase builds.
     this.ensureColumn('users', 'email_verified_at', 'TEXT');
     this.ensureColumn('cv_documents', 'scan_status', "TEXT NOT NULL DEFAULT 'PENDING'");

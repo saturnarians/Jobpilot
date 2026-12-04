@@ -7,8 +7,8 @@ import { SqliteStore } from '../../../packages/persistence/src/sqlite-store.ts';
 import { ApiPersistence, GenerationPolicyError } from '../../../packages/persistence/src/api-persistence.ts';
 import { CvStorageError, CvStorageService } from '../../../packages/storage/src/cv-storage.ts';
 import { isApplicationStatus } from '../../../packages/contracts/src/application.ts';
-import { assessRequirements, draftApplicationMaterials, draftScreeningAnswers, draftTailoredCv, linkedEvidence, scoreJob, type RequirementAnswer } from '../../../packages/matching/src/matching.ts';
-import { generateGroundedMaterial, generatorFromEnv, GenerationUnavailableError, type GenerationPurpose } from '../../../packages/generation/src/text-generation.ts';
+import { assessRequirements, draftApplicationMaterials, draftScreeningAnswers, draftTailoredCv, linkedEvidence, scoreJob, SENSITIVE_QUESTION, type RequirementAnswer } from '../../../packages/matching/src/matching.ts';
+import { generateGroundedMaterial, generateScreeningAnswers, generatorFromEnv, GenerationUnavailableError, type GenerationPurpose } from '../../../packages/generation/src/text-generation.ts';
 import { OutcomeError, OutcomeService } from '../../../packages/outcomes/src/outcome-service.ts';
 import { isApplicationOutcomeType } from '../../../packages/contracts/src/outcomes.ts';
 import { createHash, timingSafeEqual } from 'node:crypto';
@@ -22,6 +22,9 @@ import { PrefillError, PrefillRehearsalService } from '../../../packages/browser
 import { AnswerError, ApplicationAnswersService } from '../../../packages/browser-prefill/src/answers-service.ts';
 import { autopilotFlagsFromEnv } from '../../../packages/browser-prefill/src/autopilot.ts';
 import { SecretBox } from '../../../packages/security/src/secret-box.ts';
+import { ResumeConflictError, ResumeService } from '../../../packages/resume/src/resume-service.ts';
+import { ResumeValidationError, resumeEvidence, resumeFillFields } from '../../../packages/resume/src/resume.ts';
+import { normalizeQuestion } from '../../../packages/browser-prefill/src/autopilot.ts';
 import { enabledPrefillAdapters, type BrowserSession } from '../../../packages/browser-prefill/src/prefill-rehearsal.ts';
 import { openStagehandSession, stagehandOptionsFromEnv } from '../../../packages/browser-prefill/src/stagehand-session.ts';
 
@@ -78,6 +81,14 @@ const usePrefillTestFixture = process.env.NODE_ENV === 'test' && process.env.JOB
 // Encryption at rest for sensitive answers; null (and sensitive defaults off) without a key. No external logins are stored.
 const secretBox = SecretBox.fromEnv();
 const applicationAnswers = new ApplicationAnswersService(store, secretBox);
+// Structured resume (JSON Resume). The backend's record of the person; external logins stay in their browser.
+const resumes = new ResumeService(store);
+/** Confirmed facts first; resume fields fill keys the facts don't cover (the resume is the user's own statement). */
+async function fillFacts(userId: string, tenantId: string, facts: Array<{ key: string; value: string; verified: boolean }>) {
+  const resume = (await resumes.get(userId, tenantId))?.resume;
+  const known = new Set(facts.map((fact) => fact.key.trim().toLowerCase()));
+  return [...facts, ...(resume ? resumeFillFields(resume).filter((field) => !known.has(field.key)).map((field) => ({ ...field, verified: true })) : [])];
+}
 const prefill = new PrefillRehearsalService(store, {
   enabledAdapters: () => enabledPrefillAdapters(),
   // Autopilot (saved answers, sensitive defaults, submit): every flag is off unless set; see docs/features/autopilot.md.
@@ -93,7 +104,7 @@ const prefill = new PrefillRehearsalService(store, {
   loadInputs: async ({ sessionId, userId, tenantId }) => {
     const profile = await candidateProfiles.getSessionProfile(userId, tenantId, sessionId);
     if (!profile) throw new Error('PROFILE_REQUIRED');
-    const facts = (await candidateProfiles.getSessionFacts(userId, tenantId, sessionId)).map((fact) => ({ key: fact.key, value: fact.value, verified: Boolean(fact.verified) }));
+    const facts = await fillFacts(userId, tenantId, (await candidateProfiles.getSessionFacts(userId, tenantId, sessionId)).map((fact) => ({ key: fact.key, value: fact.value, verified: Boolean(fact.verified) })));
     const coverLetter = (await persistence.listApprovedSessionMaterials(sessionId, userId, tenantId))
       .find((material) => material.type === 'COVER_LETTER' && material.profileId === profile.profileId && material.profileVersion === profile.version)?.content;
     // The profile's own CV file is uploaded, never generated highlights; it must have passed the malware scan.
@@ -425,7 +436,7 @@ const server = createServer(async (request, response) => {
         if (!questions.length || questions.length > 15 || questions.some((question) => question.length > 500)) {
           return send(response, 400, { error: { code: 'VALIDATION', message: 'Provide 1 to 15 questions, each up to 500 characters.' } });
         }
-        const screening = draftScreeningAnswers(questions, assessments, facts);
+        const screening = await draftScreeningWithModelOrTemplate(userId, tenantId, job, questions, assessments, facts);
         return send(response, 201, { data: await saveMaterial(userId, tenantId, link, 'SCREENING_ANSWERS', screening.content, screening, provenance) });
       }
       const linked = new Set(assessments.filter((item) => item.status === 'HAVE' && item.factId).map((item) => item.factId));
@@ -558,6 +569,31 @@ const server = createServer(async (request, response) => {
       return send(response, 201, { data: row });
     }
 
+    // Structured resume (JSON Resume). PUT requires the version being replaced, so devices cannot overwrite each other.
+    if (url.pathname === '/api/v1/resume' || url.pathname === '/api/v1/resume/export') {
+      if (!tenantId) return send(response, 403, { error: { code: 'AUTH_REQUIRED', message: 'Sign in to continue.' } });
+      if (method === 'GET' && url.pathname === '/api/v1/resume/export') {
+        const stored = await resumes.get(userId, tenantId);
+        if (!stored) return send(response, 404, { error: { code: 'NOT_FOUND', message: 'No resume saved yet.' } });
+        response.writeHead(200, { 'content-type': 'application/json; charset=utf-8', 'content-disposition': 'attachment; filename="resume.json"', 'cache-control': 'private, no-store' });
+        return response.end(JSON.stringify({ $schema: 'https://raw.githubusercontent.com/jsonresume/resume-schema/v1.0.0/schema.json', ...stored.resume }, null, 2));
+      }
+      if (method === 'GET') return send(response, 200, { data: await resumes.get(userId, tenantId) });
+      if (method === 'DELETE') return send(response, 200, { data: { deleted: await resumes.delete(userId, tenantId) } });
+      if (method === 'PUT') {
+        if (!await rateLimit(response, `resume:${tenantId}:${userId}`, 60, 60 * 60_000)) return;
+        const body = await readJson(request, 220_000);
+        const expectedVersion = Number.isInteger(body.expectedVersion) ? Number(body.expectedVersion) : undefined;
+        try {
+          return send(response, 200, { data: await resumes.put(userId, tenantId, body.resume, expectedVersion) });
+        } catch (error) {
+          if (error instanceof ResumeValidationError) return send(response, 400, { error: { code: 'VALIDATION', message: error.message } });
+          if (error instanceof ResumeConflictError) return send(response, 409, { error: { code: 'CONFLICT', message: error.message, currentVersion: error.currentVersion } });
+          throw error;
+        }
+      }
+    }
+
     // What autopilot can do for this user on this server (for the session page).
     if (url.pathname === '/api/v1/autopilot' && method === 'GET') {
       if (!tenantId) return send(response, 403, { error: { code: 'AUTH_REQUIRED', message: 'Sign in to continue.' } });
@@ -636,7 +672,10 @@ const server = createServer(async (request, response) => {
         .flatMap((item) => item.question && flags.reuseAnswers ? [{ key: item.question, value: item.answer }]
           : item.category && flags.sensitiveDefaults ? [{ key: categoryKeys[item.category], value: item.answer }] : []);
       const seen = new Set<string>();
-      const fields = [...facts.map((fact) => ({ key: fact.key, value: fact.value })),
+      // Approved screening answers fill the matching question on the employer form.
+      const approvedAnswers = materials.filter((material) => material.type === 'SCREENING_ANSWERS').flatMap((material) => parseScreeningContent(material.content));
+      const withResume = await fillFacts(userId, tenantId, facts.map((fact) => ({ key: fact.key, value: fact.value, verified: true })));
+      const fields = [...withResume.map((fact) => ({ key: fact.key, value: fact.value })), ...approvedAnswers,
         ...materials.flatMap((material) => (materialKeys[material.type] ?? []).map((key) => ({ key, value: material.content }))), ...savedAnswers]
         .filter((field) => !seen.has(field.key) && seen.add(field.key)); // newest approved draft per key wins
       return send(response, 200, { data: { instantApplySessionId: session.id, fields, automatedSubmission: false } });
@@ -986,6 +1025,36 @@ async function draftWithModelOrTemplate<T extends { content: string; claims: unk
   }
 }
 
+/**
+ * Tailored screening answers: the model answers non-sensitive questions from confirmed facts linked to this job
+ * plus the user's structured resume; every answer cites its sources. Any failure uses the deterministic drafter.
+ */
+async function draftScreeningWithModelOrTemplate(userId: string, tenantId: string, job: { title: string; company: string; description?: string | null },
+  questions: string[], assessments: ReturnType<typeof assessRequirements>, facts: Parameters<typeof linkedEvidence>[1]) {
+  const template = () => draftScreeningAnswers(questions, assessments, facts);
+  if (!textGeneration) return { ...template(), generator: { kind: 'TEMPLATE' as const } };
+  const linked = [...new Map(linkedEvidence(assessments, facts).map(({ fact }) => [fact.id, { id: fact.id, key: fact.key, value: fact.value, verified: Boolean(fact.verified) }])).values()];
+  const resume = (await resumes.get(userId, tenantId))?.resume;
+  const evidence = [...linked, ...(resume ? resumeEvidence(resume).map((item) => ({ ...item, verified: true })) : [])];
+  try {
+    return await generateScreeningAnswers(textGeneration, job, questions, evidence, (question) => SENSITIVE_QUESTION.test(question));
+  } catch (error) {
+    const fallbackReason = error instanceof GenerationUnavailableError ? error.reason : 'PROVIDER_ERROR';
+    const fallback = template();
+    return { ...fallback, warnings: [...fallback.warnings, 'AI drafting was unavailable, so this uses the standard drafter.'], generator: { kind: 'TEMPLATE' as const, fallbackReason } };
+  }
+}
+
+/** "Q: …\nA: …" blocks from an approved screening-answers material; unanswered questions are skipped. */
+function parseScreeningContent(content: string): Array<{ key: string; value: string }> {
+  return content.split(/\n\s*\n/).flatMap((block) => {
+    const match = block.match(/^Q:\s*([\s\S]+?)\nA:\s*([\s\S]+)$/);
+    if (!match || /^\[Needs your input/.test(match[2].trim())) return [];
+    const key = normalizeQuestion(match[1]);
+    return key.length >= 10 ? [{ key, value: match[2].trim() }] : [];
+  });
+}
+
 async function saveMaterial<T extends { claims: unknown[]; warnings: string[] }>(userId: string, tenantId: string, link: { jobId?: string; instantApplySessionId?: string },
   type: 'COVER_LETTER' | 'TAILORED_CV' | 'SCREENING_ANSWERS', content: string, draft: T,
   provenance?: { profileId: string; profileVersion: number; generationConsentId: string; sourceFactIds: string[]; sourceCvDocumentId: string | null }) {
@@ -1093,8 +1162,8 @@ function readCookie(cookieHeader: string | undefined, name: string): string | un
   }
   return undefined;
 }
-async function readJson(request: IncomingMessage): Promise<Record<string, unknown>> {
-  const raw = await readRaw(request, MAX_JSON_BYTES);
+async function readJson(request: IncomingMessage, maxBytes = MAX_JSON_BYTES): Promise<Record<string, unknown>> {
+  const raw = await readRaw(request, maxBytes);
   const parsed: unknown = JSON.parse(raw.toString('utf8') || '{}');
   if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) throw new ApplicationError('Request body must be a JSON object.', 'VALIDATION');
   return parsed as Record<string, unknown>;
