@@ -72,10 +72,10 @@ export function send(response: ServerResponse, status: number, body: unknown): v
 
 export function setSessionCookie(response: ServerResponse, token: string, expiresAt: string): void {
   const maxAge = Math.max(0, Math.floor((Date.parse(expiresAt) - Date.now()) / 1000));
-  response.setHeader('set-cookie', `${COOKIE_NAME}=${token}; HttpOnly; SameSite=Strict; Path=/; Max-Age=${maxAge}${isProduction ? '; Secure' : ''}`);
+  appendSetCookie(response, `${COOKIE_NAME}=${token}; HttpOnly; SameSite=Strict; Path=/; Max-Age=${maxAge}${isProduction ? '; Secure' : ''}`);
 }
 
-export function clearSessionCookie(response: ServerResponse): void { response.setHeader('set-cookie', `${COOKIE_NAME}=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0${isProduction ? '; Secure' : ''}`); }
+export function clearSessionCookie(response: ServerResponse): void { appendSetCookie(response, `${COOKIE_NAME}=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0${isProduction ? '; Secure' : ''}`); }
 
 export function readCookie(cookieHeader: string | undefined, name: string): string | undefined {
   for (const part of (cookieHeader ?? '').split(';')) {
@@ -103,4 +103,19 @@ export async function readRaw(request: IncomingMessage, maxBytes: number): Promi
     chunks.push(buffer);
   }
   return Buffer.concat(chunks, size);
+}
+
+/** Post-sign-in destinations are an allow-list of same-site paths; anything else falls back to /launch (no open redirect). */
+export function safeReturnTo(value: string | null | undefined): string {
+  if (!value) return '/launch';
+  const allowed = value === '/launch' || value === '/dashboard' || value === '/resume' || value === '/account'
+    || value.startsWith('/extension/authorize?');
+  return allowed && !value.includes('\\') && !value.startsWith('//') ? value : '/launch';
+}
+
+/** Adds a Set-Cookie header without dropping cookies already set on this response. */
+export function appendSetCookie(response: ServerResponse, cookie: string): void {
+  const current = response.getHeader('set-cookie');
+  const list = current === undefined ? [] : Array.isArray(current) ? current : [String(current)];
+  response.setHeader('set-cookie', [...list, cookie]);
 }

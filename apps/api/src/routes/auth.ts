@@ -89,7 +89,7 @@ export async function sessionRoutes(ctx: SessionContext): Promise<unknown> {
   }
   if (method === 'GET' && url.pathname === '/api/v1/auth/me') {
     if (!session) return send(response, 401, { error: { code: 'AUTH_REQUIRED', message: 'Sign in to continue.' } });
-    return send(response, 200, { data: { userId: session.userId, tenantId: session.tenantId, expiresAt: session.expiresAt } });
+    return send(response, 200, { data: { userId: session.userId, tenantId: session.tenantId, expiresAt: session.expiresAt, role: session.role } });
   }
 
   return NEXT;

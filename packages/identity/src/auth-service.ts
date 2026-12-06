@@ -5,7 +5,9 @@ const SESSION_TTL_MS = 1000 * 60 * 60 * 24 * 7;
 const ACCOUNT_TOKEN_TTL_MS = 1000 * 60 * 60;
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
-type IdentityErrorCode = 'VALIDATION' | 'AUTH_INVALID' | 'EMAIL_TAKEN' | 'SESSION_INVALID' | 'TOKEN_INVALID';
+type IdentityErrorCode = 'VALIDATION' | 'AUTH_INVALID' | 'EMAIL_TAKEN' | 'SESSION_INVALID' | 'TOKEN_INVALID' | 'ACCOUNT_SUSPENDED';
+export type Role = 'USER' | 'ADMIN';
+export const ROLES: readonly Role[] = ['USER', 'ADMIN'];
 export class IdentityError extends Error {
   readonly code: IdentityErrorCode;
   constructor(code: IdentityErrorCode) { super(code); this.code = code; this.name = 'IdentityError'; }
@@ -13,7 +15,7 @@ export class IdentityError extends Error {
 
 export interface IssuedAccountToken { token: string; userId: string; email: string; expiresAt: string; }
 export interface LoginResult { token: string; expiresAt: string; userId: string; tenantId: string; }
-export interface StoredSession { userId: string; tenantId: string; expiresAt: string; }
+export interface StoredSession { userId: string; tenantId: string; expiresAt: string; role: Role; }
 
 interface StoredUser {
   id: string;
@@ -22,6 +24,7 @@ interface StoredUser {
   tenantId: string;
   createdAt: string;
   emailVerifiedAt?: string | null;
+  suspendedAt?: string | null;
 }
 
 /** Authentication persistence is asynchronous and database-agnostic. */
@@ -54,9 +57,11 @@ export class AuthService {
   async login(emailInput: unknown, passwordInput: unknown): Promise<LoginResult> {
     if (typeof emailInput !== 'string' || typeof passwordInput !== 'string') throw new IdentityError('AUTH_INVALID');
     const user = await this.database.queryOne<StoredUser>(`SELECT id, email, password_hash AS "passwordHash", tenant_id AS "tenantId",
-      created_at AS "createdAt", email_verified_at AS "emailVerifiedAt" FROM users WHERE email = $1`, [emailInput.trim().toLowerCase()]);
+      created_at AS "createdAt", email_verified_at AS "emailVerifiedAt", suspended_at AS "suspendedAt" FROM users WHERE email = $1`, [emailInput.trim().toLowerCase()]);
     const passwordOkay = user ? verifyPassword(passwordInput, user.passwordHash) : verifyPassword(passwordInput, DUMMY_PASSWORD_HASH);
     if (!user || !passwordOkay || !user.emailVerifiedAt) throw new IdentityError('AUTH_INVALID');
+    // Only reported after the password is proven, so suspension status is not an account-existence oracle.
+    if (user.suspendedAt) throw new IdentityError('ACCOUNT_SUSPENDED');
     return this.createSession(user.id, user.tenantId);
   }
 
@@ -65,6 +70,19 @@ export class AuthService {
     const user = await this.database.queryOne<{ passwordHash: string }>('SELECT password_hash AS "passwordHash" FROM users WHERE id=$1 AND tenant_id=$2', [userId, tenantId]);
     if (typeof passwordInput !== 'string') return false;
     return user ? verifyPassword(passwordInput, user.passwordHash) : verifyPassword(passwordInput, DUMMY_PASSWORD_HASH) && false;
+  }
+
+  /** False for accounts created through Google sign-in that never set a password. */
+  async hasPassword(userId: string, tenantId: string): Promise<boolean> {
+    const user = await this.database.queryOne<{ passwordHash: string }>('SELECT password_hash AS "passwordHash" FROM users WHERE id=$1 AND tenant_id=$2', [userId, tenantId]);
+    return !!user && isUsablePasswordHash(user.passwordHash);
+  }
+
+  /** True when the person behind `token` signed in (password or Google) within `maxAgeMs`; renewals do not count. */
+  async signedInWithin(token: string | undefined, maxAgeMs: number): Promise<boolean> {
+    if (!token || token.length > 256) return false;
+    const row = await this.database.queryOne<{ createdAt: string }>('SELECT COALESCE(authenticated_at, created_at) AS "createdAt" FROM sessions WHERE token_hash = $1', [hashToken(token)]);
+    return !!row && Date.now() - Date.parse(row.createdAt) <= maxAgeMs;
   }
 
   async emailFor(userId: string, tenantId: string): Promise<string | null> {
@@ -116,28 +134,32 @@ export class AuthService {
   async resolveSession(token: string | undefined): Promise<StoredSession | null> {
     if (!token || token.length > 256) return null;
     const hash = hashToken(token);
-    const session = await this.database.queryOne<StoredSession>(
-      'SELECT user_id AS "userId", tenant_id AS "tenantId", expires_at AS "expiresAt" FROM sessions WHERE token_hash = $1', [hash]);
-    if (!session) return null;
+    // Joined to users so a suspended account's sessions stop resolving at once, and the role is always current.
+    const session = await this.database.queryOne<StoredSession & { suspendedAt: string | null }>(
+      `SELECT s.user_id AS "userId", s.tenant_id AS "tenantId", s.expires_at AS "expiresAt", u.role AS "role", u.suspended_at AS "suspendedAt"
+       FROM sessions s JOIN users u ON u.id = s.user_id AND u.tenant_id = s.tenant_id WHERE s.token_hash = $1`, [hash]);
+    if (!session || session.suspendedAt) return null;
     if (Date.parse(session.expiresAt) <= Date.now()) {
       await this.database.execute('DELETE FROM sessions WHERE token_hash = $1', [hash]);
       return null;
     }
-    return session;
+    return { userId: session.userId, tenantId: session.tenantId, expiresAt: session.expiresAt, role: session.role };
   }
 
   async renewSession(token: string | undefined): Promise<LoginResult | null> {
     if (!token || token.length > 256) return null;
     const hash = hashToken(token);
     return this.database.transaction(async (tx) => {
-      const current = await tx.queryOne<StoredSession>(
-        'SELECT user_id AS "userId", tenant_id AS "tenantId", expires_at AS "expiresAt" FROM sessions WHERE token_hash = $1 FOR UPDATE', [hash]);
-      if (!current || Date.parse(current.expiresAt) <= Date.now()) {
+      const current = await tx.queryOne<{ userId: string; tenantId: string; expiresAt: string; suspendedAt: string | null; authenticatedAt: string }>(
+        `SELECT s.user_id AS "userId", s.tenant_id AS "tenantId", s.expires_at AS "expiresAt", u.suspended_at AS "suspendedAt",
+         COALESCE(s.authenticated_at, s.created_at) AS "authenticatedAt"
+         FROM sessions s JOIN users u ON u.id = s.user_id WHERE s.token_hash = $1 FOR UPDATE`, [hash]);
+      if (!current || current.suspendedAt || Date.parse(current.expiresAt) <= Date.now()) {
         await tx.execute('DELETE FROM sessions WHERE token_hash = $1', [hash]);
         return null;
       }
       await tx.execute('DELETE FROM sessions WHERE token_hash = $1', [hash]);
-      return createSession(tx, current.userId, current.tenantId);
+      return createSession(tx, current.userId, current.tenantId, current.authenticatedAt);
     });
   }
 
@@ -160,11 +182,13 @@ export class AuthService {
   }
 }
 
-async function createSession(database: QueryExecutor, userId: string, tenantId: string): Promise<LoginResult> {
+/** Issues a JobPilot session. Exported for other sign-in methods (Google); callers must have authenticated the user. */
+export async function createSession(database: QueryExecutor, userId: string, tenantId: string, authenticatedAt?: string): Promise<LoginResult> {
   const token = randomBytes(32).toString('base64url');
+  const now = new Date().toISOString();
   const expiresAt = new Date(Date.now() + SESSION_TTL_MS).toISOString();
-  await database.execute('INSERT INTO sessions (token_hash, user_id, tenant_id, expires_at, created_at) VALUES ($1, $2, $3, $4, $5)',
-    [hashToken(token), userId, tenantId, expiresAt, new Date().toISOString()]);
+  await database.execute('INSERT INTO sessions (token_hash, user_id, tenant_id, expires_at, created_at, authenticated_at) VALUES ($1, $2, $3, $4, $5, $6)',
+    [hashToken(token), userId, tenantId, expiresAt, now, authenticatedAt ?? now]);
   return { token, expiresAt, userId, tenantId };
 }
 
@@ -200,6 +224,12 @@ function hashPassword(password: string): string {
   const salt = randomBytes(16).toString('hex');
   return `${salt}:${scryptSync(password, salt, 64).toString('hex')}`;
 }
+/**
+ * Stored for accounts that sign in only with Google. It has no `salt:hash` shape, so `verifyPassword` always
+ * fails for it, while the NOT NULL column stays honest. Setting a password later goes through password reset.
+ */
+export const UNUSABLE_PASSWORD_HASH = '!no-password';
+function isUsablePasswordHash(stored: string): boolean { return stored !== UNUSABLE_PASSWORD_HASH && stored.includes(':'); }
 function verifyPassword(password: string, stored: string): boolean {
   const [salt, expectedHex] = stored.split(':');
   if (!salt || !expectedHex) return false;

@@ -54,6 +54,7 @@ export class SqliteStore implements DatabasePort {
     this.applyOnce(15, '015_resume_profiles.sql');
     this.applyOnce(16, '016_billing_and_account.sql');
     this.applyOnce(17, '017_instant_apply_worker_queue.sql');
+    this.applyOnce(18, '018_oauth_and_roles.sql');
     // Lightweight forward migration for databases created by earlier JobPilot phase builds.
     this.ensureColumn('users', 'email_verified_at', 'TEXT');
     this.ensureColumn('cv_documents', 'scan_status', "TEXT NOT NULL DEFAULT 'PENDING'");
@@ -66,6 +67,7 @@ export class SqliteStore implements DatabasePort {
     const now = new Date().toISOString();
     this.db.prepare('DELETE FROM sessions WHERE expires_at <= ?').run(now);
     this.db.prepare('DELETE FROM account_tokens WHERE expires_at <= ?').run(now);
+    this.db.prepare('DELETE FROM oauth_login_states WHERE expires_at <= ?').run(now);
     this.db.prepare('DELETE FROM rate_limit_buckets WHERE window_started_at < ?').run(Date.now() - 24 * 60 * 60_000);
   }
 

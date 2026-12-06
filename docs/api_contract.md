@@ -406,6 +406,21 @@ The backend's record of the person is a [JSON Resume](https://jsonresume.org/sch
 
 Draft routes and `POST .../prefill-rehearsals` return `402 PLAN_LIMIT` when the month's allowance is used.
 
+### 7.10 Google sign-in, roles and admin (implemented; Google off unless configured)
+
+See docs/features/google-sign-in.md.
+
+| Method | Path | Notes |
+|---|---|---|
+| GET | `/api/v1/auth/google/start?returnTo=` | 302 to Google; sets `jobpilot_google_state`. `returnTo` is allow-listed, else `/launch`. 404 `GOOGLE_SIGNIN_DISABLED` when not configured. |
+| GET | `/api/v1/auth/google/callback` | 200 hand-off page plus session cookie, or 302 `/login?error=google\|email_unverified\|suspended`. |
+| GET | `/api/v1/auth/me` | Now also returns `role` (`USER` or `ADMIN`). |
+| GET | `/api/v1/admin/audit-log?limit=` | ADMIN session or `x-admin-token`. Newest first, max 500. |
+| GET | `/api/v1/admin/job-sources/health` | Now also accepts an ADMIN session. |
+
+New error codes: `ACCOUNT_SUSPENDED` (403), `REAUTH_REQUIRED` (403, Google-only account deletion), `ADMIN_REQUIRED` (403), `LAST_ADMIN` (409).
+`POST /api/v1/account/delete`: Google-only accounts put their account email in `password` and must have signed in within 15 minutes.
+
 ## 9. Proposed interview-outcome integration contract (Not implemented)
 
 This section records planned API behavior only. These endpoints are **not live** and must not be added to the endpoint inventory above until routes, schemas, authorization, and tests exist.

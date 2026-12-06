@@ -1,4 +1,5 @@
 /** What every route module receives. Routes return NEXT when a request is not theirs, so order stays explicit in server.ts. */
+import type { Role } from '../../../../packages/identity/src/auth-service.ts';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import type { AuthService } from '../../../../packages/identity/src/auth-service.ts';
 import type { ExtensionAuthService } from '../../../../packages/identity/src/extension-auth-service.ts';
@@ -23,4 +24,6 @@ export interface AuthedContext extends SessionContext {
   tenantId: string | undefined;
   usingExtensionToken: boolean;
   extensionPrincipal: Awaited<ReturnType<ExtensionAuthService['resolveAccessToken']>>;
+  /** From the users table on every request. Extension tokens and the dev shim are always USER. */
+  role: Role;
 }

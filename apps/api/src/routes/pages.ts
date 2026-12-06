@@ -6,7 +6,7 @@ import { renderLauncherPage } from '../pages/launcher.ts';
 import { renderLoginPage } from '../pages/login.ts';
 import { renderResumePage } from '../pages/resume.ts';
 import { renderSessionPage } from '../pages/session.ts';
-import { auth } from '../composition.ts';
+import { auth, googleSignIn } from '../composition.ts';
 import { sendHtml, send } from '../http/http.ts';
 import { NEXT, type PublicContext } from './context.ts';
 
@@ -16,7 +16,7 @@ export async function pageRoutes(ctx: PublicContext): Promise<unknown> {
   // The launcher pages contain no private data; all session data is loaded through authenticated APIs.
   if (method === 'GET' && url.pathname === '/login') {
     const requestedReturnTo = url.searchParams.get('returnTo') ?? '/launch';
-    const page = renderLoginPage(requestedReturnTo);
+    const page = renderLoginPage(requestedReturnTo, { googleEnabled: googleSignIn !== null, error: url.searchParams.get('error') });
     return sendHtml(response, page.html, page.nonce);
   }
   if (method === 'GET' && (url.pathname === '/resume' || url.pathname === '/account')) {

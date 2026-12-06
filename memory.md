@@ -721,3 +721,13 @@ This work is being continued in `/mnt/data/jobpilot-git-work`, cloned from the e
 - PR A, branch `refactor/split-api-server`: `apps/api/src/server.ts` 1,229 → ~140 lines. Routes mechanically moved into `apps/api/src/routes/*.ts` (each returns `NEXT` when not theirs, so order and early returns are unchanged), HTTP helpers into `http/`, use-case helpers into `application/`, services into `composition.ts`, error mapping into `http/errors.ts`, pages into `pages/` (`instant-apply-pages.ts` removed). `packages/runtime` → `packages/composition`; saved answers moved from `browser-prefill` to new `packages/application-answers`.
 - Layout and naming rules in `docs/architecture/code-layout.md`, enforced in `tests/architecture-boundaries.test.ts` (packages never import apps; routes never construct services; pages never import packages).
 - Verification (local): 168 tests, 167 pass, 1 pre-existing skip; tsc, project check (69 files) and the Chromium browser E2E pass.
+
+## 2026-12-04 — PR B: Google sign-in (OIDC + PKCE), roles, suspension, audit log
+
+- Branch `feat/google-signin-roles`, stacked on PR A (#28). Library: openid-client v6 (panva, MIT, certified OpenID RP). Alternatives rejected: Arctic (deprecated), `@auth/core` (experimental), Better Auth (would replace the existing identity system).
+- Migration 018: `users.role` (USER/ADMIN), `users.suspended_at`, `sessions.authenticated_at`, `oauth_identities` (sub + email only, no Google tokens), `oauth_login_states` (single use, 10 min), `admin_audit_log` (append-only, no FK so it survives deletion).
+- Defences: PKCE S256, state bound to a Lax cookie (login CSRF), nonce, single-use state, allow-listed `returnTo`, `redirect_uri` from config not Host, session fixation reset. Pre-account takeover: linking to an unverified account clears its password and credentials.
+- Roles read per request; `requireRole`/`requireAdmin` guards; extension tokens never carry a role. Suspension blocks every sign-in path and token. The last active admin cannot be removed.
+- Found by the new integration test: migration 018 initially did not record its version, so a second start would have failed. Added `tests/migrations.test.ts` to guard all gated migrations.
+- Verification (local, Node 22.23.5): 183 tests, 182 pass, 0 fail, 1 pre-existing skip (13 new Google/role tests incl. end-to-end against a local RS256 fake issuer through the real openid-client; 2 migration guards); tsc, project check and the Chromium browser E2E pass.
+- Not verified: live Google OAuth client.
