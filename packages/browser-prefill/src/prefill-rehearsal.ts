@@ -13,21 +13,30 @@ import type { SavedAnswer } from '../../application-answers/src/answers.ts';
 
 // ---------------------------------------------------------------------------------------------------
 // Supported portals. Exact hosts only, matching the extension's opt-in ATS host permissions.
+// `generic-rehearsal` is any other public HTTPS form (docs/features/ai-form-fill.md); off unless the operator lists it.
 
-export type PrefillAdapterId = 'greenhouse-rehearsal' | 'lever-rehearsal';
-const ATS_HOSTS: Record<PrefillAdapterId, readonly string[]> = {
+export type PrefillAdapterId = 'greenhouse-rehearsal' | 'lever-rehearsal' | 'ashby-rehearsal' | 'generic-rehearsal';
+const ATS_HOSTS: Record<Exclude<PrefillAdapterId, 'generic-rehearsal'>, readonly string[]> = {
   'greenhouse-rehearsal': ['boards.greenhouse.io', 'job-boards.greenhouse.io'],
   'lever-rehearsal': ['jobs.lever.co'],
+  'ashby-rehearsal': ['jobs.ashbyhq.com'],
 };
+export const PREFILL_ADAPTERS: readonly PrefillAdapterId[] = ['greenhouse-rehearsal', 'lever-rehearsal', 'ashby-rehearsal', 'generic-rehearsal'];
+
+/**
+ * Never filled by the generic adapter: sites whose terms forbid automation (LinkedIn, Indeed, Glassdoor) and
+ * portals that need the user's own sign-in (Workday, handled by the extension in the user's Chrome).
+ */
+const GENERIC_BLOCKED = /(^|\.)(linkedin\.com|indeed\.com|glassdoor\.[a-z.]+|myworkdayjobs\.com|myworkday\.com|workday\.com|ziprecruiter\.com|monster\.com|accounts\.google\.com|facebook\.com)$/i;
 
 export interface AtsTarget { adapterId: PrefillAdapterId; formUrl: string }
 
-/** Recognizes a public Greenhouse or Lever posting and returns the URL of its application form. */
+/** Recognizes a public Greenhouse, Lever or Ashby posting and returns the URL of its application form. */
 export function resolveAtsTarget(rawUrl: string): AtsTarget | null {
   let url: URL;
   try { url = new URL(rawUrl); } catch { return null; }
   if (url.protocol !== 'https:' || url.username || url.password || url.port) return null;
-  const adapterId = (Object.keys(ATS_HOSTS) as PrefillAdapterId[]).find((id) => ATS_HOSTS[id].includes(url.hostname));
+  const adapterId = (Object.keys(ATS_HOSTS) as Array<keyof typeof ATS_HOSTS>).find((id) => ATS_HOSTS[id].includes(url.hostname));
   if (!adapterId) return null;
   url.hash = '';
   if (adapterId === 'lever-rehearsal') {
@@ -36,6 +45,12 @@ export function resolveAtsTarget(rawUrl: string): AtsTarget | null {
     if (!match) return null;
     url.pathname = `/${match[1]}/${match[2]}/apply`;
     url.search = '';
+  } else if (adapterId === 'ashby-rehearsal') {
+    // jobs.ashbyhq.com/<org>/<posting-id>[/application]: the form lives on /application.
+    const match = url.pathname.match(/^\/([A-Za-z0-9_.%-]+)\/([0-9a-f-]{36})(?:\/application)?\/?$/i);
+    if (!match) return null;
+    url.pathname = `/${match[1]}/${match[2]}/application`;
+    url.search = '';
   } else if (!/^\/[A-Za-z0-9_.-]+\/jobs\/\d+\/?$/.test(url.pathname)) {
     // Greenhouse: <host>/<board>/jobs/<id>; the form is on the posting page itself.
     return null;
@@ -43,10 +58,26 @@ export function resolveAtsTarget(rawUrl: string): AtsTarget | null {
   return { adapterId, formUrl: url.toString() };
 }
 
+/**
+ * The portal adapter for a URL, falling back to the generic adapter for other public HTTPS pages when
+ * `allowGeneric`. Known portals always use their own adapter. Public-address checks happen at run time.
+ */
+export function resolvePrefillTarget(rawUrl: string, allowGeneric: boolean): AtsTarget | null {
+  const known = resolveAtsTarget(rawUrl);
+  if (known || !allowGeneric) return known;
+  let url: URL;
+  try { url = new URL(rawUrl); } catch { return null; }
+  if (url.protocol !== 'https:' || url.username || url.password || url.port || GENERIC_BLOCKED.test(url.hostname)) return null;
+  // A known portal host with an unrecognised path is not handed to the generic adapter.
+  if (Object.values(ATS_HOSTS).some((hosts) => hosts.includes(url.hostname))) return null;
+  url.hash = '';
+  return { adapterId: 'generic-rehearsal', formUrl: url.toString() };
+}
+
 /** Rehearsals are off unless the operator lists each adapter (fail closed). */
 export function enabledPrefillAdapters(env: Record<string, string | undefined> = process.env): Set<PrefillAdapterId> {
   const listed = (env.JOBPILOT_PREFILL_ADAPTERS ?? '').split(',').map((item) => item.trim());
-  return new Set((Object.keys(ATS_HOSTS) as PrefillAdapterId[]).filter((id) => listed.includes(id)));
+  return new Set(PREFILL_ADAPTERS.filter((id) => listed.includes(id)));
 }
 
 // ---------------------------------------------------------------------------------------------------
@@ -92,6 +123,8 @@ export interface BrowserSession {
    * submit button and returns what the page showed afterwards. Never called in REHEARSAL mode.
    */
   submit?(): Promise<SubmitEvidence>;
+  /** The page's current URL; a script can navigate away after open(). Used to re-check the generic adapter. */
+  currentUrl?(): Promise<string>;
   screenshot(): Promise<Uint8Array>;
   close(): Promise<void>;
 }
@@ -144,7 +177,18 @@ export interface RehearsalInput {
    * themselves, then continue. 0 (default) hands over immediately. JobPilot never solves checks.
    */
   humanChallengeWaitMs?: number;
+  /**
+   * Required for the generic adapter: true only for an HTTPS URL whose host resolves to public addresses.
+   * Checked before opening, after redirects, and before the screenshot, so a page cannot steer the browser
+   * to an internal address and have it photographed.
+   */
+  isPublicUrl?: (url: string) => Promise<boolean>;
+  /** Optional AI mapping for fields the rules could not place (ai-field-map.ts). Receives labels and fact keys only. */
+  mapFields?: FieldMapper;
 }
+
+/** Given form fields (page data) and the names of the user's facts, suggest which fact belongs in which field. */
+export type FieldMapper = (fields: Array<{ index: number; label: string; kind: string; options?: string[] }>, factKeys: string[]) => Promise<Array<{ index: number; key: string }>>;
 
 /** Waits for a person to clear a visible check in a headful browser. Nothing here interacts with the check. */
 async function waitForHuman(session: BrowserSession, waitMs: number): Promise<ChallengeState> {
@@ -162,16 +206,22 @@ const result = (status: RehearsalStatus, reason: string, extra: Partial<Rehearsa
 
 export async function runPrefillRehearsal(input: RehearsalInput, openSession: () => Promise<BrowserSession>): Promise<RehearsalResult> {
   if (!validatePrefillConsent(input.consent, input.userId, input.sessionId)) return result('BLOCKED', 'Prefill needs your consent for this job (valid for 30 minutes).');
-  const target = resolveAtsTarget(input.jobUrl);
-  if (!target) return result('BLOCKED', 'Prefill only supports public Greenhouse and Lever application forms.');
+  const allowGeneric = input.enabledAdapters.has('generic-rehearsal');
+  const target = resolvePrefillTarget(input.jobUrl, allowGeneric);
+  if (!target) return result('BLOCKED', allowGeneric ? 'This page cannot be filled automatically. Open it yourself.' : 'Prefill only supports public Greenhouse, Lever and Ashby application forms.');
   if (!input.enabledAdapters.has(target.adapterId)) return result('BLOCKED', 'Prefill is not enabled for this portal.', { adapterId: target.adapterId, formUrl: target.formUrl });
+  const generic = target.adapterId === 'generic-rehearsal';
+  const isPublic = async (url: string) => Boolean(input.isPublicUrl && await input.isPublicUrl(url).catch(() => false));
+  const offSite = () => result('BLOCKED', 'The page moved somewhere JobPilot will not fill. Open it yourself.', { adapterId: target.adapterId, formUrl: target.formUrl });
+  if (generic && !await isPublic(target.formUrl)) return offSite();
 
   const session = await openSession();
   try {
     const { finalUrl } = await session.open(target.formUrl);
     // A redirect off the portal (login wall, another site) is not a form we support.
-    const landed = resolveAtsTarget(finalUrl);
-    if (!landed || landed.adapterId !== target.adapterId) return result('BLOCKED', 'The form moved to a page JobPilot does not support. Open it yourself.', { adapterId: target.adapterId, formUrl: target.formUrl });
+    const landed = resolvePrefillTarget(finalUrl, allowGeneric);
+    if (!landed || landed.adapterId !== target.adapterId || (generic && !await isPublic(finalUrl))) return offSite();
+    const stillSafe = async () => !generic || !session.currentUrl || await isPublic(await session.currentUrl());
 
     let challenge = await session.detectChallenge();
     if (challenge === 'VISIBLE_CHALLENGE' && input.humanChallengeWaitMs) challenge = await waitForHuman(session, input.humanChallengeWaitMs);
@@ -179,15 +229,17 @@ export async function runPrefillRehearsal(input: RehearsalInput, openSession: ()
       // Never solve or bypass: hand over to the candidate.
       // JobPilot never holds external logins: sign-in portals are filled by the extension in the user's own Chrome.
       return result('BLOCKED', challenge === 'LOGIN_REQUIRED' ? 'The portal asks you to sign in. Sign in in your own Chrome and use the JobPilot extension to fill it.' : 'The portal shows a verification check. Continue yourself.',
-        { adapterId: target.adapterId, formUrl: target.formUrl, screenshot: await session.screenshot() });
+        { adapterId: target.adapterId, formUrl: target.formUrl, screenshot: await stillSafe() ? await session.screenshot() : null });
     }
 
     const fields = await session.listFields();
-    if (!fields.length) return result('FAILED', 'No application form was found on the page.', { adapterId: target.adapterId, formUrl: target.formUrl, screenshot: await session.screenshot() });
+    if (!fields.length) return result('FAILED', generic ? 'No application form was found on this page. If the form opens after an Apply button, paste the form\'s own link.' : 'No application form was found on the page.',
+      { adapterId: target.adapterId, formUrl: target.formUrl, screenshot: await stillSafe() ? await session.screenshot() : null });
 
     const flags = input.flags ?? AUTOPILOT_OFF;
     const plan = planFields(fields, input.facts, input.materials, { answers: input.answers, flags });
     const locatedByAi = await placeWithAi(session, fields, plan, input);
+    for (const ref of await mapWithAi(fields, plan, input)) locatedByAi.add(ref);
     const reports: FieldReport[] = [];
     for (const field of plan) {
       const report: FieldReport = { ...field, filled: false, verified: false, locatedByAi: locatedByAi.has(field.ref) };
@@ -211,6 +263,8 @@ export async function runPrefillRehearsal(input: RehearsalInput, openSession: ()
       const submitted = await maybeSubmit(session, input, flags, target, reports);
       if (submitted) return submitted;
     }
+    // A page that navigated somewhere internal after we filled it is not photographed.
+    if (!await stillSafe()) return offSite();
     const screenshot = await session.screenshot();
     const open = reports.filter((item) => item.status === 'NEEDS_USER_INPUT' && item.required).length;
     return result(open ? 'NEEDS_USER_INPUT' : 'READY_FOR_REVIEW',
@@ -230,6 +284,7 @@ export async function runPrefillRehearsal(input: RehearsalInput, openSession: ()
 async function maybeSubmit(session: BrowserSession, input: RehearsalInput, flags: AutopilotFlags, target: AtsTarget, reports: FieldReport[]): Promise<RehearsalResult | null> {
   const base = { adapterId: target.adapterId, formUrl: target.formUrl, fields: reports };
   const notSubmitted = (reason: string) => result('NEEDS_USER_INPUT', `Not submitted: ${reason}`, base);
+  if (target.adapterId === 'generic-rehearsal') return notSubmitted('automatic submission is never used on sites JobPilot does not recognise.');
   if (!flags.submit || !flags.submitAdapters.has(target.adapterId) || !session.submit) return notSubmitted('automatic submission is turned off.');
   if (!validateSubmitConsent(input.submitConsent, input.userId, input.sessionId)) return notSubmitted('submission needs your consent for this job (valid for 30 minutes).');
   const pending = reports.filter((item) => item.status === 'NEEDS_USER_INPUT' || (item.required && !item.verified && item.status !== 'ALREADY_FILLED'));
@@ -274,6 +329,45 @@ async function placeWithAi(session: BrowserSession, fields: FormField[], plan: P
     if (!unmatched || !['text', 'email', 'tel', 'url', 'textarea'].includes(field.kind)) continue;
     plan[index] = { ...planned, status: 'PLANNED', action: 'FILL', value: fact.value, source: { type: 'FACT', key: fact.key }, reason: `From your fact "${fact.key}" (field found by AI; check it).` };
     located.add(field.ref);
+  }
+  return located;
+}
+
+const AI_FILLABLE = new Set(['text', 'email', 'tel', 'url', 'textarea', 'select', 'number']);
+const MAX_AI_FIELDS = 60;
+
+/**
+ * One model call for every field the rules left without a fact. The model sees field labels (page data) and fact
+ * names; it never sees fact values. Each suggestion must name a real field and a real confirmed fact, and then goes
+ * through the same rules as a label match: sensitive questions stay with the user, selects need an exact option.
+ */
+async function mapWithAi(fields: FormField[], plan: PlannedField[], input: RehearsalInput): Promise<Set<string>> {
+  const located = new Set<string>();
+  if (!input.mapFields) return located;
+  const usedKeys = new Set(plan.flatMap((field) => field.source?.type === 'FACT' ? [field.source.key] : []));
+  const facts = input.facts.filter((fact) => fact.verified && fact.value.trim() && !usedKeys.has(fact.key));
+  const open = plan.map((planned, index) => ({ planned, index, field: fields[index] })).filter(({ planned, field }) =>
+    field && AI_FILLABLE.has(field.kind) && !planned.source && (planned.status === 'SKIPPED' || planned.status === 'NEEDS_USER_INPUT')
+    && planned.reason.includes('None of your facts')).slice(0, MAX_AI_FIELDS);
+  if (!open.length || !facts.length) return located;
+  let suggestions: Array<{ index: number; key: string }>;
+  try {
+    suggestions = await input.mapFields(open.map(({ index, field }) => ({ index, label: field.label.slice(0, 200), kind: field.kind,
+      options: field.options?.slice(0, 40).map((option) => option.text.slice(0, 80)) })), facts.map((fact) => fact.key).slice(0, 80));
+  } catch { return located; }
+  const allowed = new Set(open.map(({ index }) => index));
+  const usedNow = new Set<string>();
+  for (const suggestion of suggestions) {
+    if (!allowed.has(suggestion.index) || located.has(plan[suggestion.index].ref) || usedNow.has(suggestion.key)) continue;
+    const fact = facts.find((item) => item.key === suggestion.key);
+    if (!fact) continue;
+    // Re-plan this one field as if its label had matched the fact: same sensitive, select and length rules.
+    const field = fields[suggestion.index];
+    const [replanned] = planFields([{ ...field, label: `${field.label} ${fact.key}` }], [fact]);
+    if (replanned.status !== 'PLANNED' || replanned.source?.type !== 'FACT') continue;
+    plan[suggestion.index] = { ...replanned, label: plan[suggestion.index].label, reason: `From your fact "${fact.key}" (matched by AI; check it).` };
+    located.add(field.ref);
+    usedNow.add(fact.key);
   }
   return located;
 }

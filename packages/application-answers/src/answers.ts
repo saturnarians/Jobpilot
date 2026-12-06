@@ -37,3 +37,13 @@ export interface SavedAnswer {
   category: AnswerCategory | null;
   answer: string;
 }
+
+/** "Q: …\nA: …" blocks from an approved screening-answers material; unanswered questions are skipped. */
+export function parseScreeningContent(content: string): Array<{ key: string; value: string }> {
+  return content.split(/\n\s*\n/).flatMap((block) => {
+    const match = block.match(/^Q:\s*([\s\S]+?)\nA:\s*([\s\S]+)$/);
+    if (!match || /^\[Needs your input/.test(match[2].trim())) return [];
+    const key = normalizeQuestion(match[1]);
+    return key.length >= 10 ? [{ key, value: match[2].trim() }] : [];
+  });
+}

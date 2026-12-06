@@ -9,7 +9,7 @@ import type { PlanFact, PlanMaterials } from './field-plan.ts';
 import { AUTOPILOT_OFF, type AutopilotFlags } from './autopilot.ts';
 import type { SavedAnswer } from '../../application-answers/src/answers.ts';
 import {
-  PREFILL_CONSENT_SCOPE, SUBMIT_CONSENT_SCOPE, resolveAtsTarget, runPrefillRehearsal,
+  PREFILL_CONSENT_SCOPE, SUBMIT_CONSENT_SCOPE, resolvePrefillTarget, runPrefillRehearsal, type FieldMapper,
   type BrowserSession, type FieldReport, type PrefillAdapterId, type RehearsalStatus,
 } from './prefill-rehearsal.ts';
 
@@ -42,6 +42,10 @@ export interface PrefillServiceDependencies {
   userAllowsSubmit?: (userId: string, tenantId: string) => Promise<boolean>;
   /** Dev-only wait for a person to solve a visible check (see runPrefillRehearsal). */
   humanChallengeWaitMs?: number;
+  /** Public-address check for the generic adapter (DNS resolves to public IPs only). Without it, generic runs are blocked. */
+  isPublicUrl?: (url: string) => Promise<boolean>;
+  /** AI mapping for fields the rules could not place; null/undefined keeps filling rules-only. */
+  mapFields?: FieldMapper | null;
   now?: () => Date;
 }
 
@@ -80,11 +84,15 @@ export class PrefillRehearsalService {
     const key = input.idempotencyKey;
     if (typeof key !== 'string' || !key.trim() || key.length > 128 || /[\r\n]/.test(key)) throw new PrefillError('A valid Idempotency-Key header is required.', 'VALIDATION');
     if (input.formUrl !== undefined && input.formUrl !== null && (typeof input.formUrl !== 'string' || input.formUrl.length > 2048)) throw new PrefillError('The form URL is invalid.', 'VALIDATION');
-    const target = resolveAtsTarget(input.formUrl || input.sourceUrl);
-    if (!target) throw new PrefillError('Prefill supports public Greenhouse and Lever application forms. Paste the form link if the job page embeds one.', 'VALIDATION');
-    if (!this.deps.enabledAdapters().has(target.adapterId)) throw new PrefillError('Prefill is not enabled for this portal on this server.', 'PREFILL_DISABLED');
+    const enabled = this.deps.enabledAdapters();
+    const target = resolvePrefillTarget(input.formUrl || input.sourceUrl, enabled.has('generic-rehearsal'));
+    if (!target) throw new PrefillError(enabled.has('generic-rehearsal')
+      ? 'This page cannot be filled automatically (it must be a public HTTPS form, and some sites are never filled). Paste the form link if the job page embeds one.'
+      : 'Prefill supports public Greenhouse, Lever and Ashby application forms. Paste the form link if the job page embeds one.', 'VALIDATION');
+    if (!enabled.has(target.adapterId)) throw new PrefillError('Prefill is not enabled for this portal on this server.', 'PREFILL_DISABLED');
     if (mode === 'SUBMIT') {
       const flags = this.flags();
+      if (target.adapterId === 'generic-rehearsal') throw new PrefillError('Automatic submission is never used on sites JobPilot does not recognise. Fill it here, then submit it yourself.', 'PREFILL_DISABLED');
       if (!flags.submit || !flags.submitAdapters.has(target.adapterId)) throw new PrefillError('Automatic submission is turned off on this server.', 'PREFILL_DISABLED');
       if (input.submitConsent !== true) throw new PrefillError('Confirm that JobPilot may submit this application for you.', 'VALIDATION');
       if (!await this.userAllowsSubmit(input.userId, input.tenantId)) throw new PrefillError('Automatic submission is off in your settings. Set your execution mode to Autonomous to use it.', 'PREFILL_DISABLED');
@@ -208,6 +216,7 @@ export class PrefillRehearsalService {
         facts: inputs.facts, materials: inputs.materials, enabledAdapters: this.deps.enabledAdapters(), aiLookupLimit: this.deps.aiLookupLimit ?? 0,
         flags: this.flags(), answers: inputs.answers ?? [], mode: task.mode,
         humanChallengeWaitMs: this.deps.humanChallengeWaitMs ?? 0,
+        isPublicUrl: this.deps.isPublicUrl, mapFields: this.deps.mapFields ?? undefined,
         submitConsent: submitAllowed && task.submitConsentedAt
           ? { userId: task.userId, sessionId: task.sessionId, scope: SUBMIT_CONSENT_SCOPE, consentedAt: task.submitConsentedAt } : null,
       }, this.deps.openSession);

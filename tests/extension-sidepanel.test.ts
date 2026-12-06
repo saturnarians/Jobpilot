@@ -19,6 +19,6 @@ test('job-site access stays opt-in and limited to named ATS hosts', () => {
   assert.equal(manifest.host_permissions, undefined, 'no site access is granted at install time');
   assert.equal(manifest.content_scripts, undefined, 'nothing runs on pages until the user clicks');
   const ats = manifest.optional_host_permissions.filter((pattern: string) => pattern.startsWith('https://'));
-  assert.deepEqual(ats, ['https://boards.greenhouse.io/*', 'https://job-boards.greenhouse.io/*', 'https://jobs.lever.co/*']);
+  assert.deepEqual(ats, ['https://boards.greenhouse.io/*', 'https://job-boards.greenhouse.io/*', 'https://jobs.lever.co/*', 'https://jobs.ashbyhq.com/*']);
   for (const pattern of manifest.optional_host_permissions) assert.match(pattern, /^https?:\/\/[a-z0-9.-]+\/\*$/, `${pattern} names one exact host`);
 });

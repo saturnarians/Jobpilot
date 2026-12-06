@@ -24,7 +24,7 @@ Each step is **off** for every saved search until you turn it on (Jobs → Recom
 - A profile you already picked for a job is kept; the search's profile is only used when none was chosen.
 - Sensitive and EEO questions are always left for you, as in every other fill.
 
-Form filling covers only the portals the server has enabled (`JOBPILOT_PREFILL_ADAPTERS`; Greenhouse and Lever today). Other jobs stop at **Ready**, and you apply by hand or with the extension. AI filling for other sites, Ashby first, is the next PR.
+Form filling covers the portals the server has enabled (`JOBPILOT_PREFILL_ADAPTERS`): Greenhouse, Lever, Ashby, and, when the operator opts in, any public HTTPS form ([AI form filling](ai-form-fill.md)). Other jobs stop at **Ready**, and you apply by hand or with the extension.
 
 ## Limits
 

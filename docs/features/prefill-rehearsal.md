@@ -12,7 +12,7 @@
 | Stagehand adapter | `packages/browser-prefill/src/stagehand-session.ts` | `BrowserSession` port on Stagehand v4's local Chrome driver. Loaded lazily. |
 | Developer CLI | `scripts/prefill-rehearsal.ts` (`pnpm prefill:rehearse`) | Rehearse one real Greenhouse/Lever posting from your own machine. |
 | Grounded generation | `packages/generation/src/text-generation.ts` | `TextGenerationPort`, Gemini REST adapter, grounding validator, budget, template fallback. Wired into the tailored-CV and cover-letter routes. |
-| Registry | `packages/automation/src/adapter-registry.ts` | `greenhouse-rehearsal` and `lever-rehearsal`, registered `DISABLED`, `supportsSubmit: false`. |
+| Registry | `packages/automation/src/adapter-registry.ts` | `greenhouse-rehearsal`, `lever-rehearsal`, `ashby-rehearsal` and `generic-rehearsal` ([AI form filling](ai-form-fill.md)), registered `DISABLED`, `supportsSubmit: false`. |
 
 ## 2. Why a rehearsal, not an auto-submit
 

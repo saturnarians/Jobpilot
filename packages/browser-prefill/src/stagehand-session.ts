@@ -52,6 +52,18 @@ const LIST_FIELDS_SCRIPT = `(() => {
   };
   const out = [];
   let index = 0;
+  // Ashby-style yes/no questions are button pairs, not inputs. They are listed (as choices for the user) so the
+  // review shows them, but never clicked: answering a question like that is the candidate's decision.
+  for (const group of document.querySelectorAll('[class*="application-form-field-entry"], fieldset, [role="group"], [role="radiogroup"]')) {
+    const buttons = [...group.querySelectorAll('button')].filter((button) => /^(yes|no)$/i.test(button.innerText.trim()));
+    if (buttons.length !== 2 || group.querySelector('input:not([type=hidden]), textarea, select') || !group.getClientRects().length) continue;
+    const label = (group.querySelector('label, legend, [class*="label"]')?.innerText || group.getAttribute('aria-label') || '').replace(/\\s+/g, ' ').trim().slice(0, 300);
+    if (!label) continue;
+    const ref = String(index++);
+    group.setAttribute('data-jobpilot-ref', ref);
+    const pressed = buttons.find((button) => button.getAttribute('aria-pressed') === 'true' || /selected|active/i.test(button.className));
+    out.push({ ref, kind: 'radio', label, required: /\\*\\s*$/.test(label) || group.getAttribute('aria-required') === 'true', currentValue: pressed ? 'on' : '', options: undefined });
+  }
   for (const element of document.querySelectorAll('input, textarea, select')) {
     if (element.disabled || element.readOnly || skip.includes(element.type)) continue;
     // File inputs are often visually hidden behind a styled button; keep them.
@@ -112,6 +124,7 @@ export async function openStagehandSession(options: StagehandSessionOptions = {}
       async fill(ref, value) { await page.locator(selectorFor(ref)).fill(value); },
       async selectOption(ref, value) { await page.locator(selectorFor(ref)).selectOption(value); },
       async upload(ref, path) { await page.locator(selectorFor(ref)).setInputFiles(path); },
+      async currentUrl() { return await page.url(); },
       async readValue(ref) {
         const selector = selectorFor(ref);
         return await page.evaluate(`(() => { const e = document.querySelector(${JSON.stringify(selector)}); if (!e) return ''; return e.type === 'file' ? (e.files && e.files.length ? e.files[0].name : '') : String(e.value || ''); })()`) as string;

@@ -126,3 +126,49 @@ for (const [reply, expected] of [['THANKS', 'SUBMITTED'], ['SAME_FORM', 'SUBMISS
   });
 }
 
+
+// An Ashby-shaped form: a resume-parsing upload pane, yes/no button questions and a plain text field.
+const ASHBY_FORM = `<!doctype html><html><body><div class="ashby-application-form-container">
+  <div class="ashby-application-form-autofill-pane"><label>Autofill from resume <input type="file" name="autofill"></label></div>
+  <div class="ashby-application-form-field-entry"><label for="n">Name *</label><input id="n" name="_systemfield_name" required></div>
+  <div class="ashby-application-form-field-entry"><label for="e">Email *</label><input id="e" type="email" name="_systemfield_email" required></div>
+  <div class="ashby-application-form-field-entry"><label>Are you able to work in our Lagos office? *</label>
+    <div><button type="button" onclick="this.setAttribute('aria-pressed','true')">Yes</button><button type="button" onclick="this.setAttribute('aria-pressed','true')">No</button></div></div>
+  <div class="ashby-application-form-field-entry"><label>Resume *<input type="file" name="_systemfield_resume" required></label></div>
+  <button type="submit">Submit Application</button></div></body></html>`;
+
+test('Ashby-style form in Chrome: yes/no buttons are listed but never pressed; the autofill pane is skipped', { skip: chrome ? false : 'Chrome is not installed', timeout: 90_000 }, async () => {
+  let posts = 0;
+  const server = createServer((request, response) => { if (request.method === 'POST') posts++; response.setHeader('content-type', 'text/html; charset=utf-8'); response.end(ASHBY_FORM); }).listen(0, '127.0.0.1');
+  await new Promise((resolve) => server.once('listening', resolve));
+  const address = server.address();
+  const url = `http://127.0.0.1:${typeof address === 'object' && address ? address.port : 0}/`;
+  const ashby = 'https://jobs.ashbyhq.com/acme/0f1e2d3c-4b5a-6978-8a9b-0c1d2e3f4a5b';
+  const dir = mkdtempSync(join(tmpdir(), 'jobpilot-ashby-'));
+  const resumePath = join(dir, 'cv.pdf');
+  writeFileSync(resumePath, '%PDF-1.4\n% test\n');
+  try {
+    const run = await runPrefillRehearsal({
+      userId: 'u1', sessionId: 's1', jobUrl: ashby,
+      consent: { userId: 'u1', sessionId: 's1', scope: PREFILL_CONSENT_SCOPE, consentedAt: new Date().toISOString() },
+      enabledAdapters: new Set(['ashby-rehearsal']),
+      facts: [{ key: 'email', value: 'ada@example.com', verified: true }, { key: 'name', value: 'Ada Lovelace', verified: true }],
+      materials: { resumePath },
+    }, async () => {
+      const real = await openStagehandSession({ executablePath: chrome, headless: true, disableSandbox: Boolean(process.env.CI) });
+      return { ...real, open: async () => { await real.open(url); return { finalUrl: `${ashby}/application` }; } };
+    });
+    const by = (fragment: string) => run.fields.find((field) => field.label.toLowerCase().includes(fragment));
+    assert.equal(by('lagos office')?.kind, 'radio', 'the yes/no question is listed');
+    assert.equal(by('lagos office')?.status, 'NEEDS_USER_INPUT');
+    assert.equal(by('lagos office')?.filled, false);
+    assert.equal(by('autofill from resume')?.status, 'SKIPPED');
+    assert.equal(by('autofill from resume')?.filled, false);
+    assert.equal(by('resume *')?.verified, true, 'the real resume field gets the CV');
+    assert.equal(by('email')?.verified, true);
+    assert.equal(by('name')?.verified, true);
+    assert.equal(run.status, 'NEEDS_USER_INPUT');
+    assert.equal(posts, 0, 'nothing was submitted');
+    // The browser port has no click operation at all (see "the browser port exposes no way to click or submit").
+  } finally { server.close(); }
+});

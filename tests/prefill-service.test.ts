@@ -175,3 +175,21 @@ test('parallel lanes run several browsers at once and share them fairly between 
     assert.ok(statuses.every((row) => row.status === 'READY_FOR_REVIEW'));
   } finally { ctx.store.close(); }
 });
+
+test('Ashby rehearsals are stored and run (migration 022 widened the adapter list)', async () => {
+  const ashby = 'https://jobs.ashbyhq.com/acme/0f1e2d3c-4b5a-6978-8a9b-0c1d2e3f4a5b';
+  const ctx = await setup({ enabledAdapters: () => new Set<PrefillAdapterId>(['ashby-rehearsal']) });
+  try {
+    const sessionId = '61111111-1111-4111-8111-111111111111';
+    const now = new Date().toISOString();
+    await ctx.store.execute(`INSERT INTO instant_apply_sessions(id,user_id,tenant_id,source_url,source_host,consent_policy_version,process_consent_at,status,created_at,updated_at)
+      VALUES($1,$2,$3,$4,'jobs.ashbyhq.com','1',$5,'EXTRACTED',$5,$5)`, [sessionId, ctx.first.userId, ctx.first.tenantId, ashby, now]);
+    const { record } = await ctx.service.request({ userId: ctx.first.userId, tenantId: ctx.first.tenantId, sessionId, sourceUrl: ashby, idempotencyKey: 'ashby-1', consent: true });
+    assert.equal(record.adapterId, 'ashby-rehearsal');
+    assert.equal(record.formUrl, `${ashby}/application`);
+    await ctx.service.processPending();
+    assert.equal((await ctx.service.latest(ctx.first.userId, ctx.first.tenantId, sessionId))?.status, 'READY_FOR_REVIEW');
+    assert.deepEqual(ctx.log, [`open ${ashby}/application`, 'close']);
+    await assert.rejects(ctx.request('lever-now-off'), (error: PrefillError) => error.code === 'PREFILL_DISABLED');
+  } finally { ctx.store.close(); }
+});

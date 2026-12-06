@@ -58,6 +58,7 @@ export function matchFact<T extends { key: string }>(labelText: string, facts: T
 
 const RESUME_LABEL = /\b(resume|résumé|cv|curriculum)\b/i;
 const COVER_LETTER_LABEL = /cover\s*letter/i;
+const AUTOFILL_UPLOAD = /auto-?fill|parse (your|my)|import (from|your)/i;
 const MAX_TEXT = 10_000;
 
 export interface PlanOptions { answers?: SavedAnswer[]; flags?: AutopilotFlags }
@@ -77,6 +78,8 @@ export function planFields(fields: FormField[], facts: PlanFact[], materials: Pl
     if (sensitive) return { ...base, status: 'NEEDS_USER_INPUT', reason: 'Sensitive or personal: answer this yourself.' };
 
     if (field.kind === 'file') {
+      // "Autofill from resume" panes (Ashby and others) parse the upload and overwrite the form with their own guesses.
+      if (AUTOFILL_UPLOAD.test(field.label)) return { ...base, status: 'SKIPPED', reason: 'Resume-parsing upload skipped; fields are filled from your confirmed facts instead.' };
       if (RESUME_LABEL.test(field.label) && materials.resumePath) {
         return { ...base, status: 'PLANNED', action: 'UPLOAD', value: materials.resumePath, source: { type: 'MATERIAL', name: 'RESUME' }, reason: 'Your approved CV export.' };
       }

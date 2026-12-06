@@ -149,6 +149,18 @@ await check('Browser', async () => {
   else add('warn', 'Browser', 'no Chrome or Chromium found; form prefill will not run', 'sudo dnf install chromium, then JOBPILOT_CHROME_PATH=/usr/bin/chromium-browser');
 });
 
+await check('Form filling', async () => {
+  const { enabledPrefillAdapters } = await import('../packages/browser-prefill/src/prefill-rehearsal.ts');
+  const adapters = [...enabledPrefillAdapters(env)].map((id) => id.replace(/-rehearsal$/, ''));
+  const unknown = (env.JOBPILOT_PREFILL_ADAPTERS ?? '').split(',').map((item) => item.trim()).filter((item) => item && !adapters.includes(item.replace(/-rehearsal$/, '')));
+  if (unknown.length) add('warn', 'Form filling', `unknown in JOBPILOT_PREFILL_ADAPTERS: ${unknown.join(', ')}`, 'use greenhouse-rehearsal, lever-rehearsal, ashby-rehearsal, generic-rehearsal');
+  if (!adapters.length) return add('warn', 'Form filling', 'off; jobs stop at Ready and you apply by hand or with the extension', 'JOBPILOT_PREFILL_ADAPTERS=greenhouse-rehearsal,lever-rehearsal,ashby-rehearsal');
+  const ai = env.JOBPILOT_PREFILL_AI_MAPPING === 'true';
+  const { generatorFromEnv } = await import('../packages/generation/src/text-generation.ts');
+  if (ai && !generatorFromEnv(env)) return add('warn', 'Form filling', `${adapters.join(', ')}; AI mapping is on but no model is configured`, 'set JOBPILOT_LLM_PROVIDER and JOBPILOT_LLM_MODEL (docs/llm-strategy.md)');
+  add('ok', 'Form filling', `${adapters.join(', ')}; AI field mapping ${ai ? 'on' : 'off'}`);
+});
+
 await check('Job collector', () => {
   const python = spawnSync('python3', ['-c', 'import httpx, sys; sys.path.insert(0, "services/collector"); from jobpilot_collector.collect_all import load_registry; print(len(load_registry()))'],
     { cwd: root, encoding: 'utf8', timeout: 20_000 });
