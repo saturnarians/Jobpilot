@@ -92,6 +92,12 @@ Copy `.env.example` and set values through the environment. Never commit secrets
 
 The local SQLite adapter is single-node oriented. For replicated/serverless deployment, use PostgreSQL and private object storage before launch. See [`docs/phase1-security-review.md`](./docs/phase1-security-review.md).
 
+## Job sources (325, all through official public APIs)
+
+Jobs are collected from 322 company careers boards (Greenhouse, Ashby, Lever) plus Himalayas, Jobicy and
+Arbeitnow, under each provider's published terms. Run `pnpm collect`, then browse **/jobs**.
+See docs/features/job-sources.md.
+
 ## Phase 2 job collection worker
 
 The first collector is a Python HTTPX JSON-feed adapter. It is opt-in and requires a documented permission basis, attribution, and exact hostname allowlist. It will not follow redirects; it disables sources on 401/403 and respects `Retry-After` cooldowns on 429. No third-party source is enabled by default.

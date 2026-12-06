@@ -68,6 +68,28 @@ services:
     depends_on:
       api: { condition: service_healthy }
 
+  collector:
+    image: jobpilot-collector:production
+    build: { context: .., target: collector }
+    pull_policy: build
+    init: true
+    restart: unless-stopped
+    # A pass every 15 minutes; each source only fetches when its own cooldown (6-24 h) has passed.
+    command: ["python", "-m", "jobpilot_collector.collect_all", "--loop", "900"]
+    environment:
+      JOBPILOT_DB_PATH: /app/.data/jobpilot.sqlite
+    volumes:
+      - jobpilot_data:/app/.data
+    read_only: true
+    tmpfs: [/tmp:size=64m]
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    logging:
+      driver: json-file
+      options: { max-size: 10m, max-file: "5" }
+    depends_on:
+      api: { condition: service_healthy } # The API applies database migrations first.
+
 volumes:
   jobpilot_data:
   jobpilot_cvs:

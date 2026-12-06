@@ -178,6 +178,12 @@ jobs:
         run: |
           docker exec api node --experimental-strip-types apps/admin-cli/src/main.ts users list
           docker run --rm --entrypoint chromium jobpilot:production --headless=new --no-sandbox --disable-gpu --dump-dom about:blank > /dev/null
+      - name: Collector image builds and reaches a real source
+        run: |
+          docker build --target collector -t jobpilot-collector:production .
+          docker run --rm --read-only --tmpfs /tmp jobpilot-collector:production \
+            python -m jobpilot_collector.collect_all --verify --only jobicy | tee verify.txt
+          grep -q '"OK": 1' verify.txt
       - name: Production refuses to start without email configured
         run: |
           ! docker run --rm -e APP_ORIGIN=https://x.sslip.io -e CV_STORAGE_DIR=/app/.private/cvs jobpilot:production 2>err.txt

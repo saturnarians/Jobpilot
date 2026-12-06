@@ -8,7 +8,8 @@ shortcuts. It needs one Linux server and no domain. When you buy a domain later,
 ```
 Internet ──443──▶ Caddy (automatic HTTPS) ──▶ API ──┐
                                                     ├── SQLite + CV files (Docker volumes)
-                                         worker ────┘   (Chromium for form prefill)
+                                         worker ────┤   (Chromium for form prefill)
+                                      collector ────┘   (325 job sources, every 15 min)
 Account emails ──SMTP──▶ Gmail (or Brevo)
 ```
 

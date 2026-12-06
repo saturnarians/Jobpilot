@@ -22,6 +22,20 @@ COPY apps/api/src/pages ./apps/api/src/pages
 COPY packages/theme ./packages/theme
 RUN pnpm theme:build
 
+# ---- Job collector (deploy/compose.production.yml service "collector"): polls the sources in
+# services/collector/sources/registry.json and writes jobs into the shared SQLite volume.
+FROM python:3.12-slim AS collector
+ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 JOBPILOT_DB_PATH=/app/.data/jobpilot.sqlite
+WORKDIR /app/services/collector
+COPY services/collector/requirements.txt ./
+RUN pip install --no-cache-dir -r requirements.txt
+COPY services/collector ./
+COPY packages/persistence/migrations /app/packages/persistence/migrations
+# Same uid as the node user in the API image, so both can write the shared data volume.
+RUN useradd --uid 1000 --no-create-home --shell /usr/sbin/nologin collector && mkdir -p /app/.data && chown 1000:1000 /app/.data
+USER 1000
+CMD ["python", "-m", "jobpilot_collector.collect_all", "--loop", "900"]
+
 # ---- Production runtime: no compilers, no tests, no dev dependencies. Chromium is for the worker's form
 # prefill (Stagehand); the API process never launches it. Debian's chromium package exists for amd64 and arm64.
 FROM node:24-bookworm-slim AS production

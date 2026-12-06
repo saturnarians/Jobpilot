@@ -770,3 +770,13 @@ This work is being continued in `/mnt/data/jobpilot-git-work`, cloned from the e
 - CSP tightened from `style-src 'unsafe-inline'` to `style-src 'self'`; the three inline `style=` attributes became classes.
 - Tailwind 4.3.5 (MIT) dev dependency; Docker `theme-build` stage compiles the pages build into the production image.
 - Verification: screenshots of /login, /signup, /launch and /reset-password are byte-identical between main (inline CSS) and this branch; an override recolors the page; Tailwind compiles with token-backed utilities and opacity modifiers; browser E2E asserts the stylesheet loads under the strict CSP.
+
+## 2026-12-06 — 325 job sources and a jobs page
+
+- Terms research: Greenhouse Job Board API, Lever Postings API and Ashby posting API are public read APIs meant for showing jobs elsewhere. Himalayas, Jobicy and Arbeitnow allow use with attribution and link-back rules. Excluded: Remotive (terms forbid showing jobs to collect sign-ups), We Work Remotely (partner token), LinkedIn/Indeed/Glassdoor (forbid automated collection).
+- `services/collector/jobpilot_collector/providers.py`: parsers for the six APIs (HTML to text, unix/ms/ISO dates, Himalayas applicationLink kept, http employer links fall back to the Greenhouse https page, long locations clipped). Runner: provider-aware, pagination within the request budget, every page host-checked.
+- `collect_all.py`: registry loader (fails closed), pass with per-host spacing, silent cooldown skips, `--loop`, `--verify` (live check, no writes), `--discover` (which ATS a slug is on).
+- Registry built from verification, not guesses: 335 candidates gave 165 real boards; discovery over 600 names found 163 more with jobs; deduplicated by employer → 325 sources (163 Greenhouse, 126 Ashby, 33 Lever, 3 aggregators), 308 with open jobs at check time.
+- `.github/workflows/job-sources.yml`: live check on collector changes and weekly, report posted on the PR (the sandbox cannot reach artifact storage).
+- `/jobs` page: search, location, remote only, source credit link, Check fit (score/band/missing terms), Save, Prepare application with the exact versioned consent statement (policyVersion 1) on a confirm click. Covered by the browser E2E.
+- Production: Dockerfile `collector` target (python:3.12-slim, uid 1000) and a `collector` compose service (`--loop 900`, read-only, cap_drop ALL). CI builds it and verifies one live source from inside it.

@@ -1,0 +1,84 @@
+name: job-sources
+
+# Live check of every source in services/collector/sources/registry.json against its real API: fetches the
+# first page, parses it with JobPilot's provider parsers and validates every record. Writes nothing anywhere.
+# Runs on registry/collector changes and weekly, so closed or moved company boards are noticed.
+on:
+  pull_request:
+    paths:
+      - "services/collector/**"
+      - ".github/workflows/job-sources.yml"
+  schedule:
+    - cron: "17 6 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pull-requests: write # posts the report on the PR
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: python -m pip install -r services/collector/requirements.txt
+      - name: Verify every source live
+        working-directory: services/collector
+        run: python -m jobpilot_collector.collect_all --verify --report "$RUNNER_TEMP/sources-report.json" > "$RUNNER_TEMP/sources.log"
+      - name: Discover boards for candidate slugs
+        if: hashFiles('services/collector/sources/discover-candidates.txt') != ''
+        working-directory: services/collector
+        run: python -m jobpilot_collector.collect_all --discover sources/discover-candidates.txt --report "$RUNNER_TEMP/discovered.json" > /dev/null
+      - name: Summary
+        if: always()
+        run: |
+          python - "$RUNNER_TEMP/sources-report.json" >> "$GITHUB_STEP_SUMMARY" <<'PY'
+          import json, sys, collections
+          results = json.load(open(sys.argv[1]))
+          by = collections.Counter(r["status"] for r in results)
+          ok = [r for r in results if r["status"] == "OK"]
+          print(f"### Job sources: {by['OK']} OK of {len(results)}\n")
+          print("| Status | Count |\n|---|---|")
+          for status, count in sorted(by.items()): print(f"| {status} | {count} |")
+          print(f"\nJobs on first pages: {sum(r.get('valid', 0) for r in ok)}")
+          bad = [r for r in results if r["status"] != "OK"]
+          if bad:
+              print("\n<details><summary>Not OK</summary>\n\n| Source | Status | HTTP |\n|---|---|---|")
+              for r in bad: print(f"| {r['source']} | {r['status']} | {r.get('http', r.get('error', ''))} |")
+              print("\n</details>")
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: sources-report
+          path: ${{ runner.temp }}/sources-report.json
+      - name: Post the report on the pull request
+        if: always() && github.event_name == 'pull_request'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          python - "$RUNNER_TEMP/sources-report.json" > "$RUNNER_TEMP/comment.md" <<'PY'
+          import json, sys, collections
+          results = json.load(open(sys.argv[1]))
+          by = collections.Counter(r["status"] for r in results)
+          print(f"**Job sources live check:** {by['OK']} OK of {len(results)} · " + ", ".join(f"{k} {v}" for k, v in sorted(by.items())))
+          print("\n<details><summary>Per source</summary>\n\n```")
+          for r in results:
+              extra = r.get("rejections") or ""
+              print(f"{r['source']}\t{r['status']}\t{r.get('valid', '')}/{r.get('records', '')}\t{r.get('http', r.get('error', ''))}\t{'LIMIT' if r.get('over_record_limit') or r.get('over_size_limit') else ''}\t{extra}")
+          print("```\n</details>")
+          PY
+          if [ -f "$RUNNER_TEMP/discovered.json" ]; then
+            python - "$RUNNER_TEMP/discovered.json" >> "$RUNNER_TEMP/comment.md" <<'PY'
+          import json, sys
+          found = json.load(open(sys.argv[1]))
+          print(f"\n**Discovered boards:** {len(found)}\n\n<details><summary>slug provider region jobs</summary>\n\n```")
+          for f in found: print(f"{f['slug']}\t{f['provider']}\t{f['region'] or ''}\t{f['jobs']}")
+          print("```\n</details>")
+          PY
+          fi
+          gh pr comment "${{ github.event.pull_request.number }}" --repo "${{ github.repository }}" --body-file "$RUNNER_TEMP/comment.md"
