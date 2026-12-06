@@ -11,3 +11,4 @@ deploy/backups
 **/*.sqlite
 **/*.sqlite-*
 coverage
+packages/theme/dist

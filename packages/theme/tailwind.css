@@ -1,0 +1,9 @@
+/*
+ * Full Tailwind CSS v4 (reset included) with JobPilot's theme, for a new Tailwind front end:
+ *
+ *   @import "<path to>/packages/theme/tailwind.css";
+ *
+ * For the server-rendered pages use tailwind-pages.css instead (no reset, so existing pages keep their look).
+ */
+@import "tailwindcss";
+@import "./tailwind-theme.css";

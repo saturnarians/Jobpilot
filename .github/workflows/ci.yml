@@ -167,6 +167,9 @@ jobs:
           for i in $(seq 1 30); do curl -fsS http://127.0.0.1:3000/ready && break; sleep 1; done
           curl -fsS http://127.0.0.1:3000/ready
           curl -fsS -o /dev/null http://127.0.0.1:3000/signup
+          # The theme stylesheet linked from the page is served (built by the theme-build stage).
+          href=$(curl -fsS http://127.0.0.1:3000/login | grep -o '/assets/jobpilot.css?v=[0-9a-f]*')
+          curl -fsS "http://127.0.0.1:3000$href" | grep -q -- '--jp-color-accent'
           # The development token must never appear in production responses.
           body=$(curl -fsS -H 'content-type: application/json' -H 'origin: https://203-0-113-5.sslip.io' \
             -d '{"email":"ci@example.com","password":"correct horse battery staple"}' http://127.0.0.1:3000/api/v1/auth/register)

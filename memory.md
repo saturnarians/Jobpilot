@@ -762,3 +762,11 @@ This work is being continued in `/mnt/data/jobpilot-git-work`, cloned from the e
 - CI job `production-image` builds and starts the image read-only in production mode (`/ready`, `/signup`, no dev token, admin CLI, Chromium, refuses to start without email). The sandbox could not pull container images.
 - Verification (local): 204 tests, 203 pass, 1 pre-existing skip; tsc, project check, Chromium E2E (now including password reset); production-only install runs API and admin CLI.
 - Not verified: real Let's Encrypt for sslip.io, real Gmail delivery, Chromium prefill in the container on Arm.
+
+## 2026-12-06 — Theme in its own CSS files (plain CSS and Tailwind)
+
+- `packages/theme/`: `tokens.css` (every color/radius/font as `--jp-*`), `jobpilot.css` (page styles, tokens only), `tailwind-theme.css` (`@theme inline` mapping → `bg-jp-accent` etc.), `tailwind.css` (full Tailwind), `tailwind-pages.css` (utilities only, no preflight, scans `apps/api/src/pages`).
+- Served as `/assets/jobpilot.css?v=<hash>` (immutable for the current hash, ETag/304): tokens → `@layer components` page styles → `@layer utilities` Tailwind build (if `pnpm theme:build` ran) → `JOBPILOT_THEME_CSS` override un-layered (validated at startup: absolute, .css, ≤ 256 KB).
+- CSP tightened from `style-src 'unsafe-inline'` to `style-src 'self'`; the three inline `style=` attributes became classes.
+- Tailwind 4.3.5 (MIT) dev dependency; Docker `theme-build` stage compiles the pages build into the production image.
+- Verification: screenshots of /login, /signup, /launch and /reset-password are byte-identical between main (inline CSS) and this branch; an override recolors the page; Tailwind compiles with token-backed utilities and opacity modifiers; browser E2E asserts the stylesheet loads under the strict CSP.

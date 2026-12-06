@@ -224,6 +224,9 @@ try {
   await cdp('Page.navigate', { url: `${baseUrl}/login` });
   await waitFor(() => evaluate('document.readyState === "complete" && !!document.getElementById("login")'), 'login page');
   assert.match(await evaluate(`document.body.innerText`), /Create an account/);
+  // The theme stylesheet loads under the strict CSP (style-src 'self'): the button gets the accent token.
+  assert.equal(await evaluate(`getComputedStyle(document.querySelector('#login button')).backgroundColor`), 'rgb(178, 138, 255)');
+  assert.equal(await evaluate(`getComputedStyle(document.documentElement).getPropertyValue('--jp-color-accent').trim()`), '#b28aff');
 
   await evaluate(`(() => {
     document.getElementById('email').value = 'browser-e2e@example.test';

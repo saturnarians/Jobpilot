@@ -1,0 +1,45 @@
+/*
+ * JobPilot design tokens: the one place to change the look.
+ * Plain CSS reads them as var(--jp-…); Tailwind maps them to utilities in tailwind.css (bg-jp-accent, …).
+ * To restyle a running server without rebuilding, point JOBPILOT_THEME_CSS at a file that redefines any of
+ * these inside :root (docs/features/theme.md).
+ */
+:root {
+  color-scheme: dark;
+
+  /* Page */
+  --jp-color-bg: #100d18;
+  --jp-color-bg-glow: #35204f;           /* radial highlight behind the page */
+  --jp-color-surface: #ffffff0b;         /* card and panel fill */
+  --jp-color-border: #ffffff20;
+
+  /* Text */
+  --jp-color-text: #f7f3ff;              /* headings, strong text */
+  --jp-color-text-body: #c8c0d4;         /* paragraphs */
+  --jp-color-text-muted: #a79db4;        /* hints, secondary text */
+  --jp-color-label: #bda7dc;             /* definition-list labels */
+
+  /* Form fields */
+  --jp-color-field: #171220;
+  --jp-color-field-border: #665879;
+  --jp-color-field-text: #ffffff;
+
+  /* Brand */
+  --jp-color-accent: #b28aff;            /* buttons, highlights */
+  --jp-color-accent-soft: #c6a8ff;       /* links, eyebrow text */
+  --jp-color-on-accent: #1a1026;         /* text on accent buttons */
+  --jp-color-focus: #ffffff;             /* keyboard focus ring */
+
+  /* Status */
+  --jp-color-success: #8ee6a8;
+  --jp-color-warning: #ffb38a;
+  --jp-color-danger: #ff5d7a;
+
+  /* Shape and type */
+  --jp-radius: 12px;
+  --jp-radius-sm: 10px;
+  --jp-radius-card: 24px;
+  --jp-shadow-card: 0 24px 90px #00000088;
+  --jp-font-sans: Inter, ui-sans-serif, system-ui, sans-serif;
+  --jp-page-width: 760px;
+}

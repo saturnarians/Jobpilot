@@ -1,0 +1,12 @@
+/*
+ * Tailwind utilities for the server-rendered pages (apps/api/src/pages). Built by `pnpm theme:build` into
+ * dist/tailwind-pages.css, which the server adds to /assets/jobpilot.css when present.
+ *
+ * No preflight (Tailwind's reset): it would zero paragraph margins and un-bold headings on pages styled by
+ * jobpilot.css. Only classes found in the page templates are generated.
+ */
+@layer theme, utilities;
+@import "tailwindcss/theme.css" layer(theme);
+@import "tailwindcss/utilities.css" layer(utilities) source(none);
+@source "../../apps/api/src/pages";
+@import "./tailwind-theme.css";
