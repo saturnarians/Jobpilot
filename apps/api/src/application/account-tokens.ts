@@ -10,7 +10,11 @@ export async function deliverAccountToken(purpose: 'EMAIL_VERIFY' | 'PASSWORD_RE
     if (isProduction) throw new Error('Email delivery is not configured.');
     return; // local development exposes one-time tokens in the response only
   }
-  const payload = JSON.stringify({ to: issued.email, template: purpose === 'EMAIL_VERIFY' ? 'jobpilot-email-verification' : 'jobpilot-password-reset', token: issued.token, expiresAt: issued.expiresAt });
+  // The link puts the token in the #fragment, which browsers never send to servers (logs, proxies, Referer).
+  const origin = process.env.APP_ORIGIN?.replace(/\/+$/, '');
+  const link = purpose === 'EMAIL_VERIFY' && origin ? `${origin}/verify-email#token=${encodeURIComponent(issued.token)}` : undefined;
+  const payload = JSON.stringify({ to: issued.email, template: purpose === 'EMAIL_VERIFY' ? 'jobpilot-email-verification' : 'jobpilot-password-reset',
+    token: issued.token, expiresAt: issued.expiresAt, ...(link ? { link } : {}) });
   // The stable idempotency key lets compatible delivery gateways suppress duplicate sends on retry.
   const idempotencyKey = createHash('sha256').update(`${purpose}:${issued.token}`).digest('hex');
   let lastError: unknown;

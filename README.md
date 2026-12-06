@@ -74,7 +74,8 @@ The supported local setup uses the committed pnpm lockfile and native `better-sq
 Copy `.env.example` and set values through the environment. Never commit secrets. Production requires:
 
 - `APP_ORIGIN` — exact HTTPS origin used for CSRF validation.
-- `EMAIL_DELIVERY_URL` and `EMAIL_DELIVERY_TOKEN` — webhook accepting `{ to, template, token, expiresAt }` and returning a successful HTTP status.
+- `EMAIL_DELIVERY_URL` and `EMAIL_DELIVERY_TOKEN` — webhook accepting `{ to, template, token, expiresAt, link? }` and returning a successful HTTP status. For verification emails, `link` is `${APP_ORIGIN}/verify-email#token=…`; put it in the email as is. The token is in the fragment so it never reaches server logs.
+- Accounts: `/signup` creates one, `/verify-email` handles the emailed link and resends, `/login` signs in. Outside production the sign-up page shows a "verify now" link instead of sending email.
 - `CV_STORAGE_DIR` — absolute private path outside the web root.
 - Installed `better-sqlite3` and `clamscan` executable.
 - `NODE_ENV=production`; this disables `x-dev-user-id` and enables Secure cookies.

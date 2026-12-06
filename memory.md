@@ -740,3 +740,12 @@ This work is being continued in `/mnt/data/jobpilot-git-work`, cloned from the e
 - `packages/composition/src/account-runtime.ts`: billing + account-data wiring shared by API and CLI. `BillingService.setPlanByAdmin` (refused when billing off or a live Paystack subscription exists).
 - `tests/support/start-api.ts` shared by integration tests.
 - Verification (local, Node 22.23.5): 191 tests, 190 pass, 0 fail, 1 pre-existing skip (7 CLI, 1 dashboard integration); tsc, project check and the Chromium browser E2E (now including the dashboard with a real rehearsal row) pass.
+
+## 2026-12-06 — Sign-up and email verification pages
+
+- `/signup` (email, password ≥ 12, repeat; Google button when configured), `/verify-email` (reads `#token=` fragment, strips it from the address bar, verifies; otherwise resend form). Login page links to both.
+- Verification email payload gains `link` = `${APP_ORIGIN}/verify-email#token=…` (fragment: never sent to servers, logs or Referer).
+- Outside production, the pages show a "verify now" link built from the development token, so no curl is needed locally.
+- Browser E2E now signs up and verifies through the UI (mismatched passwords, fragment-only token, token stripped, spent link offers resend). New `tests/signup-email.integration.test.ts` checks the emailed link through a fake gateway.
+- Verification (local): 192 tests, 191 pass, 1 pre-existing skip; tsc, project check, Chromium E2E pass.
+- Known gap, not changed here: `register` answers EMAIL_TAKEN for an existing email, which reveals that the account exists.

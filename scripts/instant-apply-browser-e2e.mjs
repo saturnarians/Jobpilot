@@ -199,26 +199,31 @@ try {
 
   await cdp('Page.enable');
   await cdp('Runtime.enable');
-  await cdp('Page.navigate', { url: `${baseUrl}/login` });
-  await waitFor(() => evaluate('document.readyState === "complete"'), 'login page');
-
-  const accountCreated = await evaluate(`(async () => {
-    const registered = await fetch('/api/v1/auth/register', {
-      method: 'POST',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ email: 'browser-e2e@example.test', password: 'correct-horse-battery-42' })
-    });
-    const account = await registered.json();
-    if (registered.status !== 201) throw new Error('Registration failed: ' + JSON.stringify(account));
-    const verified = await fetch('/api/v1/auth/verify-email', {
-      method: 'POST',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ token: account.data.developmentVerificationToken })
-    });
-    if (!verified.ok) throw new Error('Email verification failed.');
+  // Sign up through the real pages: create account → "check your email" → verify link → sign in.
+  await cdp('Page.navigate', { url: `${baseUrl}/signup` });
+  await waitFor(() => evaluate('document.readyState === "complete" && !!document.getElementById("signup")'), 'signup page');
+  await evaluate(`(() => {
+    document.getElementById('email').value = 'browser-e2e@example.test';
+    document.getElementById('password').value = 'correct-horse-battery-42';
+    document.getElementById('confirm').value = 'correct-horse-battery-43';
+    document.getElementById('signup').requestSubmit();
     return true;
   })()`);
-  assert.equal(accountCreated, true, 'test account must be registered and verified');
+  assert.match(await evaluate(`document.getElementById('status').textContent`), /do not match/);
+  await evaluate(`(() => { document.getElementById('confirm').value = 'correct-horse-battery-42'; document.getElementById('signup').requestSubmit(); return true; })()`);
+  await waitFor(() => evaluate(`!document.getElementById('sent').hidden && !document.getElementById('dev').hidden`), 'check-your-email step with development link');
+  const verifyHref = await evaluate(`document.getElementById('dev-link').getAttribute('href')`);
+  assert.match(verifyHref, /^\/verify-email#token=/, 'the token travels in the URL fragment, never the query');
+  await evaluate(`location.assign(document.getElementById('dev-link').href)`);
+  await waitFor(() => evaluate(`location.pathname === '/verify-email' && !document.getElementById('done').hidden`), 'email verified');
+  assert.equal(await evaluate('location.hash'), '', 'the token is removed from the address bar');
+  // A spent link explains itself and offers a resend.
+  await evaluate(`location.assign(${JSON.stringify(verifyHref)}); location.reload()`);
+  await waitFor(() => evaluate(`!document.getElementById('resend').hidden && /invalid, expired or already used/.test(document.getElementById('status').textContent)`), 'spent link offers resend');
+
+  await cdp('Page.navigate', { url: `${baseUrl}/login` });
+  await waitFor(() => evaluate('document.readyState === "complete" && !!document.getElementById("login")'), 'login page');
+  assert.match(await evaluate(`document.body.innerText`), /Create an account/);
 
   await evaluate(`(() => {
     document.getElementById('email').value = 'browser-e2e@example.test';
@@ -373,7 +378,7 @@ try {
   // The rehearsal run earlier in this script shows up as a recent form fill, linked back to its session.
   assert.equal(await evaluate(`!document.getElementById('fills').hidden && document.querySelectorAll('#fill-table tbody a[href^="/instant-apply/sessions/"]').length > 0`), true);
 
-  process.stdout.write('Instant Apply browser E2E passed: login, consent, analysis/instant launchers, extraction, profile creation/selection, shared facts, evidence confirmation, match, generation opt-in, bounded drafts, approval-gated handoff, prefill rehearsal, resume editor, account page and dashboard.\n');
+  process.stdout.write('Instant Apply browser E2E passed: login, consent, analysis/instant launchers, extraction, profile creation/selection, shared facts, evidence confirmation, match, generation opt-in, bounded drafts, approval-gated handoff, prefill rehearsal, resume editor, account page and dashboard; sign-up and email verification pages.\n');
 } finally {
   try { socket?.close(); } catch { /* already closed */ }
   for (const child of [browser, api]) {
