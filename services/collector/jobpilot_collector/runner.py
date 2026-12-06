@@ -10,6 +10,7 @@ from urllib.parse import urlparse
 import httpx
 
 from .models import CollectionError, SourcePolicy, normalize_job, utc_now
+from .providers import ProviderPayloadError, feed_url as provider_feed_url, has_more_pages, to_canonical
 from .store import JobStore
 
 
@@ -52,7 +53,7 @@ class Collector:
             headers["if-modified-since"] = previous["last_modified"]
 
         try:
-            response = self._get(policy, headers)
+            response = self._get(policy, headers, policy.feed_url)
             if response.status_code in (401, 403):
                 self.store.connection.execute("UPDATE job_sources SET enabled=0 WHERE id=?", (policy.source_id,))
                 self.store.update_source_state(policy.source_id, status="BLOCKED", error=f"Source denied collection (HTTP {response.status_code}).", http_status=response.status_code)
@@ -71,11 +72,20 @@ class Collector:
             if len(response.content) > policy.max_response_bytes:
                 raise CollectionError("RESPONSE_TOO_LARGE", "Source response exceeded the configured size limit.")
             payload = response.json()
-            raw_jobs = payload.get("jobs") if isinstance(payload, dict) else payload
-            if not isinstance(raw_jobs, list):
-                raise CollectionError("FEED_INVALID", "JSON feed must be an array or an object containing a jobs array.")
-            if len(raw_jobs) > policy.max_records_per_response:
-                raise CollectionError("FEED_RECORD_LIMIT", "Feed exceeded the configured record limit.")
+            raw_jobs = self._canonical(policy, payload)
+            # Paginated aggregators: further pages within this run's request budget, same host, same limits.
+            page = 0
+            while page + 1 < policy.max_requests_per_run and has_more_pages(policy.provider, payload, page, len(raw_jobs)):
+                page += 1
+                if policy.min_interval_seconds:
+                    time.sleep(1.0)  # Be gentle between pages of one source.
+                next_response = self._get(policy, {"accept": headers["accept"], "user-agent": headers["user-agent"]},
+                                          provider_feed_url(policy.provider, None, page=page))
+                if next_response.status_code == 429:
+                    break  # Keep what we have; the next run continues after the cooldown.
+                next_response.raise_for_status()
+                payload = next_response.json()
+                raw_jobs.extend(self._canonical(policy, payload))
 
             jobs = []
             rejected = 0
@@ -111,12 +121,24 @@ class Collector:
             raise
 
     @staticmethod
-    def _get(policy: SourcePolicy, headers: dict[str, str]) -> httpx.Response:
+    def _canonical(policy: SourcePolicy, payload: Any) -> list[Any]:
+        try:
+            records = to_canonical(policy.provider, payload, company=policy.company)
+        except ProviderPayloadError as exc:
+            raise CollectionError("FEED_INVALID", "Response does not match the provider's documented format.") from exc
+        if len(records) > policy.max_records_per_response:
+            raise CollectionError("FEED_RECORD_LIMIT", "Feed exceeded the configured record limit.")
+        return records
+
+    @staticmethod
+    def _get(policy: SourcePolicy, headers: dict[str, str], url: str) -> httpx.Response:
         # Redirects are disabled to prevent an allowlisted feed redirecting to an unapproved host.
         with httpx.Client(timeout=policy.timeout_seconds, follow_redirects=False) as client:
             for attempt in range(2):
                 try:
-                    with client.stream("GET", policy.feed_url, headers=headers) as streamed:
+                    # Every page URL must pass the same host allowlist as the configured feed.
+                    SourcePolicy.validate_url_host(url, policy.allowed_hosts)
+                    with client.stream("GET", url, headers=headers) as streamed:
                         chunks: list[bytes] = []
                         total = 0
                         for chunk in streamed.iter_bytes():

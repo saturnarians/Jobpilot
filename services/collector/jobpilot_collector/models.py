@@ -31,6 +31,17 @@ class SourcePolicy:
     max_response_bytes: int = 2_000_000
     max_records_per_response: int = 500
     retention_days: int = 30
+    # Which official API this is (providers.PROVIDERS); "jobpilot" is the generic canonical JSON feed.
+    provider: str = "jobpilot"
+    # Employer name for single-company boards (Lever and Ashby responses do not include it).
+    company: str | None = None
+
+    @staticmethod
+    def validate_url_host(url: str, hosts: tuple[str, ...]) -> None:
+        """Refuses any request URL outside the source's allowlisted hosts (pages included)."""
+        hostname = (urlparse(url).hostname or "").lower()
+        if hostname not in {host.lower() for host in hosts}:
+            raise CollectionError("SOURCE_HOST_NOT_ALLOWED", "Source host is not allowlisted.")
 
     def validate(self, *, allow_loopback_http: bool = False) -> None:
         parsed = urlparse(self.feed_url)

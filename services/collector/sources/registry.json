@@ -1,0 +1,1746 @@
+{
+  "version": 1,
+  "providers": {
+    "greenhouse": {
+      "name": "Greenhouse job board",
+      "terms_url": "https://developers.greenhouse.io/job-board.html",
+      "terms_reviewed_at": "2026-12-06T00:00:00Z",
+      "permission_basis": "Greenhouse Job Board API: public, unauthenticated GET endpoints that employers publish so their open jobs can be shown on other sites. Read-only; JobPilot never calls the application endpoint.",
+      "attribution": "Open role on {company}'s careers page (Greenhouse)",
+      "min_interval_seconds": 21600,
+      "max_response_bytes": 30000000,
+      "max_records_per_response": 5000,
+      "retention_days": 30
+    },
+    "lever": {
+      "name": "Lever job site",
+      "terms_url": "https://github.com/lever/postings-api",
+      "terms_reviewed_at": "2026-12-06T00:00:00Z",
+      "permission_basis": "Lever Postings API: public, keyless read API for published postings, designed for showing a company's jobs on other sites. Read-only; JobPilot never calls the apply endpoint.",
+      "attribution": "Open role on {company}'s careers page (Lever)",
+      "min_interval_seconds": 21600,
+      "max_response_bytes": 30000000,
+      "max_records_per_response": 5000,
+      "retention_days": 30
+    },
+    "ashby": {
+      "name": "Ashby job board",
+      "terms_url": "https://developers.ashbyhq.com/docs/public-job-posting-api",
+      "terms_reviewed_at": "2026-12-06T00:00:00Z",
+      "permission_basis": "Ashby public Job Posting API: documented, keyless read API for a company's published job board.",
+      "attribution": "Open role on {company}'s careers page (Ashby)",
+      "min_interval_seconds": 21600,
+      "max_response_bytes": 30000000,
+      "max_records_per_response": 5000,
+      "retention_days": 30
+    },
+    "himalayas": {
+      "name": "Himalayas",
+      "terms_url": "https://himalayas.app/api",
+      "terms_reviewed_at": "2026-12-06T00:00:00Z",
+      "permission_basis": "Himalayas Remote Jobs API: free public API offered to job boards and tools. Terms: visible attribution, applicants go through the API's applicationLink, no resubmission to third-party aggregators (Jooble, Google Jobs, LinkedIn Jobs). Data refreshes daily.",
+      "attribution": "Remote job via Himalayas (himalayas.app)",
+      "min_interval_seconds": 86400,
+      "max_requests_per_run": 25,
+      "max_records_per_response": 600,
+      "retention_days": 14
+    },
+    "jobicy": {
+      "name": "Jobicy",
+      "terms_url": "https://github.com/Jobicy/remote-jobs-api",
+      "terms_reviewed_at": "2026-12-06T00:00:00Z",
+      "permission_basis": "Jobicy Remote Jobs API: free public API. Terms: credit Jobicy with a direct link to each listing, never present listings as original postings, no redistribution to aggregators, query only a few times a day.",
+      "attribution": "Remote job via Jobicy (jobicy.com)",
+      "min_interval_seconds": 21600,
+      "max_records_per_response": 100,
+      "retention_days": 14
+    },
+    "arbeitnow": {
+      "name": "Arbeitnow",
+      "terms_url": "https://www.arbeitnow.com/blog/job-board-api",
+      "terms_reviewed_at": "2026-12-06T00:00:00Z",
+      "permission_basis": "Arbeitnow Job Board API: free public API offered by Arbeitnow; asks users not to abuse it and to link back.",
+      "attribution": "Job via Arbeitnow (arbeitnow.com)",
+      "min_interval_seconds": 21600,
+      "max_requests_per_run": 5,
+      "max_records_per_response": 600,
+      "retention_days": 14
+    }
+  },
+  "sources": [
+    {
+      "provider": "himalayas"
+    },
+    {
+      "provider": "jobicy"
+    },
+    {
+      "provider": "arbeitnow"
+    },
+    {
+      "provider": "greenhouse",
+      "board": "stripe",
+      "company": "Stripe"
+    },
+    {
+      "provider": "greenhouse",
+      "board": "airbnb",
+      "company": "Airbnb"
+    },
+    {
+      "provider": "greenhouse",
+      "board": "gitlab",
+      "company": "GitLab"
+    },
+    {
+      "provider": "greenhouse",
+      "board": "cloudflare",
+      "company": "Cloudflare"
+    },
+    {
+      "provider": "greenhouse",
+      "board": "databricks",
+      "company": "Databricks"
+    },
+    {
+      "provider": "greenhouse",
+      "board": "figma",
+      "company": "Figma"
+    },
+    {
+      "provider": "greenhouse",
+      "board": "discord",
+      "company": "Discord"
+    },
+    {
+      "provider": "greenhouse",
+      "board": "dropbox",
+      "company": "Dropbox"
+    },
+    {
+      "provider": "greenhouse",
+      "board": "reddit",
+      "company": "Reddit"
+    },
+    {
+      "provider": "greenhouse",
+      "board": "robinhood",
+      "company": "Robinhood"
+    },
+    {
+      "provider": "greenhouse",
+      "board": "coinbase",
+      "company": "Coinbase"
+    },
+    {
+      "provider": "greenhouse",
+      "board": "lyft",
+      "company": "Lyft"
+    },
+    {
+      "provider": "greenhouse",
+      "board": "pinterest",
+      "company": "Pinterest"
+    },
+    {
+      "provider": "greenhouse",
+      "board": "twitch",
+      "company": "Twitch"
+    },
+    {
+      "provider": "greenhouse",
+      "board": "instacart",
+      "company": "Instacart"
+    },
+    {
+      "provider": "greenhouse",
+      "board": "squarespace",
+      "company": "Squarespace"
+    },
+    {
+      "provider": "greenhouse",
+      "board": "asana",
+      "company": "Asana"
+    },
+    {
+      "provider": "greenhouse",
+      "board": "datadog",
+      "company": "Datadog"
+    },
+    {
+      "provider": "greenhouse",
+      "board": "mongodb",
+      "company": "MongoDB"
+    },
+    {
+      "provider": "greenhouse",
+      "board": "elastic",
+      "company": "Elastic"
+    },
+    {
+      "provider": "greenhouse",
+      "board": "okta",
+      "company": "Okta"
+    },
+    {
+      "provider": "greenhouse",
+      "board": "twilio",
+      "company": "Twilio"
+    },
+    {
+      "provider": "greenhouse",
+      "board": "gusto",
+      "company": "Gusto"
+    },
+    {
+      "provider": "greenhouse",
+      "board": "brex",
+      "company": "Brex"
+    },
+    {
+      "provider": "greenhouse",
+      "board": "affirm",
+      "company": "Affirm"
+    },
+    {
+      "provider": "greenhouse",
+      "board": "chime",
+      "company": "Chime"
+    },
+    {
+      "provider": "greenhouse",
+      "board": "carta",
+      "company": "Carta"
+    },
+    {
+      "provider": "greenhouse",
+      "board": "flexport",
+      "company": "Flexport"
+    },
+    {
+      "provider": "greenhouse",
+      "board": "samsara",
+      "company": "Samsara"
+    },
+    {
+      "provider": "greenhouse",
+      "board": "verkada",
+      "company": "Verkada"
+    },
+    {
+      "provider": "greenhouse",
+      "board": "andurilindustries",
+      "company": "Anduril"
+    },
+    {
+      "provider": "greenhouse",
+      "board": "scaleai",
+      "company": "Scale AI"
+    },
+    {
+      "provider": "greenhouse",
+      "board": "anthropic",
+      "company": "Anthropic"
+    },
+    {
+      "provider": "greenhouse",
+      "board": "airtable",
+      "company": "Airtable"
+    },
+    {
+      "provider": "greenhouse",
+      "board": "vercel",
+      "company": "Vercel"
+    },
+    {
+      "provider": "greenhouse",
+      "board": "netlify",
+      "company": "Netlify"
+    },
+    {
+      "provider": "greenhouse",
+      "board": "postman",
+      "company": "Postman"
+    },
+    {
+      "provider": "greenhouse",
+      "board": "grammarly",
+      "company": "Grammarly"
+    },
+    {
+      "provider": "greenhouse",
+      "board": "duolingo",
+      "company": "Duolingo"
+    },
+    {
+      "provider": "greenhouse",
+      "board": "khanacademy",
+      "company": "Khan Academy"
+    },
+    {
+      "provider": "greenhouse",
+      "board": "mozilla",
+      "company": "Mozilla"
+    },
+    {
+      "provider": "greenhouse",
+      "board": "canonical",
+      "company": "Canonical"
+    },
+    {
+      "provider": "greenhouse",
+      "board": "andela",
+      "company": "Andela"
+    },
+    {
+      "provider": "greenhouse",
+      "board": "sourcegraph91",
+      "company": "Sourcegraph"
+    },
+    {
+      "provider": "greenhouse",
+      "board": "cockroachlabs",
+      "company": "Cockroach Labs"
+    },
+    {
+      "provider": "greenhouse",
+      "board": "grafanalabs",
+      "company": "Grafana Labs"
+    },
+    {
+      "provider": "greenhouse",
+      "board": "temporaltechnologies",
+      "company": "Temporal"
+    },
+    {
+      "provider": "greenhouse",
+      "board": "remotecom",
+      "company": "Remote"
+    },
+    {
+      "provider": "greenhouse",
+      "board": "webflow",
+      "company": "Webflow"
+    },
+    {
+      "provider": "greenhouse",
+      "board": "wikimedia",
+      "company": "Wikimedia Foundation"
+    },
+    {
+      "provider": "greenhouse",
+      "board": "doordashusa",
+      "company": "DoorDash"
+    },
+    {
+      "provider": "greenhouse",
+      "board": "roblox",
+      "company": "Roblox"
+    },
+    {
+      "provider": "greenhouse",
+      "board": "epicgames",
+      "company": "Epic Games"
+    },
+    {
+      "provider": "greenhouse",
+      "board": "etsy",
+      "company": "Etsy"
+    },
+    {
+      "provider": "greenhouse",
+      "board": "intercom",
+      "company": "Intercom"
+    },
+    {
+      "provider": "greenhouse",
+      "board": "contentful",
+      "company": "Contentful"
+    },
+    {
+      "provider": "greenhouse",
+      "board": "n26",
+      "company": "N26"
+    },
+    {
+      "provider": "greenhouse",
+      "board": "monzo",
+      "company": "Monzo"
+    },
+    {
+      "provider": "greenhouse",
+      "board": "deliveroo",
+      "company": "Deliveroo"
+    },
+    {
+      "provider": "greenhouse",
+      "board": "celonis",
+      "company": "Celonis"
+    },
+    {
+      "provider": "greenhouse",
+      "board": "pagerduty",
+      "company": "PagerDuty"
+    },
+    {
+      "provider": "greenhouse",
+      "board": "launchdarkly",
+      "company": "LaunchDarkly"
+    },
+    {
+      "provider": "greenhouse",
+      "board": "circleci",
+      "company": "CircleCI"
+    },
+    {
+      "provider": "greenhouse",
+      "board": "snyk",
+      "company": "Snyk"
+    },
+    {
+      "provider": "greenhouse",
+      "board": "bitwarden",
+      "company": "Bitwarden"
+    },
+    {
+      "provider": "greenhouse",
+      "board": "tailscale",
+      "company": "Tailscale"
+    },
+    {
+      "provider": "greenhouse",
+      "board": "fastly",
+      "company": "Fastly"
+    },
+    {
+      "provider": "greenhouse",
+      "board": "calendly",
+      "company": "Calendly"
+    },
+    {
+      "provider": "greenhouse",
+      "board": "retool",
+      "company": "Retool"
+    },
+    {
+      "provider": "greenhouse",
+      "board": "dbtlabsinc",
+      "company": "dbt Labs"
+    },
+    {
+      "provider": "greenhouse",
+      "board": "hubspotjobs",
+      "company": "HubSpot"
+    },
+    {
+      "provider": "greenhouse",
+      "board": "zscaler",
+      "company": "Zscaler"
+    },
+    {
+      "provider": "greenhouse",
+      "board": "toast",
+      "company": "Toast"
+    },
+    {
+      "provider": "greenhouse",
+      "board": "marqeta",
+      "company": "Marqeta"
+    },
+    {
+      "provider": "greenhouse",
+      "board": "sofi",
+      "company": "SoFi"
+    },
+    {
+      "provider": "greenhouse",
+      "board": "nerdwallet",
+      "company": "NerdWallet"
+    },
+    {
+      "provider": "greenhouse",
+      "board": "wealthsimple",
+      "company": "Wealthsimple"
+    },
+    {
+      "provider": "greenhouse",
+      "board": "klaviyo",
+      "company": "Klaviyo"
+    },
+    {
+      "provider": "greenhouse",
+      "board": "hashicorp",
+      "company": "HashiCorp"
+    },
+    {
+      "provider": "greenhouse",
+      "board": "newrelic",
+      "company": "New Relic"
+    },
+    {
+      "provider": "greenhouse",
+      "board": "amplitude",
+      "company": "Amplitude"
+    },
+    {
+      "provider": "greenhouse",
+      "board": "mixpanel",
+      "company": "Mixpanel"
+    },
+    {
+      "provider": "greenhouse",
+      "board": "segment",
+      "company": "Segment"
+    },
+    {
+      "provider": "greenhouse",
+      "board": "twilioorg",
+      "company": "Twilio.org"
+    },
+    {
+      "provider": "greenhouse",
+      "board": "hellofresh",
+      "company": "HelloFresh"
+    },
+    {
+      "provider": "greenhouse",
+      "board": "getyourguide",
+      "company": "GetYourGuide"
+    },
+    {
+      "provider": "greenhouse",
+      "board": "tripadvisor",
+      "company": "Tripadvisor"
+    },
+    {
+      "provider": "greenhouse",
+      "board": "agoda",
+      "company": "Agoda"
+    },
+    {
+      "provider": "greenhouse",
+      "board": "booking",
+      "company": "Booking.com"
+    },
+    {
+      "provider": "greenhouse",
+      "board": "spotify",
+      "company": "Spotify"
+    },
+    {
+      "provider": "greenhouse",
+      "board": "unity3d",
+      "company": "Unity"
+    },
+    {
+      "provider": "greenhouse",
+      "board": "niantic",
+      "company": "Niantic"
+    },
+    {
+      "provider": "greenhouse",
+      "board": "riotgames",
+      "company": "Riot Games"
+    },
+    {
+      "provider": "greenhouse",
+      "board": "nianticlabs",
+      "company": "Niantic Labs"
+    },
+    {
+      "provider": "greenhouse",
+      "board": "github",
+      "company": "GitHub"
+    },
+    {
+      "provider": "greenhouse",
+      "board": "coursera",
+      "company": "Coursera"
+    },
+    {
+      "provider": "greenhouse",
+      "board": "udemy",
+      "company": "Udemy"
+    },
+    {
+      "provider": "greenhouse",
+      "board": "chegg",
+      "company": "Chegg"
+    },
+    {
+      "provider": "greenhouse",
+      "board": "quizlet",
+      "company": "Quizlet"
+    },
+    {
+      "provider": "greenhouse",
+      "board": "brainly",
+      "company": "Brainly"
+    },
+    {
+      "provider": "greenhouse",
+      "board": "outschool",
+      "company": "Outschool"
+    },
+    {
+      "provider": "greenhouse",
+      "board": "masterclass",
+      "company": "MasterClass"
+    },
+    {
+      "provider": "greenhouse",
+      "board": "nubank",
+      "company": "Nubank"
+    },
+    {
+      "provider": "greenhouse",
+      "board": "ebanx",
+      "company": "EBANX"
+    },
+    {
+      "provider": "greenhouse",
+      "board": "mercadolibre",
+      "company": "Mercado Libre"
+    },
+    {
+      "provider": "greenhouse",
+      "board": "rappi",
+      "company": "Rappi"
+    },
+    {
+      "provider": "greenhouse",
+      "board": "kavak",
+      "company": "Kavak"
+    },
+    {
+      "provider": "greenhouse",
+      "board": "clip",
+      "company": "Clip"
+    },
+    {
+      "provider": "greenhouse",
+      "board": "bitso",
+      "company": "Bitso"
+    },
+    {
+      "provider": "greenhouse",
+      "board": "paystack",
+      "company": "Paystack"
+    },
+    {
+      "provider": "greenhouse",
+      "board": "flutterwave",
+      "company": "Flutterwave"
+    },
+    {
+      "provider": "greenhouse",
+      "board": "moniepoint",
+      "company": "Moniepoint"
+    },
+    {
+      "provider": "greenhouse",
+      "board": "kuda",
+      "company": "Kuda"
+    },
+    {
+      "provider": "greenhouse",
+      "board": "chippercash",
+      "company": "Chipper Cash"
+    },
+    {
+      "provider": "greenhouse",
+      "board": "mkopa",
+      "company": "M-KOPA"
+    },
+    {
+      "provider": "greenhouse",
+      "board": "yoco",
+      "company": "Yoco"
+    },
+    {
+      "provider": "greenhouse",
+      "board": "tymebank",
+      "company": "TymeBank"
+    },
+    {
+      "provider": "greenhouse",
+      "board": "jumia",
+      "company": "Jumia"
+    },
+    {
+      "provider": "greenhouse",
+      "board": "interswitch",
+      "company": "Interswitch"
+    },
+    {
+      "provider": "greenhouse",
+      "board": "cowrywise",
+      "company": "Cowrywise"
+    },
+    {
+      "provider": "greenhouse",
+      "board": "piggyvest",
+      "company": "PiggyVest"
+    },
+    {
+      "provider": "greenhouse",
+      "board": "moove",
+      "company": "Moove"
+    },
+    {
+      "provider": "greenhouse",
+      "board": "sendwave",
+      "company": "Sendwave"
+    },
+    {
+      "provider": "greenhouse",
+      "board": "worldremit",
+      "company": "WorldRemit"
+    },
+    {
+      "provider": "greenhouse",
+      "board": "mpharma",
+      "company": "mPharma"
+    },
+    {
+      "provider": "greenhouse",
+      "board": "helium",
+      "company": "Helium Health"
+    },
+    {
+      "provider": "greenhouse",
+      "board": "twiga",
+      "company": "Twiga Foods"
+    },
+    {
+      "provider": "greenhouse",
+      "board": "wasoko",
+      "company": "Wasoko"
+    },
+    {
+      "provider": "greenhouse",
+      "board": "deel",
+      "company": "Deel"
+    },
+    {
+      "provider": "greenhouse",
+      "board": "oyster",
+      "company": "Oyster HR"
+    },
+    {
+      "provider": "greenhouse",
+      "board": "hotjar",
+      "company": "Hotjar"
+    },
+    {
+      "provider": "greenhouse",
+      "board": "doist",
+      "company": "Doist"
+    },
+    {
+      "provider": "greenhouse",
+      "board": "toggl",
+      "company": "Toggl"
+    },
+    {
+      "provider": "greenhouse",
+      "board": "buffer",
+      "company": "Buffer"
+    },
+    {
+      "provider": "greenhouse",
+      "board": "zapier",
+      "company": "Zapier"
+    },
+    {
+      "provider": "greenhouse",
+      "board": "automattic",
+      "company": "Automattic"
+    },
+    {
+      "provider": "greenhouse",
+      "board": "invisionapp",
+      "company": "InVision"
+    },
+    {
+      "provider": "greenhouse",
+      "board": "articulate",
+      "company": "Articulate"
+    },
+    {
+      "provider": "greenhouse",
+      "board": "close",
+      "company": "Close"
+    },
+    {
+      "provider": "greenhouse",
+      "board": "chess",
+      "company": "Chess.com"
+    },
+    {
+      "provider": "greenhouse",
+      "board": "railway",
+      "company": "Railway"
+    },
+    {
+      "provider": "greenhouse",
+      "board": "render",
+      "company": "Render"
+    },
+    {
+      "provider": "greenhouse",
+      "board": "fly",
+      "company": "Fly.io"
+    },
+    {
+      "provider": "greenhouse",
+      "board": "planetscale",
+      "company": "PlanetScale"
+    },
+    {
+      "provider": "greenhouse",
+      "board": "neon",
+      "company": "Neon"
+    },
+    {
+      "provider": "greenhouse",
+      "board": "clickhouse",
+      "company": "ClickHouse"
+    },
+    {
+      "provider": "greenhouse",
+      "board": "redpanda",
+      "company": "Redpanda"
+    },
+    {
+      "provider": "greenhouse",
+      "board": "dagster",
+      "company": "Dagster Labs"
+    },
+    {
+      "provider": "greenhouse",
+      "board": "prefect",
+      "company": "Prefect"
+    },
+    {
+      "provider": "greenhouse",
+      "board": "gitbook",
+      "company": "GitBook"
+    },
+    {
+      "provider": "greenhouse",
+      "board": "mattermost",
+      "company": "Mattermost"
+    },
+    {
+      "provider": "greenhouse",
+      "board": "sentry",
+      "company": "Sentry"
+    },
+    {
+      "provider": "greenhouse",
+      "board": "honeycomb",
+      "company": "Honeycomb"
+    },
+    {
+      "provider": "greenhouse",
+      "board": "chainguard",
+      "company": "Chainguard"
+    },
+    {
+      "provider": "greenhouse",
+      "board": "teleport",
+      "company": "Teleport"
+    },
+    {
+      "provider": "greenhouse",
+      "board": "1password",
+      "company": "1Password"
+    },
+    {
+      "provider": "greenhouse",
+      "board": "okteto",
+      "company": "Okteto"
+    },
+    {
+      "provider": "greenhouse",
+      "board": "kong",
+      "company": "Kong"
+    },
+    {
+      "provider": "greenhouse",
+      "board": "apollographql",
+      "company": "Apollo GraphQL"
+    },
+    {
+      "provider": "greenhouse",
+      "board": "hasura",
+      "company": "Hasura"
+    },
+    {
+      "provider": "greenhouse",
+      "board": "prisma",
+      "company": "Prisma"
+    },
+    {
+      "provider": "greenhouse",
+      "board": "strapi",
+      "company": "Strapi"
+    },
+    {
+      "provider": "greenhouse",
+      "board": "directus",
+      "company": "Directus"
+    },
+    {
+      "provider": "greenhouse",
+      "board": "ghost",
+      "company": "Ghost"
+    },
+    {
+      "provider": "greenhouse",
+      "board": "appwrite",
+      "company": "Appwrite"
+    },
+    {
+      "provider": "greenhouse",
+      "board": "airbyte",
+      "company": "Airbyte"
+    },
+    {
+      "provider": "greenhouse",
+      "board": "fivetran",
+      "company": "Fivetran"
+    },
+    {
+      "provider": "greenhouse",
+      "board": "hightouch",
+      "company": "Hightouch"
+    },
+    {
+      "provider": "greenhouse",
+      "board": "census",
+      "company": "Census"
+    },
+    {
+      "provider": "lever",
+      "board": "netflix",
+      "company": "Netflix"
+    },
+    {
+      "provider": "lever",
+      "board": "palantir",
+      "company": "Palantir"
+    },
+    {
+      "provider": "lever",
+      "board": "plaid",
+      "company": "Plaid"
+    },
+    {
+      "provider": "lever",
+      "board": "spotify",
+      "company": "Spotify (EU)",
+      "region": "eu"
+    },
+    {
+      "provider": "lever",
+      "board": "kraken123",
+      "company": "Kraken"
+    },
+    {
+      "provider": "lever",
+      "board": "eventbrite",
+      "company": "Eventbrite"
+    },
+    {
+      "provider": "lever",
+      "board": "outreach",
+      "company": "Outreach"
+    },
+    {
+      "provider": "lever",
+      "board": "attentive",
+      "company": "Attentive"
+    },
+    {
+      "provider": "lever",
+      "board": "whoop",
+      "company": "WHOOP"
+    },
+    {
+      "provider": "lever",
+      "board": "mistral",
+      "company": "Mistral AI"
+    },
+    {
+      "provider": "lever",
+      "board": "zoox",
+      "company": "Zoox"
+    },
+    {
+      "provider": "lever",
+      "board": "nielsen",
+      "company": "Nielsen"
+    },
+    {
+      "provider": "lever",
+      "board": "jobandtalent",
+      "company": "Jobandtalent"
+    },
+    {
+      "provider": "lever",
+      "board": "gorgias",
+      "company": "Gorgias"
+    },
+    {
+      "provider": "lever",
+      "board": "algolia",
+      "company": "Algolia"
+    },
+    {
+      "provider": "lever",
+      "board": "qonto",
+      "company": "Qonto",
+      "region": "eu"
+    },
+    {
+      "provider": "lever",
+      "board": "alan",
+      "company": "Alan",
+      "region": "eu"
+    },
+    {
+      "provider": "lever",
+      "board": "pennylane",
+      "company": "Pennylane",
+      "region": "eu"
+    },
+    {
+      "provider": "lever",
+      "board": "doctolib",
+      "company": "Doctolib",
+      "region": "eu"
+    },
+    {
+      "provider": "lever",
+      "board": "binance",
+      "company": "Binance"
+    },
+    {
+      "provider": "lever",
+      "board": "ripple",
+      "company": "Ripple"
+    },
+    {
+      "provider": "lever",
+      "board": "chainalysis",
+      "company": "Chainalysis"
+    },
+    {
+      "provider": "lever",
+      "board": "consensys",
+      "company": "ConsenSys"
+    },
+    {
+      "provider": "lever",
+      "board": "alchemy",
+      "company": "Alchemy"
+    },
+    {
+      "provider": "lever",
+      "board": "immutable",
+      "company": "Immutable"
+    },
+    {
+      "provider": "lever",
+      "board": "sezzle",
+      "company": "Sezzle"
+    },
+    {
+      "provider": "lever",
+      "board": "upgrade",
+      "company": "Upgrade"
+    },
+    {
+      "provider": "lever",
+      "board": "zip",
+      "company": "Zip"
+    },
+    {
+      "provider": "lever",
+      "board": "spreedly",
+      "company": "Spreedly"
+    },
+    {
+      "provider": "lever",
+      "board": "checkr",
+      "company": "Checkr"
+    },
+    {
+      "provider": "lever",
+      "board": "rover",
+      "company": "Rover"
+    },
+    {
+      "provider": "lever",
+      "board": "wealthfront",
+      "company": "Wealthfront"
+    },
+    {
+      "provider": "lever",
+      "board": "lucidmotors",
+      "company": "Lucid Motors"
+    },
+    {
+      "provider": "lever",
+      "board": "shieldai",
+      "company": "Shield AI"
+    },
+    {
+      "provider": "lever",
+      "board": "skydio",
+      "company": "Skydio"
+    },
+    {
+      "provider": "lever",
+      "board": "relativity",
+      "company": "Relativity Space"
+    },
+    {
+      "provider": "lever",
+      "board": "matterport",
+      "company": "Matterport"
+    },
+    {
+      "provider": "lever",
+      "board": "paystack",
+      "company": "Paystack"
+    },
+    {
+      "provider": "lever",
+      "board": "flutterwave",
+      "company": "Flutterwave"
+    },
+    {
+      "provider": "lever",
+      "board": "chipper",
+      "company": "Chipper Cash"
+    },
+    {
+      "provider": "lever",
+      "board": "wave",
+      "company": "Wave"
+    },
+    {
+      "provider": "lever",
+      "board": "kudabank",
+      "company": "Kuda"
+    },
+    {
+      "provider": "lever",
+      "board": "mono",
+      "company": "Mono"
+    },
+    {
+      "provider": "lever",
+      "board": "okra",
+      "company": "Okra"
+    },
+    {
+      "provider": "lever",
+      "board": "moniepoint",
+      "company": "Moniepoint"
+    },
+    {
+      "provider": "lever",
+      "board": "carbon",
+      "company": "Carbon"
+    },
+    {
+      "provider": "lever",
+      "board": "paga",
+      "company": "Paga"
+    },
+    {
+      "provider": "lever",
+      "board": "opay",
+      "company": "OPay"
+    },
+    {
+      "provider": "lever",
+      "board": "risevest",
+      "company": "Rise"
+    },
+    {
+      "provider": "lever",
+      "board": "bamboo",
+      "company": "Bamboo"
+    },
+    {
+      "provider": "lever",
+      "board": "trove",
+      "company": "Trove"
+    },
+    {
+      "provider": "lever",
+      "board": "lemfi",
+      "company": "LemFi"
+    },
+    {
+      "provider": "lever",
+      "board": "leadway",
+      "company": "Leadway"
+    },
+    {
+      "provider": "lever",
+      "board": "sterling",
+      "company": "Sterling"
+    },
+    {
+      "provider": "lever",
+      "board": "terragon",
+      "company": "Terragon"
+    },
+    {
+      "provider": "lever",
+      "board": "seamless",
+      "company": "Seamless HR"
+    },
+    {
+      "provider": "lever",
+      "board": "workpay",
+      "company": "Workpay"
+    },
+    {
+      "provider": "lever",
+      "board": "sendy",
+      "company": "Sendy"
+    },
+    {
+      "provider": "lever",
+      "board": "lipalater",
+      "company": "Lipa Later"
+    },
+    {
+      "provider": "lever",
+      "board": "microverse",
+      "company": "Microverse"
+    },
+    {
+      "provider": "lever",
+      "board": "turing",
+      "company": "Turing"
+    },
+    {
+      "provider": "lever",
+      "board": "toptal",
+      "company": "Toptal"
+    },
+    {
+      "provider": "lever",
+      "board": "crossover",
+      "company": "Crossover"
+    },
+    {
+      "provider": "lever",
+      "board": "x-team",
+      "company": "X-Team"
+    },
+    {
+      "provider": "lever",
+      "board": "gun",
+      "company": "Gun.io"
+    },
+    {
+      "provider": "lever",
+      "board": "lemon",
+      "company": "Lemon.io"
+    },
+    {
+      "provider": "ashby",
+      "board": "openai",
+      "company": "OpenAI"
+    },
+    {
+      "provider": "ashby",
+      "board": "notion",
+      "company": "Notion"
+    },
+    {
+      "provider": "ashby",
+      "board": "linear",
+      "company": "Linear"
+    },
+    {
+      "provider": "ashby",
+      "board": "ramp",
+      "company": "Ramp"
+    },
+    {
+      "provider": "ashby",
+      "board": "supabase",
+      "company": "Supabase"
+    },
+    {
+      "provider": "ashby",
+      "board": "posthog",
+      "company": "PostHog"
+    },
+    {
+      "provider": "ashby",
+      "board": "deel",
+      "company": "Deel"
+    },
+    {
+      "provider": "ashby",
+      "board": "vanta",
+      "company": "Vanta"
+    },
+    {
+      "provider": "ashby",
+      "board": "mercury",
+      "company": "Mercury"
+    },
+    {
+      "provider": "ashby",
+      "board": "cursor",
+      "company": "Cursor"
+    },
+    {
+      "provider": "ashby",
+      "board": "replit",
+      "company": "Replit"
+    },
+    {
+      "provider": "ashby",
+      "board": "perplexity",
+      "company": "Perplexity"
+    },
+    {
+      "provider": "ashby",
+      "board": "cohere",
+      "company": "Cohere"
+    },
+    {
+      "provider": "ashby",
+      "board": "elevenlabs",
+      "company": "ElevenLabs"
+    },
+    {
+      "provider": "ashby",
+      "board": "runway",
+      "company": "Runway"
+    },
+    {
+      "provider": "ashby",
+      "board": "clerk",
+      "company": "Clerk"
+    },
+    {
+      "provider": "ashby",
+      "board": "resend",
+      "company": "Resend"
+    },
+    {
+      "provider": "ashby",
+      "board": "raycast",
+      "company": "Raycast"
+    },
+    {
+      "provider": "ashby",
+      "board": "warp",
+      "company": "Warp"
+    },
+    {
+      "provider": "ashby",
+      "board": "zapier",
+      "company": "Zapier"
+    },
+    {
+      "provider": "ashby",
+      "board": "lattice",
+      "company": "Lattice"
+    },
+    {
+      "provider": "ashby",
+      "board": "rippling",
+      "company": "Rippling"
+    },
+    {
+      "provider": "ashby",
+      "board": "hex",
+      "company": "Hex"
+    },
+    {
+      "provider": "ashby",
+      "board": "modal",
+      "company": "Modal"
+    },
+    {
+      "provider": "ashby",
+      "board": "baseten",
+      "company": "Baseten"
+    },
+    {
+      "provider": "ashby",
+      "board": "airbyte",
+      "company": "Airbyte"
+    },
+    {
+      "provider": "ashby",
+      "board": "harvey",
+      "company": "Harvey"
+    },
+    {
+      "provider": "ashby",
+      "board": "glean",
+      "company": "Glean"
+    },
+    {
+      "provider": "ashby",
+      "board": "sierra",
+      "company": "Sierra"
+    },
+    {
+      "provider": "ashby",
+      "board": "decagon",
+      "company": "Decagon"
+    },
+    {
+      "provider": "ashby",
+      "board": "anyscale",
+      "company": "Anyscale"
+    },
+    {
+      "provider": "ashby",
+      "board": "plain",
+      "company": "Plain"
+    },
+    {
+      "provider": "ashby",
+      "board": "attio",
+      "company": "Attio"
+    },
+    {
+      "provider": "ashby",
+      "board": "cal.com",
+      "company": "Cal.com"
+    },
+    {
+      "provider": "ashby",
+      "board": "n8n",
+      "company": "n8n"
+    },
+    {
+      "provider": "ashby",
+      "board": "langchain",
+      "company": "LangChain"
+    },
+    {
+      "provider": "ashby",
+      "board": "pinecone",
+      "company": "Pinecone"
+    },
+    {
+      "provider": "ashby",
+      "board": "weaviate",
+      "company": "Weaviate"
+    },
+    {
+      "provider": "ashby",
+      "board": "docker",
+      "company": "Docker"
+    },
+    {
+      "provider": "ashby",
+      "board": "gitpod",
+      "company": "Gitpod"
+    },
+    {
+      "provider": "ashby",
+      "board": "browserbase",
+      "company": "Browserbase"
+    },
+    {
+      "provider": "ashby",
+      "board": "fal",
+      "company": "fal"
+    },
+    {
+      "provider": "ashby",
+      "board": "together",
+      "company": "Together AI"
+    },
+    {
+      "provider": "ashby",
+      "board": "groq",
+      "company": "Groq"
+    },
+    {
+      "provider": "ashby",
+      "board": "mistral",
+      "company": "Mistral AI"
+    },
+    {
+      "provider": "ashby",
+      "board": "huggingface",
+      "company": "Hugging Face"
+    },
+    {
+      "provider": "ashby",
+      "board": "character",
+      "company": "Character.AI"
+    },
+    {
+      "provider": "ashby",
+      "board": "suno",
+      "company": "Suno"
+    },
+    {
+      "provider": "ashby",
+      "board": "pika",
+      "company": "Pika"
+    },
+    {
+      "provider": "ashby",
+      "board": "ideogram",
+      "company": "Ideogram"
+    },
+    {
+      "provider": "ashby",
+      "board": "lovable",
+      "company": "Lovable"
+    },
+    {
+      "provider": "ashby",
+      "board": "bolt",
+      "company": "Bolt"
+    },
+    {
+      "provider": "ashby",
+      "board": "stackblitz",
+      "company": "StackBlitz"
+    },
+    {
+      "provider": "ashby",
+      "board": "vercel",
+      "company": "Vercel"
+    },
+    {
+      "provider": "ashby",
+      "board": "neon",
+      "company": "Neon"
+    },
+    {
+      "provider": "ashby",
+      "board": "turso",
+      "company": "Turso"
+    },
+    {
+      "provider": "ashby",
+      "board": "convex",
+      "company": "Convex"
+    },
+    {
+      "provider": "ashby",
+      "board": "inngest",
+      "company": "Inngest"
+    },
+    {
+      "provider": "ashby",
+      "board": "trigger.dev",
+      "company": "Trigger.dev"
+    },
+    {
+      "provider": "ashby",
+      "board": "temporal",
+      "company": "Temporal"
+    },
+    {
+      "provider": "ashby",
+      "board": "sentry",
+      "company": "Sentry"
+    },
+    {
+      "provider": "ashby",
+      "board": "datadog",
+      "company": "Datadog"
+    },
+    {
+      "provider": "ashby",
+      "board": "1password",
+      "company": "1Password"
+    },
+    {
+      "provider": "ashby",
+      "board": "tailscale",
+      "company": "Tailscale"
+    },
+    {
+      "provider": "ashby",
+      "board": "zed",
+      "company": "Zed"
+    },
+    {
+      "provider": "ashby",
+      "board": "tldraw",
+      "company": "tldraw"
+    },
+    {
+      "provider": "ashby",
+      "board": "figma",
+      "company": "Figma"
+    },
+    {
+      "provider": "ashby",
+      "board": "framer",
+      "company": "Framer"
+    },
+    {
+      "provider": "ashby",
+      "board": "webflow",
+      "company": "Webflow"
+    },
+    {
+      "provider": "ashby",
+      "board": "pitch",
+      "company": "Pitch"
+    },
+    {
+      "provider": "ashby",
+      "board": "loom",
+      "company": "Loom"
+    },
+    {
+      "provider": "ashby",
+      "board": "descript",
+      "company": "Descript"
+    },
+    {
+      "provider": "ashby",
+      "board": "captions",
+      "company": "Captions"
+    },
+    {
+      "provider": "ashby",
+      "board": "synthesia",
+      "company": "Synthesia"
+    },
+    {
+      "provider": "ashby",
+      "board": "deepgram",
+      "company": "Deepgram"
+    },
+    {
+      "provider": "ashby",
+      "board": "assemblyai",
+      "company": "AssemblyAI"
+    },
+    {
+      "provider": "ashby",
+      "board": "livekit",
+      "company": "LiveKit"
+    },
+    {
+      "provider": "ashby",
+      "board": "daily",
+      "company": "Daily"
+    },
+    {
+      "provider": "ashby",
+      "board": "agora",
+      "company": "Agora"
+    },
+    {
+      "provider": "ashby",
+      "board": "stream",
+      "company": "Stream"
+    },
+    {
+      "provider": "ashby",
+      "board": "knock",
+      "company": "Knock"
+    },
+    {
+      "provider": "ashby",
+      "board": "workos",
+      "company": "WorkOS"
+    },
+    {
+      "provider": "ashby",
+      "board": "stytch",
+      "company": "Stytch"
+    },
+    {
+      "provider": "ashby",
+      "board": "persona",
+      "company": "Persona"
+    },
+    {
+      "provider": "ashby",
+      "board": "sardine",
+      "company": "Sardine"
+    },
+    {
+      "provider": "ashby",
+      "board": "alloy",
+      "company": "Alloy"
+    },
+    {
+      "provider": "ashby",
+      "board": "unit",
+      "company": "Unit"
+    },
+    {
+      "provider": "ashby",
+      "board": "increase",
+      "company": "Increase"
+    },
+    {
+      "provider": "ashby",
+      "board": "modern-treasury",
+      "company": "Modern Treasury"
+    },
+    {
+      "provider": "ashby",
+      "board": "pilot",
+      "company": "Pilot"
+    },
+    {
+      "provider": "ashby",
+      "board": "puzzle",
+      "company": "Puzzle"
+    },
+    {
+      "provider": "ashby",
+      "board": "mesh",
+      "company": "Mesh"
+    },
+    {
+      "provider": "ashby",
+      "board": "bridge",
+      "company": "Bridge"
+    },
+    {
+      "provider": "ashby",
+      "board": "yellowcard",
+      "company": "Yellow Card"
+    },
+    {
+      "provider": "ashby",
+      "board": "grey",
+      "company": "Grey"
+    },
+    {
+      "provider": "ashby",
+      "board": "raenest",
+      "company": "Raenest"
+    },
+    {
+      "provider": "ashby",
+      "board": "fincra",
+      "company": "Fincra"
+    }
+  ]
+}

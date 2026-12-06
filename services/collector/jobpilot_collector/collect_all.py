@@ -1,0 +1,219 @@
+"""Collect from every source in the registry (docs/features/job-sources.md).
+
+    python -m jobpilot_collector.collect_all                      # one pass over every due source
+    python -m jobpilot_collector.collect_all --loop 900           # keep running; a pass every 15 minutes
+    python -m jobpilot_collector.collect_all --only greenhouse-stripe,himalayas
+    python -m jobpilot_collector.collect_all --verify --report report.json   # live check, writes nothing
+
+Each source keeps its own cooldown (provider policy in the registry), so a pass only fetches sources that are
+due. Requests to the same host are spaced out. One failing source never stops the others.
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import sys
+import time
+from dataclasses import dataclass
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any
+
+import httpx
+
+from .models import CollectionError, SourcePolicy, normalize_job
+from .providers import ProviderPayloadError, allowed_hosts, feed_url, has_more_pages, to_canonical
+from .runner import Collector
+from .store import JobStore
+
+DEFAULT_REGISTRY = Path(__file__).resolve().parents[1] / "sources" / "registry.json"
+HOST_SPACING_SECONDS = 1.0
+
+
+@dataclass(frozen=True)
+class RegistrySource:
+    policy: SourcePolicy
+    board: str | None
+    region: str | None
+
+
+def load_registry(path: Path = DEFAULT_REGISTRY) -> list[RegistrySource]:
+    """Builds and validates one SourcePolicy per registry entry; any invalid entry fails the whole load."""
+    document = json.loads(path.read_text(encoding="utf-8"))
+    providers: dict[str, dict[str, Any]] = document["providers"]
+    seen: set[str] = set()
+    sources: list[RegistrySource] = []
+    for entry in document["sources"]:
+        provider = entry["provider"]
+        rules = providers[provider]
+        board = entry.get("board")
+        region = entry.get("region")
+        source_id = entry.get("id") or (f"{provider}-{board}" if board else provider)
+        if source_id in seen:
+            raise ValueError(f"Duplicate source id {source_id} in {path}.")
+        seen.add(source_id)
+        company = entry.get("company")
+        url = feed_url(provider, board)
+        hosts = allowed_hosts(provider)
+        if provider == "lever" and region == "eu":  # Lever's EU instance serves the same API on another host.
+            url = url.replace("https://api.lever.co/", "https://api.eu.lever.co/")
+            hosts = ("api.eu.lever.co",)
+        policy = SourcePolicy(
+            source_id=source_id,
+            name=company or rules["name"],
+            feed_url=url,
+            permission_basis=rules["permission_basis"],
+            attribution=rules["attribution"].format(company=company or rules["name"]),
+            allowed_hosts=hosts,
+            terms_url=rules["terms_url"],
+            terms_reviewed_at=rules["terms_reviewed_at"],
+            enabled=bool(entry.get("enabled", True)) and bool(rules.get("enabled", True)),
+            max_requests_per_run=int(rules.get("max_requests_per_run", 1)),
+            min_interval_seconds=int(rules["min_interval_seconds"]),
+            max_response_bytes=int(rules.get("max_response_bytes", 2_000_000)),
+            max_records_per_response=int(rules.get("max_records_per_response", 500)),
+            retention_days=int(rules.get("retention_days", 30)),
+            provider=provider,
+            company=company,
+        )
+        policy.validate()
+        sources.append(RegistrySource(policy=policy, board=board, region=region))
+    return sources
+
+
+def is_due(store: JobStore, policy: SourcePolicy, now: datetime) -> bool:
+    state = store.source_state(policy.source_id)
+    if state is None:
+        return True
+    if not bool(state["enabled"]):
+        return False  # Blocked (HTTP 401/403) or switched off by an operator.
+    if state["next_allowed_at"]:
+        try:
+            return datetime.fromisoformat(state["next_allowed_at"]) <= now
+        except ValueError:
+            return True
+    return True
+
+
+def collect_pass(store: JobStore, sources: list[RegistrySource], *, log=print) -> dict[str, int]:
+    collector = Collector(store)
+    last_request_at: dict[str, float] = {}
+    totals = {"fetched": 0, "skipped": 0, "failed": 0, "inserted": 0, "updated": 0}
+    for source in sources:
+        policy = source.policy
+        if not policy.enabled or not is_due(store, policy, datetime.now(timezone.utc)):
+            totals["skipped"] += 1
+            continue
+        host = policy.allowed_hosts[0]
+        wait = HOST_SPACING_SECONDS - (time.monotonic() - last_request_at.get(host, 0.0))
+        if wait > 0:
+            time.sleep(wait)
+        try:
+            result = collector.run_json_feed(policy)
+            totals["fetched"] += 1
+            totals["inserted"] += int(result.get("inserted", 0))
+            totals["updated"] += int(result.get("updated", 0))
+            log(json.dumps({"source": policy.source_id, **{k: v for k, v in result.items() if k != "sourceId"}}))
+        except CollectionError as exc:
+            totals["failed"] += 1
+            log(json.dumps({"source": policy.source_id, "status": "FAILED", "error": exc.code}))
+        finally:
+            last_request_at[host] = time.monotonic()
+    return totals
+
+
+def verify(sources: list[RegistrySource], *, log=print) -> list[dict[str, Any]]:
+    """Fetches each source once (first page only), parses and validates it, and stores nothing."""
+    results: list[dict[str, Any]] = []
+    last_request_at: dict[str, float] = {}
+    with httpx.Client(timeout=20.0, follow_redirects=False, headers={"accept": "application/json",
+            "user-agent": "JobPilot-Collector/0.1 (source verification)"}) as client:
+        for source in sources:
+            policy = source.policy
+            host = policy.allowed_hosts[0]
+            wait = HOST_SPACING_SECONDS / 2 - (time.monotonic() - last_request_at.get(host, 0.0))
+            if wait > 0:
+                time.sleep(wait)
+            outcome: dict[str, Any] = {"source": policy.source_id, "provider": policy.provider, "company": policy.company}
+            try:
+                response = client.get(policy.feed_url)
+                outcome["http"] = response.status_code
+                if response.status_code == 404:
+                    outcome["status"] = "NOT_FOUND"
+                elif response.status_code >= 300:
+                    outcome["status"] = "HTTP_ERROR"
+                else:
+                    payload = response.json()
+                    records = to_canonical(policy.provider, payload, company=policy.company)
+                    valid = 0
+                    errors: dict[str, int] = {}
+                    for record in records:
+                        try:
+                            normalize_job(record, allowed_hosts=policy.allowed_hosts)
+                            valid += 1
+                        except CollectionError as exc:
+                            errors[str(exc)] = errors.get(str(exc), 0) + 1
+                    outcome.update(status="OK" if valid else "EMPTY", records=len(records), valid=valid,
+                                   bytes=len(response.content), more_pages=has_more_pages(policy.provider, payload, 0, len(records)),
+                                   over_record_limit=len(records) > policy.max_records_per_response,
+                                   over_size_limit=len(response.content) > policy.max_response_bytes)
+                    if errors:
+                        outcome["rejections"] = errors
+            except (httpx.HTTPError, ValueError, ProviderPayloadError) as exc:
+                outcome.update(status="ERROR", error=type(exc).__name__)
+            finally:
+                last_request_at[host] = time.monotonic()
+            results.append(outcome)
+            log(json.dumps(outcome))
+    return results
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("--registry", type=Path, default=DEFAULT_REGISTRY)
+    parser.add_argument("--only", help="Comma-separated source ids.")
+    parser.add_argument("--loop", type=int, metavar="SECONDS", help="Repeat a pass every SECONDS (at least 60).")
+    parser.add_argument("--verify", action="store_true", help="Live check every source; writes nothing to the database.")
+    parser.add_argument("--report", type=Path, help="With --verify: write the results as JSON here.")
+    args = parser.parse_args(argv)
+
+    sources = load_registry(args.registry)
+    if args.only:
+        wanted = {item.strip() for item in args.only.split(",") if item.strip()}
+        sources = [source for source in sources if source.policy.source_id in wanted]
+        missing = wanted - {source.policy.source_id for source in sources}
+        if missing:
+            print(f"Unknown source ids: {', '.join(sorted(missing))}", file=sys.stderr)
+            return 2
+
+    if args.verify:
+        results = verify(sources)
+        if args.report:
+            args.report.write_text(json.dumps(results, indent=2), encoding="utf-8")
+        counts: dict[str, int] = {}
+        for result in results:
+            counts[result["status"]] = counts.get(result["status"], 0) + 1
+        print(json.dumps({"summary": counts, "sources": len(results)}))
+        return 0
+
+    db_path = os.environ.get("JOBPILOT_DB_PATH", "./.data/jobpilot.sqlite")
+    Path(db_path).expanduser().resolve().parent.mkdir(parents=True, exist_ok=True)
+    root = Path(__file__).resolve().parents[3]
+    if args.loop is not None and args.loop < 60:
+        print("--loop must be at least 60 seconds.", file=sys.stderr)
+        return 2
+    while True:
+        store = JobStore(db_path, root / "packages" / "persistence" / "migrations")
+        try:
+            totals = collect_pass(store, sources)
+        finally:
+            store.close()
+        print(json.dumps({"pass": datetime.now(timezone.utc).isoformat(timespec="seconds"), **totals}), flush=True)
+        if args.loop is None:
+            return 0 if totals["failed"] == 0 else 1
+        time.sleep(args.loop)
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
