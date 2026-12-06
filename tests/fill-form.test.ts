@@ -4,7 +4,8 @@ import { readFileSync } from 'node:fs';
 
 // fill-form.js is a classic script injected into pages; load its pure matcher without a DOM.
 const source = readFileSync(new URL('../apps/extension/fill-form.js', import.meta.url), 'utf8');
-const { jobpilotMatch, jobpilotIsEmbeddedForm } = new Function(`${source}; return { jobpilotMatch, jobpilotIsEmbeddedForm };`)() as {
+const { jobpilotMatch, jobpilotIsEmbeddedForm, jobpilotIsWorkdayHost } = new Function(`${source}; return { jobpilotMatch, jobpilotIsEmbeddedForm, jobpilotIsWorkdayHost };`)() as {
+  jobpilotIsWorkdayHost: (hostname: string) => boolean;
   jobpilotMatch: (label: string, fields: Array<{ key: string; value: string }>) => { key: string; value: string } | null;
   jobpilotIsEmbeddedForm: (src: string, pageOrigin: string) => boolean;
 };
@@ -59,4 +60,19 @@ test('only HTTPS frames from another site are offered as embedded forms', () => 
   assert.equal(jobpilotIsEmbeddedForm('https://user:pass@ats.test/form', page), false);
   assert.equal(jobpilotIsEmbeddedForm('about:blank', page), false);
   assert.equal(jobpilotIsEmbeddedForm('', page), false);
+});
+
+test('Workday hosts are recognised by their two documented domains only', () => {
+  for (const host of ['acme.wd5.myworkdayjobs.com', 'wd1.myworkdaysite.com', 'ACME.WD12.MYWORKDAYJOBS.COM']) assert.equal(jobpilotIsWorkdayHost(host), true, host);
+  for (const host of ['myworkdayjobs.com.evil.io', 'workday.com', 'fakemyworkdayjobs.com', 'jobs.lever.co', '']) assert.equal(jobpilotIsWorkdayHost(host), false, host);
+});
+
+test('Workday field ids match fact keys once split into words', () => {
+  const facts = [{ key: 'first name', value: 'Ada' }, { key: 'last name', value: 'Obi' }, { key: 'email', value: 'a@x.test' }, { key: 'city', value: 'Lagos' }, { key: 'phone', value: '+234' }];
+  const key = (label: string) => jobpilotMatch(label, facts)?.key ?? null;
+  assert.equal(key('First Name legalNameSection_firstName'), 'first name');
+  assert.equal(key('Last Name legalNameSection_lastName'), 'last name');
+  assert.equal(key('City addressSection_city'), 'city');
+  assert.equal(key('Phone Number phone-number'), 'phone');
+  assert.equal(key('Email Address email'), 'email');
 });

@@ -33,8 +33,36 @@ function jobpilotLabelOf(element) {
   for (var label of element.labels || []) parts.push(label.innerText.replace(element.innerText || '', ''));
   var labelledBy = element.getAttribute('aria-labelledby');
   if (labelledBy) for (var id of labelledBy.split(/\s+/)) parts.push(document.getElementById(id)?.innerText || '');
-  parts.push(element.getAttribute('aria-label'), element.getAttribute('placeholder'), element.getAttribute('autocomplete'), element.name, element.id);
+  // Workday names its fields with data-automation-id ("legalNameSection_firstName"), split into words below.
+  parts.push(element.getAttribute('aria-label'), element.getAttribute('placeholder'), element.getAttribute('autocomplete'), element.name, element.id,
+    element.getAttribute('data-automation-id'));
   return parts.filter(Boolean).join(' ');
+}
+
+/** Workday career sites: <tenant>.wdN.myworkdayjobs.com and wdN.myworkdaysite.com. */
+function jobpilotIsWorkdayHost(hostname) { return /(^|\.)myworkday(jobs|site)\.com$/i.test(String(hostname || '')); }
+
+function jobpilotVisible(element) { return Boolean(element.getClientRects().length); }
+
+/**
+ * Pages JobPilot never fills, whatever facts match:
+ * - sign-in and create-account pages (a visible password field): your login is yours to type;
+ * - equal-opportunity steps (Workday "Voluntary Disclosures", "Self Identify"): those answers are always yours.
+ */
+function jobpilotPageGuard() {
+  var password = [...document.querySelectorAll('input[type=password]')].some(jobpilotVisible);
+  if (password) return 'SIGN_IN';
+  var markers = [...document.querySelectorAll('[data-automation-id]')].map(function (node) { return node.getAttribute('data-automation-id') || ''; });
+  if (markers.some(function (id) { return /voluntaryDisclosures|selfIdentif|disabilityStatus|veteranStatus/i.test(id); })) return 'EQUAL_OPPORTUNITY';
+  var headings = [...document.querySelectorAll('h1, h2, h3, [data-automation-id="pageHeader"]')].filter(jobpilotVisible).map(function (node) { return node.innerText || ''; }).join(' ');
+  if (/voluntary disclosures?|self[- ]identif|equal (employment )?opportunity/i.test(headings)) return 'EQUAL_OPPORTUNITY';
+  return null;
+}
+
+/** Workday's own controls that are not plain inputs (dropdown buttons, date pickers): left for the user, but counted. */
+function jobpilotCustomControlsLeft() {
+  return [...document.querySelectorAll('button[aria-haspopup="listbox"], [data-automation-id="dateSectionMonth-input"], [data-automation-id="multiselectInputContainer"]')]
+    .filter(jobpilotVisible).filter(function (node) { var text = (node.innerText || node.value || '').trim(); return !text || /^select one$/i.test(text); }).length;
 }
 
 /** An HTTPS frame from another site: the browser hides its form from this page, but it can open in its own tab. */
@@ -44,6 +72,9 @@ function jobpilotIsEmbeddedForm(src, pageOrigin) {
 }
 
 function jobpilotFill(fields) {
+  var workday = jobpilotIsWorkdayHost(location.hostname);
+  var guard = jobpilotPageGuard();
+  if (guard) return { origin: location.origin, filled: [], embeddedForms: [], skipped: guard, workday: workday, needsYou: 0 };
   var filled = [];
   var skipTypes = ['hidden', 'password', 'file', 'submit', 'button', 'reset', 'image', 'checkbox', 'radio'];
   for (var element of document.querySelectorAll('input, textarea, select')) {
@@ -62,11 +93,15 @@ function jobpilotFill(fields) {
     Object.getOwnPropertyDescriptor(Object.getPrototypeOf(element), 'value').set.call(element, value);
     element.dispatchEvent(new Event('input', { bubbles: true }));
     element.dispatchEvent(new Event('change', { bubbles: true }));
+    // Workday (and some other React forms) commit a value when the field loses focus.
+    element.dispatchEvent(new FocusEvent('blur', { bubbles: false }));
+    element.dispatchEvent(new FocusEvent('focusout', { bubbles: true }));
     filled.push({ label: label.slice(0, 80), key: field.key });
   }
   // Small frames are ads, chat widgets or trackers, not application forms.
   var embedded = [...document.querySelectorAll('iframe')]
     .filter(function (frame) { var box = frame.getBoundingClientRect(); return box.width >= 300 && box.height >= 200 && jobpilotIsEmbeddedForm(frame.src, location.origin); })
     .map(function (frame) { return frame.src; });
-  return { origin: location.origin, filled: filled, embeddedForms: [...new Set(embedded)].slice(0, 3) };
+  return { origin: location.origin, filled: filled, embeddedForms: [...new Set(embedded)].slice(0, 3), skipped: null, workday: workday,
+    needsYou: workday ? jobpilotCustomControlsLeft() : 0 };
 }

@@ -19,6 +19,12 @@ test('job-site access stays opt-in and limited to named ATS hosts', () => {
   assert.equal(manifest.host_permissions, undefined, 'no site access is granted at install time');
   assert.equal(manifest.content_scripts, undefined, 'nothing runs on pages until the user clicks');
   const ats = manifest.optional_host_permissions.filter((pattern: string) => pattern.startsWith('https://'));
-  assert.deepEqual(ats, ['https://boards.greenhouse.io/*', 'https://job-boards.greenhouse.io/*', 'https://jobs.lever.co/*', 'https://jobs.ashbyhq.com/*']);
-  for (const pattern of manifest.optional_host_permissions) assert.match(pattern, /^https?:\/\/[a-z0-9.-]+\/\*$/, `${pattern} names one exact host`);
+  assert.deepEqual(ats, ['https://boards.greenhouse.io/*', 'https://job-boards.greenhouse.io/*', 'https://jobs.lever.co/*', 'https://jobs.ashbyhq.com/*',
+    'https://*.myworkdayjobs.com/*', 'https://*.myworkdaysite.com/*']);
+  // Every pattern names one exact host, except Workday: each employer has its own subdomain (acme.wd5.myworkdayjobs.com),
+  // so its two documented domains are allowed as wildcards. All of these are optional and asked for on a click.
+  const workday = new Set(['https://*.myworkdayjobs.com/*', 'https://*.myworkdaysite.com/*']);
+  for (const pattern of manifest.optional_host_permissions) {
+    if (!workday.has(pattern)) assert.match(pattern, /^https?:\/\/[a-z0-9.-]+\/\*$/, `${pattern} names one exact host`);
+  }
 });

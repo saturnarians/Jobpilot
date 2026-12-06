@@ -822,3 +822,12 @@ This work is being continued in `/mnt/data/jobpilot-git-work`, cloned from the e
 - Approved SCREENING_ANSWERS (same profile version) now become facts in server rehearsals; `parseScreeningContent` moved to packages/application-answers.
 - Extension: jobs.ashbyhq.com added to optional host permissions. Registry lists all four adapters (test enforces parity with PREFILL_ADAPTERS).
 - Bug caught by CI-equivalent run: unescaped regex backslashes inside the in-page template literal broke field listing; a parse guard test now covers both in-page scripts.
+
+## 2026-12-06 — PR E: Workday through the extension
+
+- Decision: Workday discovery NOT added. Official Recruiting APIs are tenant-scoped (OAuth/integration accounts); public career sites use an undocumented `/wday/cxs/` endpoint with no third-party terms. Recorded in docs/features/job-sources.md and workday.md.
+- Workday filling only via the extension in the user's own Chrome, one step at a time; server/generic adapter keeps Workday blocked.
+- fill-form.js: label includes `data-automation-id`; commits with blur/focusout; `jobpilotPageGuard()` skips any page with a visible password field (SIGN_IN) and equal-opportunity steps (EQUAL_OPPORTUNITY); counts Workday dropdowns/date pickers left (`needsYou`); `jobpilotIsWorkdayHost`.
+- Side panel explains skipped pages, shows a per-step Workday hint, and offers the optional `*.myworkdayjobs.com` / `*.myworkdaysite.com` permission (the only wildcard hosts; test documents the exception).
+- Dashboard queue: READY Workday jobs say "sign in and fill it with the extension".
+- Tests: fill-form unit (host check, automation-id matching) + real-Chrome Workday-shaped steps (commit on blur, sign-in and disclosure pages untouched, nothing pressed).

@@ -19,6 +19,10 @@ Excluded on purpose:
 - **Remotive**: its terms forbid showing its jobs to collect sign-ups, which JobPilot does.
 - **We Work Remotely**: needs a partner token.
 - **LinkedIn, Indeed, Glassdoor**: their terms forbid automated collection.
+- **Workday career sites** (`*.myworkdayjobs.com`): Workday's official Recruiting APIs belong to each employer's own
+  tenant (OAuth, integration accounts), and public career sites only expose an undocumented internal endpoint
+  (`/wday/cxs/…`) with no third-party terms. Reviewed 2026-12-06; not collected. Workday jobs still reach you through
+  the aggregators above, or by opening one and capturing it with the extension ([Workday](workday.md)).
 
 Each provider's terms are recorded in the registry (`permission_basis`, `terms_url`, `terms_reviewed_at`), and
 the collector refuses to enable a source without them. Terms change, so **re-read them before relying on a
