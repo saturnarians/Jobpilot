@@ -14,6 +14,7 @@ on:
 
 permissions:
   contents: read
+  pull-requests: write # posts the report on the PR
 
 jobs:
   verify:
@@ -51,3 +52,20 @@ jobs:
         with:
           name: sources-report
           path: ${{ runner.temp }}/sources-report.json
+      - name: Post the report on the pull request
+        if: always() && github.event_name == 'pull_request'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          python - "$RUNNER_TEMP/sources-report.json" > "$RUNNER_TEMP/comment.md" <<'PY'
+          import json, sys, collections
+          results = json.load(open(sys.argv[1]))
+          by = collections.Counter(r["status"] for r in results)
+          print(f"**Job sources live check:** {by['OK']} OK of {len(results)} · " + ", ".join(f"{k} {v}" for k, v in sorted(by.items())))
+          print("\n<details><summary>Per source</summary>\n\n```")
+          for r in results:
+              extra = r.get("rejections") or ""
+              print(f"{r['source']}\t{r['status']}\t{r.get('valid', '')}/{r.get('records', '')}\t{r.get('http', r.get('error', ''))}\t{'LIMIT' if r.get('over_record_limit') or r.get('over_size_limit') else ''}\t{extra}")
+          print("```\n</details>")
+          PY
+          gh pr comment "${{ github.event.pull_request.number }}" --repo "${{ github.repository }}" --body-file "$RUNNER_TEMP/comment.md"
