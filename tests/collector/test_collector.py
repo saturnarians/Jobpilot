@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import gzip
 import json
 import sqlite3
 import tempfile
@@ -40,6 +41,9 @@ class FeedHandler(BaseHTTPRequestHandler):
         ]}
         body = json.dumps(payload).encode()
         self.send_response(200); self.send_header("Content-Type", "application/json"); self.send_header("ETag", '"fixture-v1"')
+        if self.mode == "gzip":  # what Greenhouse, Lever and Ashby actually send
+            body = gzip.compress(body)
+            self.send_header("Content-Encoding", "gzip")
         self.send_header("Content-Length", str(len(body))); self.end_headers(); self.wfile.write(body)
 
     def log_message(self, *_args):
@@ -111,6 +115,14 @@ class CollectorTests(unittest.TestCase):
         self.assertEqual(source["terms_url"], self.url)
         self.assertEqual(source["terms_reviewed_at"], "2026-10-13T00:00:00Z")
         self.assertEqual(source["retention_days"], 30)
+
+    def test_gzipped_feeds_are_decoded_once(self):
+        # Regression: the streamed body is already decompressed; re-wrapping it with the original Content-Encoding
+        # header made httpx decompress it again, so every real (gzipped) source failed with SOURCE_FETCH_FAILED.
+        FeedHandler.mode = "gzip"
+        result = Collector(self.store, allow_loopback_http=True).run_json_feed(self.policy)
+        self.assertEqual(result["status"], "SUCCESS")
+        self.assertEqual(result["inserted"], 1)
 
     def test_stale_jobs_are_deactivated_by_source_retention_window(self):
         self.store.connection.execute(

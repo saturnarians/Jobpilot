@@ -146,9 +146,14 @@ class Collector:
                             if total > policy.max_response_bytes:
                                 raise CollectionError("RESPONSE_TOO_LARGE", "Source response exceeded the configured size limit.")
                             chunks.append(chunk)
+                        # iter_bytes() already decompressed the body (and the size limit applies to the decompressed
+                        # bytes, so a small gzip bomb cannot slip past it). Drop the encoding headers so httpx does not
+                        # try to decompress it a second time: real job APIs gzip their responses.
+                        plain_headers = [(name, value) for name, value in streamed.headers.multi_items()
+                                         if name.lower() not in ("content-encoding", "content-length", "transfer-encoding")]
                         response = httpx.Response(
                             status_code=streamed.status_code,
-                            headers=streamed.headers,
+                            headers=plain_headers,
                             content=b"".join(chunks),
                             request=streamed.request,
                         )
