@@ -1,0 +1,76 @@
+/*
+ * JobPilot page styles. Uses only the tokens in tokens.css, so a theme change never needs edits here.
+ * Served (tokens first, then this file, then any JOBPILOT_THEME_CSS override) as /assets/jobpilot.css.
+ */
+:root { font-family: var(--jp-font-sans); background: var(--jp-color-bg); color: var(--jp-color-text); }
+* { box-sizing: border-box; }
+body { margin: 0; min-height: 100vh; background: radial-gradient(circle at 15% 0%, var(--jp-color-bg-glow) 0, transparent 42%), var(--jp-color-bg); }
+main {
+  width: min(var(--jp-page-width), calc(100% - 32px)); margin: 8vh auto; padding: clamp(22px, 5vw, 44px);
+  border: 1px solid var(--jp-color-border); border-radius: var(--jp-radius-card); background: var(--jp-color-surface); box-shadow: var(--jp-shadow-card);
+}
+
+/* Type */
+.eyebrow { color: var(--jp-color-accent-soft); text-transform: uppercase; letter-spacing: .13em; font-size: 12px; font-weight: 700; }
+h1 { font-size: clamp(30px, 6vw, 48px); line-height: 1.05; margin: 12px 0; }
+p { color: var(--jp-color-text-body); line-height: 1.6; }
+a { color: var(--jp-color-accent-soft); }
+.muted { font-size: 13px; color: var(--jp-color-text-muted); }
+pre { white-space: pre-wrap; overflow-wrap: anywhere; padding: 16px; border-radius: var(--jp-radius); background: var(--jp-color-field); font: inherit; line-height: 1.6; }
+.visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+
+/* Forms */
+label { display: block; margin: 28px 0 8px; font-weight: 650; }
+label.check { display: flex; gap: 10px; align-items: flex-start; font-weight: 500; }
+label.check input { width: auto; margin-top: 4px; }
+input, textarea, select { width: 100%; border: 1px solid var(--jp-color-field-border); background: var(--jp-color-field); color: var(--jp-color-field-text); }
+input { padding: 16px; border-radius: var(--jp-radius); font-size: 16px; }
+textarea { padding: 14px; border-radius: var(--jp-radius); font: inherit; font-size: 15px; }
+select { margin-top: 8px; padding: 12px; border-radius: var(--jp-radius-sm); font-size: 15px; }
+#add-fact input + input { margin-top: 8px; }
+button {
+  margin-top: 14px; padding: 14px 20px; border: 0; border-radius: var(--jp-radius);
+  background: var(--jp-color-accent); color: var(--jp-color-on-accent); font-weight: 800; font-size: 15px; cursor: pointer;
+}
+button:disabled { opacity: .6; cursor: wait; }
+:is(button, a.button, a#google):focus-visible { outline: 3px solid var(--jp-color-focus); outline-offset: 2px; }
+
+/* Panels and status */
+#status { margin-top: 22px; padding: 16px; border-radius: var(--jp-radius); background: var(--jp-color-surface); white-space: pre-wrap; }
+#prep-status:not(:empty) { margin-top: 18px; padding: 14px; border-radius: var(--jp-radius); background: var(--jp-color-surface); }
+#job, #prepare { padding-top: 12px; border-top: 1px solid var(--jp-color-border); }
+#job { margin-top: 20px; }
+#prepare { margin-top: 28px; }
+.error {
+  padding: 12px 14px; border-radius: var(--jp-radius);
+  background: color-mix(in srgb, var(--jp-color-danger) 13%, transparent); border: 1px solid color-mix(in srgb, var(--jp-color-danger) 40%, transparent);
+}
+dl { display: grid; grid-template-columns: 130px 1fr; gap: 12px; margin-top: 24px; }
+dt { color: var(--jp-color-label); font-weight: 700; }
+dd { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+img.screenshot { max-width: 100%; border: 1px solid var(--jp-color-border); border-radius: var(--jp-radius-sm); }
+
+/* Lists of cards */
+#requirements, #materials, ol.cards { list-style: none; padding: 0; }
+#requirements li, #materials li, ol.cards li { padding: 14px; border: 1px solid var(--jp-color-border); border-radius: var(--jp-radius); }
+#requirements li { margin: 14px 0; }
+#materials li, ol.cards li { margin: 12px 0; }
+ol.cards li.high { border-color: var(--jp-color-accent); }
+#requirements button, #materials button, #materials a.button { margin: 8px 8px 0 0; padding: 10px 14px; font-size: 14px; }
+#materials a.button {
+  display: inline-block; border-radius: var(--jp-radius); background: var(--jp-color-accent);
+  color: var(--jp-color-on-accent); font-weight: 800; text-decoration: none;
+}
+a#google {
+  display: inline-block; padding: 12px 18px; border-radius: var(--jp-radius); background: #ffffff;
+  color: #1a1026; font-weight: 800; text-decoration: none; /* Google's button colors stay fixed by their guidelines */
+}
+a#google:focus-visible { outline-color: var(--jp-color-accent); }
+.requirement { margin: 0; color: var(--jp-color-text); }
+.state { margin: 6px 0 0; font-size: 14px; }
+.state-verified_match { color: var(--jp-color-success); }
+.state-confirmed_gap { color: var(--jp-color-warning); }
+
+/* Tables */
+table { width: 100%; border-collapse: collapse; }
+th, td { text-align: left; padding: 8px 6px; border-bottom: 1px solid var(--jp-color-border); }

@@ -1,0 +1,38 @@
+/*
+ * Maps JobPilot's tokens (tokens.css) to Tailwind v4 theme variables, shared by tailwind.css (new front ends)
+ * and tailwind-pages.css (the server-rendered pages). `inline` makes each utility emit var(--jp-…) itself
+ * instead of a copied value, so editing tokens.css or overriding a token at runtime (JOBPILOT_THEME_CSS)
+ * restyles Tailwind utilities and plain CSS alike.
+ *
+ * Utilities you get: bg-jp-surface text-jp-text border-jp-border rounded-jp rounded-jp-card shadow-jp-card
+ *   font-jp max-w-jp-page bg-jp-accent text-jp-on-accent text-jp-danger/50 (opacity modifiers work) …
+ */
+@import "./tokens.css";
+
+@theme inline {
+  --color-jp-bg: var(--jp-color-bg);
+  --color-jp-bg-glow: var(--jp-color-bg-glow);
+  --color-jp-surface: var(--jp-color-surface);
+  --color-jp-border: var(--jp-color-border);
+  --color-jp-text: var(--jp-color-text);
+  --color-jp-text-body: var(--jp-color-text-body);
+  --color-jp-text-muted: var(--jp-color-text-muted);
+  --color-jp-label: var(--jp-color-label);
+  --color-jp-field: var(--jp-color-field);
+  --color-jp-field-border: var(--jp-color-field-border);
+  --color-jp-field-text: var(--jp-color-field-text);
+  --color-jp-accent: var(--jp-color-accent);
+  --color-jp-accent-soft: var(--jp-color-accent-soft);
+  --color-jp-on-accent: var(--jp-color-on-accent);
+  --color-jp-focus: var(--jp-color-focus);
+  --color-jp-success: var(--jp-color-success);
+  --color-jp-warning: var(--jp-color-warning);
+  --color-jp-danger: var(--jp-color-danger);
+
+  --radius-jp: var(--jp-radius);
+  --radius-jp-sm: var(--jp-radius-sm);
+  --radius-jp-card: var(--jp-radius-card);
+  --shadow-jp-card: var(--jp-shadow-card);
+  --font-jp: var(--jp-font-sans);
+  --container-jp-page: var(--jp-page-width);
+}

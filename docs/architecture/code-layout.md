@@ -10,6 +10,7 @@
 | `apps/api/src/routes/` | — | One file per feature (`auth`, `instant-apply`, `profile`, `resume`, `billing`, `prefill`, …). Each exports functions that take a context and return `NEXT` when a request is not theirs |
 | `apps/api/src/routes/context.ts` | — | `PublicContext`, `SessionContext`, `AuthedContext`, `NEXT` |
 | `apps/api/src/application/dashboard.ts` | — | Read-only aggregate behind `/api/v1/dashboard`; composes services, owns no tables |
+| `packages/theme/` | — | Design tokens, page CSS and Tailwind entries (docs/features/theme.md); served by `apps/api/src/http/theme-assets.ts` |
 | `apps/api/src/routes/guards.ts` | — | `requireRole`, `requireAdmin`: authorization checks shared by route modules |
 | `apps/api/src/http/` | — | HTTP primitives (`http.ts`: send, cookies, body parsing, rate limit, origin check) and `errors.ts` (domain error → status) |
 | `apps/api/src/application/` | — | Use-case helpers used by several routes (drafting with model-or-template, plan limits, material saving, account emails) |

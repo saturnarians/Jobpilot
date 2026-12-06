@@ -10,11 +10,16 @@ import { renderResumePage } from '../pages/resume.ts';
 import { renderSessionPage } from '../pages/session.ts';
 import { auth, googleSignIn } from '../composition.ts';
 import { sendHtml, send } from '../http/http.ts';
+import { sendThemeStylesheet } from '../http/theme-assets.ts';
 import { NEXT, type PublicContext } from './context.ts';
 
 export async function pageRoutes(ctx: PublicContext): Promise<unknown> {
   const configuredExtensionId = process.env.JOBPILOT_EXTENSION_ID ?? '';
   const { request, response, url, method, sessionToken } = ctx;
+  if ((method === 'GET' || method === 'HEAD') && url.pathname === '/assets/jobpilot.css') {
+    const header = request.headers['if-none-match'];
+    return sendThemeStylesheet(response, url.searchParams.get('v'), typeof header === 'string' ? header : undefined);
+  }
   // The launcher pages contain no private data; all session data is loaded through authenticated APIs.
   if (method === 'GET' && (url.pathname === '/signup' || url.pathname === '/verify-email' || url.pathname === '/reset-password')) {
     const page = url.pathname === '/signup' ? renderSignupPage({ googleEnabled: googleSignIn !== null })
