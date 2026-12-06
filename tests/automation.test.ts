@@ -8,9 +8,11 @@ test('only user-guided adapter is enabled and automatic submission is unavailabl
   assert.equal(applicationAdapters[0].state, 'USER_GUIDED_ONLY');
   assert.ok(applicationAdapters.every((adapter) => adapter.supportsSubmit === false));
 });
-test('prefill rehearsal adapters are registered disabled and cannot submit', () => {
+test('prefill rehearsal adapters are registered disabled and cannot submit', async () => {
   const rehearsal = applicationAdapters.filter((adapter) => adapter.capabilities.includes('PREFILL_REHEARSAL'));
-  assert.deepEqual(rehearsal.map((adapter) => adapter.id).sort(), ['greenhouse-rehearsal', 'lever-rehearsal']);
+  // Every prefill adapter the server knows is in the safety registry, and nothing else.
+  const { PREFILL_ADAPTERS } = await import('../packages/browser-prefill/src/prefill-rehearsal.ts');
+  assert.deepEqual(rehearsal.map((adapter) => adapter.id).sort(), [...PREFILL_ADAPTERS].sort());
   assert.ok(rehearsal.every((adapter) => adapter.state === 'DISABLED' && adapter.supportsSubmit === false));
 });
 test('preparation consent is scoped, explicit, and expires', () => {

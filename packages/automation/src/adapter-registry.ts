@@ -26,6 +26,12 @@ export const applicationAdapters: readonly ApplicationAdapter[] = Object.freeze(
   { id: 'manual-web', displayName: 'User-guided application', state: 'USER_GUIDED_ONLY', capabilities: ['GUIDE'], limitations: ['User opens the employer site and completes every field.', 'No credential sharing, stealth, CAPTCHA bypass, or automated submission.'], successSignals: ['User confirms the employer displayed a submission receipt or confirmation email.'], supportsSubmit: false },
   { id: 'greenhouse-rehearsal', displayName: 'Greenhouse prefill rehearsal', state: 'DISABLED', capabilities: ['PREFILL_REHEARSAL'], limitations: rehearsalLimits, successSignals: ['None: a rehearsal is never a submission.'], supportsSubmit: false },
   { id: 'lever-rehearsal', displayName: 'Lever prefill rehearsal', state: 'DISABLED', capabilities: ['PREFILL_REHEARSAL'], limitations: rehearsalLimits, successSignals: ['None: a rehearsal is never a submission.'], supportsSubmit: false },
+  { id: 'ashby-rehearsal', displayName: 'Ashby prefill rehearsal', state: 'DISABLED', capabilities: ['PREFILL_REHEARSAL'],
+    limitations: [...rehearsalLimits, 'Yes/no button questions and the resume-parsing upload are left for the user.'], successSignals: ['None: a rehearsal is never a submission.'], supportsSubmit: false },
+  { id: 'generic-rehearsal', displayName: 'Any public form (AI-assisted rehearsal)', state: 'DISABLED', capabilities: ['PREFILL_REHEARSAL'],
+    limitations: [...rehearsalLimits, 'Public HTTPS pages only, re-checked after redirects; LinkedIn, Indeed, Glassdoor and Workday are never filled.',
+      'Never submits, even with autopilot on: confirmation pages on unknown sites cannot be recognised reliably.'],
+    successSignals: ['None: a rehearsal is never a submission.'], supportsSubmit: false },
 ]);
 
 export interface PreparationConsent { userId: string; jobId: string; consentedAt: string; scope: 'PREPARE_MATERIALS_AND_OPEN_EMPLOYER_SITE' }

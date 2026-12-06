@@ -812,3 +812,13 @@ This work is being continued in `/mnt/data/jobpilot-git-work`, cloned from the e
 - Worker rewritten as parallel loops: JOBPILOT_WORKER_CONCURRENCY extraction lanes (default 2), a browser loop (JOBPILOT_PREFILL_CONCURRENCY, default 1), and a scheduler (scoring + pipeline). `--once` runs phases in order, then exits.
 - Fixed: an empty-profile scoring pass now sets last_run_at, so the worker does not pick the same user forever.
 - API: PUT saved-searches/:id/automation, GET /api/v1/pipeline, POST /api/v1/queue/bulk (≤50, per-item results). UI: Automate panel per saved search; dashboard checkboxes + bulk buttons. CLI `admin pipeline run`. Doctor: caps, lanes, RAM check.
+
+## 2026-12-06 — PR D: AI form filling (Ashby, any public form)
+
+- New adapters `ashby-rehearsal` (jobs.ashbyhq.com/<org>/<uuid> → /application) and `generic-rehearsal` (any public HTTPS form; blocklist LinkedIn/Indeed/Glassdoor/Workday/ZipRecruiter/Monster). `resolvePrefillTarget(url, allowGeneric)`; known portals always use their own adapter. Migration 022 rebuilds prefill_rehearsals to widen the adapter CHECK (keeps mode/submit columns).
+- Generic safety: `isPublicUrl` (validateJobUrl) before open, after redirect, before screenshot (`BrowserSession.currentUrl`). Generic never submits (rehearsal and service both refuse). Autopilot submit stays Greenhouse/Lever.
+- Ashby: yes/no button groups listed as `radio` (never pressed); "Autofill from resume" uploads SKIPPED in planFields.
+- `ai-field-map.ts`: one FIELD_MAP call per form for unmatched fields (labels/options + fact NAMES only); strict parse; suggestions re-planned through planFields; budgeted. Opt-in `JOBPILOT_PREFILL_AI_MAPPING=true`.
+- Approved SCREENING_ANSWERS (same profile version) now become facts in server rehearsals; `parseScreeningContent` moved to packages/application-answers.
+- Extension: jobs.ashbyhq.com added to optional host permissions. Registry lists all four adapters (test enforces parity with PREFILL_ADAPTERS).
+- Bug caught by CI-equivalent run: unescaped regex backslashes inside the in-page template literal broke field listing; a parse guard test now covers both in-page scripts.

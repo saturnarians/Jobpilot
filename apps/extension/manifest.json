@@ -16,7 +16,8 @@
     "http://localhost/*",
     "https://boards.greenhouse.io/*",
     "https://job-boards.greenhouse.io/*",
-    "https://jobs.lever.co/*"
+    "https://jobs.lever.co/*",
+    "https://jobs.ashbyhq.com/*"
   ],
   "background": {
     "service_worker": "background.js",

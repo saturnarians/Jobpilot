@@ -15,6 +15,10 @@ import { openStagehandSession, stagehandOptionsFromEnv } from '../../browser-pre
 import { ResumeService } from '../../resume/src/resume-service.ts';
 import { resumeFillFields } from '../../resume/src/resume.ts';
 import { SecretBox } from '../../security/src/secret-box.ts';
+import { createAiFieldMapper } from '../../browser-prefill/src/ai-field-map.ts';
+import { generatorFromEnv } from '../../generation/src/text-generation.ts';
+import { validateJobUrl } from '../../extraction/src/public-job-fetch.ts';
+import { parseScreeningContent } from '../../application-answers/src/answers.ts';
 
 export type FillFact = { key: string; value: string; verified: boolean };
 
@@ -44,14 +48,26 @@ export function createPrefillRuntime(store: DatabasePort, env: Record<string, st
       ? Math.max(0, Math.min(600_000, Number(env.JOBPILOT_PREFILL_HUMAN_WAIT_MS ?? 180_000) || 0)) : 0,
     openSession: useFixture ? async () => fixturePrefillSession() : () => openStagehandSession(stagehandOptionsFromEnv(env)),
     aiLookupLimit: Math.max(0, Math.min(10, Number(env.JOBPILOT_PREFILL_AI_LOOKUPS ?? 0) || 0)),
+    // Any-site filling: the same public-address check as job-page extraction (HTTPS, public IPv4 only).
+    isPublicUrl: async (url) => { try { await validateJobUrl(url); return true; } catch { return false; } },
+    // AI field mapping (labels and fact names only); needs a configured model and JOBPILOT_PREFILL_AI_MAPPING=true.
+    mapFields: env.JOBPILOT_PREFILL_AI_MAPPING === 'true' ? createAiFieldMapper(generatorFromEnv(env)) : null,
     // Same inputs as the extension's fill-data: confirmed facts, resume fields and drafts approved for the pinned profile version.
     loadInputs: async ({ sessionId, userId, tenantId }) => {
       const profile = await candidateProfiles.getSessionProfile(userId, tenantId, sessionId);
       if (!profile) throw new Error('PROFILE_REQUIRED');
       const facts = await mergeResumeFacts(resumes, userId, tenantId,
         (await candidateProfiles.getSessionFacts(userId, tenantId, sessionId)).map((fact) => ({ key: fact.key, value: fact.value, verified: Boolean(fact.verified) })));
-      const coverLetter = (await persistence.listApprovedSessionMaterials(sessionId, userId, tenantId))
-        .find((material) => material.type === 'COVER_LETTER' && material.profileId === profile.profileId && material.profileVersion === profile.version)?.content;
+      const approved = (await persistence.listApprovedSessionMaterials(sessionId, userId, tenantId))
+        .filter((material) => material.profileId === profile.profileId && material.profileVersion === profile.version);
+      const coverLetter = approved.find((material) => material.type === 'COVER_LETTER')?.content;
+      // Approved screening answers fill the matching question, as in the extension. The newest approval wins per question.
+      const known = new Set(facts.map((fact) => fact.key.toLowerCase()));
+      for (const answer of approved.filter((material) => material.type === 'SCREENING_ANSWERS').flatMap((material) => parseScreeningContent(material.content))) {
+        if (known.has(answer.key)) continue;
+        known.add(answer.key);
+        facts.push({ ...answer, verified: true });
+      }
       // The profile's own CV file is uploaded, never generated highlights; it must have passed the malware scan.
       const cv = profile.cvDocuments[0] ? await cvStorage.copyForUpload(userId, tenantId, profile.cvDocuments[0].id) : null;
       const answers = await applicationAnswers.forPlanning(userId, tenantId);
