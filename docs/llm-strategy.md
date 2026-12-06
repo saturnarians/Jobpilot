@@ -71,6 +71,9 @@ Rules:
   service name such as `http://ollama:11434/v1`) keeps the data there and does not.
 - **Plain `http://`** is refused for anything but local or private addresses, so prompts and keys never cross the
   internet unencrypted.
+- **Fit scoring** (`JOB_FIT`, [recommendations](features/recommendations.md)) uses the same model and daily
+  budget. It sends target titles, skills and a short summary, never contact details, and is further capped per user
+  by `JOBPILOT_AI_SCORES_PER_USER_PER_DAY`.
 - **A provider set but incomplete** (no model, a typo in the name) stops startup with a message. It never turns
   AI off silently.
 - Local models get a 60-second default timeout (up to 120 s) instead of 15 s.

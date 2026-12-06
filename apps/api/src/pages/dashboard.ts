@@ -10,6 +10,10 @@ export function renderDashboardPage(): { html: string; nonce: string } {
   const body = `<div class="eyebrow">JobPilot · Dashboard</div><h1>Your applications</h1>
 <div id="status" role="status" aria-live="polite">Loading…</div>
 <section id="actions" hidden><h2>Needs you</h2><ol id="action-list" class="cards"></ol><p id="no-actions" class="muted" hidden>Nothing needs you right now.</p></section>
+<section id="queue" hidden><h2>Your queue</h2><p class="muted">Jobs that scored at or above your minimum. Nothing is submitted for you. <a href="/jobs?view=recommended">All recommendations</a></p>
+<p id="no-queue" class="muted" hidden>Your queue is empty. <a href="/jobs">Save a job search</a> and JobPilot will fill it with good matches.</p>
+<table id="queue-table" hidden><thead><tr><th scope="col">Fit</th><th scope="col">Role</th><th scope="col">Company</th><th scope="col">Status</th><th scope="col"><span class="visually-hidden">Actions</span></th></tr></thead><tbody></tbody></table>
+<p id="queue-result" class="muted" role="status"></p></section>
 <section id="glance" hidden><h2>At a glance</h2><dl id="summary"></dl></section>
 <section id="applications" hidden><h2>Applications</h2><p id="no-applications" class="muted" hidden>No applications yet. <a href="/launch">Analyse a job</a> to start.</p>
 <table id="application-table" hidden><thead><tr><th scope="col">Role</th><th scope="col">Company</th><th scope="col">Status</th><th scope="col">Updated</th></tr></thead><tbody></tbody></table></section>
@@ -29,6 +33,17 @@ for(const [label,value] of [['Signed in as',data.account.email||'—'],['Plan',d
 const appBody=document.querySelector('#application-table tbody');appBody.replaceChildren();for(const app of data.applications.recent)appBody.append(row([app.jobTitle,app.companyName,app.status.replaceAll('_',' ').toLowerCase(),when(app.updatedAt)]));
 document.getElementById('application-table').hidden=data.applications.total===0;document.getElementById('no-applications').hidden=data.applications.total>0;
 const fillBody=document.querySelector('#fill-table tbody');fillBody.replaceChildren();for(const run of data.prefill)fillBody.append(row([run.site||'—',LABEL[run.status]||run.status,when(run.updatedAt),el('a','Open',{href:'/instant-apply/sessions/'+run.sessionId})]));
+const QUEUE={QUEUED:'New match',PREPARING:'Reading the job page…',READY:'Ready for your review',FAILED:'Could not read the page'};
+const queueBody=document.querySelector('#queue-table tbody');queueBody.replaceChildren();
+for(const item of data.queue.items){const actions=el('span');
+if(item.sessionId){actions.append(el('a',item.status==='READY'?'Review':'Open',{href:'/instant-apply/sessions/'+item.sessionId}));}
+else actions.append(el('a','Prepare',{href:'/jobs?view=recommended'}));
+if(item.status==='READY'){const approve=el('button','Mark approved',{type:'button',class:'secondary'});approve.addEventListener('click',async()=>{approve.disabled=true;
+const response=await fetch('/api/v1/queue/'+encodeURIComponent(item.jobId)+'/approve',{method:'POST'});const body=await response.json().catch(()=>({}));
+document.getElementById('queue-result').textContent=response.ok?'Approved “'+item.title+'”. Submit it on the employer site, then mark it applied.':(body.error?.message||'Could not approve.');if(response.ok)load();else approve.disabled=false;});
+actions.append(document.createTextNode(' '),approve);}
+queueBody.append(row([item.score+'/10',item.title,item.company,QUEUE[item.status]||item.status,actions]));}
+document.getElementById('queue-table').hidden=data.queue.items.length===0;document.getElementById('no-queue').hidden=data.queue.items.length>0;document.getElementById('queue').hidden=false;
 document.getElementById('fills').hidden=data.prefill.length===0;document.getElementById('admin-link').hidden=data.account.role!=='ADMIN';
 for(const id of ['actions','glance','applications'])document.getElementById(id).hidden=false;statusNode.textContent='';}catch(error){statusNode.textContent=error.message;}}
 load();`;

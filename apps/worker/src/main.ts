@@ -4,6 +4,7 @@ import { SqliteStore } from '../../../packages/persistence/src/sqlite-store.ts';
 import { InstantApplyService } from '../../../packages/instant-apply/src/instant-apply-service.ts';
 import type { JobExtractionResult } from '../../../packages/extraction/src/job-posting-extractor.ts';
 import { createPrefillRuntime } from '../../../packages/composition/src/prefill-runtime.ts';
+import { createScoringService } from '../../../packages/composition/src/scoring-runtime.ts';
 
 const pollMs = readBoundedInteger(process.env.JOBPILOT_WORKER_POLL_MS, 1_000, 100, 30_000);
 const workerId = 'instant-apply:' + randomUUID();
@@ -43,7 +44,26 @@ const service = new InstantApplyService(store, testFixture ? {
 } : {});
 
 // Prefill rehearsals run here too (one Chrome at a time); the API only queues them.
-const prefill = createPrefillRuntime(store).service;
+const prefillRuntime = createPrefillRuntime(store);
+const prefill = prefillRuntime.service;
+
+// Recommendations (docs/features/recommendations.md): each user with an active saved search is re-scored every
+// JOBPILOT_RECOMMENDATIONS_INTERVAL_MINUTES (default 360; 0 turns the background pass off). One user per check,
+// so a slow model never holds up extraction or rehearsals for long.
+const recommendationIntervalMs = readBoundedInteger(process.env.JOBPILOT_RECOMMENDATIONS_INTERVAL_MINUTES, 360, 0, 10_080) * 60_000;
+const scoring = recommendationIntervalMs > 0 ? createScoringService(store, prefillRuntime.resumes) : null;
+let nextRecommendationCheck = 0;
+
+async function runRecommendations(): Promise<void> {
+  if (!scoring || Date.now() < nextRecommendationCheck) return;
+  nextRecommendationCheck = Date.now() + 60_000;
+  const [due] = await scoring.usersDue(recommendationIntervalMs, 1);
+  if (!due) return;
+  const result = await scoring.runPass(due.userId, due.tenantId);
+  if (result.searches) nextRecommendationCheck = Date.now(); // More users may be due; check again next loop.
+  log('info', 'recommendations_pass', { candidates: result.candidates, reused: result.reused, ai: result.aiScored, rules: result.rulesScored,
+    queued: result.queued, aiStopped: result.aiStoppedBecause ?? 'none' });
+}
 
 let stopping = false;
 process.once('SIGINT', () => { stopping = true; });
@@ -61,6 +81,7 @@ async function main() {
         const processed = await service.processOne(workerId);
         // Extraction first (fast); then any queued rehearsals. processPending drains the rehearsal queue and is a no-op when empty.
         await prefill.processPending();
+        if (!processed) await runRecommendations();
         if (!processed) await delay(pollMs);
       } catch (error) {
         // Never log job URLs, page content, credentials, or raw provider error messages.

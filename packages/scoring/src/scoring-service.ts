@@ -1,0 +1,330 @@
+/**
+ * Saved searches, scoring passes, recommendations and the application queue (docs/features/recommendations.md).
+ *
+ * A pass, for one user:
+ *   1. Candidates: recent jobs matching each active saved search (duplicates across sources already removed).
+ *   2. Reuse any stored score whose profile and job hashes still match.
+ *   3. Rules-score the rest (free). The best of them get an AI 1-10 score, within the per-user daily cap and the
+ *      process-wide call budget. The others keep a rules-only estimate.
+ *   4. Queue jobs scoring at or above the search's minimum. With AI configured, only AI-scored jobs are queued,
+ *      so an estimate never puts a job in front of you.
+ */
+import { randomUUID } from 'node:crypto';
+import type { DatabasePort } from '../../persistence/src/database-port.ts';
+import type { ApiPersistence } from '../../persistence/src/api-persistence.ts';
+import type { ResumeService } from '../../resume/src/resume-service.ts';
+import { GenerationUnavailableError, type GeneratorConfig } from '../../generation/src/text-generation.ts';
+import { aiFitScore, buildScoringProfile, jobHash, rulesScore, rulesToTen, type ScorableJob } from './scoring.ts';
+
+export type WorkMode = '' | 'REMOTE' | 'HYBRID' | 'ONSITE';
+export interface SavedSearch { id: string; name: string; query: string; location: string; workMode: WorkMode; minScore: number; active: boolean; lastRunAt: string | null; createdAt: string; updatedAt: string }
+export interface SavedSearchInput { name?: unknown; query?: unknown; location?: unknown; workMode?: unknown; minScore?: unknown; active?: unknown }
+export type QueueStatus = 'QUEUED' | 'PREPARING' | 'READY' | 'APPROVED' | 'DISMISSED' | 'FAILED';
+export interface PassOptions { minScore?: number; candidateLimit?: number; aiPerPass?: number; searchIds?: string[] }
+export interface PassResult { searches: number; candidates: number; reused: number; rulesScored: number; aiScored: number; queued: number; aiStoppedBecause: string | null }
+
+export interface Recommendation {
+  id: string; title: string; company: string; location: string | null; workMode: string | null; applyUrl: string | null; sourceUrl: string | null;
+  postedAt: string | null; attribution: string | null; sourceName: string; score: number; method: 'AI' | 'RULES'; model: string | null;
+  reasons: string[]; missing: string[]; scoredAt: string; queueStatus: QueueStatus | null;
+}
+
+export class ScoringError extends Error {
+  readonly code: 'VALIDATION' | 'NOT_FOUND' | 'LIMIT';
+  constructor(code: 'VALIDATION' | 'NOT_FOUND' | 'LIMIT', message: string) { super(message); this.code = code; this.name = 'ScoringError'; }
+}
+
+const MAX_SEARCHES = 10;
+const RULES_FLOOR_FOR_AI = 25; // Below this a job shares almost nothing with the profile; not worth an AI call.
+
+export interface ScoringDeps {
+  persistence: Pick<ApiPersistence, 'listJobs' | 'listProfileFacts'>;
+  resumes: Pick<ResumeService, 'get'>;
+  /** Null when no model is configured: rules-only scores, labelled as estimates. */
+  generation: GeneratorConfig | null;
+  /** AI fit scores per user per UTC day (JOBPILOT_AI_SCORES_PER_USER_PER_DAY). */
+  aiPerUserPerDay: number;
+  now?: () => Date;
+}
+
+export class ScoringService {
+  private readonly database: DatabasePort;
+  private readonly deps: ScoringDeps;
+
+  constructor(database: DatabasePort, deps: ScoringDeps) {
+    this.database = database;
+    this.deps = deps;
+  }
+
+  private now(): Date { return this.deps.now ? this.deps.now() : new Date(); }
+
+  // ---- Saved searches ---------------------------------------------------------------------------------------
+
+  async listSearches(userId: string, tenantId: string): Promise<SavedSearch[]> {
+    const rows = await this.database.query<Omit<SavedSearch, "active"> & { active: number }>(`SELECT id, name, query, location, work_mode AS "workMode", min_score AS "minScore",
+      active, last_run_at AS "lastRunAt", created_at AS "createdAt", updated_at AS "updatedAt"
+      FROM saved_searches WHERE user_id = $1 AND tenant_id = $2 ORDER BY created_at ASC`, [userId, tenantId]);
+    return rows.map((row) => ({ ...row, active: Boolean(row.active) }));
+  }
+
+  async createSearch(userId: string, tenantId: string, input: SavedSearchInput): Promise<SavedSearch> {
+    const values = validateSearch(input, true);
+    const now = this.now().toISOString();
+    const id = randomUUID();
+    await this.database.transaction(async (tx) => {
+      const count = await tx.queryOne<{ count: number }>('SELECT COUNT(*) AS count FROM saved_searches WHERE user_id = $1 AND tenant_id = $2', [userId, tenantId]);
+      if (Number(count?.count ?? 0) >= MAX_SEARCHES) throw new ScoringError('LIMIT', `You can keep up to ${MAX_SEARCHES} saved searches.`);
+      await tx.execute(`INSERT INTO saved_searches (id, user_id, tenant_id, name, query, location, work_mode, min_score, active, created_at, updated_at)
+        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $10)`,
+        [id, userId, tenantId, values.name, values.query ?? '', values.location ?? '', values.workMode ?? '', values.minScore ?? 7, values.active === false ? 0 : 1, now]);
+    });
+    return (await this.listSearches(userId, tenantId)).find((search) => search.id === id)!;
+  }
+
+  async updateSearch(userId: string, tenantId: string, id: string, input: SavedSearchInput): Promise<SavedSearch> {
+    const values = validateSearch(input, false);
+    const current = (await this.listSearches(userId, tenantId)).find((search) => search.id === id);
+    if (!current) throw new ScoringError('NOT_FOUND', 'Saved search not found.');
+    const next = { ...current, ...Object.fromEntries(Object.entries(values).filter(([, value]) => value !== undefined)) } as SavedSearch;
+    await this.database.execute(`UPDATE saved_searches SET name = $1, query = $2, location = $3, work_mode = $4, min_score = $5, active = $6, updated_at = $7
+      WHERE id = $8 AND user_id = $9 AND tenant_id = $10`,
+      [next.name, next.query, next.location, next.workMode, next.minScore, next.active ? 1 : 0, this.now().toISOString(), id, userId, tenantId]);
+    return { ...next, updatedAt: this.now().toISOString() };
+  }
+
+  async deleteSearch(userId: string, tenantId: string, id: string): Promise<void> {
+    const result = await this.database.queryOne<{ id: string }>('SELECT id FROM saved_searches WHERE id = $1 AND user_id = $2 AND tenant_id = $3', [id, userId, tenantId]);
+    if (!result) throw new ScoringError('NOT_FOUND', 'Saved search not found.');
+    await this.database.execute('DELETE FROM saved_searches WHERE id = $1 AND user_id = $2 AND tenant_id = $3', [id, userId, tenantId]);
+  }
+
+  /** Users with an active search not run within `intervalMs` (for the worker). */
+  async usersDue(intervalMs: number, limit = 50): Promise<Array<{ userId: string; tenantId: string }>> {
+    const cutoff = new Date(this.now().getTime() - intervalMs).toISOString();
+    return this.database.query(`SELECT s.user_id AS "userId", s.tenant_id AS "tenantId" FROM saved_searches s JOIN users u ON u.id = s.user_id AND u.suspended_at IS NULL
+      WHERE s.active = 1 GROUP BY s.user_id, s.tenant_id HAVING MIN(COALESCE(s.last_run_at, '')) < $1 ORDER BY MIN(COALESCE(s.last_run_at, '')) ASC LIMIT $2`, [cutoff, limit]);
+  }
+
+  // ---- Scoring pass -----------------------------------------------------------------------------------------
+
+  async runPass(userId: string, tenantId: string, options: PassOptions = {}): Promise<PassResult> {
+    const searches = (await this.listSearches(userId, tenantId))
+      .filter((search) => search.active && (!options.searchIds || options.searchIds.includes(search.id)));
+    const result: PassResult = { searches: searches.length, candidates: 0, reused: 0, rulesScored: 0, aiScored: 0, queued: 0, aiStoppedBecause: null };
+    if (!searches.length) return result;
+
+    const resume = (await this.deps.resumes.get(userId, tenantId))?.resume;
+    const facts = await this.deps.persistence.listProfileFacts(userId, tenantId) as Array<{ key: string; value: string }>;
+    const profile = buildScoringProfile(resume, facts);
+    if (!profile.titles.length && !profile.skills.length) {
+      result.aiStoppedBecause = 'PROFILE_EMPTY';
+      return result; // Nothing to judge fit against yet; the dashboard asks for a resume.
+    }
+
+    // 1. Candidates, each tied to the most permissive search that found it.
+    const candidates = new Map<string, { job: ScorableJob; search: SavedSearch }>();
+    for (const search of searches) {
+      const { rows } = await this.deps.persistence.listJobs({ query: search.query, location: search.location, workMode: search.workMode,
+        limit: Math.min(5000, options.candidateLimit ?? 1500), offset: 0 });
+      for (const row of rows as unknown as ScorableJob[]) {
+        const existing = candidates.get(row.id);
+        if (!existing || existing.search.minScore > search.minScore) candidates.set(row.id, { job: row, search });
+      }
+    }
+    result.candidates = candidates.size;
+
+    // 2. Stored scores that are still valid.
+    const stored = new Map((await this.database.query<{ jobId: string; score: number; method: string; rulesScore: number; profileHash: string; jobHash: string }>(
+      `SELECT job_id AS "jobId", score, method, rules_score AS "rulesScore", profile_hash AS "profileHash", job_hash AS "jobHash"
+       FROM job_scores WHERE user_id = $1 AND tenant_id = $2`, [userId, tenantId])).map((row) => [row.jobId, row]));
+    const ai = this.deps.generation;
+    const fresh = new Map<string, { score: number; method: 'AI' | 'RULES' }>();
+    const toScore: Array<{ job: ScorableJob; hash: string; rules: number }> = [];
+    for (const { job } of candidates.values()) {
+      const hash = jobHash(job);
+      const previous = stored.get(job.id);
+      const stillValid = previous && previous.profileHash === profile.hash && previous.jobHash === hash
+        && (previous.method === 'AI' || !ai || previous.rulesScore < RULES_FLOOR_FOR_AI);
+      if (stillValid) { fresh.set(job.id, { score: previous.score, method: previous.method as 'AI' | 'RULES' }); result.reused++; continue; }
+      toScore.push({ job, hash, rules: rulesScore(profile, job).score });
+    }
+
+    // 3. AI for the most promising, within both caps; rules estimates for the rest.
+    toScore.sort((a, b) => b.rules - a.rules);
+    let aiLeft = ai ? Math.max(0, Math.min(options.aiPerPass ?? 25, this.deps.aiPerUserPerDay - await this.aiScoresToday(userId, tenantId))) : 0;
+    if (ai && aiLeft === 0) result.aiStoppedBecause = 'DAILY_CAP';
+    for (const item of toScore) {
+      let saved: { score: number; method: 'AI' | 'RULES'; model: string | null; reasons: string[]; missing: string[] } | null = null;
+      if (ai && aiLeft > 0 && item.rules >= RULES_FLOOR_FOR_AI && !result.aiStoppedBecause) {
+        if (!ai.budget.tryConsume()) result.aiStoppedBecause = 'GLOBAL_BUDGET';
+        else {
+          try {
+            const fit = await aiFitScore(ai.generator, profile, item.job, ai.timeoutMs);
+            saved = { score: fit.score, method: 'AI', model: ai.generator.model, reasons: fit.reasons, missing: fit.missing };
+            aiLeft--; result.aiScored++;
+          } catch (error) {
+            // One bad answer is skipped; a provider outage stops AI for this pass (rules estimates continue).
+            if (!(error instanceof GenerationUnavailableError) || error.reason !== 'INVALID_OUTPUT') result.aiStoppedBecause = error instanceof GenerationUnavailableError ? error.reason : 'PROVIDER_ERROR';
+          }
+        }
+      }
+      if (!saved) {
+        const rules = rulesScore(profile, item.job);
+        saved = { score: rulesToTen(rules.score), method: 'RULES', model: null,
+          reasons: rules.matchedSkills.length ? [`Mentions ${rules.matchedSkills.slice(0, 5).join(', ')} from your skills.`] : ['Little overlap with your titles and skills.'], missing: [] };
+        result.rulesScored++;
+      }
+      await this.database.execute(`INSERT INTO job_scores (user_id, tenant_id, job_id, score, rules_score, method, model, reasons_json, missing_json, profile_hash, job_hash, scored_at)
+        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
+        ON CONFLICT (user_id, tenant_id, job_id) DO UPDATE SET score = excluded.score, rules_score = excluded.rules_score, method = excluded.method, model = excluded.model,
+          reasons_json = excluded.reasons_json, missing_json = excluded.missing_json, profile_hash = excluded.profile_hash, job_hash = excluded.job_hash, scored_at = excluded.scored_at`,
+        [userId, tenantId, item.job.id, saved.score, item.rules, saved.method, saved.model, JSON.stringify(saved.reasons), JSON.stringify(saved.missing), profile.hash, item.hash, this.now().toISOString()]);
+      fresh.set(item.job.id, { score: saved.score, method: saved.method });
+    }
+
+    // 4. Queue what clears the bar (never twice; dismissed jobs stay dismissed).
+    const now = this.now().toISOString();
+    for (const [jobId, score] of fresh) {
+      const { search } = candidates.get(jobId)!;
+      const bar = options.minScore ?? search.minScore;
+      if (score.score < bar || (ai && score.method !== 'AI')) continue;
+      const inserted = await this.database.execute(`INSERT INTO application_queue (id, user_id, tenant_id, job_id, saved_search_id, status, score, created_at, updated_at)
+        VALUES ($1, $2, $3, $4, $5, 'QUEUED', $6, $7, $7) ON CONFLICT (user_id, tenant_id, job_id) DO NOTHING`,
+        [randomUUID(), userId, tenantId, jobId, search.id, score.score, now]);
+      if (inserted.changes > 0) result.queued++;
+    }
+    await this.database.execute(`UPDATE saved_searches SET last_run_at = $1 WHERE user_id = $2 AND tenant_id = $3 AND active = 1`, [now, userId, tenantId]);
+    return result;
+  }
+
+  private async aiScoresToday(userId: string, tenantId: string): Promise<number> {
+    const day = this.now().toISOString().slice(0, 10);
+    const row = await this.database.queryOne<{ count: number }>(`SELECT COUNT(*) AS count FROM job_scores WHERE user_id = $1 AND tenant_id = $2 AND method = 'AI' AND scored_at >= $3`,
+      [userId, tenantId, `${day}T00:00:00`]);
+    return Number(row?.count ?? 0);
+  }
+
+  // ---- Reading ----------------------------------------------------------------------------------------------
+
+  /** Best-scoring active jobs for this user, excluding dismissed ones and duplicates hidden by the listing. */
+  async recommendations(userId: string, tenantId: string, options: { minScore?: number; limit?: number; offset?: number } = {}): Promise<{ total: number; rows: Recommendation[] }> {
+    const minScore = clampInt(options.minScore ?? 7, 1, 10);
+    const limit = clampInt(options.limit ?? 20, 1, 100);
+    const offset = clampInt(options.offset ?? 0, 0, 100_000);
+    const where = `sc.user_id = $1 AND sc.tenant_id = $2 AND sc.score >= $3 AND j.active = 1
+      AND NOT EXISTS (SELECT 1 FROM application_queue q WHERE q.user_id = sc.user_id AND q.tenant_id = sc.tenant_id AND q.job_id = sc.job_id AND q.status = 'DISMISSED')
+      AND NOT EXISTS (SELECT 1 FROM jobs d WHERE d.active = 1 AND d.dedupe_key = j.dedupe_key AND d.source_id <> j.source_id
+        AND (d.dedupe_rank < j.dedupe_rank OR (d.dedupe_rank = j.dedupe_rank AND d.source_id < j.source_id)))`;
+    const total = await this.database.queryOne<{ count: number }>(`SELECT COUNT(*) AS count FROM job_scores sc JOIN jobs j ON j.id = sc.job_id WHERE ${where}`, [userId, tenantId, minScore]);
+    const rows = await this.database.query<Omit<Recommendation, 'reasons' | 'missing'> & { reasonsJson: string; missingJson: string }>(`SELECT j.id, j.title, j.company, j.location, j.work_mode AS "workMode",
+        j.apply_url AS "applyUrl", j.source_url AS "sourceUrl", j.posted_at AS "postedAt", s.attribution, s.name AS "sourceName",
+        sc.score, sc.method, sc.model, sc.reasons_json AS "reasonsJson", sc.missing_json AS "missingJson", sc.scored_at AS "scoredAt",
+        (SELECT q.status FROM application_queue q WHERE q.user_id = sc.user_id AND q.tenant_id = sc.tenant_id AND q.job_id = sc.job_id) AS "queueStatus"
+      FROM job_scores sc JOIN jobs j ON j.id = sc.job_id JOIN job_sources s ON s.id = j.source_id
+      WHERE ${where} ORDER BY sc.score DESC, (sc.method = 'AI') DESC, COALESCE(j.posted_at, j.last_seen_at) DESC LIMIT $4 OFFSET $5`,
+      [userId, tenantId, minScore, limit, offset]);
+    return {
+      total: Number(total?.count ?? 0),
+      rows: rows.map(({ reasonsJson, missingJson, ...row }) => ({ ...row, reasons: JSON.parse(reasonsJson) as string[], missing: JSON.parse(missingJson) as string[] })),
+    };
+  }
+
+  async queue(userId: string, tenantId: string, statuses: QueueStatus[] = ['QUEUED', 'PREPARING', 'READY']) {
+    if (!statuses.length) return [];
+    await this.syncPreparing(userId, tenantId);
+    const marks = statuses.map((_, index) => `$${index + 3}`).join(', ');
+    return this.database.query(`SELECT q.id, q.status, q.score, q.session_id AS "sessionId", q.error_code AS "errorCode", q.created_at AS "createdAt", q.updated_at AS "updatedAt",
+        j.id AS "jobId", j.title, j.company, j.location, j.work_mode AS "workMode", j.apply_url AS "applyUrl", j.source_url AS "sourceUrl", s.attribution,
+        ss.name AS "searchName"
+      FROM application_queue q JOIN jobs j ON j.id = q.job_id JOIN job_sources s ON s.id = j.source_id LEFT JOIN saved_searches ss ON ss.id = q.saved_search_id
+      WHERE q.user_id = $1 AND q.tenant_id = $2 AND q.status IN (${marks}) ORDER BY q.score DESC, q.created_at ASC LIMIT 200`, [userId, tenantId, ...statuses]);
+  }
+
+  async counts(userId: string, tenantId: string): Promise<Record<QueueStatus, number>> {
+    await this.syncPreparing(userId, tenantId);
+    const rows = await this.database.query<{ status: QueueStatus; count: number }>(`SELECT status, COUNT(*) AS count FROM application_queue WHERE user_id = $1 AND tenant_id = $2 GROUP BY status`, [userId, tenantId]);
+    const counts = { QUEUED: 0, PREPARING: 0, READY: 0, APPROVED: 0, DISMISSED: 0, FAILED: 0 } as Record<QueueStatus, number>;
+    for (const row of rows) counts[row.status] = Number(row.count);
+    return counts;
+  }
+
+  /** Dismiss a queued job, or a recommended job that was never queued (so it stops being recommended). */
+  async dismiss(userId: string, tenantId: string, jobId: string): Promise<void> {
+    const score = await this.database.queryOne<{ score: number }>('SELECT score FROM job_scores WHERE user_id = $1 AND tenant_id = $2 AND job_id = $3', [userId, tenantId, jobId]);
+    const queued = await this.database.queryOne<{ id: string }>('SELECT id FROM application_queue WHERE user_id = $1 AND tenant_id = $2 AND job_id = $3', [userId, tenantId, jobId]);
+    if (!score && !queued) throw new ScoringError('NOT_FOUND', 'That job is not in your recommendations.');
+    const now = this.now().toISOString();
+    await this.database.execute(`INSERT INTO application_queue (id, user_id, tenant_id, job_id, status, score, created_at, updated_at) VALUES ($1, $2, $3, $4, 'DISMISSED', $5, $6, $6)
+      ON CONFLICT (user_id, tenant_id, job_id) DO UPDATE SET status = 'DISMISSED', updated_at = excluded.updated_at`,
+      [randomUUID(), userId, tenantId, jobId, score?.score ?? 1, now]);
+  }
+
+  /**
+   * PREPARING follows its Instant Apply session: extracted → READY (materials can be drafted and reviewed),
+   * failed → FAILED, cancelled → back to QUEUED.
+   */
+  private async syncPreparing(userId: string, tenantId: string): Promise<void> {
+    await this.database.execute(`UPDATE application_queue SET
+        status = CASE (SELECT s.status FROM instant_apply_sessions s WHERE s.id = application_queue.session_id)
+          WHEN 'EXTRACTED' THEN 'READY' WHEN 'FAILED' THEN 'FAILED' WHEN 'CANCELLED' THEN 'QUEUED' ELSE status END,
+        error_code = CASE (SELECT s.status FROM instant_apply_sessions s WHERE s.id = application_queue.session_id) WHEN 'FAILED' THEN 'EXTRACTION_FAILED' ELSE error_code END,
+        updated_at = $1
+      WHERE user_id = $2 AND tenant_id = $3 AND status = 'PREPARING'
+        AND (SELECT s.status FROM instant_apply_sessions s WHERE s.id = application_queue.session_id) IN ('EXTRACTED', 'FAILED', 'CANCELLED')`,
+      [this.now().toISOString(), userId, tenantId]);
+  }
+
+  /** The user reviewed a READY application and will submit it. Returns false when it is not READY. */
+  async approve(userId: string, tenantId: string, jobId: string): Promise<boolean> {
+    await this.syncPreparing(userId, tenantId);
+    const result = await this.database.execute(`UPDATE application_queue SET status = 'APPROVED', updated_at = $1
+      WHERE user_id = $2 AND tenant_id = $3 AND job_id = $4 AND status = 'READY'`, [this.now().toISOString(), userId, tenantId, jobId]);
+    return result.changes > 0;
+  }
+
+  async queuedJob(userId: string, tenantId: string, jobId: string) {
+    return this.database.queryOne<{ status: QueueStatus; applyUrl: string | null; sourceUrl: string | null }>(`SELECT q.status, j.apply_url AS "applyUrl", j.source_url AS "sourceUrl"
+      FROM application_queue q JOIN jobs j ON j.id = q.job_id WHERE q.user_id = $1 AND q.tenant_id = $2 AND q.job_id = $3`, [userId, tenantId, jobId]);
+  }
+
+  /** Links a queued job to the Instant Apply session prepared for it (manual "Prepare" or the pipeline). */
+  async markPreparing(userId: string, tenantId: string, jobId: string, sessionId: string): Promise<void> {
+    await this.database.execute(`UPDATE application_queue SET status = 'PREPARING', session_id = $1, error_code = NULL, updated_at = $2
+      WHERE user_id = $3 AND tenant_id = $4 AND job_id = $5 AND status IN ('QUEUED', 'FAILED')`, [sessionId, this.now().toISOString(), userId, tenantId, jobId]);
+  }
+}
+
+function validateSearch(input: SavedSearchInput, creating: boolean): Partial<Omit<SavedSearch, 'id'>> {
+  const out: Partial<Omit<SavedSearch, 'id'>> = {};
+  const text = (value: unknown, field: string, max: number, required = false) => {
+    if (value === undefined) { if (required) throw new ScoringError('VALIDATION', `${field} is required.`); return undefined; }
+    if (typeof value !== 'string') throw new ScoringError('VALIDATION', `${field} must be text.`);
+    const trimmed = value.trim();
+    if (required && !trimmed) throw new ScoringError('VALIDATION', `${field} is required.`);
+    if (trimmed.length > max) throw new ScoringError('VALIDATION', `${field} must be at most ${max} characters.`);
+    return trimmed;
+  };
+  out.name = text(input.name, 'name', 100, creating);
+  out.query = text(input.query, 'query', 100);
+  out.location = text(input.location, 'location', 100);
+  if (input.workMode !== undefined) {
+    if (!['', 'REMOTE', 'HYBRID', 'ONSITE'].includes(String(input.workMode))) throw new ScoringError('VALIDATION', 'workMode must be REMOTE, HYBRID, ONSITE or empty.');
+    out.workMode = input.workMode as WorkMode;
+  }
+  if (input.minScore !== undefined) {
+    const value = Number(input.minScore);
+    if (!Number.isInteger(value) || value < 1 || value > 10) throw new ScoringError('VALIDATION', 'minScore must be a whole number from 1 to 10.');
+    out.minScore = value;
+  }
+  if (input.active !== undefined) {
+    if (typeof input.active !== 'boolean') throw new ScoringError('VALIDATION', 'active must be true or false.');
+    out.active = input.active;
+  }
+  if (creating && !out.query && !out.location && !out.workMode) throw new ScoringError('VALIDATION', 'Give the search at least a role, skill, location or work mode.');
+  return out;
+}
+
+function clampInt(value: number, min: number, max: number): number {
+  const number = Math.trunc(Number(value));
+  return Number.isFinite(number) ? Math.max(min, Math.min(max, number)) : min;
+}

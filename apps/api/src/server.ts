@@ -25,6 +25,7 @@ import { jobRoutes } from './routes/jobs.ts';
 import { materialRoutes } from './routes/materials.ts';
 import { adminRoutes } from './routes/admin.ts';
 import { outcomeRoutes } from './routes/outcomes.ts';
+import { recommendationRoutes } from './routes/recommendations.ts';
 import { applicationRoutes } from './routes/applications.ts';
 import { NEXT, type AuthedContext, type PublicContext } from './routes/context.ts';
 import { sendError } from './http/errors.ts';
@@ -121,6 +122,7 @@ const server = createServer(async (request, response) => {
     if ((await instantApplyHandoffRoutes(authed)) !== NEXT) return;
     if ((await profileEvidenceRoutes(authed)) !== NEXT) return;
     if ((await jobRoutes(authed)) !== NEXT) return;
+    if ((await recommendationRoutes(authed)) !== NEXT) return;
     if ((await materialRoutes(authed)) !== NEXT) return;
     if ((await adminRoutes(authed)) !== NEXT) return;
     if ((await outcomeRoutes(authed)) !== NEXT) return;

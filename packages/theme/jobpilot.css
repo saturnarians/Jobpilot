@@ -83,3 +83,17 @@ ol.jobs p { margin: 4px 0; }
 ol.jobs .actions button { margin: 8px 8px 0 0; padding: 10px 14px; font-size: 14px; }
 ol.jobs details summary { cursor: pointer; color: var(--jp-color-accent-soft); margin-top: 8px; }
 ol.jobs details pre { max-height: 360px; overflow: auto; }
+
+/* Recommendations: view switch, fit score badge, quieter secondary buttons */
+.views { display: flex; gap: 8px; margin: 18px 0 4px; }
+.views button { margin: 0; padding: 10px 16px; background: transparent; color: var(--jp-color-text); border: 1px solid var(--jp-color-border); }
+.views button[aria-pressed="true"] { background: var(--jp-color-accent); color: var(--jp-color-on-accent); border-color: var(--jp-color-accent); }
+.score { display: inline-block; min-width: 3.2em; margin-right: 8px; padding: 2px 8px; border-radius: var(--jp-radius-sm); text-align: center;
+  font-weight: 800; background: color-mix(in srgb, var(--jp-color-success) 18%, transparent); color: var(--jp-color-success); }
+.score.estimate { background: color-mix(in srgb, var(--jp-color-warning) 16%, transparent); color: var(--jp-color-warning); }
+button.secondary { background: transparent; color: var(--jp-color-text); border: 1px solid var(--jp-color-border); }
+.save-search { margin-top: 12px; padding: 14px; border: 1px dashed var(--jp-color-border); border-radius: var(--jp-radius); }
+.save-search[hidden] { display: none; }
+ul.searches { list-style: none; padding: 0; }
+ul.searches li { display: flex; gap: 12px; align-items: center; justify-content: space-between; padding: 8px 0; border-bottom: 1px solid var(--jp-color-border); }
+ul.searches button { margin: 0; padding: 8px 12px; font-size: 13px; }

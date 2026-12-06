@@ -2,7 +2,7 @@
  * The signed-in user's dashboard: one read that gathers account, resume, applications and prefill runs, and
  * works out what to do next. Composes existing services only and owns no tables.
  */
-import { applicationAnswers, auth, billing, prefill, resumes, service } from '../composition.ts';
+import { applicationAnswers, auth, billing, prefill, resumes, scoring, service } from '../composition.ts';
 import type { Role } from '../../../../packages/identity/src/auth-service.ts';
 import type { RehearsalRecord } from '../../../../packages/browser-prefill/src/prefill-service.ts';
 
@@ -17,10 +17,14 @@ const ATTENTION: Partial<Record<RehearsalRecord['status'], { title: string; deta
 };
 
 export async function buildDashboard(userId: string, tenantId: string, role: Role) {
-  const [email, plan, stored, answers, applications, runs] = await Promise.all([
+  const [email, plan, stored, answers, applications, runs, searches] = await Promise.all([
     auth.emailFor(userId, tenantId), billing.summary(userId, tenantId), resumes.get(userId, tenantId),
     applicationAnswers.list(userId, tenantId), service.listForUser(userId, tenantId), prefill.recentForUser(userId, tenantId, 20),
+    scoring.listSearches(userId, tenantId),
   ]);
+  // counts() first: it moves PREPARING items whose page has been read to READY, so the list below is current.
+  const queueCounts = await scoring.counts(userId, tenantId);
+  const queue = (await scoring.queue(userId, tenantId, ['READY', 'QUEUED', 'PREPARING', 'FAILED'])).slice(0, 15);
 
   const resume = stored?.resume;
   const resumeChecks = {
@@ -38,6 +42,12 @@ export async function buildDashboard(userId: string, tenantId: string, role: Rol
     if (attention) nextActions.push({ id: `prefill:${run.id}`, ...attention, href: `/instant-apply/sessions/${run.sessionId}`,
       priority: run.status === 'SUBMISSION_UNKNOWN' || run.status === 'NEEDS_USER_INPUT' ? 'high' : 'normal' });
   }
+  if (queueCounts.READY) nextActions.push({ id: 'queue-ready', title: `Review ${queueCounts.READY} ready application${queueCounts.READY === 1 ? '' : 's'}`,
+    detail: 'The job page has been read. Draft and check your materials, then apply.', href: '/dashboard#queue', priority: 'high' });
+  if (queueCounts.QUEUED) nextActions.push({ id: 'queue-new', title: `${queueCounts.QUEUED} recommended job${queueCounts.QUEUED === 1 ? '' : 's'} waiting`,
+    detail: 'They scored at or above your minimum. Prepare the ones you want, dismiss the rest.', href: '/jobs?view=recommended', priority: 'normal' });
+  if (stored && searches.length === 0) nextActions.push({ id: 'saved-search', title: 'Save a job search',
+    detail: 'JobPilot will score new matches against your resume and queue the best ones for you.', href: '/jobs', priority: 'normal' });
   const missing = Object.entries(resumeChecks).filter(([, done]) => !done).map(([section]) => section);
   if (missing.length) nextActions.push({ id: 'resume', title: stored ? 'Complete your resume' : 'Build your resume',
     detail: `Missing: ${missing.join(', ')}. Forms and tailored answers are filled from it.`, href: '/resume', priority: stored ? 'normal' : 'high' });
@@ -56,6 +66,7 @@ export async function buildDashboard(userId: string, tenantId: string, role: Rol
       recent: applications.slice(0, 10).map(({ id, jobTitle, companyName, status, updatedAt }) => ({ id, jobTitle, companyName, status, updatedAt })) },
     prefill: runs.map((run) => ({ id: run.id, sessionId: run.sessionId, status: run.status, mode: run.mode, submitted: run.submitted,
       site: hostOf(run.formUrl), updatedAt: run.updatedAt })),
+    queue: { counts: queueCounts, items: queue, savedSearches: searches.length },
     nextActions,
   };
 }

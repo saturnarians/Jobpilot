@@ -13,6 +13,8 @@
  *   pnpm admin users delete <email|id> --confirm <the user's email>
  *   pnpm admin applications list <email|id> [--json]
  *   pnpm admin applications mark <email|id> <job-url|application-id> applied|failed [--title T --company C]
+ *   pnpm admin recommendations run <email|id> [--min-score N] [--json]
+ *   pnpm admin recommendations list <email|id> [--min-score N] [--limit N] [--json]
  *   pnpm admin sources health [--json]
  *   pnpm admin audit [--limit 50] [--json]
  *
@@ -29,6 +31,7 @@ import { BillingError } from '../../../packages/billing/src/billing-service.ts';
 import { createPrefillRuntime } from '../../../packages/composition/src/prefill-runtime.ts';
 import { createAccountRuntime } from '../../../packages/composition/src/account-runtime.ts';
 import { ApplicationService } from '../../../packages/applications/src/application-service.ts';
+import { createScoringService } from '../../../packages/composition/src/scoring-runtime.ts';
 import { CvStorageService } from '../../../packages/storage/src/cv-storage.ts';
 
 const USAGE = `Usage: pnpm admin <command>
@@ -42,6 +45,8 @@ const USAGE = `Usage: pnpm admin <command>
   users delete <email|id> --confirm EMAIL
   applications list <email|id> [--json]
   applications mark <email|id> <job-url|application-id> applied|failed [--title TEXT --company TEXT]
+  recommendations run <email|id> [--min-score N] [--json]
+  recommendations list <email|id> [--min-score N] [--limit N] [--json]
   sources health [--json]
   audit [--limit N] [--json]`;
 
@@ -53,7 +58,7 @@ export async function run(argv: string[], out: (line: string) => void = (line) =
     options: {
       json: { type: 'boolean', default: false }, search: { type: 'string' }, limit: { type: 'string' },
       reason: { type: 'string' }, out: { type: 'string' }, confirm: { type: 'string' }, help: { type: 'boolean', short: 'h', default: false },
-      title: { type: 'string' }, company: { type: 'string' },
+      title: { type: 'string' }, company: { type: 'string' }, 'min-score': { type: 'string' },
     },
   });
   if (values.help || positionals.length === 0) { out(USAGE); return positionals.length === 0 && !values.help ? 2 : 0; }
@@ -145,6 +150,24 @@ export async function run(argv: string[], out: (line: string) => void = (line) =
       }
       await admin.record(actor, 'application.mark', user.id, { applicationId: result.application.id, outcome, created: result.created, ...(jobId ? { jobId } : {}) });
       out(`${result.created ? 'Recorded' : 'Updated'} "${result.application.jobTitle}" at ${result.application.companyName} as ${outcomeWord} for ${user.email}.`);
+      return 0;
+    }
+    if (area === 'recommendations' && (command === 'run' || command === 'list') && reference) {
+      const minScore = values['min-score'] === undefined ? undefined : Number(values['min-score']);
+      if (minScore !== undefined && (!Number.isInteger(minScore) || minScore < 1 || minScore > 10)) throw new UsageError('--min-score must be a whole number from 1 to 10.');
+      const user = await admin.findUser(reference);
+      const scoring = createScoringService(store, createPrefillRuntime(store).resumes);
+      if (command === 'run') {
+        const result = await scoring.runPass(user.id, user.tenantId, { minScore });
+        print(result, () => result.searches === 0 ? `${user.email} has no active saved searches.`
+          : `Scored ${result.candidates} jobs for ${user.email}: ${result.aiScored} by AI, ${result.rulesScored} by rules, ${result.reused} unchanged. Queued ${result.queued}.`
+            + (result.aiStoppedBecause ? ` AI stopped: ${result.aiStoppedBecause}.` : ''));
+        await admin.record(actor, 'recommendations.run', user.id, { queued: result.queued, aiScored: result.aiScored });
+        return 0;
+      }
+      const { rows } = await scoring.recommendations(user.id, user.tenantId, { minScore, limit: limit ?? 20 });
+      print(rows, () => rows.length ? table(rows.map((item) => ({ score: `${item.score}${item.method === 'AI' ? '' : '~'}`, job: String(item.title), company: String(item.company),
+        queue: String(item.queueStatus ?? '-') }))) : `No recommendations for ${user.email} at that score.`);
       return 0;
     }
     if (area === 'sources' && command === 'health') {
