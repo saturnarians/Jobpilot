@@ -215,3 +215,25 @@ for (const reorder of [false, true]) {
       } finally { server.close(); }
     });
 }
+
+test('a widget that rewrites its own label (phone with a country picker) is still the same field', { skip: chrome ? false : 'Chrome is not installed', timeout: 90_000 }, async () => {
+  const html = `<!doctype html><html><body>
+    <label for="phone" id="phone-label">Phone</label><input id="phone" name="phone" type="tel">
+    <script>document.getElementById('phone').addEventListener('focus', () => { document.getElementById('phone-label').textContent = 'Phone 🇳🇬 +234'; });</script></body></html>`;
+  const server = createServer((_request, response) => { response.setHeader('content-type', 'text/html; charset=utf-8'); response.end(html); }).listen(0, '127.0.0.1');
+  await new Promise((resolve) => server.once('listening', resolve));
+  const address = server.address();
+  const url = `http://127.0.0.1:${typeof address === 'object' && address ? address.port : 0}/`;
+  const lever = 'https://jobs.lever.co/acme/0f1e2d3c-4b5a-6978-8a9b-0c1d2e3f4a5b';
+  try {
+    const run = await runPrefillRehearsal({
+      userId: 'u1', sessionId: 's1', jobUrl: lever,
+      consent: { userId: 'u1', sessionId: 's1', scope: PREFILL_CONSENT_SCOPE, consentedAt: new Date().toISOString() },
+      enabledAdapters: new Set(['lever-rehearsal']), facts: [{ key: 'phone', value: '+234 800 000 0000', verified: true }],
+    }, async () => {
+      const real = await openStagehandSession({ executablePath: chrome, headless: true, disableSandbox: Boolean(process.env.CI) });
+      return { ...real, open: async () => { await real.open(url); return { finalUrl: `${lever}/apply` }; } };
+    });
+    assert.equal(run.fields[0].verified, true, 'same name and id, so the label change does not block it');
+  } finally { server.close(); }
+});

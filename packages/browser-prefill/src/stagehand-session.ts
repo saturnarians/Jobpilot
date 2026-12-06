@@ -78,6 +78,8 @@ const LIST_FIELDS_SCRIPT = `(() => {
       required: element.required || element.getAttribute('aria-required') === 'true',
       currentValue: kind === 'file' ? (element.files && element.files.length ? 'file' : '') : (kind === 'checkbox' || kind === 'radio') ? (element.checked ? 'on' : '') : String(element.value || ''),
       options: element.tagName === 'SELECT' ? [...element.options].filter((option) => option.value).map((option) => ({ value: option.value, text: option.text.trim() })).slice(0, 300) : undefined,
+      // Identity for the "same field?" check: name and id survive re-renders even when a widget rewrites the label.
+      identity: (element.name || element.id) ? element.tagName + '|' + element.type + '|' + element.name + '|' + element.id : '',
     });
   }
   return out.slice(0, 200);
@@ -136,11 +138,15 @@ export async function openStagehandSession(options: StagehandSessionOptions = {}
     // ends up with different controls under the same tags. Before every action the controls are listed again (same DOM
     // order, cheap) and the action runs only if the control at that ref still has the label it was planned for. A value
     // can therefore never be written into, or read back from, a different field; that field is left for the user.
+    // Identity is tag, type, name and id when the control has a name or id (stable through re-renders and widgets that
+    // rewrite their label, such as phone inputs with a country picker); otherwise the label.
     const labels = new Map<string, string>();
+    const identityOf = (field: FormField & { identity?: string }) => field.identity || `label:${field.label}`;
     class FieldMovedError extends Error { constructor() { super('The form changed under this field.'); this.name = 'FieldMovedError'; } }
     const stillSame = async (ref: string) => {
       const now = await page.evaluate(LIST_FIELDS_SCRIPT) as FormField[];
-      return labels.has(ref) && now.find((field) => field.ref === ref)?.label === labels.get(ref);
+      const field = now.find((item) => item.ref === ref);
+      return labels.has(ref) && Boolean(field) && identityOf(field!) === labels.get(ref);
     };
     const guarded = async (ref: string, action: () => Promise<unknown>) => {
       if (!await stillSame(ref)) throw new FieldMovedError();
@@ -165,8 +171,9 @@ export async function openStagehandSession(options: StagehandSessionOptions = {}
       async listFields() {
         const fields = await page.evaluate(LIST_FIELDS_SCRIPT) as FormField[];
         labels.clear();
-        for (const field of fields) labels.set(field.ref, field.label);
-        return fields;
+        for (const field of fields) labels.set(field.ref, identityOf(field));
+        // The identity is internal to this adapter; the planner and reports never see it.
+        return fields.map(({ identity: _identity, ...field }: FormField & { identity?: string }) => field);
       },
       async fill(ref, value) { await guarded(ref, () => page.locator(selectorFor(ref)).fill(value)); },
       async selectOption(ref, value) { await guarded(ref, () => page.locator(selectorFor(ref)).selectOption(value)); },
