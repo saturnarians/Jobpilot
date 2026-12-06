@@ -69,10 +69,30 @@ the address bar. Every card links to the original posting with the source's cred
 
 ## Keeping the list healthy
 
-The `job-sources` workflow (`.github/workflows/job-sources.yml`) runs on every collector change and every
-Monday. It fetches each source's first page, parses it with JobPilot's parsers, validates every record, and
-reports OK / EMPTY / NOT_FOUND per source. Companies move between systems and close boards, so prune
-NOT_FOUND entries when they appear.
+The `job-sources` workflow (`.github/workflows/job-sources.yml`) fetches each source's first page, parses it with
+JobPilot's parsers, validates every record, and classifies each source:
+
+- **OK**: has jobs.
+- **EMPTY**: a real board with no openings right now. Normal, not a failure.
+- **NOT_FOUND**, **HTTP_ERROR**, **ERROR**: failing.
+
+**On pull requests** that touch the collector, it posts the full report as a PR comment.
+
+**Every Monday**, it compares the result with the previous week's report, which is downloaded from that run:
+
+- A source failing in **both** weeks opens one GitHub issue, labelled `job-sources`, titled "Job sources need
+  attention (N)". Each entry says what to do: remove it, rediscover it, or disable it. GitHub notifies
+  everyone watching the repository.
+- A source failing for the first time is listed as "watching" and only alerts if it fails again next week.
+  A board down for an afternoon never pages anyone.
+- Later runs update the same issue, and close it with a comment once the confirmed sources pass again.
+- If the check itself breaks, the run fails, and GitHub emails the workflow's owner.
+
+Meanwhile users are protected at runtime: the collector skips past failing sources, switches off any that return
+401/403, and expires their jobs after the retention period.
+
+**Testing the alert:** Actions → job-sources → Run workflow → tick *alert test*. This adds a deliberately
+non-existent board. Run it twice to open the issue, then once without the box ticked to close it.
 
 **Adding companies:**
 

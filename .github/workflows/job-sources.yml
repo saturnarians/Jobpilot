@@ -2,7 +2,8 @@ name: job-sources
 
 # Live check of every source in services/collector/sources/registry.json against its real API: fetches the
 # first page, parses it with JobPilot's provider parsers and validates every record. Writes nothing anywhere.
-# Runs on registry/collector changes and weekly, so closed or moved company boards are noticed.
+# Runs on registry/collector changes and weekly. The weekly run compares with the previous week's report and keeps
+# one GitHub issue (label: job-sources) listing sources that failed two checks in a row; it closes when they recover.
 on:
   pull_request:
     paths:
@@ -11,10 +12,17 @@ on:
   schedule:
     - cron: "17 6 * * 1"
   workflow_dispatch:
+    inputs:
+      alert_test:
+        description: "Add a deliberately non-existent board, to test the alert issue (run twice to open it, then once without to close it)."
+        type: boolean
+        default: false
 
 permissions:
   contents: read
   pull-requests: write # posts the report on the PR
+  issues: write        # the weekly alert issue
+  actions: read        # downloads last week's report
 
 jobs:
   verify:
@@ -28,7 +36,21 @@ jobs:
       - run: python -m pip install -r services/collector/requirements.txt
       - name: Verify every source live
         working-directory: services/collector
-        run: python -m jobpilot_collector.collect_all --verify --report "$RUNNER_TEMP/sources-report.json" > "$RUNNER_TEMP/sources.log"
+        env:
+          ALERT_TEST: ${{ github.event_name == 'workflow_dispatch' && inputs.alert_test }}
+        run: |
+          registry=sources/registry.json
+          if [ "$ALERT_TEST" = "true" ]; then
+            # A board that cannot exist, so the alert path can be exercised end to end without touching the registry.
+            python - "$registry" "$RUNNER_TEMP/registry-alert-test.json" <<'PY'
+          import json, sys
+          document = json.load(open(sys.argv[1]))
+          document["sources"].append({"provider": "greenhouse", "board": "jobpilot-alert-test-no-such-board", "company": "Alert test (not a real company)"})
+          json.dump(document, open(sys.argv[2], "w"))
+          PY
+            registry="$RUNNER_TEMP/registry-alert-test.json"
+          fi
+          python -m jobpilot_collector.collect_all --registry "$registry" --verify --report "$RUNNER_TEMP/sources-report.json" > "$RUNNER_TEMP/sources.log"
       - name: Discover boards for candidate slugs
         if: hashFiles('services/collector/sources/discover-candidates.txt') != ''
         working-directory: services/collector
@@ -82,3 +104,43 @@ jobs:
           PY
           fi
           gh pr comment "${{ github.event.pull_request.number }}" --repo "${{ github.repository }}" --body-file "$RUNNER_TEMP/comment.md"
+      - name: Download last week's report
+        if: always() && github.event_name != 'pull_request'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          previous=$(gh run list --repo "${{ github.repository }}" --workflow job-sources.yml --branch main --status completed --limit 30 \
+            --json databaseId,event --jq '[.[] | select(.event == "schedule" or .event == "workflow_dispatch") | select(.databaseId != ${{ github.run_id }})][0].databaseId // empty')
+          if [ -n "$previous" ] && gh run download "$previous" --repo "${{ github.repository }}" -n sources-report -D "$RUNNER_TEMP/previous"; then
+            echo "Compared with run $previous"
+          else
+            echo "No previous weekly report yet; this run only records the baseline."
+          fi
+      - name: Open, update or close the alert issue
+        if: always() && github.event_name != 'pull_request'
+        working-directory: services/collector
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          python -m jobpilot_collector.source_health --current "$RUNNER_TEMP/sources-report.json" \
+            --previous "$RUNNER_TEMP/previous/sources-report.json" --decision "$RUNNER_TEMP/decision.json" \
+            --issue-body "$RUNNER_TEMP/issue.md" --run-url "$RUN_URL"
+          action=$(python -c "import json,sys; print(json.load(open(sys.argv[1]))['action'])" "$RUNNER_TEMP/decision.json")
+          count=$(python -c "import json,sys; print(len(json.load(open(sys.argv[1]))['confirmed']))" "$RUNNER_TEMP/decision.json")
+          gh label create job-sources --repo "$REPO" --color D93F0B --description "Job sources that need a maintainer" --force > /dev/null
+          issue=$(gh issue list --repo "$REPO" --label job-sources --state open --limit 1 --json number --jq '.[0].number // empty')
+          if [ "$action" = "open_or_update" ]; then
+            if [ -n "$issue" ]; then
+              gh issue edit "$issue" --repo "$REPO" --title "Job sources need attention ($count)" --body-file "$RUNNER_TEMP/issue.md"
+              echo "Updated issue #$issue"
+            else
+              gh issue create --repo "$REPO" --title "Job sources need attention ($count)" --label job-sources --body-file "$RUNNER_TEMP/issue.md"
+            fi
+          elif [ -n "$issue" ]; then
+            gh issue close "$issue" --repo "$REPO" --comment "All sources that failed two checks in a row pass again ($RUN_URL). Closing."
+            echo "Closed issue #$issue"
+          else
+            echo "Nothing confirmed broken; no issue needed."
+          fi

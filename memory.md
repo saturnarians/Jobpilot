@@ -780,3 +780,9 @@ This work is being continued in `/mnt/data/jobpilot-git-work`, cloned from the e
 - `.github/workflows/job-sources.yml`: live check on collector changes and weekly, report posted on the PR (the sandbox cannot reach artifact storage).
 - `/jobs` page: search, location, remote only, source credit link, Check fit (score/band/missing terms), Save, Prepare application with the exact versioned consent statement (policyVersion 1) on a confirm click. Covered by the browser E2E.
 - Production: Dockerfile `collector` target (python:3.12-slim, uid 1000) and a `collector` compose service (`--loop 900`, read-only, cap_drop ALL). CI builds it and verifies one live source from inside it.
+
+## 2026-12-06 — Alerts for broken job sources
+
+- Corrected an earlier claim: the weekly check only wrote a run summary and always passed, so nobody was alerted.
+- Now: `jobpilot_collector.source_health` compares this week's live report with last week's (downloaded from the previous scheduled or manual run). A source failing in both weeks is confirmed. The workflow keeps one `job-sources` issue: it is opened or updated with per-source advice, and closed when the confirmed sources recover. First-time failures are listed as "watching". EMPTY boards never count. A manual `alert_test` input adds a non-existent board to prove the loop end to end.
+- 8 unit tests in `tests/collector/test_source_health.py` (52 collector tests in total).
