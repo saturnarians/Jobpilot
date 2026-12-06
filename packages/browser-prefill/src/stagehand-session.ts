@@ -23,6 +23,8 @@ export interface StagehandSessionOptions {
   disableSandbox?: boolean;
   /** Attach the autopilot submit operation. Only true when JOBPILOT_AUTOPILOT_SUBMIT is on. */
   allowSubmit?: boolean;
+  /** How long open() waits for a JavaScript-built form to appear. Default 15 s. */
+  formWaitMs?: number;
 }
 
 export function stagehandOptionsFromEnv(env: Record<string, string | undefined> = process.env): StagehandSessionOptions {
@@ -90,6 +92,24 @@ const CHALLENGE_SCRIPT = `(() => {
   return 'NONE';
 })()`;
 
+// True once the page shows a usable form control, a password field or a challenge widget (anything listFields or
+// detectChallenge would act on). Hidden inputs do not count.
+const FORM_READY_SCRIPT = `(() => {
+  const usable = [...document.querySelectorAll('input:not([type=hidden]), textarea, select')].some((element) => element.getClientRects().length);
+  return usable || Boolean(document.querySelector('iframe[src*="hcaptcha"], iframe[src*="recaptcha"], iframe[src*="challenges.cloudflare"], .cf-turnstile, .h-captcha'));
+})()`;
+
+// For evaluation logs only: what made detectChallenge() see a check (frame hosts and sizes, widget classes and modes).
+const CHALLENGE_EVIDENCE_SCRIPT = `(() => {
+  const size = (element) => { const box = element.getBoundingClientRect(); return Math.round(box.width) + 'x' + Math.round(box.height); };
+  const frames = [...document.querySelectorAll('iframe')].filter((frame) => /recaptcha|hcaptcha|challenges\\.cloudflare/.test(frame.src))
+    .map((frame) => { let host = ''; try { host = new URL(frame.src).hostname + new URL(frame.src).pathname.slice(0, 30); } catch {} return 'iframe ' + host + ' ' + size(frame); });
+  const widgets = [...document.querySelectorAll('.cf-turnstile, .h-captcha, [data-hcaptcha-widget-id], [data-sitekey]')]
+    .map((element) => (element.className || element.tagName) + ' size=' + (element.getAttribute('data-size') || '-') + ' ' + size(element));
+  const password = [...document.querySelectorAll('input[type=password]')].filter((element) => element.getClientRects().length).length;
+  return [...frames, ...widgets, password ? 'password fields: ' + password : ''].filter(Boolean).join('; ').slice(0, 500);
+})()`;
+
 const selectorFor = (ref: string) => {
   if (!/^\d{1,3}$/.test(ref)) throw new Error('Unexpected field ref.');
   return `[data-jobpilot-ref="${ref}"]`;
@@ -117,8 +137,17 @@ export async function openStagehandSession(options: StagehandSessionOptions = {}
       async open(url) {
         await page.goto(url, { timeout } as never);
         await page.waitForLoadState('domcontentloaded', timeout).catch(() => undefined);
+        // Single-page apps (Ashby and many career sites) build the form with JavaScript after the page loads.
+        // Wait until a visible form control or a verification check appears, up to formWaitMs.
+        const deadline = Date.now() + (options.formWaitMs ?? 15_000);
+        while (Date.now() < deadline) {
+          const ready = await page.evaluate(FORM_READY_SCRIPT).catch(() => false) as boolean;
+          if (ready) break;
+          await new Promise((resolve) => setTimeout(resolve, 500));
+        }
         return { finalUrl: await page.url() };
       },
+      async challengeEvidence() { return String(await page.evaluate(CHALLENGE_EVIDENCE_SCRIPT).catch(() => '')); },
       async detectChallenge() { return await page.evaluate(CHALLENGE_SCRIPT) as ChallengeState; },
       async listFields() { return await page.evaluate(LIST_FIELDS_SCRIPT) as FormField[]; },
       async fill(ref, value) { await page.locator(selectorFor(ref)).fill(value); },

@@ -200,7 +200,7 @@ test('the in-page scripts are valid JavaScript after template escaping', async (
   // /\*\s*$/ into a comment and broke field listing in Chrome; this catches that without a browser.
   const { readFileSync } = await import('node:fs');
   const source = readFileSync('packages/browser-prefill/src/stagehand-session.ts', 'utf8');
-  for (const name of ['LIST_FIELDS_SCRIPT', 'CHALLENGE_SCRIPT']) {
+  for (const name of ['LIST_FIELDS_SCRIPT', 'CHALLENGE_SCRIPT', 'FORM_READY_SCRIPT', 'CHALLENGE_EVIDENCE_SCRIPT']) {
     const body = source.match(new RegExp(`const ${name} = \`([\\s\\S]*?)\`;`))?.[1];
     assert.ok(body, name);
     const script = new Function(`return \`${body}\`;`)() as string;

@@ -19,7 +19,9 @@ export const EVAL_PERSONA: PlanFact[] = [
 
 export interface EvalCase { url: string; formUrl: string | null; adapter: string; site: string; status: string; reason: string;
   fields: Array<Pick<FieldReport, 'label' | 'kind' | 'required' | 'status' | 'filled' | 'verified' | 'locatedByAi' | 'reason' | 'value'> & { source: string | null }>;
-  screenshot: string | null; wrong: number[] | null; durationMs: number }
+  screenshot: string | null; wrong: number[] | null; durationMs: number;
+  /** For stopped forms: what looked like a verification check (frame hosts, sizes, widget modes). */
+  evidence?: string }
 export interface EvalReport { startedAt: string; persona: string; ai: boolean; cases: EvalCase[]; total: AccuracyStats; byPortal: Array<{ name: string } & AccuracyStats> }
 
 export interface EvalDeps {
@@ -47,11 +49,20 @@ export async function runEval(urls: string[], deps: EvalDeps): Promise<EvalRepor
     if (index && deps.delayMs) await new Promise((resolve) => setTimeout(resolve, deps.delayMs)); // be gentle with employers' sites
     const started = Date.now();
     const target = resolvePrefillTarget(url, deps.enabledAdapters.has('generic-rehearsal'));
+    // Read the challenge evidence just before the browser closes, for the report only.
+    let evidence = '';
+    const openSession = async () => {
+      const session = await deps.openSession();
+      // Wrap close in place: copying the session ({...session}) would drop methods of class-based sessions.
+      const close = session.close.bind(session);
+      session.close = async () => { if (session.challengeEvidence) evidence = await session.challengeEvidence().catch(() => ''); await close(); };
+      return session;
+    };
     const run = await runPrefillRehearsal({
       userId: 'eval', sessionId: 'eval', jobUrl: url, facts: EVAL_PERSONA, materials: { resumePath: deps.resumePath },
       consent: { userId: 'eval', sessionId: 'eval', scope: PREFILL_CONSENT_SCOPE, consentedAt: now().toISOString() },
       enabledAdapters: deps.enabledAdapters, isPublicUrl: deps.isPublicUrl, mapFields: deps.mapFields ?? undefined, mode: 'REHEARSAL',
-    }, deps.openSession);
+    }, openSession);
     const site = siteOf(run.formUrl ?? url);
     const screenshot = run.screenshot && deps.saveScreenshot ? await deps.saveScreenshot(index, site, run.screenshot) : null;
     cases.push({
@@ -60,11 +71,13 @@ export async function runEval(urls: string[], deps: EvalDeps): Promise<EvalRepor
         verified: field.verified, locatedByAi: field.locatedByAi, reason: field.reason, source: field.source ? ('key' in field.source ? field.source.key : 'name' in field.source ? field.source.name : 'saved answer') : null,
         // Persona values are fake, so they are shown to make checking easy. File paths are shortened.
         value: field.action === 'UPLOAD' ? '(CV file)' : field.value })),
-      screenshot, wrong: null, durationMs: Date.now() - started,
+      screenshot, wrong: null, durationMs: Date.now() - started, ...(run.status === 'BLOCKED' && evidence ? { evidence } : {}),
     });
-    const left = run.fields.filter((field) => field.status === 'NEEDS_USER_INPUT' && !field.filled).map((field) => field.label.slice(0, 40));
+    const left = run.fields.filter((field) => field.status === 'NEEDS_USER_INPUT' && !field.filled).map((field) => `${field.label.slice(0, 40) || '(no label)'} [${field.kind}]`);
+    const unstuck = run.fields.filter((field) => field.filled && !field.verified).map((field) => `${field.label.slice(0, 40)} [${field.kind}]`);
     deps.log?.(`${index + 1}/${urls.length} ${site}: ${run.status} · ${run.fields.filter((field) => field.filled && field.verified).length}/${run.fields.length} filled · ${run.reason}`
-      + (left.length ? ` · left: ${left.slice(0, 8).join(' | ')}` : ''));
+      + (unstuck.length ? ` · did not stick: ${unstuck.join(' | ')}` : '') + (left.length ? ` · left: ${left.slice(0, 10).join(' | ')}` : '')
+      + (run.status === 'BLOCKED' && evidence ? ` · check: ${evidence}` : ''));
   }
   return score({ startedAt: now().toISOString(), persona: 'Testa Evalworth (synthetic)', ai: Boolean(deps.mapFields), cases });
 }
@@ -97,6 +110,7 @@ export function toMarkdown(report: EvalReport): string {
   ];
   report.cases.forEach((item, index) => {
     lines.push('', `## ${index + 1}. ${item.site} (${item.adapter}) — ${item.status}`, '', `${item.url}`, '', `${item.reason}${item.screenshot ? ` · screenshot: ${item.screenshot}` : ''}`);
+    if (item.evidence) lines.push('', `What looked like a check: \`${item.evidence.replace(/`/g, "'")}\``);
     if (!item.fields.length) return;
     lines.push('', '| # | Field | Result | From | Value |', '|---|---|---|---|---|');
     item.fields.forEach((field, position) => {

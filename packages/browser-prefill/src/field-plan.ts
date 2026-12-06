@@ -41,7 +41,11 @@ export interface PlannedField {
 // Same qualifier list and matching as the extension.
 const QUALIFIERS = ['first', 'last', 'middle', 'given', 'family', 'company', 'employer', 'reference', 'referee', 'emergency', 'manager', 'confirm'];
 const words = (text: string) => String(text || '').toLowerCase().split(/[^a-z0-9]+/).filter(Boolean);
-const labelWords = (text: string) => words(text).concat(words(String(text || '').replace(/([a-z])([A-Z])/g, '$1 $2')));
+// HTML autocomplete tokens: "given-name"/"family-name" are the applicant's own first/last name, not a qualifier
+// about someone else (as "given" and "family" are in free text). Mirrored in apps/extension/fill-form.js.
+const AUTOCOMPLETE = (text: string) => String(text || '').replace(/\bgiven[-_ ]name\b/gi, 'first name').replace(/\bfamily[-_ ]name\b/gi, 'last name')
+  .replace(/\badditional[-_ ]name\b/gi, 'middle name');
+const labelWords = (text: string) => { const label = AUTOCOMPLETE(text); return words(label).concat(words(label.replace(/([a-z])([A-Z])/g, '$1 $2'))); };
 
 /** The fact whose key words all appear in the label; the most specific key wins. */
 export function matchFact<T extends { key: string }>(labelText: string, facts: T[]): T | null {

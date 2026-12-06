@@ -123,6 +123,8 @@ export interface BrowserSession {
    * submit button and returns what the page showed afterwards. Never called in REHEARSAL mode.
    */
   submit?(): Promise<SubmitEvidence>;
+  /** Evaluation only: a short description of what looked like a verification check (never used to decide anything). */
+  challengeEvidence?(): Promise<string>;
   /** The page's current URL; a script can navigate away after open(). Used to re-check the generic adapter. */
   currentUrl?(): Promise<string>;
   screenshot(): Promise<Uint8Array>;
