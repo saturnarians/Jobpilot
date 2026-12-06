@@ -381,6 +381,40 @@ try {
   // The rehearsal run earlier in this script shows up as a recent form fill, linked back to its session.
   assert.equal(await evaluate(`!document.getElementById('fills').hidden && document.querySelectorAll('#fill-table tbody a[href^="/instant-apply/sessions/"]').length > 0`), true);
 
+  // Jobs page: jobs as the collector stores them, browsed, filtered, scored, saved and turned into an application.
+  {
+    const { default: Database } = await import('better-sqlite3');
+    const db = new Database(databasePath);
+    const now = new Date().toISOString();
+    db.prepare(`INSERT INTO job_sources (id,name,feed_url,permission_basis,terms_url,terms_reviewed_at,attribution,allowed_hosts_json,enabled,created_at,updated_at)
+      VALUES ('greenhouse-acme','Acme','https://boards-api.greenhouse.io/v1/boards/acme/jobs?content=true','Public API','https://developers.greenhouse.io/job-board.html',?,
+      'Open role on Acme''s careers page (Greenhouse)','["boards-api.greenhouse.io"]',1,?,?)`).run(now, now, now);
+    const job = db.prepare(`INSERT INTO jobs (id,source_id,external_id,title,company,location,work_mode,description,apply_url,source_url,posted_at,first_seen_at,last_seen_at,content_hash)
+      VALUES (?, 'greenhouse-acme', ?, ?, 'Acme', ?, ?, ?, ?, ?, ?, ?, ?, ?)`);
+    job.run('job-remote', 'r1', 'Senior TypeScript Engineer', 'Remote - EMEA', 'REMOTE', 'Node.js, TypeScript and Postgres.', 'https://example.com/jobs/success',
+      'https://job-boards.greenhouse.io/acme/jobs/1', now, now, now, 'h1');
+    job.run('job-onsite', 'o1', 'Warehouse Lead', 'Berlin', 'ONSITE', 'Logistics.', 'https://job-boards.greenhouse.io/acme/jobs/2',
+      'https://job-boards.greenhouse.io/acme/jobs/2', now, now, now, 'h2');
+    db.close();
+  }
+  await evaluate(`location.assign('/jobs')`);
+  await waitFor(() => evaluate(`document.querySelectorAll('#results li').length === 2`), 'jobs listed');
+  assert.match(await evaluate(`document.querySelector('#results li .attribution a').textContent`), /Acme's careers page \(Greenhouse\)/, 'each job credits its source');
+  assert.equal(await evaluate(`document.querySelector('#results li .attribution a').rel`), 'noopener noreferrer');
+  await evaluate(`(() => { document.getElementById('remote').checked = true; document.getElementById('search').requestSubmit(); return true; })()`);
+  await waitFor(() => evaluate(`document.querySelectorAll('#results li').length === 1 && /TypeScript/.test(document.querySelector('#results h2').textContent)`), 'remote filter');
+  assert.equal(await evaluate('location.search'), '?workMode=REMOTE', 'filters are kept in the address bar');
+  await evaluate(`[...document.querySelectorAll('#results li button')].find((b) => b.textContent === 'Check fit').click()`);
+  await waitFor(() => evaluate(`/fit · \\d+\\/100/.test(document.querySelector('#results li [role=status]').textContent)`), 'fit shown');
+  await evaluate(`[...document.querySelectorAll('#results li button')].find((b) => b.textContent === 'Save').click()`);
+  await waitFor(() => evaluate(`[...document.querySelectorAll('#results li button')].some((b) => b.textContent === 'Saved')`), 'job saved');
+  await evaluate(`[...document.querySelectorAll('#results li button')].find((b) => b.textContent === 'Prepare application').click()`);
+  // Consent is explicit: the first click shows the exact consent statement (policy version 1), the second agrees.
+  await waitFor(() => evaluate(`[...document.querySelectorAll('#results li button')].some((b) => b.textContent === 'I agree, prepare')`), 'consent statement shown');
+  assert.match(await evaluate(`document.querySelector('#results li .actions .muted').textContent`), /retrieve and extract this public job page for my review/);
+  await evaluate(`[...document.querySelectorAll('#results li button')].find((b) => b.textContent === 'I agree, prepare').click()`);
+  await waitFor(() => evaluate(`location.pathname.startsWith('/instant-apply/sessions/')`), 'prepare opens an application session', 15_000);
+
   // Forgot password through the real pages: request → development link → new password → sign in with it.
   await evaluate(`location.assign('/login')`);
   await waitFor(() => evaluate(`location.pathname === '/login' && !!document.querySelector('a[href="/reset-password"]')`), 'forgot-password link');
@@ -395,7 +429,7 @@ try {
   const relogin = await evaluate(`fetch('/api/v1/auth/login', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ email: 'browser-e2e@example.test', password: 'a-brand-new-passphrase' }) }).then((r) => r.status)`);
   assert.equal(relogin, 200, 'signs in with the new password');
 
-  process.stdout.write('Instant Apply browser E2E passed: login, consent, analysis/instant launchers, extraction, profile creation/selection, shared facts, evidence confirmation, match, generation opt-in, bounded drafts, approval-gated handoff, prefill rehearsal, resume editor, account page and dashboard; sign-up, email verification and password reset pages.\n');
+  process.stdout.write('Instant Apply browser E2E passed: login, consent, analysis/instant launchers, extraction, profile creation/selection, shared facts, evidence confirmation, match, generation opt-in, bounded drafts, approval-gated handoff, prefill rehearsal, resume editor, account page and dashboard; jobs page; sign-up, email verification and password reset pages.\n');
 } finally {
   try { socket?.close(); } catch { /* already closed */ }
   for (const child of [browser, api]) {

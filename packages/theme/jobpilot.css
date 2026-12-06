@@ -74,3 +74,12 @@ a#google:focus-visible { outline-color: var(--jp-color-accent); }
 /* Tables */
 table { width: 100%; border-collapse: collapse; }
 th, td { text-align: left; padding: 8px 6px; border-bottom: 1px solid var(--jp-color-border); }
+
+/* Jobs page */
+form.filters { display: grid; grid-template-columns: 1fr; gap: 0 16px; }
+@media (min-width: 640px) { form.filters { grid-template-columns: 1fr 1fr; } form.filters label.check, form.filters button { grid-column: 1 / -1; justify-self: start; } }
+ol.jobs h2.job-title { margin: 0 0 4px; font-size: 18px; line-height: 1.3; }
+ol.jobs p { margin: 4px 0; }
+ol.jobs .actions button { margin: 8px 8px 0 0; padding: 10px 14px; font-size: 14px; }
+ol.jobs details summary { cursor: pointer; color: var(--jp-color-accent-soft); margin-top: 8px; }
+ol.jobs details pre { max-height: 360px; overflow: auto; }
