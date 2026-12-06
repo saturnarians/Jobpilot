@@ -85,4 +85,7 @@ test('autocomplete given-name/family-name mean the applicant, while free-text qu
   assert.equal(key('Last Name* Last Name family-name last_name'), 'last name');
   assert.equal(key('Name of a family member'), null, 'free-text "family" still means someone else');
   assert.equal(key('Reference given name'), null);
+  const withFull = [...facts, { key: 'full name', value: 'Ada Obi' }];
+  assert.equal(jobpilotMatch('Legal Name Type here... _systemfield_name', withFull)?.key, 'full name', 'Ashby: "Legal Name" is your full name');
+  assert.equal(jobpilotMatch('Legal first name', withFull)?.key, 'first name');
 });

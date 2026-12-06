@@ -12,7 +12,7 @@ function jobpilotWords(text) {
 // Labels also split camelCase ids ("coverLetter"), keeping the whole word too ("LinkedIn" stays "linkedin").
 // HTML autocomplete tokens "given-name"/"family-name" are the applicant's own first/last name (same as field-plan.ts).
 function jobpilotAutocomplete(text) {
-  return String(text || '').replace(/\bgiven[-_ ]name\b/gi, 'first name').replace(/\bfamily[-_ ]name\b/gi, 'last name').replace(/\badditional[-_ ]name\b/gi, 'middle name');
+  return String(text || '').replace(/\bgiven[-_ ]name\b/gi, 'first name').replace(/\bfamily[-_ ]name\b/gi, 'last name').replace(/\badditional[-_ ]name\b/gi, 'middle name').replace(/\blegal[-_ ]name\b/gi, 'full legal name');
 }
 
 function jobpilotLabelWords(text) {

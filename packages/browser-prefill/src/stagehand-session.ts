@@ -132,7 +132,20 @@ export async function openStagehandSession(options: StagehandSessionOptions = {}
     const [page] = await browser.context.pages();
     if (!page) throw new Error('Chrome opened without a page.');
     const timeout = options.navigationTimeoutMs ?? 30_000;
-
+    // React and similar pages can re-render after listFields() tagged the controls: tags vanish, or a re-ordered form
+    // ends up with different controls under the same tags. Before every action the controls are listed again (same DOM
+    // order, cheap) and the action runs only if the control at that ref still has the label it was planned for. A value
+    // can therefore never be written into, or read back from, a different field; that field is left for the user.
+    const labels = new Map<string, string>();
+    class FieldMovedError extends Error { constructor() { super('The form changed under this field.'); this.name = 'FieldMovedError'; } }
+    const stillSame = async (ref: string) => {
+      const now = await page.evaluate(LIST_FIELDS_SCRIPT) as FormField[];
+      return labels.has(ref) && now.find((field) => field.ref === ref)?.label === labels.get(ref);
+    };
+    const guarded = async (ref: string, action: () => Promise<unknown>) => {
+      if (!await stillSame(ref)) throw new FieldMovedError();
+      await action();
+    };
     return {
       async open(url) {
         await page.goto(url, { timeout } as never);
@@ -149,12 +162,19 @@ export async function openStagehandSession(options: StagehandSessionOptions = {}
       },
       async challengeEvidence() { return String(await page.evaluate(CHALLENGE_EVIDENCE_SCRIPT).catch(() => '')); },
       async detectChallenge() { return await page.evaluate(CHALLENGE_SCRIPT) as ChallengeState; },
-      async listFields() { return await page.evaluate(LIST_FIELDS_SCRIPT) as FormField[]; },
-      async fill(ref, value) { await page.locator(selectorFor(ref)).fill(value); },
-      async selectOption(ref, value) { await page.locator(selectorFor(ref)).selectOption(value); },
-      async upload(ref, path) { await page.locator(selectorFor(ref)).setInputFiles(path); },
+      async listFields() {
+        const fields = await page.evaluate(LIST_FIELDS_SCRIPT) as FormField[];
+        labels.clear();
+        for (const field of fields) labels.set(field.ref, field.label);
+        return fields;
+      },
+      async fill(ref, value) { await guarded(ref, () => page.locator(selectorFor(ref)).fill(value)); },
+      async selectOption(ref, value) { await guarded(ref, () => page.locator(selectorFor(ref)).selectOption(value)); },
+      async upload(ref, path) { await guarded(ref, () => page.locator(selectorFor(ref)).setInputFiles(path)); },
       async currentUrl() { return await page.url(); },
       async readValue(ref) {
+        // Read back only from the same field; anything else counts as "did not stick".
+        if (!await stillSame(ref)) return '';
         const selector = selectorFor(ref);
         return await page.evaluate(`(() => { const e = document.querySelector(${JSON.stringify(selector)}); if (!e) return ''; return e.type === 'file' ? (e.files && e.files.length ? e.files[0].name : '') : String(e.value || ''); })()`) as string;
       },

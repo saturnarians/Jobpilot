@@ -24,7 +24,7 @@ test('label matching agrees with the extension click-to-fill rules', () => {
   const extensionMatch = sandbox.jobpilotMatch as (label: string, fields: Array<{ key: string }>) => { key: string } | null;
   const labels = ['First name', 'Email address', 'Company phone', 'LinkedIn Profile', 'linkedinUrl', 'Referee email', 'Full name', 'Name', 'Country of residence', 'Confirm email',
     // Real Greenhouse labels (live eval 2026-12-06): label + autocomplete token + name attribute.
-    'First Name* First Name given-name first_name', 'Last Name* Last Name family-name last_name', 'Reference given name', 'Family member name'];
+    'First Name* First Name given-name first_name', 'Last Name* Last Name family-name last_name', 'Reference given name', 'Family member name', 'Legal Name Type here... _systemfield_name', 'Legal first name'];
   for (const label of labels) assert.equal(matchFact(label, facts)?.key ?? null, extensionMatch(label, facts)?.key ?? null, label);
 });
 
