@@ -42,7 +42,7 @@ Two terminals:
 
 ```bash
 pnpm dev          # API and pages on http://localhost:3000
-pnpm dev:worker   # job extraction and form-fill rehearsals
+pnpm dev:worker   # job extraction, form-fill rehearsals, scoring and the pipeline (`pnpm worker --once` runs one pass and exits)
 ```
 
 Walk through it:

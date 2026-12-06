@@ -190,6 +190,7 @@ test('without a model, rules estimates are queued and the empty profile is repor
   assert.equal((await service.recommendations(userId, tenantId)).rows[0].method, 'RULES');
   await resumes.put(userId, tenantId, { basics: { name: 'Ada' } }, 1);
   assert.equal((await service.runPass(userId, tenantId)).aiStoppedBecause, 'PROFILE_EMPTY');
+  assert.deepEqual(await service.usersDue(60_000), [], 'an empty profile still counts as a run, so the worker moves on');
   store.close();
 });
 

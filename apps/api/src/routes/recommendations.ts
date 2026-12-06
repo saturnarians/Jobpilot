@@ -2,8 +2,9 @@
  * Routes: saved searches, recommendations and the application queue (docs/features/recommendations.md).
  * Each function returns NEXT when the request is not one of its routes.
  */
-import { ScoringError, type QueueStatus } from '../../../../packages/scoring/src/scoring-service.ts';
-import { instantApply, scoring, enableInlineTestWorker } from '../composition.ts';
+import { PIPELINE_CONSENT, PIPELINE_CONSENT_VERSION, ScoringError, type QueueStatus } from '../../../../packages/scoring/src/scoring-service.ts';
+import { enabledPrefillAdapters } from '../../../../packages/browser-prefill/src/prefill-rehearsal.ts';
+import { candidateProfiles, enableInlineTestWorker, instantApply, pipeline, pipelineCaps, scoring } from '../composition.ts';
 import { boundedInteger, rateLimit, readJson, send } from '../http/http.ts';
 import { NEXT, type AuthedContext } from './context.ts';
 
@@ -12,7 +13,8 @@ const QUEUE_STATUSES: QueueStatus[] = ['QUEUED', 'PREPARING', 'READY', 'APPROVED
 export async function recommendationRoutes(ctx: AuthedContext): Promise<unknown> {
   const { request, response, url, method, userId, tenantId } = ctx;
   const path = url.pathname;
-  if (!path.startsWith('/api/v1/saved-searches') && !path.startsWith('/api/v1/recommendations') && !path.startsWith('/api/v1/queue')) return NEXT;
+  if (!path.startsWith('/api/v1/saved-searches') && !path.startsWith('/api/v1/recommendations') && !path.startsWith('/api/v1/queue')
+    && path !== '/api/v1/pipeline') return NEXT;
   if (!tenantId) return send(response, 403, { error: { code: 'AUTH_REQUIRED', message: 'Recommendations require an authenticated account.' } });
 
   try {
@@ -22,6 +24,13 @@ export async function recommendationRoutes(ctx: AuthedContext): Promise<unknown>
     }
     const searchMatch = path.match(/^\/api\/v1\/saved-searches\/([0-9a-f-]{36})$/i);
     if (searchMatch && method === 'PATCH') return send(response, 200, { data: await scoring.updateSearch(userId, tenantId, searchMatch[1], await readJson(request)) });
+    // Pipeline opt-ins for one search; turning a step on needs the consent shown by GET /api/v1/pipeline.
+    const automationMatch = path.match(/^\/api\/v1\/saved-searches\/([0-9a-f-]{36})\/automation$/i);
+    if (automationMatch && method === 'PUT') {
+      const body = await readJson(request);
+      const ownsProfile = async (profileId: string) => Boolean(await candidateProfiles.get(userId, tenantId, profileId).catch(() => null));
+      return send(response, 200, { data: await scoring.setAutomation(userId, tenantId, automationMatch[1], body, ownsProfile) });
+    }
     if (searchMatch && method === 'DELETE') {
       await scoring.deleteSearch(userId, tenantId, searchMatch[1]);
       return send(response, 200, { data: { deleted: true } });
@@ -40,6 +49,60 @@ export async function recommendationRoutes(ctx: AuthedContext): Promise<unknown>
       const body = await readJson(request);
       const minScore = body.minScore === undefined ? undefined : boundedInteger(String(body.minScore), 7, 1, 10);
       return send(response, 200, { data: await scoring.runPass(userId, tenantId, { minScore, aiPerPass: 15 }) });
+    }
+
+    if (path === '/api/v1/pipeline' && method === 'GET') {
+      const [prepared, fills] = await Promise.all([pipeline.preparedToday(userId, tenantId), pipeline.fillsToday(userId, tenantId)]);
+      return send(response, 200, { data: {
+        consent: { version: PIPELINE_CONSENT_VERSION, ...PIPELINE_CONSENT },
+        caps: pipelineCaps, today: { prepared, fills },
+        // Forms this server can fill; other jobs stop at READY for the user to apply by hand or with the extension.
+        fillPortals: [...enabledPrefillAdapters()].map((id) => id.replace(/-rehearsal$/, '')),
+      } });
+    }
+
+    // Up to 50 jobs at once. Prepare shares the daily cap with the pipeline; each item reports its own result.
+    if (path === '/api/v1/queue/bulk' && method === 'POST') {
+      if (!await rateLimit(response, `queue-bulk:${tenantId}:${userId}`, 10, 60_000)) return;
+      const body = await readJson(request);
+      const action = body.action;
+      const jobIds = Array.isArray(body.jobIds) ? [...new Set(body.jobIds.filter((id): id is string => typeof id === 'string' && id.length <= 200))] : [];
+      if (!['prepare', 'approve', 'dismiss'].includes(String(action))) return send(response, 400, { error: { code: 'VALIDATION', message: 'action must be prepare, approve or dismiss.' } });
+      if (!jobIds.length || jobIds.length > 50) return send(response, 400, { error: { code: 'VALIDATION', message: 'Choose between 1 and 50 jobs.' } });
+      const consent = body.consent as Record<string, unknown> | undefined;
+      if (action === 'prepare' && (!consent || consent.processJobPage !== true || consent.policyVersion !== '1')) {
+        return send(response, 400, { error: { code: 'CONSENT_REQUIRED', message: 'Confirm that JobPilot may retrieve and extract these public job pages.' } });
+      }
+      let prepareLeft = action === 'prepare' ? pipelineCaps.preparePerDay - await pipeline.preparedToday(userId, tenantId) : 0;
+      const results: Array<{ jobId: string; ok: boolean; status?: string; error?: string }> = [];
+      for (const jobId of jobIds) {
+        try {
+          if (action === 'dismiss') { await scoring.dismiss(userId, tenantId, jobId); results.push({ jobId, ok: true, status: 'DISMISSED' }); continue; }
+          if (action === 'approve') {
+            const ok = await scoring.approve(userId, tenantId, jobId);
+            results.push(ok ? { jobId, ok, status: 'APPROVED' } : { jobId, ok, error: 'NOT_READY' });
+            continue;
+          }
+          const queued = await scoring.queuedJob(userId, tenantId, jobId);
+          if (!queued || !['QUEUED', 'FAILED'].includes(queued.status)) { results.push({ jobId, ok: false, error: queued ? 'ALREADY_PREPARED' : 'NOT_FOUND' }); continue; }
+          if (prepareLeft <= 0) { results.push({ jobId, ok: false, error: 'DAILY_CAP' }); continue; }
+          const sourceUrl = queued.applyUrl ?? queued.sourceUrl;
+          if (!sourceUrl) { results.push({ jobId, ok: false, error: 'NO_URL' }); continue; }
+          const intake = await instantApply.createIntake(userId, tenantId, sourceUrl, `queue:${jobId}:${queued.status === 'FAILED' ? Date.now() : 'first'}`, '1');
+          await scoring.markPreparing(userId, tenantId, jobId, intake.session.id);
+          prepareLeft--;
+          results.push({ jobId, ok: true, status: 'PREPARING' });
+        } catch (error) {
+          if (error instanceof ScoringError) results.push({ jobId, ok: false, error: error.code });
+          // The extractor refuses some URLs (not public HTTPS, blocked host); that fails this job only.
+          else if (action === 'prepare') results.push({ jobId, ok: false, error: 'PREPARE_REJECTED' });
+          else throw error;
+        }
+      }
+      if (action === 'prepare' && enableInlineTestWorker && results.some((item) => item.ok)) {
+        setImmediate(() => { void instantApply.processPending().catch(() => console.error('Instant Apply worker failed to claim work.')); });
+      }
+      return send(response, 200, { data: { results, succeeded: results.filter((item) => item.ok).length } });
     }
 
     if (path === '/api/v1/queue' && method === 'GET') {

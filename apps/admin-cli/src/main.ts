@@ -15,6 +15,7 @@
  *   pnpm admin applications mark <email|id> <job-url|application-id> applied|failed [--title T --company C]
  *   pnpm admin recommendations run <email|id> [--min-score N] [--json]
  *   pnpm admin recommendations list <email|id> [--min-score N] [--limit N] [--json]
+ *   pnpm admin pipeline run <email|id> [--json]
  *   pnpm admin sources health [--json]
  *   pnpm admin audit [--limit 50] [--json]
  *
@@ -31,7 +32,8 @@ import { BillingError } from '../../../packages/billing/src/billing-service.ts';
 import { createPrefillRuntime } from '../../../packages/composition/src/prefill-runtime.ts';
 import { createAccountRuntime } from '../../../packages/composition/src/account-runtime.ts';
 import { ApplicationService } from '../../../packages/applications/src/application-service.ts';
-import { createScoringService } from '../../../packages/composition/src/scoring-runtime.ts';
+import { createPipelineService, createScoringService } from '../../../packages/composition/src/scoring-runtime.ts';
+import { InstantApplyService } from '../../../packages/instant-apply/src/instant-apply-service.ts';
 import { CvStorageService } from '../../../packages/storage/src/cv-storage.ts';
 
 const USAGE = `Usage: pnpm admin <command>
@@ -47,6 +49,7 @@ const USAGE = `Usage: pnpm admin <command>
   applications mark <email|id> <job-url|application-id> applied|failed [--title TEXT --company TEXT]
   recommendations run <email|id> [--min-score N] [--json]
   recommendations list <email|id> [--min-score N] [--limit N] [--json]
+  pipeline run <email|id> [--json]
   sources health [--json]
   audit [--limit N] [--json]`;
 
@@ -168,6 +171,20 @@ export async function run(argv: string[], out: (line: string) => void = (line) =
       const { rows } = await scoring.recommendations(user.id, user.tenantId, { minScore, limit: limit ?? 20 });
       print(rows, () => rows.length ? table(rows.map((item) => ({ score: `${item.score}${item.method === 'AI' ? '' : '~'}`, job: String(item.title), company: String(item.company),
         queue: String(item.queueStatus ?? '-') }))) : `No recommendations for ${user.email} at that score.`);
+      return 0;
+    }
+    // Moves the user's opted-in queue forward now (prepare, then request fills), within the same daily caps as the worker.
+    // Extraction and form fills then run in `pnpm worker`.
+    if (area === 'pipeline' && command === 'run' && reference) {
+      const user = await admin.findUser(reference);
+      const runtime = createPrefillRuntime(store);
+      const scoring = createScoringService(store, runtime.resumes);
+      const { billing } = createAccountRuntime(store, { applicationAnswers: runtime.applicationAnswers, cvStorage: new CvStorageService(store) });
+      const pipeline = createPipelineService(store, { scoring, instantApply: new InstantApplyService(store), prefill: runtime.service, candidateProfiles: runtime.candidateProfiles, billing });
+      const result = await pipeline.advance(user.id, user.tenantId);
+      print(result, () => `Prepared ${result.prepared} and started ${result.fillsRequested} form fills for ${user.email}; skipped ${result.skipped}.`
+        + (result.stoppedBecause ? ` Stopped: ${result.stoppedBecause}.` : '') + (result.prepared ? ' Run `pnpm worker` to read the pages.' : ''));
+      await admin.record(actor, 'pipeline.run', user.id, { prepared: result.prepared, fills: result.fillsRequested });
       return 0;
     }
     if (area === 'sources' && command === 'health') {

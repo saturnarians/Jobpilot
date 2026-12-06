@@ -58,7 +58,7 @@ export function createPrefillRuntime(store: DatabasePort, env: Record<string, st
       return { facts, materials: { coverLetter, resumePath: cv?.path }, answers, cleanup: cv?.cleanup };
     },
   });
-  return { service, resumes, applicationAnswers };
+  return { service, resumes, applicationAnswers, candidateProfiles };
 }
 
 /** Test-only in-memory form, so integration tests never launch a browser. */

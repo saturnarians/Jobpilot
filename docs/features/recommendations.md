@@ -61,8 +61,7 @@ pnpm doctor                                                     # shows the cap 
 
 The tables are `saved_searches`, `job_scores` (one row per user and job, with profile and job hashes) and `application_queue` (one row per user and job), all created by migration 020. All three are deleted with the user's account.
 
-## Not yet (next PRs)
+## What happens next
 
-- Preparing many queued jobs in parallel, daily caps on preparation, and bulk approval (PR C).
-- AI form filling on any site, Ashby first (PR D).
-- Workday through the extension (PR E).
+- To prepare and fill matches automatically, with daily caps, parallel workers and bulk actions, see the [hands-off pipeline](pipeline.md).
+- Coming next: AI form filling on any site, Ashby first, then Workday through the extension.

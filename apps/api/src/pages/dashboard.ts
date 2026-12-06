@@ -12,7 +12,9 @@ export function renderDashboardPage(): { html: string; nonce: string } {
 <section id="actions" hidden><h2>Needs you</h2><ol id="action-list" class="cards"></ol><p id="no-actions" class="muted" hidden>Nothing needs you right now.</p></section>
 <section id="queue" hidden><h2>Your queue</h2><p class="muted">Jobs that scored at or above your minimum. Nothing is submitted for you. <a href="/jobs?view=recommended">All recommendations</a></p>
 <p id="no-queue" class="muted" hidden>Your queue is empty. <a href="/jobs">Save a job search</a> and JobPilot will fill it with good matches.</p>
-<table id="queue-table" hidden><thead><tr><th scope="col">Fit</th><th scope="col">Role</th><th scope="col">Company</th><th scope="col">Status</th><th scope="col"><span class="visually-hidden">Actions</span></th></tr></thead><tbody></tbody></table>
+<div id="bulk" class="actions" hidden><button id="bulk-prepare" type="button">Prepare selected</button> <button id="bulk-approve" type="button" class="secondary">Approve selected</button> <button id="bulk-dismiss" type="button" class="secondary">Dismiss selected</button>
+<span id="bulk-note" class="muted"></span></div>
+<table id="queue-table" hidden><thead><tr><th scope="col"><input id="select-all" type="checkbox" aria-label="Select all"></th><th scope="col">Fit</th><th scope="col">Role</th><th scope="col">Company</th><th scope="col">Status</th><th scope="col"><span class="visually-hidden">Actions</span></th></tr></thead><tbody></tbody></table>
 <p id="queue-result" class="muted" role="status"></p></section>
 <section id="glance" hidden><h2>At a glance</h2><dl id="summary"></dl></section>
 <section id="applications" hidden><h2>Applications</h2><p id="no-applications" class="muted" hidden>No applications yet. <a href="/launch">Analyse a job</a> to start.</p>
@@ -34,18 +36,35 @@ const appBody=document.querySelector('#application-table tbody');appBody.replace
 document.getElementById('application-table').hidden=data.applications.total===0;document.getElementById('no-applications').hidden=data.applications.total>0;
 const fillBody=document.querySelector('#fill-table tbody');fillBody.replaceChildren();for(const run of data.prefill)fillBody.append(row([run.site||'—',LABEL[run.status]||run.status,when(run.updatedAt),el('a','Open',{href:'/instant-apply/sessions/'+run.sessionId})]));
 const QUEUE={QUEUED:'New match',PREPARING:'Reading the job page…',READY:'Ready for your review',FAILED:'Could not read the page'};
+const FILL={REQUESTED:'form fill started',UNSUPPORTED:'form not supported, apply by hand',NO_PROFILE:'no profile to fill with',PLAN_LIMIT:'monthly fills used',ERROR:'form fill failed'};
 const queueBody=document.querySelector('#queue-table tbody');queueBody.replaceChildren();
 for(const item of data.queue.items){const actions=el('span');
 if(item.sessionId){actions.append(el('a',item.status==='READY'?'Review':'Open',{href:'/instant-apply/sessions/'+item.sessionId}));}
 else actions.append(el('a','Prepare',{href:'/jobs?view=recommended'}));
-if(item.status==='READY'){const approve=el('button','Mark approved',{type:'button',class:'secondary'});approve.addEventListener('click',async()=>{approve.disabled=true;
-const response=await fetch('/api/v1/queue/'+encodeURIComponent(item.jobId)+'/approve',{method:'POST'});const body=await response.json().catch(()=>({}));
-document.getElementById('queue-result').textContent=response.ok?'Approved “'+item.title+'”. Submit it on the employer site, then mark it applied.':(body.error?.message||'Could not approve.');if(response.ok)load();else approve.disabled=false;});
-actions.append(document.createTextNode(' '),approve);}
-queueBody.append(row([item.score+'/10',item.title,item.company,QUEUE[item.status]||item.status,actions]));}
+const pick=el('input','',{type:'checkbox','aria-label':'Select '+item.title+' at '+item.company});pick.dataset.jobId=item.jobId;pick.addEventListener('change',updateBulk);
+const status=(QUEUE[item.status]||item.status)+(item.preparedBy==='PIPELINE'?' · automatic':'')+(item.fillState?' · '+(item.fillStatus?LABEL[item.fillStatus]||item.fillStatus:FILL[item.fillState]||''):'');
+queueBody.append(row([pick,item.score+'/10',item.title,item.company,status,actions]));}
 document.getElementById('queue-table').hidden=data.queue.items.length===0;document.getElementById('no-queue').hidden=data.queue.items.length>0;document.getElementById('queue').hidden=false;
+document.getElementById('bulk').hidden=data.queue.items.length===0;document.getElementById('select-all').checked=false;updateBulk();
 document.getElementById('fills').hidden=data.prefill.length===0;document.getElementById('admin-link').hidden=data.account.role!=='ADMIN';
 for(const id of ['actions','glance','applications'])document.getElementById(id).hidden=false;statusNode.textContent='';}catch(error){statusNode.textContent=error.message;}}
+function selected(){return [...document.querySelectorAll('#queue-table tbody input[type=checkbox]:checked')].map((box)=>box.dataset.jobId);}
+function updateBulk(){const count=selected().length;for(const id of ['bulk-prepare','bulk-approve','bulk-dismiss'])document.getElementById(id).disabled=count===0;
+const prepare=document.getElementById('bulk-prepare');if(prepare.dataset.confirm==='1'&&count===0){prepare.dataset.confirm='';prepare.textContent='Prepare selected';document.getElementById('bulk-note').textContent='';}}
+document.getElementById('select-all').addEventListener('change',(event)=>{for(const box of document.querySelectorAll('#queue-table tbody input[type=checkbox]'))box.checked=event.target.checked;updateBulk();});
+const BULK_ERROR={DAILY_CAP:'over today’s limit',NOT_READY:'not ready yet',ALREADY_PREPARED:'already being prepared',NOT_FOUND:'not in your queue',NO_URL:'no job page',PREPARE_REJECTED:'page could not be read'};
+async function bulk(action){const jobIds=selected();if(!jobIds.length)return;const note=document.getElementById('bulk-note');
+const prepare=document.getElementById('bulk-prepare');
+if(action==='prepare'&&prepare.dataset.confirm!=='1'){prepare.dataset.confirm='1';prepare.textContent='I agree, prepare '+jobIds.length;
+note.textContent=' I agree that JobPilot may retrieve and extract these public job pages for my review.';return;}
+note.textContent='Working…';
+const response=await fetch('/api/v1/queue/bulk',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({action,jobIds,consent:action==='prepare'?{processJobPage:true,policyVersion:'1'}:undefined})});
+const body=await response.json().catch(()=>({}));prepare.dataset.confirm='';prepare.textContent='Prepare selected';
+if(!response.ok){note.textContent=body.error?.message||'That did not work.';return;}
+const problems={};for(const item of body.data.results)if(!item.ok)problems[item.error]=(problems[item.error]||0)+1;
+document.getElementById('queue-result').textContent=body.data.succeeded+' done.'+Object.entries(problems).map(([code,count])=>' '+count+' '+(BULK_ERROR[code]||code)+'.').join('');
+note.textContent='';load();}
+for(const action of ['prepare','approve','dismiss'])document.getElementById('bulk-'+action).addEventListener('click',()=>bulk(action));
 load();`;
   return page(body, script);
 }

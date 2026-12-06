@@ -139,3 +139,39 @@ test('screenshots are removed after the retention window', async () => {
     assert.equal(await ctx.service.screenshot(ctx.first.userId, ctx.first.tenantId, SESSION_A, record.id), null);
   } finally { ctx.store.close(); }
 });
+
+test('parallel lanes run several browsers at once and share them fairly between users', async () => {
+  let open = 0;
+  let maxOpen = 0;
+  const order: string[] = [];
+  const ctx = await setup({
+    openSession: async () => {
+      const session = fakeSession([]);
+      return { ...session,
+        open: async (url) => { open++; maxOpen = Math.max(maxOpen, open); order.push(url); await new Promise((resolve) => setTimeout(resolve, 30)); return { finalUrl: url }; },
+        close: async () => { open--; } };
+    },
+  });
+  try {
+    const now = new Date().toISOString();
+    const add = async (sessionId: string, user: { userId: string; tenantId: string }, posting: string) => {
+      const url = `https://jobs.lever.co/${posting}/0f1e2d3c-4b5a-6978-8a9b-0c1d2e3f4a5b`;
+      await ctx.store.execute(`INSERT INTO instant_apply_sessions(id,user_id,tenant_id,source_url,source_host,consent_policy_version,process_consent_at,status,created_at,updated_at)
+        VALUES($1,$2,$3,$4,'jobs.lever.co','1',$5,'EXTRACTED',$5,$5)`, [sessionId, user.userId, user.tenantId, url, now]);
+      await ctx.service.request({ userId: user.userId, tenantId: user.tenantId, sessionId, sourceUrl: url, idempotencyKey: `k-${sessionId}`, consent: true });
+      await new Promise((resolve) => setTimeout(resolve, 5)); // distinct created_at
+    };
+    // The first user queues three jobs before the second user queues one.
+    await add('21111111-1111-4111-8111-111111111111', ctx.first, 'first-a');
+    await add('31111111-1111-4111-8111-111111111111', ctx.first, 'first-b');
+    await add('41111111-1111-4111-8111-111111111111', ctx.first, 'first-c');
+    await add('51111111-1111-4111-8111-111111111111', ctx.second, 'second-a');
+    await ctx.service.processPending(2);
+    assert.equal(maxOpen, 2, 'two browsers at once, never more');
+    assert.match(order[0], /first-a/);
+    assert.match(order[1], /second-a/, 'the second user does not wait behind the first user\'s batch');
+    assert.equal(order.length, 4);
+    const statuses = await ctx.store.query<{ status: string }>(`SELECT status FROM prefill_rehearsals`);
+    assert.ok(statuses.every((row) => row.status === 'READY_FOR_REVIEW'));
+  } finally { ctx.store.close(); }
+});

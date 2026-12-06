@@ -1,0 +1,91 @@
+# Hands-off pipeline
+
+The pipeline moves good matches forward while you're away, and stops where you need to decide:
+
+```
+saved search ──score──▶ QUEUED ──auto-prepare──▶ PREPARING ──page read──▶ READY ──auto-fill──▶ form filled
+                         (≥ your minimum)          (job page read)                        (never submitted)
+```
+
+You still review every application and submit it yourself. Auto-submit stays off, as before: it is a separate, per-user and per-server setting ([autopilot](autopilot.md)) that this pipeline never turns on.
+
+## Turning it on
+
+Each step is **off** for every saved search until you turn it on (Jobs → Recommended for you → Saved searches → *Automate*):
+
+| Step | What it does | You agree to (stored with time and version `pipeline-1`) |
+|---|---|---|
+| **Prepare matches automatically** | Reads the public job page of each queued job, best score first. | "I agree that JobPilot may automatically retrieve and extract the public job pages of jobs this search adds to my queue, for my review." |
+| **Also fill supported forms** | Runs a form-fill rehearsal in a server-side Chrome with the facts in the profile you choose, then waits for you. | "I agree that JobPilot may automatically fill, but never submit, supported application forms for these jobs with the confirmed facts in the profile I chose." |
+
+- Filling needs preparing on, and a candidate profile you own.
+- Turning preparing off also turns filling off and clears both consents.
+- Pausing or deleting the search stops both.
+- A profile you already picked for a job is kept; the search's profile is only used when none was chosen.
+- Sensitive and EEO questions are always left for you, as in every other fill.
+
+Form filling covers only the portals the server has enabled (`JOBPILOT_PREFILL_ADAPTERS`; Greenhouse and Lever today). Other jobs stop at **Ready**, and you apply by hand or with the extension. AI filling for other sites, Ashby first, is the next PR.
+
+## Limits
+
+| Setting | Default | Notes |
+|---|---|---|
+| `JOBPILOT_AUTO_PREPARE_PER_USER_PER_DAY` | 20 | Shared with bulk *Prepare selected*. A single *Prepare* click is not capped, only rate-limited. |
+| `JOBPILOT_AUTO_FILL_PER_USER_PER_DAY` | 10 | Also bound by the plan's monthly form fills. At the plan limit the pipeline pauses fills; it does not fail them. |
+| `JOBPILOT_WORKER_CONCURRENCY` | 2 | Job pages read at once. Light and network-bound. |
+| `JOBPILOT_PREFILL_CONCURRENCY` | 1 | Chrome browsers at once, about 300–500 MB of RAM each. `pnpm doctor` warns when the machine is too small. |
+
+Days are UTC. Browsers are shared fairly: the user with the fewest fills running goes next, so one user's batch of 50 cannot hold up everyone else.
+
+## Worker
+
+The worker runs continuously (`pnpm worker`, or the `worker` service in production). Each loop has its own job:
+
+- N page readers.
+- A browser pool.
+- A scheduler that scores due users and advances opted-in queues, one user at a time.
+
+`pnpm worker --once` runs through the steps once and exits:
+
+1. Score each due user.
+2. Prepare their queued jobs.
+3. Read the job pages.
+4. Request form fills.
+5. Run the browsers.
+
+It's useful for a cron job on a small machine, or for watching one pass locally on Fedora:
+
+```bash
+JOBPILOT_PREFILL_HEADFUL=true pnpm worker --once   # watch Chrome fill each form
+```
+
+Failures stay with the job they belong to:
+
+- A refused URL marks only that job **FAILED**.
+- An unsupported form is marked once and never retried.
+- A provider outage stops AI scoring for that pass only.
+
+## Bulk actions
+
+The dashboard queue has checkboxes and **Prepare / Approve / Dismiss selected**. You can select up to 50 jobs, and each job reports its own result: over the daily limit, not ready yet, and so on.
+
+```
+POST /api/v1/queue/bulk   {action: "prepare" | "approve" | "dismiss", jobIds: [...], consent?}
+```
+
+*Prepare* needs the same consent as a single Prepare. *Approve* only applies to jobs that are **Ready**.
+
+## API
+
+| Method | Path | Notes |
+|---|---|---|
+| GET | `/api/v1/pipeline` | Consent text and version, daily caps, today's usage, the portals this server can fill. |
+| PUT | `/api/v1/saved-searches/:id/automation` | `{autoPrepare?, autoFill?, candidateProfileId?, consent: {version, prepare?: true, fill?: true}}`. The consent is needed only for a step being turned on. |
+| POST | `/api/v1/queue/bulk` | See above. Rate-limited to 10 per minute. |
+
+## Operators
+
+```bash
+pnpm admin pipeline run ada@example.com   # advance Ada's opted-in queue now (audited); the worker does the rest
+pnpm doctor                               # caps, lanes, and a memory check for the browser pool
+```

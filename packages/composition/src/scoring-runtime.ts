@@ -7,6 +7,11 @@ import { ApiPersistence } from '../../persistence/src/api-persistence.ts';
 import type { ResumeService } from '../../resume/src/resume-service.ts';
 import { generatorFromEnv, type GeneratorConfig } from '../../generation/src/text-generation.ts';
 import { ScoringService } from '../../scoring/src/scoring-service.ts';
+import { PipelineService, readCap } from '../../scoring/src/pipeline-service.ts';
+import type { InstantApplyService } from '../../instant-apply/src/instant-apply-service.ts';
+import { PrefillError, type PrefillRehearsalService } from '../../browser-prefill/src/prefill-service.ts';
+import type { CandidateProfileService } from '../../candidate-profiles/src/candidate-profile-service.ts';
+import { BillingError, type BillingService } from '../../billing/src/billing-service.ts';
 
 export function readAiScoresPerDay(env: NodeJS.ProcessEnv = process.env): number {
   const raw = env.JOBPILOT_AI_SCORES_PER_USER_PER_DAY;
@@ -20,4 +25,45 @@ export function createScoringService(store: DatabasePort, resumes: Pick<ResumeSe
   env: NodeJS.ProcessEnv = process.env): ScoringService {
   const perDay = readAiScoresPerDay(env);
   return new ScoringService(store, { persistence: new ApiPersistence(store), resumes, generation: perDay > 0 ? generation : null, aiPerUserPerDay: perDay });
+}
+
+export function readPipelineCaps(env: NodeJS.ProcessEnv = process.env) {
+  return {
+    preparePerDay: readCap(env, 'JOBPILOT_AUTO_PREPARE_PER_USER_PER_DAY', 20, 500),
+    fillPerDay: readCap(env, 'JOBPILOT_AUTO_FILL_PER_USER_PER_DAY', 10, 200),
+  };
+}
+
+/**
+ * The pipeline uses the same services as the buttons a user would press: Instant Apply extraction for "Prepare",
+ * and a prefill rehearsal (never a submit) for "Fill", after the same plan check the API does.
+ */
+export function createPipelineService(store: DatabasePort, deps: {
+  scoring: ScoringService; instantApply: Pick<InstantApplyService, 'createIntake' | 'getSession'>; prefill: Pick<PrefillRehearsalService, 'request'>;
+  candidateProfiles: Pick<CandidateProfileService, 'getSessionProfile' | 'selectForSession'>; billing: Pick<BillingService, 'assertWithinLimit'>;
+}, env: NodeJS.ProcessEnv = process.env): PipelineService {
+  return new PipelineService(store, {
+    scoring: deps.scoring,
+    caps: readPipelineCaps(env),
+    prepare: async (userId, tenantId, sourceUrl, key) => ({ sessionId: (await deps.instantApply.createIntake(userId, tenantId, sourceUrl, key, '1')).session.id }),
+    fill: async ({ userId, tenantId, sessionId, profileId, idempotencyKey }) => {
+      // Respect a profile the user already picked for this job; otherwise use the search's profile.
+      if (!await deps.candidateProfiles.getSessionProfile(userId, tenantId, sessionId)) {
+        try { await deps.candidateProfiles.selectForSession(userId, tenantId, sessionId, profileId); }
+        catch { return { reason: 'NO_PROFILE' }; }
+      }
+      try { await deps.billing.assertWithinLimit(userId, tenantId, 'rehearsal'); }
+      catch (error) { if (error instanceof BillingError && error.code === 'PLAN_LIMIT') return { reason: 'PLAN_LIMIT' }; throw error; }
+      const session = await deps.instantApply.getSession(sessionId, userId, tenantId);
+      if (!session) return { reason: 'ERROR' };
+      try {
+        // consent: true is the user's recorded auto-fill consent on the saved search (PIPELINE_CONSENT.fill).
+        const { record } = await deps.prefill.request({ userId, tenantId, sessionId, sourceUrl: session.sourceUrl, formUrl: null, idempotencyKey, consent: true, mode: 'REHEARSAL' });
+        return { prefillId: record.id };
+      } catch (error) {
+        if (error instanceof PrefillError && (error.code === 'VALIDATION' || error.code === 'PREFILL_DISABLED')) return { reason: 'UNSUPPORTED' };
+        throw error;
+      }
+    },
+  });
 }

@@ -137,17 +137,24 @@ export class PrefillRehearsalService {
     return row?.shot ? Buffer.from(row.shot, 'base64') : null;
   }
 
-  /** Claims and runs queued rehearsals one at a time (each opens a Chrome instance). */
-  async processPending(): Promise<void> {
+  /**
+   * Claims and runs queued rehearsals until none are left. Each opens its own Chrome, so `concurrency` is the number
+   * of browsers at once (JOBPILOT_PREFILL_CONCURRENCY; mind the RAM, roughly 300-500 MB per Chrome). Claims are
+   * transactional, so this is also safe across several worker processes.
+   */
+  async processPending(concurrency = 1): Promise<void> {
     if (this.processing) return;
     this.processing = true;
     try {
       await this.expireScreenshots();
-      while (true) {
-        const task = await this.claimNext();
-        if (!task) break;
-        await this.execute(task);
-      }
+      const lanes = Math.max(1, Math.min(8, Math.trunc(concurrency) || 1));
+      await Promise.all(Array.from({ length: lanes }, async () => {
+        while (true) {
+          const task = await this.claimNext();
+          if (!task) break;
+          await this.execute(task);
+        }
+      }));
     } finally { this.processing = false; }
   }
 
@@ -160,7 +167,10 @@ export class PrefillRehearsalService {
         status: string; mode: 'REHEARSAL' | 'SUBMIT'; submitConsentedAt: string | null }>(
         `SELECT id,session_id AS "sessionId",user_id AS "userId",tenant_id AS "tenantId",form_url AS "formUrl",consented_at AS "consentedAt",attempts,
          status,mode,submit_consented_at AS "submitConsentedAt"
-         FROM prefill_rehearsals WHERE status='QUEUED' OR (status='RUNNING' AND lease_until<=$1) ORDER BY created_at LIMIT 1 FOR UPDATE`, [nowIso]);
+         FROM prefill_rehearsals p WHERE status='QUEUED' OR (status='RUNNING' AND lease_until<=$1)
+         -- Fair share: the user with the fewest browsers running goes first, so one user's batch cannot starve the rest.
+         ORDER BY (SELECT COUNT(*) FROM prefill_rehearsals r WHERE r.user_id=p.user_id AND r.status='RUNNING' AND r.lease_until>$1), created_at
+         LIMIT 1 FOR UPDATE`, [nowIso]);
       if (!row) return null;
       if (row.status === 'RUNNING' && row.mode === 'SUBMIT') {
         // A submit run that died may already have sent the form: record it as unknown, never run it again.
