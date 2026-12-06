@@ -28,7 +28,7 @@
 | `apps/api` | Authentication, tenant context, validation, rate limits, composition | Domain decisions embedded in route handlers |
 | `apps/extension` | User-triggered page capture and session intake | Candidate facts, CVs, generation or application submission |
 
-The current API composition root is still concentrated in `apps/api/src/server.ts`; this work adds a focused domain package without pretending the entire server is fully hexagonal.
+The API composition root is `apps/api/src/composition.ts` and routes live in `apps/api/src/routes/` (since 2026-12-04; previously all in `server.ts`); this work adds a focused domain package without pretending the entire server is fully hexagonal.
 
 ## 3. Request and data flow
 

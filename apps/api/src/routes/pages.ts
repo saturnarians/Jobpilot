@@ -1,0 +1,61 @@
+/** Routes: pages. Each function returns NEXT when the request is not one of its routes. */
+import { EXTENSION_SCOPES } from '../../../../packages/identity/src/extension-auth-service.ts';
+import { renderAccountPage } from '../pages/account.ts';
+import { renderExtensionAuthorizePage } from '../pages/extension-authorize.ts';
+import { renderLauncherPage } from '../pages/launcher.ts';
+import { renderLoginPage } from '../pages/login.ts';
+import { renderResumePage } from '../pages/resume.ts';
+import { renderSessionPage } from '../pages/session.ts';
+import { auth } from '../composition.ts';
+import { sendHtml, send } from '../http/http.ts';
+import { NEXT, type PublicContext } from './context.ts';
+
+export async function pageRoutes(ctx: PublicContext): Promise<unknown> {
+  const configuredExtensionId = process.env.JOBPILOT_EXTENSION_ID ?? '';
+  const { request, response, url, method, sessionToken } = ctx;
+  // The launcher pages contain no private data; all session data is loaded through authenticated APIs.
+  if (method === 'GET' && url.pathname === '/login') {
+    const requestedReturnTo = url.searchParams.get('returnTo') ?? '/launch';
+    const page = renderLoginPage(requestedReturnTo);
+    return sendHtml(response, page.html, page.nonce);
+  }
+  if (method === 'GET' && (url.pathname === '/resume' || url.pathname === '/account')) {
+    const page = url.pathname === '/resume' ? renderResumePage() : renderAccountPage();
+    return sendHtml(response, page.html, page.nonce);
+  }
+  if (method === 'GET' && url.pathname === '/extension/authorize') {
+    const extensionId = url.searchParams.get('client_id') ?? '';
+    const redirectUri = url.searchParams.get('redirect_uri') ?? '';
+    const state = url.searchParams.get('state') ?? '';
+    const codeChallenge = url.searchParams.get('code_challenge') ?? '';
+    const nonce = url.searchParams.get('nonce') ?? '';
+    const scopes = (url.searchParams.get('scope') ?? '').split(/\s+/).filter(Boolean);
+    const valid = extensionId === configuredExtensionId && /^[a-p]{32}$/.test(extensionId)
+      && redirectUri === `https://${extensionId}.chromiumapp.org/`
+      && /^[A-Za-z0-9_-]{16,128}$/.test(state)
+      && /^[A-Za-z0-9_-]{43}$/.test(codeChallenge)
+      && /^[A-Za-z0-9_-]{16,128}$/.test(nonce)
+      && scopes.length > 0 && scopes.length <= EXTENSION_SCOPES.length
+      && scopes.every((scope) => EXTENSION_SCOPES.includes(scope as typeof EXTENSION_SCOPES[number]))
+      && new Set(scopes).size === scopes.length;
+    if (!valid) return send(response, 400, { error: { code: 'VALIDATION', message: 'Extension authorization request is invalid.' } });
+    if (!await auth.resolveSession(sessionToken)) {
+      response.statusCode = 302;
+      response.setHeader('location', `/login?returnTo=${encodeURIComponent(url.pathname + url.search)}`);
+      return response.end();
+    }
+    const page = renderExtensionAuthorizePage({ extensionId, redirectUri, state, codeChallenge, nonce, scopes });
+    return sendHtml(response, page.html, page.nonce);
+  }
+  if (method === 'GET' && (url.pathname === '/launch' || url.pathname === '/prepare')) {
+    const page = renderLauncherPage(url.searchParams.get('url') ?? '', url.pathname === '/prepare' ? 'instant' : 'analysis');
+    return sendHtml(response, page.html, page.nonce);
+  }
+  const reviewPageMatch = url.pathname.match(/^\/instant-apply\/sessions\/([0-9a-f-]{36})$/i);
+  if (method === 'GET' && reviewPageMatch) {
+    const page = renderSessionPage(reviewPageMatch[1], url.searchParams.get('mode') === 'instant' ? 'instant' : 'analysis');
+    return sendHtml(response, page.html, page.nonce);
+  }
+
+  return NEXT;
+}

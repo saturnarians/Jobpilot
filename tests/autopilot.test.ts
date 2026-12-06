@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { AUTOPILOT_OFF, autopilotFlagsFromEnv, categorizeQuestion, findSavedAnswer, type AutopilotFlags, type SavedAnswer } from '../packages/browser-prefill/src/autopilot.ts';
+import { AUTOPILOT_OFF, autopilotFlagsFromEnv, findSavedAnswer, type AutopilotFlags } from '../packages/browser-prefill/src/autopilot.ts';
+import { categorizeQuestion, type SavedAnswer } from '../packages/application-answers/src/answers.ts';
 import { planFields, type FormField } from '../packages/browser-prefill/src/field-plan.ts';
 import {
   PREFILL_CONSENT_SCOPE, SUBMIT_CONSENT_SCOPE, classifySubmission, runPrefillRehearsal,
@@ -10,7 +11,7 @@ import { SubmitNotAttemptedError } from '../packages/browser-prefill/src/stageha
 import { AuthService } from '../packages/identity/src/auth-service.ts';
 import { SqliteStore } from '../packages/persistence/src/sqlite-store.ts';
 import { PrefillError, PrefillRehearsalService } from '../packages/browser-prefill/src/prefill-service.ts';
-import { AnswerError, ApplicationAnswersService } from '../packages/browser-prefill/src/answers-service.ts';
+import { AnswerError, ApplicationAnswersService } from '../packages/application-answers/src/answers-service.ts';
 import { SecretBox } from '../packages/security/src/secret-box.ts';
 import { randomBytes } from 'node:crypto';
 

@@ -41,7 +41,7 @@ test('labels about someone or something else are left alone', () => {
 });
 
 test('the authorize page tells the user about form filling only when that scope is requested', async () => {
-  const { renderExtensionAuthorizePage } = await import('../apps/api/src/instant-apply-pages.ts');
+  const { renderExtensionAuthorizePage } = await import('../apps/api/src/pages/extension-authorize.ts');
   const base = { extensionId: 'a'.repeat(32), redirectUri: 'https://x.chromiumapp.org/', state: 's', codeChallenge: 'c', nonce: 'n' };
   const withoutFill = renderExtensionAuthorizePage({ ...base, scopes: ['instant_apply:intake:create'] }).html;
   const withFill = renderExtensionAuthorizePage({ ...base, scopes: ['instant_apply:intake:create', 'instant_apply:fill:read'] }).html;

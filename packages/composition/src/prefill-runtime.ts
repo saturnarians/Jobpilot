@@ -7,7 +7,7 @@ import { ApiPersistence } from '../../persistence/src/api-persistence.ts';
 import { CandidateProfileService } from '../../candidate-profiles/src/candidate-profile-service.ts';
 import { ExecutionSettingsService } from '../../execution/src/execution-settings.ts';
 import { CvStorageService } from '../../storage/src/cv-storage.ts';
-import { ApplicationAnswersService } from '../../browser-prefill/src/answers-service.ts';
+import { ApplicationAnswersService } from '../../application-answers/src/answers-service.ts';
 import { PrefillRehearsalService } from '../../browser-prefill/src/prefill-service.ts';
 import { enabledPrefillAdapters, type BrowserSession } from '../../browser-prefill/src/prefill-rehearsal.ts';
 import { autopilotFlagsFromEnv } from '../../browser-prefill/src/autopilot.ts';

@@ -6,7 +6,8 @@
 import { randomUUID } from 'node:crypto';
 import type { DatabasePort } from '../../persistence/src/database-port.ts';
 import type { PlanFact, PlanMaterials } from './field-plan.ts';
-import { AUTOPILOT_OFF, type AutopilotFlags, type SavedAnswer } from './autopilot.ts';
+import { AUTOPILOT_OFF, type AutopilotFlags } from './autopilot.ts';
+import type { SavedAnswer } from '../../application-answers/src/answers.ts';
 import {
   PREFILL_CONSENT_SCOPE, SUBMIT_CONSENT_SCOPE, resolveAtsTarget, runPrefillRehearsal,
   type BrowserSession, type FieldReport, type PrefillAdapterId, type RehearsalStatus,

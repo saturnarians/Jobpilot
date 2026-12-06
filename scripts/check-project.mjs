@@ -6,7 +6,7 @@ const required = [
   'apps/extension/manifest.json', 'apps/extension/popup.html', 'apps/extension/popup.css', 'apps/extension/popup.js', 'apps/extension/README.md', 'apps/extension/sidepanel.html', 'apps/extension/sidepanel.css', 'apps/extension/sidepanel.js', 'apps/extension/background.js',
   'packages/identity/src/extension-auth-service.ts', 'packages/candidate-profiles/src/candidate-profile-service.ts', 'packages/persistence/migrations/012_candidate_profiles_and_generation.sql', 'tests/candidate-profiles.test.ts', 'tests/extension-sidepanel.test.ts', 'packages/persistence/migrations/006_extension_authorization.sql',
   'packages/persistence/migrations/007_instant_apply_snapshots.sql', 'tests/extension-auth-and-snapshot.test.ts', 'tests/extension-api.integration.test.ts',
-  'apps/api/src/server.ts', 'apps/api/src/instant-apply-pages.ts', 'apps/worker/src/main.ts', 'packages/contracts/src/application.ts',
+  'apps/api/src/server.ts', 'apps/api/src/composition.ts', 'apps/api/src/routes/context.ts', 'apps/api/src/pages/layout.ts', 'apps/worker/src/main.ts', 'packages/contracts/src/application.ts',
   'packages/extraction/src/public-job-fetch.ts', 'packages/extraction/src/job-posting-extractor.ts',
   'packages/instant-apply/src/instant-apply-service.ts', 'packages/persistence/migrations/005_instant_apply_intake.sql', 'packages/persistence/migrations/017_instant_apply_worker_queue.sql', 'tests/instant-apply.test.ts', 'tests/instant-apply-worker.test.ts',
   'packages/applications/src/application-service.ts', 'packages/identity/src/auth-service.ts',

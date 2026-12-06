@@ -20,6 +20,7 @@
  */
 import type { PrefillAdapterId } from './prefill-rehearsal.ts';
 import { SecretBox } from '../../security/src/secret-box.ts';
+import { categorizeQuestion, normalizeQuestion, type SavedAnswer } from '../../application-answers/src/answers.ts';
 
 export interface AutopilotFlags {
   reuseAnswers: boolean;
@@ -41,43 +42,6 @@ export function autopilotFlagsFromEnv(env: Record<string, string | undefined> = 
     submit: on('JOBPILOT_AUTOPILOT_SUBMIT'),
     submitAdapters: new Set((['greenhouse-rehearsal', 'lever-rehearsal'] as PrefillAdapterId[]).filter((id) => listed.includes(id))),
   };
-}
-
-// ---------------------------------------------------------------------------------------------------
-// Saved answers.
-
-export type AnswerCategory =
-  | 'WORK_AUTHORIZATION' | 'VISA_SPONSORSHIP' | 'SALARY' | 'NOTICE_PERIOD' | 'RELOCATION'
-  | 'EEO_GENDER' | 'EEO_RACE_ETHNICITY' | 'EEO_VETERAN' | 'EEO_DISABILITY';
-export const ANSWER_CATEGORIES: readonly AnswerCategory[] = ['WORK_AUTHORIZATION', 'VISA_SPONSORSHIP', 'SALARY', 'NOTICE_PERIOD', 'RELOCATION', 'EEO_GENDER', 'EEO_RACE_ETHNICITY', 'EEO_VETERAN', 'EEO_DISABILITY'];
-
-// Order matters: sponsorship questions also mention "authorized", so they are checked first.
-const CATEGORY_PATTERNS: Array<[AnswerCategory, RegExp]> = [
-  ['VISA_SPONSORSHIP', /sponsor/i],
-  ['WORK_AUTHORIZATION', /(legally )?authori[sz]ed to work|right to work|work permit|eligible to work/i],
-  ['SALARY', /salary|compensation|\bpay\b|expected (rate|pay)/i],
-  ['NOTICE_PERIOD', /notice period|earliest start|start date|when can you start/i],
-  ['RELOCATION', /relocat/i],
-  ['EEO_GENDER', /gender|\bsex\b/i],
-  ['EEO_RACE_ETHNICITY', /race|ethnic|hispanic|latino/i],
-  ['EEO_VETERAN', /veteran/i],
-  ['EEO_DISABILITY', /disab/i],
-];
-
-export function categorizeQuestion(label: string): AnswerCategory | null {
-  return CATEGORY_PATTERNS.find(([, pattern]) => pattern.test(label))?.[0] ?? null;
-}
-
-/** Lowercase, punctuation and "required" markers removed, so the same question matches across portals. */
-export function normalizeQuestion(text: string): string {
-  return text.toLowerCase().normalize('NFKD').replace(/\(required\)|\*/g, ' ').replace(/[^a-z0-9]+/g, ' ').trim().slice(0, 300);
-}
-
-export interface SavedAnswer {
-  /** Normalized question for a remembered screening answer; null for a category default. */
-  question: string | null;
-  category: AnswerCategory | null;
-  answer: string;
 }
 
 /**

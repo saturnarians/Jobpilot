@@ -1,0 +1,38 @@
+# Code layout and naming
+
+## Apps (processes)
+
+| Folder | Process | Contains |
+|---|---|---|
+| `apps/api/src/server.ts` | HTTP entry point (~140 lines) | Request setup, CORS, CSRF, authentication, then route modules in order |
+| `apps/api/src/composition.ts` | — | The API's composition root: every service is constructed once here |
+| `apps/api/src/routes/` | — | One file per feature (`auth`, `instant-apply`, `profile`, `resume`, `billing`, `prefill`, …). Each exports functions that take a context and return `NEXT` when a request is not theirs |
+| `apps/api/src/routes/context.ts` | — | `PublicContext`, `SessionContext`, `AuthedContext`, `NEXT` |
+| `apps/api/src/http/` | — | HTTP primitives (`http.ts`: send, cookies, body parsing, rate limit, origin check) and `errors.ts` (domain error → status) |
+| `apps/api/src/application/` | — | Use-case helpers used by several routes (drafting with model-or-template, plan limits, material saving, account emails) |
+| `apps/api/src/pages/` | — | Server-rendered pages; `layout.ts` holds the shell, nonce and escaping. Pages never import services: they call the API from the browser |
+| `apps/worker/` | Background worker | Instant Apply extraction and prefill rehearsals |
+| `apps/extension/` | Chrome extension (MV3) | Fills forms in the user's own tab |
+
+## Packages (domain modules)
+
+Each package is one bounded context with its own `src/`: `identity`, `candidate-profiles`, `resume`, `application-answers`, `matching`, `generation`, `documents`, `instant-apply`, `browser-prefill`, `applications`, `outcomes`, `execution`, `automation`, `billing`, `account`, `storage`, `security`, `persistence`, `extraction`, `contracts`.
+
+`packages/composition` holds wiring shared by more than one app (today: the prefill rehearsal service used by the API and the worker).
+
+## Rules (enforced by `tests/architecture-boundaries.test.ts`)
+
+1. Packages never import from `apps/`.
+2. API code never touches database drivers or raw SQL APIs; it goes through `ApiPersistence` or a package service.
+3. Routes never construct services; they import them from `composition.ts`.
+4. Pages never import packages or the composition root.
+
+## Naming
+
+- Files: kebab-case, named for what they hold (`resume-service.ts`, `stagehand-session.ts`). Feature route files are nouns (`routes/billing.ts`).
+- Classes: `XService` for use cases, `XError` with a `code` for expected failures, ports as interfaces (`BrowserSession`, `TextGenerationPort`, `PaystackClient`).
+- Migrations: `NNN_description.sql`, numbered in merge order; never reuse a number.
+
+## Known overlap to resolve later
+
+`automation` (adapter registry, settings), `execution` (execution mode and consents) and `browser-prefill` (rehearsal and submit) all touch "how an application is carried out". They are kept separate for now because their data and tests are separate; merge them into one `execution` context when the submit path leaves the flags.
