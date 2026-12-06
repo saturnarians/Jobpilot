@@ -71,7 +71,7 @@ test('accepted Instant Apply work survives an API process restart and resumes fr
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify({ email: 'recovery@example.test', password: 'correct-horse-battery-42' }),
     });
-    assert.equal(registerResponse.status, 201);
+    assert.equal(registerResponse.status, 202);
     const registration = await registerResponse.json() as any;
     const verifyResponse = await fetch(`${firstBase}/api/v1/auth/verify-email`, {
       method: 'POST',

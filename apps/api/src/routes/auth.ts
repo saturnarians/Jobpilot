@@ -1,18 +1,21 @@
 /** Routes: auth. Each function returns NEXT when the request is not one of its routes. */
 import { auth, extensionAuth, isProduction } from '../composition.ts';
 import { rateLimit, send, setSessionCookie, clearSessionCookie, readJson } from '../http/http.ts';
-import { deliverAccountToken } from '../application/account-tokens.ts';
+import { deliverAccountExistsNotice, deliverAccountToken, sendInBackground } from '../application/account-tokens.ts';
 import { NEXT, type PublicContext, type SessionContext } from './context.ts';
 
 export async function authRoutes(ctx: PublicContext): Promise<unknown> {
-  const { request, response, url, method, ip, sessionToken } = ctx;
+  const { request, response, url, method, ip, sessionToken, requestId } = ctx;
   if (method === 'POST' && url.pathname === '/api/v1/auth/register') {
     if (!await rateLimit(response, `register:${ip}`, 5, 60 * 60_000)) return;
     const body = await readJson(request);
-    const created = await auth.register(body.email, body.password);
-    await deliverAccountToken('EMAIL_VERIFY', created.verification);
-    return send(response, 201, { data: { userId: created.userId, tenantId: created.tenantId, verificationRequired: true,
-      ...(!isProduction ? { developmentVerificationToken: created.verification.token } : {}) } });
+    // One answer for every outcome (new, unverified, or already registered), so this endpoint cannot be used to
+    // test which emails have accounts. The inbox gets the specifics. See docs/features/accounts.md.
+    const outcome = await auth.signUp(body.email, body.password);
+    sendInBackground('sign-up', requestId, () => outcome.kind === 'EXISTS'
+      ? deliverAccountExistsNotice(outcome.email) : deliverAccountToken('EMAIL_VERIFY', outcome.verification));
+    return send(response, 202, { data: { verificationRequired: true,
+      ...(!isProduction && outcome.kind !== 'EXISTS' ? { developmentVerificationToken: outcome.verification.token } : {}) } });
   }
 
   if (method === 'POST' && url.pathname === '/api/v1/auth/verify-email') {
@@ -26,7 +29,7 @@ export async function authRoutes(ctx: PublicContext): Promise<unknown> {
     if (!await rateLimit(response, `verify-resend:${ip}`, 3, 15 * 60_000)) return;
     const body = await readJson(request);
     const issued = await auth.requestEmailVerification(body.email);
-    if (issued) await deliverAccountToken('EMAIL_VERIFY', issued);
+    if (issued) sendInBackground('verification-resend', requestId, () => deliverAccountToken('EMAIL_VERIFY', issued));
     return send(response, 202, { data: { accepted: true, ...(!isProduction && issued ? { developmentVerificationToken: issued.token } : {}) } });
   }
 
@@ -42,7 +45,7 @@ export async function authRoutes(ctx: PublicContext): Promise<unknown> {
     if (!await rateLimit(response, `password-reset:${ip}`, 5, 15 * 60_000)) return;
     const body = await readJson(request);
     const issued = await auth.requestPasswordReset(body.email);
-    if (issued) await deliverAccountToken('PASSWORD_RESET', issued);
+    if (issued) sendInBackground('password-reset', requestId, () => deliverAccountToken('PASSWORD_RESET', issued));
     // Always the same public response, regardless of whether the email exists.
     return send(response, 202, { data: { accepted: true,
       ...(!isProduction && issued ? { developmentResetToken: issued.token } : {}) } });

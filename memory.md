@@ -748,4 +748,5 @@ This work is being continued in `/mnt/data/jobpilot-git-work`, cloned from the e
 - Outside production, the pages show a "verify now" link built from the development token, so no curl is needed locally.
 - Browser E2E now signs up and verifies through the UI (mismatched passwords, fragment-only token, token stripped, spent link offers resend). New `tests/signup-email.integration.test.ts` checks the emailed link through a fake gateway.
 - Verification (local): 192 tests, 191 pass, 1 pre-existing skip; tsc, project check, Chromium E2E pass.
-- Known gap, not changed here: `register` answers EMAIL_TAKEN for an existing email, which reveals that the account exists.
+- Account enumeration fixed: `AuthService.signUp` returns CREATED / PENDING (fresh link, password untouched) / EXISTS (owner notice `jobpilot-account-exists`, max one per address per hour). `POST /auth/register` answers `202 { verificationRequired: true }` in every case, with no ids. Sign-up, resend and password-reset emails are sent after the response, so timing does not reveal account existence either (trade-off: failed sends are logged, not shown; resend covers it).
+- Verification (local): 193 tests, 192 pass, 1 pre-existing skip; tsc, project check, Chromium E2E pass.

@@ -21,8 +21,8 @@ test('sign-up emails a verification link with the token in the fragment, and the
   for (const path of ['/signup', '/verify-email']) assert.equal((await fetch(`${api.base}${path}`)).status, 200);
   const registered = await fetch(`${api.base}/api/v1/auth/register`, { method: 'POST',
     headers: { 'content-type': 'application/json', origin: api.base }, body: JSON.stringify({ email: 'mo@example.com', password: 'correct horse battery staple' }) });
-  assert.equal(registered.status, 201);
-
+  assert.equal(registered.status, 202);
+  for (let attempt = 0; attempt < 50 && delivered.length === 0; attempt++) await new Promise((resolve) => setTimeout(resolve, 50));
   assert.equal(delivered.length, 1);
   const email = delivered[0]!;
   assert.equal(email.to, 'mo@example.com');

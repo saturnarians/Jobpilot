@@ -66,7 +66,7 @@ test('extension authorization, PKCE exchange and scoped snapshot intake work ove
 
     const register = async (email: string) => {
       const created = await call('/api/v1/auth/register', { method: 'POST', body: { email, password: 'correct-horse-battery-42' } });
-      assert.equal(created.status, 201);
+      assert.equal(created.status, 202);
       const verified = await call('/api/v1/auth/verify-email', { method: 'POST', body: { token: created.data.data.developmentVerificationToken } });
       assert.equal(verified.status, 200);
       const login = await call('/api/v1/auth/login', { method: 'POST', body: { email, password: 'correct-horse-battery-42' } });
