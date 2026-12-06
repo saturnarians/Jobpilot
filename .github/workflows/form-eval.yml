@@ -30,7 +30,6 @@ jobs:
     timeout-minutes: 45
     continue-on-error: true
     env:
-      JOBPILOT_DB_PATH: ${{ runner.temp }}/eval.sqlite
       JOBPILOT_CHROME_PATH: /usr/bin/google-chrome
       JOBPILOT_CHROME_DISABLE_SANDBOX: "true" # CI containers cannot provide Chrome's sandbox; keep it on elsewhere
       FORMS: ${{ inputs.forms || '24' }}
@@ -47,6 +46,8 @@ jobs:
         with:
           version: 10.18.3
       - run: pnpm install --frozen-lockfile
+      # runner.temp is only known inside steps, so the database path is set here for the steps that follow.
+      - run: echo "JOBPILOT_DB_PATH=$RUNNER_TEMP/eval.sqlite" >> "$GITHUB_ENV"
       - run: python -m pip install -r services/collector/requirements.txt
       - name: Collect postings
         run: PYTHONPATH=services/collector python3 -m jobpilot_collector.collect_all --only "$SOURCES" || true
