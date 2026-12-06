@@ -831,3 +831,10 @@ This work is being continued in `/mnt/data/jobpilot-git-work`, cloned from the e
 - Side panel explains skipped pages, shows a per-step Workday hint, and offers the optional `*.myworkdayjobs.com` / `*.myworkdaysite.com` permission (the only wildcard hosts; test documents the exception).
 - Dashboard queue: READY Workday jobs say "sign in and fill it with the extension".
 - Tests: fill-form unit (host check, automation-id matching) + real-Chrome Workday-shaped steps (commit on blur, sign-in and disclosure pages untouched, nothing pressed).
+
+## 2026-12-06 — PR F: form-fill accuracy
+
+- Migration 023 `prefill_reviews` (rehearsal_id PK, wrong_fields_json = positions only). `FillAccuracyService`: review (owner, finished run, only filled fields), forUser, forOperators (sites shown only with ≥3 distinct users; rest folded; no ids/values). `summarize`: coverage = filledAndChecked/answerable; accuracy over reviewed runs only; AI accuracy separate.
+- UI: "Wrong" boxes + Save review on the session page; dashboard card. API: PUT …/prefill-rehearsals/:id/review, GET /api/v1/accuracy, GET /api/v1/admin/accuracy. CLI `admin accuracy`.
+- Live eval: `pnpm eval:forms` (--from-db N | --urls FILE, --ai, --generic, --score report.json), synthetic persona Testa Evalworth, never submits; core in packages/browser-prefill/src/fill-eval.ts. Workflow `form-eval` (PR paths + dispatch) posts summary comment, artifact 14 days, continue-on-error.
+- Next planned (user asked): pay range + match score on job cards; chat to set saved search; warm-intro outreach (scope: contact named in posting or user-provided page only; no people search/email guessing/LinkedIn scraping).

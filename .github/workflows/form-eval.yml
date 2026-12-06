@@ -1,0 +1,79 @@
+name: form-eval
+
+# Live form-filling check (docs/features/fill-accuracy.md): collects a few real job boards, then runs ordinary
+# prefill rehearsals with a made-up applicant (Testa Evalworth) against their application forms in Chrome.
+# NOTHING IS SUBMITTED: rehearsals never press submit. Reports coverage, values that did not stick, blocked and failed
+# forms; correctness needs a person to review the report (pnpm eval:forms --score). Informational only: live sites
+# change, so this never blocks a merge.
+on:
+  pull_request:
+    paths:
+      - "packages/browser-prefill/**"
+      - "scripts/eval-forms.ts"
+      - ".github/workflows/form-eval.yml"
+  workflow_dispatch:
+    inputs:
+      forms:
+        description: "How many forms to try (spread across Greenhouse, Lever and Ashby)."
+        default: "24"
+      sources:
+        description: "Collector source ids to pull postings from."
+        default: "greenhouse-stripe,greenhouse-airbnb,greenhouse-cloudflare,greenhouse-datadog,lever-anchorage,lever-articulate,lever-jumpcloud,lever-palantir,ashby-1password,ashby-airbyte,ashby-ramp,ashby-linear"
+
+permissions:
+  contents: read
+  pull-requests: write # posts the summary on the PR
+
+jobs:
+  eval:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    continue-on-error: true
+    env:
+      JOBPILOT_DB_PATH: ${{ runner.temp }}/eval.sqlite
+      JOBPILOT_CHROME_PATH: /usr/bin/google-chrome
+      JOBPILOT_CHROME_DISABLE_SANDBOX: "true" # CI containers cannot provide Chrome's sandbox; keep it on elsewhere
+      FORMS: ${{ inputs.forms || '24' }}
+      SOURCES: ${{ inputs.sources || 'greenhouse-stripe,greenhouse-airbnb,greenhouse-cloudflare,greenhouse-datadog,lever-anchorage,lever-articulate,lever-jumpcloud,lever-palantir,ashby-1password,ashby-airbyte,ashby-ramp,ashby-linear' }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10.18.3
+      - run: pnpm install --frozen-lockfile
+      - run: python -m pip install -r services/collector/requirements.txt
+      - name: Collect postings
+        run: PYTHONPATH=services/collector python3 -m jobpilot_collector.collect_all --only "$SOURCES" || true
+      - name: Fill forms (never submits)
+        run: pnpm eval:forms --from-db "$FORMS" --out "$RUNNER_TEMP/eval" --delay 3000
+      - name: Summary
+        if: always()
+        run: |
+          if [ -f "$RUNNER_TEMP/eval/report.md" ]; then cat "$RUNNER_TEMP/eval/report.md" >> "$GITHUB_STEP_SUMMARY"; else echo "No report was produced." >> "$GITHUB_STEP_SUMMARY"; fi
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: form-eval-report
+          path: ${{ runner.temp }}/eval
+          retention-days: 14
+      - name: Comment on the PR
+        if: always() && github.event_name == 'pull_request'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          report="$RUNNER_TEMP/eval/report.md"
+          {
+            echo "### Live form-fill check (made-up applicant, nothing submitted)"
+            echo
+            if [ -f "$report" ]; then sed -n '1,/^## 1\./p' "$report" | sed '$d'; else echo "No report was produced."; fi
+            echo
+            echo "Per-form details and screenshots: [run]($RUN_URL) (artifact \`form-eval-report\`). Correctness needs a review: see docs/features/fill-accuracy.md."
+          } > "$RUNNER_TEMP/comment.md"
+          gh api "repos/${{ github.repository }}/issues/${{ github.event.pull_request.number }}/comments" -F body=@"$RUNNER_TEMP/comment.md" > /dev/null

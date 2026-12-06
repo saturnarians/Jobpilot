@@ -22,6 +22,7 @@ import { emailSenderFromEnv } from '../../../packages/email/src/email-sender.ts'
 import { createAccountRuntime } from '../../../packages/composition/src/account-runtime.ts';
 import { createPrefillRuntime, mergeResumeFacts, type FillFact } from '../../../packages/composition/src/prefill-runtime.ts';
 import { createPipelineService, createScoringService, readPipelineCaps } from '../../../packages/composition/src/scoring-runtime.ts';
+import { FillAccuracyService } from '../../../packages/browser-prefill/src/fill-accuracy.ts';
 import { SecretBox } from '../../../packages/security/src/secret-box.ts';
 
 export const store = new SqliteStore();
@@ -87,6 +88,8 @@ export const scoring = createScoringService(store, resumes, textGeneration);
 // Hands-off pipeline (docs/features/pipeline.md). The worker runs it; the API uses it for bulk "Prepare" and status.
 export const pipeline = createPipelineService(store, { scoring, instantApply, prefill, candidateProfiles, billing });
 export const pipelineCaps = readPipelineCaps();
+// Form-fill accuracy from users' reviews (docs/features/fill-accuracy.md).
+export const fillAccuracy = new FillAccuracyService(store);
 export const fillFacts = (userId: string, tenantId: string, facts: FillFact[]) => mergeResumeFacts(resumes, userId, tenantId, facts);
 export const runPrefillWorker = () => { void prefill.processPending().catch(() => console.error('Prefill worker failed to claim work.')); };
 export const port = Number(process.env.PORT ?? 3000);

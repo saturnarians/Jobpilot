@@ -16,6 +16,10 @@ export function renderDashboardPage(): { html: string; nonce: string } {
 <span id="bulk-note" class="muted"></span></div>
 <table id="queue-table" hidden><thead><tr><th scope="col"><input id="select-all" type="checkbox" aria-label="Select all"></th><th scope="col">Fit</th><th scope="col">Role</th><th scope="col">Company</th><th scope="col">Status</th><th scope="col"><span class="visually-hidden">Actions</span></th></tr></thead><tbody></tbody></table>
 <p id="queue-result" class="muted" role="status"></p></section>
+<section id="accuracy" hidden><h2>Form-fill accuracy <span class="muted">(last 30 days)</span></h2>
+<p id="accuracy-summary"></p>
+<table id="accuracy-table"><thead><tr><th scope="col">Site</th><th scope="col">Forms</th><th scope="col">Filled by JobPilot</th><th scope="col">Correct (reviewed)</th><th scope="col">Left for you</th></tr></thead><tbody></tbody></table>
+<p class="muted">"Filled by JobPilot" is the share of fields needing an answer that it filled and checked. "Correct" counts only forms you reviewed, so it stays honest. Only you see these numbers; operators see totals without names or values.</p></section>
 <section id="glance" hidden><h2>At a glance</h2><dl id="summary"></dl></section>
 <section id="applications" hidden><h2>Applications</h2><p id="no-applications" class="muted" hidden>No applications yet. <a href="/launch">Analyse a job</a> to start.</p>
 <table id="application-table" hidden><thead><tr><th scope="col">Role</th><th scope="col">Company</th><th scope="col">Status</th><th scope="col">Updated</th></tr></thead><tbody></tbody></table></section>
@@ -67,6 +71,13 @@ const problems={};for(const item of body.data.results)if(!item.ok)problems[item.
 document.getElementById('queue-result').textContent=body.data.succeeded+' done.'+Object.entries(problems).map(([code,count])=>' '+count+' '+(BULK_ERROR[code]||code)+'.').join('');
 note.textContent='';load();}
 for(const action of ['prepare','approve','dismiss'])document.getElementById('bulk-'+action).addEventListener('click',()=>bulk(action));
-load();`;
+const pct=(value)=>value===null||value===undefined?'—':Math.round(value*100)+'%';
+async function loadAccuracy(){try{const response=await fetch('/api/v1/accuracy?days=30');if(!response.ok)return;const {data}=await response.json();if(!data.total.runs)return;
+const total=data.total;document.getElementById('accuracy-summary').textContent=total.runs+' form fill(s): JobPilot filled '+pct(total.coverage)+' of the fields needing an answer. '
++(total.reviewedRuns?pct(total.accuracy)+' of filled fields were correct across '+total.reviewedRuns+' reviewed form(s)'+(total.aiReviewed?' (AI-matched fields: '+pct(total.aiAccuracy)+')':'')+'.':'Review a filled form to measure how many fields were right.')
++(total.didNotStick?' '+total.didNotStick+' value(s) did not stick.':'')+(total.blocked?' '+total.blocked+' stopped at a sign-in or check.':'');
+const body=document.querySelector('#accuracy-table tbody');body.replaceChildren();for(const site of data.bySite.slice(0,10))body.append(row([site.name,String(site.runs),pct(site.coverage),site.reviewedRuns?pct(site.accuracy)+' ('+site.reviewedRuns+')':'not reviewed',String(site.leftForYou)]));
+document.getElementById('accuracy').hidden=false;}catch{}}
+load();loadAccuracy();`;
   return page(body, script);
 }

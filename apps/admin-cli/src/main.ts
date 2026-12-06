@@ -16,6 +16,7 @@
  *   pnpm admin recommendations run <email|id> [--min-score N] [--json]
  *   pnpm admin recommendations list <email|id> [--min-score N] [--limit N] [--json]
  *   pnpm admin pipeline run <email|id> [--json]
+ *   pnpm admin accuracy [--days 30] [--json]
  *   pnpm admin sources health [--json]
  *   pnpm admin audit [--limit 50] [--json]
  *
@@ -34,6 +35,7 @@ import { createAccountRuntime } from '../../../packages/composition/src/account-
 import { ApplicationService } from '../../../packages/applications/src/application-service.ts';
 import { createPipelineService, createScoringService } from '../../../packages/composition/src/scoring-runtime.ts';
 import { InstantApplyService } from '../../../packages/instant-apply/src/instant-apply-service.ts';
+import { FillAccuracyService } from '../../../packages/browser-prefill/src/fill-accuracy.ts';
 import { CvStorageService } from '../../../packages/storage/src/cv-storage.ts';
 
 const USAGE = `Usage: pnpm admin <command>
@@ -50,6 +52,7 @@ const USAGE = `Usage: pnpm admin <command>
   recommendations run <email|id> [--min-score N] [--json]
   recommendations list <email|id> [--min-score N] [--limit N] [--json]
   pipeline run <email|id> [--json]
+  accuracy [--days N] [--json]
   sources health [--json]
   audit [--limit N] [--json]`;
 
@@ -61,7 +64,7 @@ export async function run(argv: string[], out: (line: string) => void = (line) =
     options: {
       json: { type: 'boolean', default: false }, search: { type: 'string' }, limit: { type: 'string' },
       reason: { type: 'string' }, out: { type: 'string' }, confirm: { type: 'string' }, help: { type: 'boolean', short: 'h', default: false },
-      title: { type: 'string' }, company: { type: 'string' }, 'min-score': { type: 'string' },
+      title: { type: 'string' }, company: { type: 'string' }, 'min-score': { type: 'string' }, days: { type: 'string' },
     },
   });
   if (values.help || positionals.length === 0) { out(USAGE); return positionals.length === 0 && !values.help ? 2 : 0; }
@@ -185,6 +188,20 @@ export async function run(argv: string[], out: (line: string) => void = (line) =
       print(result, () => `Prepared ${result.prepared} and started ${result.fillsRequested} form fills for ${user.email}; skipped ${result.skipped}.`
         + (result.stoppedBecause ? ` Stopped: ${result.stoppedBecause}.` : '') + (result.prepared ? ' Run `pnpm worker` to read the pages.' : ''));
       await admin.record(actor, 'pipeline.run', user.id, { prepared: result.prepared, fills: result.fillsRequested });
+      return 0;
+    }
+    // Form-fill accuracy across all users: by portal and site, no user ids or values (docs/features/fill-accuracy.md).
+    if (area === 'accuracy') {
+      const days = values.days === undefined ? 30 : Number(values.days);
+      if (!Number.isInteger(days) || days < 1 || days > 365) throw new UsageError('--days must be a whole number from 1 to 365.');
+      const report = await new FillAccuracyService(store).forOperators(days);
+      const pct = (value: number | null) => value === null ? '-' : `${Math.round(value * 100)}%`;
+      const rows = (groups: typeof report.byPortal) => groups.map((group) => ({ name: group.name, forms: String(group.runs), reviewed: String(group.reviewedRuns),
+        filled: pct(group.coverage), correct: pct(group.accuracy), ai_correct: pct(group.aiAccuracy), not_stuck: String(group.didNotStick),
+        left_for_user: String(group.leftForYou), blocked: String(group.blocked), failed: String(group.failed) }));
+      print(report, () => report.total.runs === 0 ? `No form fills in the last ${days} days.`
+        : `Last ${days} days: ${report.total.runs} form fills by ${report.users} users; filled ${pct(report.total.coverage)} of answerable fields; `
+          + `${pct(report.total.accuracy)} correct over ${report.total.reviewedRuns} reviewed.\n\nBy portal\n${table(rows(report.byPortal))}\n\nBy site\n${table(rows(report.bySite))}`);
       return 0;
     }
     if (area === 'sources' && command === 'health') {

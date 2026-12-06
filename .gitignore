@@ -21,3 +21,4 @@ __pycache__/
 
 # Built by pnpm theme:build (Tailwind utilities for the pages)
 packages/theme/dist/
+eval-out/
