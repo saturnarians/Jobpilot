@@ -51,6 +51,10 @@ Walk through it:
 3. Make yourself admin: `pnpm admin users role you@example.com ADMIN`, then `pnpm admin users list` and `pnpm admin audit`.
 4. **/resume**: fill your profile. **/launch**: paste a job posting URL. **/account**: plan, export, delete.
 5. Sign out, then try **Forgot password?** on the login page. It also has a dev link.
+6. **Real jobs:** in a third terminal, run `python3 -m venv .venv && source .venv/bin/activate &&
+   pip install -r services/collector/requirements.txt`, then `pnpm collect`. A first pass over 325 sources
+   takes a few minutes. Open **/jobs** to search, check fit, save, and prepare applications
+   (docs/features/job-sources.md).
 
 Optional extras:
 
