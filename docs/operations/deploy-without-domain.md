@@ -1,5 +1,7 @@
 # Deploy to production without a domain name
 
+Rehearse on your laptop first (stage 3 of docs/operations/run-locally.md tests real email in production mode).
+
 This guide runs real production: HTTPS, real emails, production security settings, and no development
 shortcuts. It needs one Linux server and no domain. When you buy a domain later, you change one line.
 

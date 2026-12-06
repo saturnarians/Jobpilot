@@ -30,9 +30,11 @@ See [`docs/local-development.md`](./docs/local-development.md) for account verif
 
 ## Run locally
 
+Step-by-step, from first install to a production rehearsal with real email: docs/operations/run-locally.md.
+
 ```bash
 pnpm install
-cp .env.example .env # reference template; export values separately (no dotenv loader is included)
+cp .env.example .env # read automatically by pnpm dev, pnpm dev:worker and pnpm admin
 pnpm dev
 # In a second terminal, start the separate worker (job extraction and prefill rehearsals):
 pnpm dev:worker
