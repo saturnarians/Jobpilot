@@ -62,7 +62,9 @@ export async function runEval(urls: string[], deps: EvalDeps): Promise<EvalRepor
         value: field.action === 'UPLOAD' ? '(CV file)' : field.value })),
       screenshot, wrong: null, durationMs: Date.now() - started,
     });
-    deps.log?.(`${index + 1}/${urls.length} ${site}: ${run.status} · ${run.fields.filter((field) => field.filled && field.verified).length} filled`);
+    const left = run.fields.filter((field) => field.status === 'NEEDS_USER_INPUT' && !field.filled).map((field) => field.label.slice(0, 40));
+    deps.log?.(`${index + 1}/${urls.length} ${site}: ${run.status} · ${run.fields.filter((field) => field.filled && field.verified).length}/${run.fields.length} filled · ${run.reason}`
+      + (left.length ? ` · left: ${left.slice(0, 8).join(' | ')}` : ''));
   }
   return score({ startedAt: now().toISOString(), persona: 'Testa Evalworth (synthetic)', ai: Boolean(deps.mapFields), cases });
 }
