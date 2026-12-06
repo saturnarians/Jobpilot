@@ -18,6 +18,7 @@ import { GoogleSignInService } from '../../../packages/identity/src/google-sign-
 import { GoogleOidcProvider } from '../../../packages/identity/src/oidc-provider.ts';
 import { UserAdminService } from '../../../packages/identity/src/user-admin-service.ts';
 import { ExtensionAuthService } from '../../../packages/identity/src/extension-auth-service.ts';
+import { emailSenderFromEnv } from '../../../packages/email/src/email-sender.ts';
 import { createAccountRuntime } from '../../../packages/composition/src/account-runtime.ts';
 import { createPrefillRuntime, mergeResumeFacts, type FillFact } from '../../../packages/composition/src/prefill-runtime.ts';
 import { SecretBox } from '../../../packages/security/src/secret-box.ts';
@@ -90,9 +91,14 @@ export const enableInlineTestWorker = process.env.NODE_ENV === 'test'
 // Containers need a non-loopback bind; local development remains loopback-only.
 export const host = process.env.HOST ?? (isProduction ? '0.0.0.0' : '127.0.0.1');
 
+/** SMTP (Gmail, Brevo, …) or a delivery webhook; null outside production means emails are skipped and tokens shown in responses. */
+export const emailSender = emailSenderFromEnv(process.env, isProduction);
+
 if (isProduction) {
   if (!process.env.APP_ORIGIN) throw new Error('APP_ORIGIN is required in production for CSRF validation.');
-  if (!process.env.EMAIL_DELIVERY_URL || !process.env.EMAIL_DELIVERY_TOKEN) throw new Error('EMAIL_DELIVERY_URL and EMAIL_DELIVERY_TOKEN are required in production.');
+  if (!emailSender) throw new Error('Configure email in production: SMTP_HOST, SMTP_USER, SMTP_PASSWORD and EMAIL_FROM (docs/operations/email.md), or EMAIL_DELIVERY_URL and EMAIL_DELIVERY_TOKEN.');
+  // Sensitive saved answers (salary, visa, …) are encrypted with this key; without it they could not be saved.
+  if (!process.env.JOBPILOT_DATA_ENCRYPTION_KEY) throw new Error('Set JOBPILOT_DATA_ENCRYPTION_KEY in production (pnpm data-key:generate; docs/operations/encryption-keys.md).');
   if (!process.env.CV_STORAGE_DIR || !isAbsolute(process.env.CV_STORAGE_DIR)) throw new Error('Set CV_STORAGE_DIR to an absolute private storage path in production.');
 }
 

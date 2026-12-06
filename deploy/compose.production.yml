@@ -1,0 +1,75 @@
+# Production stack for one server: Caddy (HTTPS) → API, plus the worker. SQLite on a local volume (ADR-0002).
+# Run from the repository root:  docker compose -f deploy/compose.production.yml --env-file deploy/.env.production up -d --build
+# Create deploy/.env.production first with deploy/init.sh. See docs/operations/deploy-without-domain.md.
+name: jobpilot-production
+
+x-app: &app
+  image: jobpilot:production
+  # Built locally on the server; never pulled. Both services share the one image.
+  build: { context: .., target: production }
+  pull_policy: build
+  init: true
+  restart: unless-stopped
+  env_file: .env.production
+  environment: &app-environment
+    NODE_ENV: production
+    JOBPILOT_DB_PATH: /app/.data/jobpilot.sqlite
+    CV_STORAGE_DIR: /app/.private/cvs
+  volumes:
+    - jobpilot_data:/app/.data
+    - jobpilot_cvs:/app/.private/cvs
+  # Root filesystem is read-only; only the data volumes and a small /tmp are writable.
+  read_only: true
+  tmpfs: [/tmp:size=256m]
+  cap_drop: [ALL]
+  security_opt: [no-new-privileges:true]
+  logging:
+    driver: json-file
+    options: { max-size: 10m, max-file: "5" }
+
+services:
+  caddy:
+    image: caddy:2
+    restart: unless-stopped
+    ports:
+      - "80:80"       # Let's Encrypt HTTP challenge and redirect to HTTPS
+      - "443:443"
+      - "443:443/udp" # HTTP/3
+    environment:
+      JOBPILOT_HOSTNAME: ${JOBPILOT_HOSTNAME:?run deploy/init.sh first}
+      ACME_EMAIL: ${ACME_EMAIL:?run deploy/init.sh first}
+      ACME_PROFILE: ${ACME_PROFILE:-classic}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data   # certificates and the ACME account: keep this volume
+      - caddy_config:/config
+    depends_on:
+      api: { condition: service_healthy }
+
+  api:
+    <<: *app
+    environment:
+      <<: *app-environment
+      # Only Caddy reaches the API (no published port), so X-Forwarded-For can be trusted.
+      JOBPILOT_TRUST_PROXY: "1"
+    expose: ["3000"]
+
+  worker:
+    <<: *app
+    command: ["node", "--experimental-strip-types", "apps/worker/src/main.ts"]
+    environment:
+      <<: *app-environment
+      # Chromium's own sandbox needs user namespaces, which Docker's default seccomp profile blocks. The container
+      # is the boundary instead: non-root, no capabilities, read-only root, no published ports.
+      JOBPILOT_CHROME_DISABLE_SANDBOX: "true"
+      HOME: /tmp
+    shm_size: 1gb # Chromium uses /dev/shm; Docker's 64 MB default crashes tabs.
+    tmpfs: [/tmp:size=512m]
+    depends_on:
+      api: { condition: service_healthy }
+
+volumes:
+  jobpilot_data:
+  jobpilot_cvs:
+  caddy_data:
+  caddy_config:

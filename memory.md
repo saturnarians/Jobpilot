@@ -750,3 +750,15 @@ This work is being continued in `/mnt/data/jobpilot-git-work`, cloned from the e
 - Verification (local): 192 tests, 191 pass, 1 pre-existing skip; tsc, project check, Chromium E2E pass.
 - Account enumeration fixed: `AuthService.signUp` returns CREATED / PENDING (fresh link, password untouched) / EXISTS (owner notice `jobpilot-account-exists`, max one per address per hour). `POST /auth/register` answers `202 { verificationRequired: true }` in every case, with no ids. Sign-up, resend and password-reset emails are sent after the response, so timing does not reveal account existence either (trade-off: failed sends are logged, not shown; resend covers it).
 - Verification (local): 193 tests, 192 pass, 1 pre-existing skip; tsc, project check, Chromium E2E pass.
+
+## 2026-12-06 — Production without a domain
+
+- `deploy/compose.production.yml`: Caddy (automatic Let's Encrypt HTTPS for `<ip>.sslip.io`, or a bare IP with the `shortlived` profile) → API (port unpublished, `JOBPILOT_TRUST_PROXY=1`) + worker (Chromium, shm 1 GB). Read-only root, no capabilities, non-root, rotated logs.
+- `deploy/init.sh` writes owner-only `deploy/.env.production`: sslip.io hostname from the public IP, generated data key and admin token, Gmail SMTP answers; never overwrites.
+- Dockerfile `production` target: production deps only, Chromium, healthcheck; the development stage stays last so `docker compose up` is unchanged. Added `.dockerignore` (there was none, so `.env` and node_modules were sent to builds).
+- Email: `packages/email` (templates + `SmtpEmailSender` via nodemailer MIT-0 + `WebhookEmailSender`). Production requires TLS. `/reset-password` page and "Forgot password?" link (reset emails previously had nowhere to go).
+- Security fixes found by the production-mode test: the origin check only applied to signed-in requests, so login CSRF and cross-site sign-up/reset posts were possible. Now every browser POST with a foreign Origin is refused. Rate limits behind a proxy were global; `clientIp` trusts X-Forwarded-For only from private peers.
+- Production now requires `JOBPILOT_DATA_ENCRYPTION_KEY`.
+- CI job `production-image` builds and starts the image read-only in production mode (`/ready`, `/signup`, no dev token, admin CLI, Chromium, refuses to start without email). The sandbox could not pull container images.
+- Verification (local): 204 tests, 203 pass, 1 pre-existing skip; tsc, project check, Chromium E2E (now including password reset); production-only install runs API and admin CLI.
+- Not verified: real Let's Encrypt for sslip.io, real Gmail delivery, Chromium prefill in the container on Arm.

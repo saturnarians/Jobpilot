@@ -378,7 +378,21 @@ try {
   // The rehearsal run earlier in this script shows up as a recent form fill, linked back to its session.
   assert.equal(await evaluate(`!document.getElementById('fills').hidden && document.querySelectorAll('#fill-table tbody a[href^="/instant-apply/sessions/"]').length > 0`), true);
 
-  process.stdout.write('Instant Apply browser E2E passed: login, consent, analysis/instant launchers, extraction, profile creation/selection, shared facts, evidence confirmation, match, generation opt-in, bounded drafts, approval-gated handoff, prefill rehearsal, resume editor, account page and dashboard; sign-up and email verification pages.\n');
+  // Forgot password through the real pages: request → development link → new password → sign in with it.
+  await evaluate(`location.assign('/login')`);
+  await waitFor(() => evaluate(`location.pathname === '/login' && !!document.querySelector('a[href="/reset-password"]')`), 'forgot-password link');
+  await evaluate(`location.assign('/reset-password')`);
+  await waitFor(() => evaluate(`!document.getElementById('request').hidden`), 'reset request form');
+  await evaluate(`(() => { document.getElementById('email').value = 'browser-e2e@example.test'; document.getElementById('request').requestSubmit(); return true; })()`);
+  await waitFor(() => evaluate(`!document.getElementById('dev').hidden`), 'development reset link');
+  await evaluate(`document.getElementById('dev-link').click()`);
+  await waitFor(() => evaluate(`!document.getElementById('choose').hidden`), 'choose new password');
+  await evaluate(`(() => { document.getElementById('password').value = 'a-brand-new-passphrase'; document.getElementById('confirm').value = 'a-brand-new-passphrase'; document.getElementById('choose').requestSubmit(); return true; })()`);
+  await waitFor(() => evaluate(`!document.getElementById('done').hidden`), 'password changed');
+  const relogin = await evaluate(`fetch('/api/v1/auth/login', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ email: 'browser-e2e@example.test', password: 'a-brand-new-passphrase' }) }).then((r) => r.status)`);
+  assert.equal(relogin, 200, 'signs in with the new password');
+
+  process.stdout.write('Instant Apply browser E2E passed: login, consent, analysis/instant launchers, extraction, profile creation/selection, shared facts, evidence confirmation, match, generation opt-in, bounded drafts, approval-gated handoff, prefill rehearsal, resume editor, account page and dashboard; sign-up, email verification and password reset pages.\n');
 } finally {
   try { socket?.close(); } catch { /* already closed */ }
   for (const child of [browser, api]) {

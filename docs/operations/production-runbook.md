@@ -8,7 +8,10 @@
 
 - `NODE_ENV=production`
 - `APP_ORIGIN` set to the exact HTTPS browser origin
-- `EMAIL_DELIVERY_URL` and `EMAIL_DELIVERY_TOKEN` supplied by a trusted secret manager
+- Email: `SMTP_HOST`/`SMTP_USER`/`SMTP_PASSWORD`/`EMAIL_FROM` (docs/operations/email.md) or `EMAIL_DELIVERY_URL`/`EMAIL_DELIVERY_TOKEN`, from a secret store or the owner-only `deploy/.env.production`
+- `JOBPILOT_DATA_ENCRYPTION_KEY` (required; startup fails without it)
+- `JOBPILOT_TRUST_PROXY=1` only behind a same-host reverse proxy with the API port unpublished
+- Reference stack: `deploy/compose.production.yml` (docs/operations/deploy-without-domain.md)
 - `CV_STORAGE_DIR` absolute private path; never a public/static directory
 - `JOBPILOT_DB_PATH` points to a durable, private persistent local volume; the single API process and same-host worker must use this exact path; only one API instance may serve application traffic
 - `JOBPILOT_ADMIN_TOKEN` configured only in a secret manager if source health is needed
