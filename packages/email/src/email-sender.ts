@@ -41,6 +41,16 @@ export class SmtpEmailSender implements EmailSender {
     });
   }
 
+  /** Connects and authenticates without sending anything (used by `pnpm doctor --network`). */
+  async verify(): Promise<void> {
+    try {
+      await this.transporter.verify();
+    } catch (error) {
+      const code = typeof (error as { responseCode?: unknown }).responseCode === 'number' ? ` (SMTP ${(error as { responseCode: number }).responseCode})` : '';
+      throw new Error(`SMTP login failed${code}.`);
+    }
+  }
+
   async send(email: AccountEmail, idempotencyKey: string): Promise<void> {
     const rendered = renderAccountEmail(email);
     try {

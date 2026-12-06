@@ -17,6 +17,8 @@ pnpm admin users unsuspend <email|id>
 pnpm admin users set-plan <email|id> FREE|PRO --reason "beta tester"
 pnpm admin users export <email|id> --out ./ada-export.json
 pnpm admin users delete <email|id> --confirm ada@example.com
+pnpm admin applications list <email|id> [--json]
+pnpm admin applications mark <email|id> <job-url|application-id> applied|failed [--title T --company C]
 pnpm admin sources health [--json]
 pnpm admin audit [--limit 50] [--json]
 ```
@@ -51,3 +53,23 @@ Where it runs:
   it runs with database credentials.
 - **The OS user name as the actor.** It is useful on a shared server. It is not proof of identity; anyone with
   shell access to the database can also edit it directly.
+
+## Recording outcomes by hand
+
+`applications mark` records what happened outside JobPilot:
+
+- **By job URL:** finds the collected job by its apply or source link, records the application, and marks the job
+  APPLIED on the user's saved list.
+- **By application id:** updates that application. Use this to settle a "submission not confirmed" application
+  after checking the email inbox.
+- **A job JobPilot never collected:** add `--title` and `--company`.
+
+Marking the same job again updates the existing application instead of creating a second one. Every mark is
+audited.
+
+## Checking a setup
+
+`pnpm doctor` checks Node, the database and its schema, file storage, the encryption key, email, the AI model,
+sign-in, Chrome, the job collector, billing and the theme. It prints a fix for each problem and exits 1 if
+anything is broken. Add `--network` to also log in to SMTP and reach a local model server; neither costs
+anything. In Docker: `docker compose … exec api node --experimental-strip-types scripts/doctor.ts`.

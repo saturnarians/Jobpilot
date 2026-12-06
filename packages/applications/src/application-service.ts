@@ -66,6 +66,36 @@ export class ApplicationService {
     return application;
   }
 
+  /**
+   * A person records what happened outside JobPilot: "I applied" or "it failed". This is a deliberate override,
+   * not a workflow transition. It is how a SUBMISSION_UNKNOWN application gets settled after the person checks
+   * their email. Updates the newest matching application (same job title and company, or the given id), or
+   * creates one.
+   */
+  async recordOutcome(userId: string, tenantId: string, target: { applicationId?: string; jobTitle?: string; companyName?: string },
+    outcome: 'SUBMITTED' | 'FAILED'): Promise<{ application: JobApplication; created: boolean }> {
+    const now = new Date().toISOString();
+    const columns = `id, user_id AS "userId", job_title AS "jobTitle", company_name AS "companyName", status, created_at AS "createdAt", updated_at AS "updatedAt"`;
+    return this.database.transaction(async (tx) => {
+      const existing = target.applicationId
+        ? await tx.queryOne<JobApplication>(`SELECT ${columns} FROM applications WHERE id = $1 AND user_id = $2 AND tenant_id = $3`, [target.applicationId, userId, tenantId])
+        : await tx.queryOne<JobApplication>(`SELECT ${columns} FROM applications WHERE user_id = $1 AND tenant_id = $2 AND status <> 'CANCELLED'
+            AND lower(job_title) = lower($3) AND lower(company_name) = lower($4) ORDER BY updated_at DESC LIMIT 1`,
+            [userId, tenantId, cleanRequired(target.jobTitle, 'jobTitle'), cleanRequired(target.companyName, 'companyName')]);
+      if (target.applicationId && !existing) throw new ApplicationError('Application not found.', 'NOT_FOUND');
+      if (existing) {
+        await tx.execute('UPDATE applications SET status = $1, updated_at = $2 WHERE id = $3 AND user_id = $4 AND tenant_id = $5',
+          [outcome, now, existing.id, userId, tenantId]);
+        return { application: { ...existing, status: outcome, updatedAt: now }, created: false };
+      }
+      const application: JobApplication = { id: randomUUID(), userId, jobTitle: cleanRequired(target.jobTitle, 'jobTitle'),
+        companyName: cleanRequired(target.companyName, 'companyName'), status: outcome, createdAt: now, updatedAt: now };
+      await tx.execute('INSERT INTO applications (id, user_id, tenant_id, job_title, company_name, status, created_at, updated_at) VALUES ($1, $2, $3, $4, $5, $6, $7, $7)',
+        [application.id, userId, tenantId, application.jobTitle, application.companyName, outcome, now]);
+      return { application, created: true };
+    });
+  }
+
   async transition(id: string, userId: string, nextStatus: ApplicationStatus, tenantId: string): Promise<JobApplication> {
     if (!isApplicationStatus(nextStatus)) throw new ApplicationError('Unknown application status.', 'VALIDATION');
     return this.database.transaction(async (tx) => {

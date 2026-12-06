@@ -97,3 +97,33 @@ class CollectPass(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class SharedDatabase(unittest.TestCase):
+    """The collector writes into the database the API created and migrated."""
+
+    def test_opening_an_api_migrated_database_never_reruns_one_off_migrations(self) -> None:
+        import subprocess
+        with tempfile.TemporaryDirectory() as directory:
+            db = str(Path(directory) / "jobpilot.sqlite")
+            # Let the real API store create and migrate the database (all versions, including ALTER TABLE ones).
+            subprocess.run(["node", "--experimental-strip-types", "-e",
+                            f"const {{ SqliteStore }} = await import('{ROOT}/packages/persistence/src/sqlite-store.ts'); new SqliteStore({json.dumps(db)}).close();"],
+                           check=True, cwd=ROOT, capture_output=True)
+            # Before the fix this raised "duplicate column name: role" (migration 018) on every collector pass.
+            for _ in range(2):
+                store = JobStore(db, ROOT / "packages" / "persistence" / "migrations")
+                store.close()
+
+    def test_jobs_are_saved_with_dedupe_keys_and_ranks(self) -> None:
+        from jobpilot_collector.models import normalize_job
+        with tempfile.TemporaryDirectory() as directory:
+            store = JobStore(str(Path(directory) / "jobs.sqlite"), ROOT / "packages" / "persistence" / "migrations")
+            policy = load_registry()[0].policy
+            store.register_source(policy)
+            job = normalize_job({"id": "1", "title": "Senior Engineer (Go)", "company": "Acme, Inc.", "apply_url": "https://example.com/a",
+                                 "source_url": "https://example.com/a"}, allowed_hosts=("example.com",))
+            store.save_jobs(policy.source_id, [job], dedupe_rank=0)
+            row = store.connection.execute("SELECT dedupe_key, dedupe_rank FROM jobs").fetchone()
+            self.assertEqual((row["dedupe_key"], row["dedupe_rank"]), ("acme|senior engineer go", 0))
+            store.close()

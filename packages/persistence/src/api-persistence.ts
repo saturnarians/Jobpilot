@@ -104,18 +104,25 @@ export class ApiPersistence {
   }
 
   async listJobs(search: JobSearch): Promise<JobSearchResult> {
-    const where = ['j.active = 1'];
     const params: unknown[] = [];
     const add = (value: unknown) => { params.push(value); return `$${params.length}`; };
     const likePattern = (value: string) => `%${value.toLowerCase().replace(/[!%_]/g, '!$&')}%`;
-    if (search.query) {
-      const pattern = likePattern(search.query);
-      const title = add(pattern), company = add(pattern), description = add(pattern);
-      where.push(`(lower(j.title) LIKE ${title} ESCAPE '!' OR lower(j.company) LIKE ${company} ESCAPE '!' OR lower(COALESCE(j.description, '')) LIKE ${description} ESCAPE '!')`);
-    }
-    if (search.location) where.push(`lower(COALESCE(j.location, '')) LIKE ${add(likePattern(search.location))} ESCAPE '!'`);
-    if (search.workMode) where.push(`j.work_mode = ${add(search.workMode)}`);
-    const whereSql = where.join(' AND ');
+    const query = search.query ? add(likePattern(search.query)) : null;
+    const location = search.location ? add(likePattern(search.location)) : null;
+    const workMode = search.workMode ? add(search.workMode) : null;
+    // The same filters, for any table alias (the listing and its duplicate check must agree).
+    const filters = (alias: string): string[] => [
+      `${alias}.active = 1`,
+      ...(query ? [`(lower(${alias}.title) LIKE ${query} ESCAPE '!' OR lower(${alias}.company) LIKE ${query} ESCAPE '!' OR lower(COALESCE(${alias}.description, '')) LIKE ${query} ESCAPE '!')`] : []),
+      ...(location ? [`lower(COALESCE(${alias}.location, '')) LIKE ${location} ESCAPE '!'`] : []),
+      ...(workMode ? [`${alias}.work_mode = ${workMode}`] : []),
+    ];
+    // Duplicates: hide a job when a *different* source lists the same opening (same dedupe_key) with a better
+    // rank (the employer's own board beats an aggregator; ties go to the lower source id), and that copy also
+    // matches the search. Several openings with one title within one source are all kept.
+    const whereSql = [...filters('j'), `NOT EXISTS (SELECT 1 FROM jobs d WHERE d.dedupe_key = j.dedupe_key AND d.source_id <> j.source_id
+        AND (d.dedupe_rank < j.dedupe_rank OR (d.dedupe_rank = j.dedupe_rank AND d.source_id < j.source_id))
+        AND ${filters('d').join(' AND ')})`].join(' AND ');
     return this.database.transaction(async (tx) => {
       const count = await tx.queryOne<{total:number|string}>(`SELECT COUNT(*) AS total FROM jobs j WHERE ${whereSql}`, params);
       const limit = add(search.limit), offset = add(search.offset);

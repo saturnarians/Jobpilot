@@ -51,3 +51,31 @@ These are planning estimates, not a commitment to use Gemini. The free tier is n
 4. Use the port for optional draft enhancement first; compare against the current deterministic baseline.
 5. Add outcome-message extraction only after Gmail/Outlook adapters, consent, minimization, and labeled evaluation fixtures exist.
 6. Enable in an opt-in pilot, monitor cost and correction/false-positive rates, and allow immediate disablement by configuration.
+
+## Providers (2026-12)
+
+One setting chooses the model; the grounding rules, validation and template fallback are the same for all of them.
+
+| `JOBPILOT_LLM_PROVIDER` | Example model | Notes |
+|---|---|---|
+| `gemini` | `gemini-2.5-flash` | Free tier is enough for one person. Key in `JOBPILOT_LLM_API_KEY`. |
+| `openai` | `gpt-4.1-mini` | Paid. Key in `JOBPILOT_LLM_API_KEY`. |
+| `ollama` | `llama3.1:8b`, `qwen2.5:7b` | Local and free: `ollama serve`, then `ollama pull <model>`. Default URL `http://127.0.0.1:11434/v1`. |
+| `llamacpp` | the GGUF your server loads | Local and free: `llama-server -m model.gguf --port 8080`. Default URL `http://127.0.0.1:8080/v1`. |
+| `openai-compatible` | any | Groq, OpenRouter, vLLM, LM Studio… Set `JOBPILOT_LLM_BASE_URL`. |
+
+Rules:
+
+- **Hosted providers** need `JOBPILOT_LLM_DATA_USE_REVIEWED=true`, because candidate facts leave your machine. A
+  server on this machine or a private network (loopback, 10/8, 172.16/12, 192.168/16, `*.local`, or a Docker
+  service name such as `http://ollama:11434/v1`) keeps the data there and does not.
+- **Plain `http://`** is refused for anything but local or private addresses, so prompts and keys never cross the
+  internet unencrypted.
+- **A provider set but incomplete** (no model, a typo in the name) stops startup with a message. It never turns
+  AI off silently.
+- Local models get a 60-second default timeout (up to 120 s) instead of 15 s.
+
+Check your setup with `pnpm doctor`; `pnpm doctor --network` also confirms a local server answers.
+
+Trade-off: one OpenAI-compatible adapter instead of one per vendor. Nearly every server speaks this API, so it is
+one code path to secure and test. Vendor-only features (Gemini's native schema mode) stay in the Gemini adapter.

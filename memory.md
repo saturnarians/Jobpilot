@@ -786,3 +786,10 @@ This work is being continued in `/mnt/data/jobpilot-git-work`, cloned from the e
 - Corrected an earlier claim: the weekly check only wrote a run summary and always passed, so nobody was alerted.
 - Now: `jobpilot_collector.source_health` compares this week's live report with last week's (downloaded from the previous scheduled or manual run). A source failing in both weeks is confirmed. The workflow keeps one `job-sources` issue: it is opened or updated with per-source advice, and closed when the confirmed sources recover. First-time failures are listed as "watching". EMPTY boards never count. A manual `alert_test` input adds a non-existent board to prove the loop end to end.
 - 8 unit tests in `tests/collector/test_source_health.py` (52 collector tests in total).
+
+## 2026-12-06 — PR A: AI providers, duplicate removal, doctor, mark applied/failed
+
+- `OpenAiCompatibleTextGenerator`: one adapter for OpenAI, Ollama, llama.cpp and any compatible server (Groq, OpenRouter, vLLM, LM Studio). JSON Schema converted from the prompts' Gemini dialect. Hosted providers need the data-use review; local or private servers do not. http is refused for remote hosts. A provider set but incomplete now stops startup instead of silently disabling AI.
+- **Bug fixed:** the collector re-ran every migration file on each pass, so on an API-created database it crashed ("duplicate column name"). The production collector would have crash-looped. Now it only creates the schema for a brand-new database. A regression test opens an API-migrated database and was shown to fail on the old code.
+- Duplicates: migration 019 adds `jobs.dedupe_key` (normalised company|title) and `dedupe_rank` (employer board 0, aggregator 1). The listing hides a job only when a different source has a better-ranked copy that also matches the filters.
+- `pnpm doctor` (13 checks, fixes, `--network`). `pnpm admin applications list|mark` with `ApplicationService.recordOutcome` (a deliberate override, audited; settles SUBMISSION_UNKNOWN).

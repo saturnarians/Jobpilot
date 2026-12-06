@@ -94,7 +94,7 @@ class Collector:
                     jobs.append(normalize_job(raw, allowed_hosts=policy.allowed_hosts, allow_loopback_http=self.allow_loopback_http))
                 except CollectionError:
                     rejected += 1
-            inserted, updated = self.store.save_jobs(policy.source_id, jobs)
+            inserted, updated = self.store.save_jobs(policy.source_id, jobs, dedupe_rank=0 if policy.provider in {"greenhouse", "lever", "ashby"} else 1)
             fetched_at = utc_now()
             self.store.expire_stale_jobs(policy.source_id, policy.retention_days)
             self.store.update_source_state(policy.source_id, status="SUCCESS", fetched_at=fetched_at,

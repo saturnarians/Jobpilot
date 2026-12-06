@@ -1,0 +1,154 @@
+/**
+ * `pnpm doctor`: checks this machine's JobPilot setup and says how to fix each problem.
+ *
+ *   pnpm doctor              configuration, files, database, tools (no network)
+ *   pnpm doctor --network    also logs in to SMTP and reaches a local model server (costs nothing)
+ *
+ * Exit code 1 when anything is broken; warnings alone exit 0. Secrets are never printed.
+ */
+import { accessSync, constants, existsSync, mkdirSync, readdirSync } from 'node:fs';
+import { spawnSync } from 'node:child_process';
+import { dirname, isAbsolute, resolve } from 'node:path';
+
+type Level = 'ok' | 'warn' | 'fail';
+interface Finding { level: Level; area: string; detail: string; fix?: string }
+
+const root = resolve(dirname(new URL(import.meta.url).pathname), '..');
+const env = process.env;
+const production = env.NODE_ENV === 'production';
+const network = process.argv.includes('--network');
+const findings: Finding[] = [];
+const add = (level: Level, area: string, detail: string, fix?: string) => findings.push({ level, area, detail, ...(fix ? { fix } : {}) });
+
+async function check(area: string, run: () => Promise<void> | void): Promise<void> {
+  try { await run(); } catch (error) { add('fail', area, error instanceof Error ? error.message : String(error)); }
+}
+
+await check('Node.js', () => {
+  const [major, minor] = process.versions.node.split('.').map(Number) as [number, number];
+  if (major >= 24) add('ok', 'Node.js', process.versions.node);
+  else if (major === 22 && minor >= 18) add('warn', 'Node.js', `${process.versions.node} works, but JobPilot targets 24+`, 'fnm install 24 && fnm use 24');
+  else add('fail', 'Node.js', `${process.versions.node} is too old`, 'Install Node 24: curl -fsSL https://fnm.vercel.app/install | bash && fnm install 24');
+});
+
+await check('.env', () => {
+  if (existsSync(resolve(root, '.env')) || production) add('ok', '.env', production ? 'production reads the environment' : 'found');
+  else add('warn', '.env', 'not found; defaults are used', 'cp .env.example .env');
+});
+
+await check('Database', async () => {
+  const path = resolve(root, env.JOBPILOT_DB_PATH ?? '.data/jobpilot.sqlite');
+  mkdirSync(dirname(path), { recursive: true });
+  accessSync(dirname(path), constants.W_OK);
+  const { SqliteStore } = await import('../packages/persistence/src/sqlite-store.ts');
+  const store = new SqliteStore(path); // Applies any pending migrations, exactly as the API does on start.
+  const latest = Math.max(...readdirSync(resolve(root, 'packages/persistence/migrations')).map((name) => Number(name.slice(0, 3))).filter(Number.isFinite));
+  const row = await store.queryOne<{ version: number }>('SELECT MAX(version) AS version FROM schema_migrations');
+  const jobs = await store.queryOne<{ count: number }>('SELECT COUNT(*) AS count FROM jobs WHERE active = 1');
+  store.close();
+  if (Number(row?.version) !== latest) add('fail', 'Database', `schema ${row?.version}, expected ${latest}`, 'Start the API once (pnpm dev) to migrate.');
+  else add('ok', 'Database', `${path} (schema ${latest}, ${jobs?.count ?? 0} active jobs)`);
+});
+
+await check('CV storage', () => {
+  const dir = env.CV_STORAGE_DIR ?? resolve(root, '.private/cvs');
+  if (production && !isAbsolute(dir)) return add('fail', 'CV storage', 'CV_STORAGE_DIR must be absolute in production');
+  mkdirSync(dir, { recursive: true });
+  accessSync(dir, constants.W_OK);
+  add('ok', 'CV storage', dir);
+});
+
+await check('Encryption key', async () => {
+  const { SecretBox } = await import('../packages/security/src/secret-box.ts');
+  const box = SecretBox.fromEnv(env);
+  if (box) add('ok', 'Encryption key', 'JOBPILOT_DATA_ENCRYPTION_KEY is valid');
+  else add(production ? 'fail' : 'warn', 'Encryption key', 'not set; sensitive saved answers cannot be stored', 'pnpm -s data-key:generate, then put it in JOBPILOT_DATA_ENCRYPTION_KEY');
+});
+
+await check('Email', async () => {
+  const { emailSenderFromEnv, SmtpEmailSender } = await import('../packages/email/src/email-sender.ts');
+  const sender = emailSenderFromEnv(env, production);
+  if (!sender) {
+    return add(production ? 'fail' : 'warn', 'Email', production ? 'not configured; production will not start'
+      : 'not configured; dev pages show "verify now" links instead', 'SMTP_HOST/SMTP_USER/SMTP_PASSWORD/EMAIL_FROM (docs/operations/email.md)');
+  }
+  if (network && sender instanceof SmtpEmailSender) {
+    await sender.verify();
+    return add('ok', 'Email', `SMTP login to ${env.SMTP_HOST} works`);
+  }
+  add('ok', 'Email', sender.kind === 'smtp' ? `SMTP via ${env.SMTP_HOST}${network ? '' : ' (login not tested; add --network)'}` : 'delivery webhook');
+});
+
+await check('AI model', async () => {
+  const { generatorFromEnv, OpenAiCompatibleTextGenerator } = await import('../packages/generation/src/text-generation.ts');
+  const config = generatorFromEnv(env);
+  if (!config) {
+    const hint = env.JOBPILOT_LLM_PROVIDER ? 'set JOBPILOT_LLM_DATA_USE_REVIEWED=true after reading the provider\'s data-use terms'
+      : 'JOBPILOT_LLM_PROVIDER=gemini|openai|ollama|llamacpp|openai-compatible (docs/llm-strategy.md)';
+    return add('warn', 'AI model', 'off; templates are used for drafts', hint);
+  }
+  const generator = config.generator;
+  const label = generator instanceof OpenAiCompatibleTextGenerator ? `${generator.flavor} · ${generator.model}` : `gemini · ${generator.model}`;
+  if (network && generator instanceof OpenAiCompatibleTextGenerator && (generator.flavor === 'ollama' || generator.flavor === 'llamacpp')) {
+    const base = (env.JOBPILOT_LLM_BASE_URL || (generator.flavor === 'ollama' ? 'http://127.0.0.1:11434/v1' : 'http://127.0.0.1:8080/v1')).replace(/\/+$/, '');
+    const response = await fetch(`${base}/models`, { signal: AbortSignal.timeout(5_000) }).catch(() => null);
+    if (!response?.ok) return add('fail', 'AI model', `${label}: no server at ${base}`, generator.flavor === 'ollama' ? `ollama serve, then ollama pull ${generator.model}` : 'llama-server -m <model.gguf> --port 8080');
+  }
+  add('ok', 'AI model', `${label}, ${config.budget.limit} calls/day`);
+});
+
+await check('Sign-in', () => {
+  const origin = env.APP_ORIGIN;
+  if (origin) {
+    const url = new URL(origin);
+    if (production && url.protocol !== 'https:' && url.hostname !== 'localhost') add('fail', 'Sign-in', 'APP_ORIGIN must be https in production');
+  } else if (production) add('fail', 'Sign-in', 'APP_ORIGIN is required in production');
+  const google = ['GOOGLE_OAUTH_CLIENT_ID', 'GOOGLE_OAUTH_CLIENT_SECRET', 'GOOGLE_OAUTH_REDIRECT_URI'].filter((name) => env[name]).length;
+  if (google !== 0 && google !== 3) return add('fail', 'Sign-in', 'Google sign-in is half configured', 'Set all three GOOGLE_OAUTH_* variables, or none.');
+  add('ok', 'Sign-in', `email and password${google === 3 ? ' + Google' : ''}${origin ? ` at ${origin}` : ''}`);
+});
+
+await check('Browser', async () => {
+  const configured = env.JOBPILOT_CHROME_PATH;
+  if (configured) {
+    if (!existsSync(configured)) return add('fail', 'Browser', `JOBPILOT_CHROME_PATH=${configured} does not exist`, 'sudo dnf install chromium  (path: /usr/bin/chromium-browser)');
+    return add('ok', 'Browser', configured);
+  }
+  const { Launcher } = await import('chrome-launcher').catch(() => ({ Launcher: null as null | { getInstallations(): string[] } }));
+  const found = Launcher?.getInstallations()[0];
+  if (found) add('ok', 'Browser', `${found} (auto-detected)`);
+  else add('warn', 'Browser', 'no Chrome or Chromium found; form prefill will not run', 'sudo dnf install chromium, then JOBPILOT_CHROME_PATH=/usr/bin/chromium-browser');
+});
+
+await check('Job collector', () => {
+  const python = spawnSync('python3', ['-c', 'import httpx, sys; sys.path.insert(0, "services/collector"); from jobpilot_collector.collect_all import load_registry; print(len(load_registry()))'],
+    { cwd: root, encoding: 'utf8', timeout: 20_000 });
+  if (python.error) return add('warn', 'Job collector', 'python3 not found; jobs will not be collected', 'sudo dnf install python3');
+  if (python.status !== 0) return add('warn', 'Job collector', /httpx/.test(python.stderr) ? 'httpx is not installed' : 'the source registry did not load',
+    'python3 -m venv .venv && source .venv/bin/activate && pip install -r services/collector/requirements.txt');
+  add('ok', 'Job collector', `${python.stdout.trim()} sources ready (pnpm collect)`);
+});
+
+await check('Billing', () => {
+  const set = ['PAYSTACK_SECRET_KEY', 'PAYSTACK_PRO_PLAN_CODE', 'PAYSTACK_PRO_AMOUNT_KOBO'].filter((name) => env[name]).length;
+  if (set === 0) add('ok', 'Billing', 'off (self-hosted, no limits)');
+  else if (set === 3) add('ok', 'Billing', `Paystack (${env.PAYSTACK_SECRET_KEY?.startsWith('sk_live_') ? 'live' : 'test'} mode)`);
+  else add('fail', 'Billing', 'Paystack is half configured', 'Set PAYSTACK_SECRET_KEY, PAYSTACK_PRO_PLAN_CODE and PAYSTACK_PRO_AMOUNT_KOBO, or none.');
+});
+
+await check('Theme', async () => {
+  const { buildThemeStylesheet } = await import('../apps/api/src/http/theme-assets.ts');
+  buildThemeStylesheet();
+  add('ok', 'Theme', env.JOBPILOT_THEME_CSS ? `override ${env.JOBPILOT_THEME_CSS}` : 'default');
+});
+
+const icon = { ok: '✓', warn: '!', fail: '✗' } as const;
+const width = Math.max(...findings.map((finding) => finding.area.length));
+for (const finding of findings) {
+  console.log(`${icon[finding.level]} ${finding.area.padEnd(width)}  ${finding.detail}`);
+  if (finding.fix && finding.level !== 'ok') console.log(`  ${' '.repeat(width)}  → ${finding.fix}`);
+}
+const failed = findings.filter((finding) => finding.level === 'fail').length;
+const warned = findings.filter((finding) => finding.level === 'warn').length;
+console.log(`\n${failed ? `${failed} problem(s)` : 'Ready'}${warned ? `, ${warned} warning(s)` : ''}.`);
+process.exitCode = failed ? 1 : 0;

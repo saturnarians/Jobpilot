@@ -41,6 +41,7 @@
     "collect:verify": "PYTHONPATH=services/collector python3 -m jobpilot_collector.collect_all --verify",
     "theme:build": "tailwindcss -i packages/theme/tailwind-pages.css -o packages/theme/dist/tailwind-pages.css --minify",
     "theme:watch": "tailwindcss -i packages/theme/tailwind-pages.css -o packages/theme/dist/tailwind-pages.css --watch",
+    "doctor": "node --env-file-if-exists=.env --experimental-strip-types scripts/doctor.ts",
     "admin": "node --env-file-if-exists=.env --experimental-strip-types apps/admin-cli/src/main.ts",
     "dev:worker": "node --env-file-if-exists=.env --experimental-strip-types apps/worker/src/main.ts"
   },
