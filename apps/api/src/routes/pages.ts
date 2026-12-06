@@ -4,6 +4,7 @@ import { renderAccountPage } from '../pages/account.ts';
 import { renderExtensionAuthorizePage } from '../pages/extension-authorize.ts';
 import { renderLauncherPage } from '../pages/launcher.ts';
 import { renderLoginPage } from '../pages/login.ts';
+import { renderDashboardPage } from '../pages/dashboard.ts';
 import { renderResumePage } from '../pages/resume.ts';
 import { renderSessionPage } from '../pages/session.ts';
 import { auth, googleSignIn } from '../composition.ts';
@@ -19,8 +20,8 @@ export async function pageRoutes(ctx: PublicContext): Promise<unknown> {
     const page = renderLoginPage(requestedReturnTo, { googleEnabled: googleSignIn !== null, error: url.searchParams.get('error') });
     return sendHtml(response, page.html, page.nonce);
   }
-  if (method === 'GET' && (url.pathname === '/resume' || url.pathname === '/account')) {
-    const page = url.pathname === '/resume' ? renderResumePage() : renderAccountPage();
+  if (method === 'GET' && (url.pathname === '/resume' || url.pathname === '/account' || url.pathname === '/dashboard')) {
+    const page = url.pathname === '/resume' ? renderResumePage() : url.pathname === '/account' ? renderAccountPage() : renderDashboardPage();
     return sendHtml(response, page.html, page.nonce);
   }
   if (method === 'GET' && url.pathname === '/extension/authorize') {

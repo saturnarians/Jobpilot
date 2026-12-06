@@ -367,8 +367,13 @@ try {
   await evaluate(`location.assign('/account')`);
   await waitFor(() => evaluate(`location.pathname === '/account' && !document.getElementById('billing').hidden`), 'account page loaded');
   assert.match(await evaluate(`document.getElementById('plan').innerText`), /Self-hosted/);
+  await evaluate(`location.assign('/dashboard')`);
+  await waitFor(() => evaluate(`location.pathname === '/dashboard' && !document.getElementById('glance').hidden`), 'dashboard loaded');
+  assert.match(await evaluate(`document.getElementById('summary').innerText`), /Version 1/);
+  // The rehearsal run earlier in this script shows up as a recent form fill, linked back to its session.
+  assert.equal(await evaluate(`!document.getElementById('fills').hidden && document.querySelectorAll('#fill-table tbody a[href^="/instant-apply/sessions/"]').length > 0`), true);
 
-  process.stdout.write('Instant Apply browser E2E passed: login, consent, analysis/instant launchers, extraction, profile creation/selection, shared facts, evidence confirmation, match, generation opt-in, bounded drafts, approval-gated handoff, prefill rehearsal, resume editor and account page.\n');
+  process.stdout.write('Instant Apply browser E2E passed: login, consent, analysis/instant launchers, extraction, profile creation/selection, shared facts, evidence confirmation, match, generation opt-in, bounded drafts, approval-gated handoff, prefill rehearsal, resume editor, account page and dashboard.\n');
 } finally {
   try { socket?.close(); } catch { /* already closed */ }
   for (const child of [browser, api]) {

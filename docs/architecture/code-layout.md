@@ -4,10 +4,12 @@
 
 | Folder | Process | Contains |
 |---|---|---|
+| `apps/admin-cli/src/main.ts` | Operator CLI (`pnpm admin`) | Users, roles, suspension, plan overrides, export/delete, audit; direct database access (docs/operations/admin-cli.md) |
 | `apps/api/src/server.ts` | HTTP entry point (~140 lines) | Request setup, CORS, CSRF, authentication, then route modules in order |
 | `apps/api/src/composition.ts` | — | The API's composition root: every service is constructed once here |
 | `apps/api/src/routes/` | — | One file per feature (`auth`, `instant-apply`, `profile`, `resume`, `billing`, `prefill`, …). Each exports functions that take a context and return `NEXT` when a request is not theirs |
 | `apps/api/src/routes/context.ts` | — | `PublicContext`, `SessionContext`, `AuthedContext`, `NEXT` |
+| `apps/api/src/application/dashboard.ts` | — | Read-only aggregate behind `/api/v1/dashboard`; composes services, owns no tables |
 | `apps/api/src/routes/guards.ts` | — | `requireRole`, `requireAdmin`: authorization checks shared by route modules |
 | `apps/api/src/http/` | — | HTTP primitives (`http.ts`: send, cookies, body parsing, rate limit, origin check) and `errors.ts` (domain error → status) |
 | `apps/api/src/application/` | — | Use-case helpers used by several routes (drafting with model-or-template, plan limits, material saving, account emails) |

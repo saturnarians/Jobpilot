@@ -193,6 +193,22 @@ export class BillingService {
     });
   }
 
+  /**
+   * Operator override ("comp" a user to Pro, or take it back), used by the admin CLI, which audits it.
+   * Refused while a Paystack subscription is live, so a manual change never fights the webhook.
+   */
+  async setPlanByAdmin(userId: string, tenantId: string, plan: 'FREE' | 'PRO'): Promise<void> {
+    if (!this.config) throw new BillingError('Billing is off on this server, so every account is SELF_HOSTED with no limits.', 'NOT_CONFIGURED');
+    const row = await this.account(userId, tenantId);
+    if (row?.subscriptionCode && (row.status === 'ACTIVE' || row.status === 'NON_RENEWING')) {
+      throw new BillingError('This user has a live Paystack subscription; change it in Paystack instead.', 'CONFLICT');
+    }
+    const now = this.now().toISOString();
+    await this.database.execute(`INSERT INTO billing_accounts (user_id, tenant_id, plan, status, created_at, updated_at) VALUES ($1, $2, $3, $4, $5, $5)
+      ON CONFLICT (user_id, tenant_id) DO UPDATE SET plan = excluded.plan, status = excluded.status, current_period_end = NULL, updated_at = excluded.updated_at`,
+      [userId, tenantId, plan, plan === 'PRO' ? 'ACTIVE' : 'INACTIVE', now]);
+  }
+
   /** Best-effort cancellation used by account deletion; never blocks deletion. */
   async cancelForDeletion(userId: string, tenantId: string): Promise<void> {
     if (!this.config) return;

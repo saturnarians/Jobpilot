@@ -18,10 +18,9 @@ import { GoogleSignInService } from '../../../packages/identity/src/google-sign-
 import { GoogleOidcProvider } from '../../../packages/identity/src/oidc-provider.ts';
 import { UserAdminService } from '../../../packages/identity/src/user-admin-service.ts';
 import { ExtensionAuthService } from '../../../packages/identity/src/extension-auth-service.ts';
+import { createAccountRuntime } from '../../../packages/composition/src/account-runtime.ts';
 import { createPrefillRuntime, mergeResumeFacts, type FillFact } from '../../../packages/composition/src/prefill-runtime.ts';
 import { SecretBox } from '../../../packages/security/src/secret-box.ts';
-import { BillingService, billingConfigFromEnv } from '../../../packages/billing/src/billing-service.ts';
-import { AccountDataService } from '../../../packages/account/src/account-data-service.ts';
 
 export const store = new SqliteStore();
 export const persistence = new ApiPersistence(store);
@@ -78,15 +77,9 @@ export const instantApply = new InstantApplyService(store, useInstantApplyTestFi
 // Shared with `pnpm worker`; outside tests the API only queues rehearsals and the worker runs them.
 // Encryption at rest for sensitive answers; null (and sensitive defaults off) without a key. No external logins are stored.
 export const secretBox = SecretBox.fromEnv();
-// Billing (Paystack). Off unless PAYSTACK_SECRET_KEY, PAYSTACK_PRO_PLAN_CODE and PAYSTACK_PRO_AMOUNT_KOBO are set.
-export const billing = new BillingService(store, billingConfigFromEnv());
-export const accountData = new AccountDataService(store, {
-  answers: (userId, tenantId) => applicationAnswers.list(userId, tenantId),
-  readCv: (key) => cvStorage.readByStorageKey(key),
-  removeCv: (key) => cvStorage.removeByStorageKey(key),
-  cancelBilling: (userId, tenantId) => billing.cancelForDeletion(userId, tenantId),
-});
 export const { service: prefill, resumes, applicationAnswers } = createPrefillRuntime(store);
+// Billing (Paystack, off unless configured) and account export/deletion; shared with apps/admin-cli.
+export const { billing, accountData } = createAccountRuntime(store, { applicationAnswers, cvStorage });
 export const fillFacts = (userId: string, tenantId: string, facts: FillFact[]) => mergeResumeFacts(resumes, userId, tenantId, facts);
 export const runPrefillWorker = () => { void prefill.processPending().catch(() => console.error('Prefill worker failed to claim work.')); };
 export const port = Number(process.env.PORT ?? 3000);

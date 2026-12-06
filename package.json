@@ -37,6 +37,7 @@
     "data-key:rotate": "node --env-file-if-exists=.env --experimental-strip-types scripts/rotate-data-key.ts",
     "data-key:generate": "node -e \"console.log(require('node:crypto').randomBytes(32).toString('base64'))\"",
     "worker": "node --experimental-strip-types apps/worker/src/main.ts",
+    "admin": "node --env-file-if-exists=.env --experimental-strip-types apps/admin-cli/src/main.ts",
     "dev:worker": "node --env-file-if-exists=.env --experimental-strip-types apps/worker/src/main.ts"
   },
   "dependencies": {
