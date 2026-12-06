@@ -285,9 +285,46 @@ async function fillActiveForm() {
   }));
   for (const src of embeddedForms) filledList.append(embeddedFormRow(src));
   const embeddedNote = embeddedForms.length ? ' This page also embeds a form from another site: allow JobPilot there, or open it in its own tab and click Fill again.' : '';
+  const skipped = frames.map((frame) => frame.skipped).find(Boolean);
+  const workday = frames.some((frame) => frame.workday);
+  const needsYou = frames.reduce((total, frame) => total + (frame.needsYou || 0), 0);
+  if (skipped && !filled.length) {
+    status.textContent = SKIPPED[skipped] || 'JobPilot does not fill this page.';
+    if (workday) await offerWorkdayAccess();
+    return;
+  }
+  // Workday is a multi-step form: Fill works one step at a time and never presses Save and Continue.
+  const workdayNote = workday ? ` Workday: fill each step this way, then press Save and Continue yourself.${needsYou ? ` ${needsYou} dropdown(s) or date(s) on this step are yours to pick.` : ''}` : '';
   status.textContent = (filled.length
     ? `Filled ${filled.length} field(s). Check every field on the page, then submit it yourself.`
-    : 'No empty fields on this page matched your confirmed facts or approved drafts.') + embeddedNote;
+    : 'No empty fields on this page matched your confirmed facts or approved drafts.') + embeddedNote + workdayNote;
+  if (workday) await offerWorkdayAccess();
+}
+
+const SKIPPED = {
+  SIGN_IN: 'This is a sign-in or create-account page. JobPilot never fills logins: sign in yourself, then click Fill on the application form.',
+  EQUAL_OPPORTUNITY: 'This step asks equal-opportunity questions (gender, ethnicity, disability, veteran status). Those answers are always yours, so JobPilot leaves this step alone.',
+};
+
+// Workday moves between steps without a new page load, and Chrome's one-click access can end in between. Allowing
+// JobPilot on Workday sites once (an optional, revocable permission) lets Fill work on every step.
+const WORKDAY_ORIGINS = ['https://*.myworkdayjobs.com/*', 'https://*.myworkdaysite.com/*'];
+async function offerWorkdayAccess() {
+  if (await chrome.permissions.contains({ origins: WORKDAY_ORIGINS }).catch(() => true)) return;
+  if (filledList.querySelector('[data-workday-access]')) return;
+  const row = document.createElement('li');
+  const button = document.createElement('button');
+  button.type = 'button';
+  button.className = 'secondary';
+  button.dataset.workdayAccess = '1';
+  button.textContent = 'Allow JobPilot on Workday sites (so Fill works on every step)';
+  // Chrome shows the prompt only during the click, so request before anything else awaits.
+  button.addEventListener('click', () => chrome.permissions.request({ origins: WORKDAY_ORIGINS }).then((granted) => {
+    status.textContent = granted ? 'Allowed. Click Fill on each Workday step.' : 'Not allowed. Click the JobPilot icon on each step instead.';
+    if (granted) row.remove();
+  }).catch(() => undefined));
+  row.append(button);
+  filledList.append(row);
 }
 
 // Supported ATS hosts are exactly the HTTPS entries of optional_host_permissions: Chrome can only ask for hosts listed there.

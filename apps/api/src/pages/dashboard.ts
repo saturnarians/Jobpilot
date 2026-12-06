@@ -42,7 +42,9 @@ for(const item of data.queue.items){const actions=el('span');
 if(item.sessionId){actions.append(el('a',item.status==='READY'?'Review':'Open',{href:'/instant-apply/sessions/'+item.sessionId}));}
 else actions.append(el('a','Prepare',{href:'/jobs?view=recommended'}));
 const pick=el('input','',{type:'checkbox','aria-label':'Select '+item.title+' at '+item.company});pick.dataset.jobId=item.jobId;pick.addEventListener('change',updateBulk);
-const status=(QUEUE[item.status]||item.status)+(item.preparedBy==='PIPELINE'?' · automatic':'')+(item.fillState?' · '+(item.fillStatus?LABEL[item.fillStatus]||item.fillStatus:FILL[item.fillState]||''):'');
+// Workday needs your own sign-in, so JobPilot never fills it on the server; the extension fills it in your Chrome.
+const workday=/(^|\\.)myworkday(jobs|site)\\.com$/i.test((()=>{try{return new URL(item.applyUrl||item.sourceUrl||'').hostname;}catch{return '';}})());
+const status=(QUEUE[item.status]||item.status)+(item.preparedBy==='PIPELINE'?' · automatic':'')+(workday&&item.status==='READY'?' · Workday: sign in and fill it with the extension':item.fillState?' · '+(item.fillStatus?LABEL[item.fillStatus]||item.fillStatus:FILL[item.fillState]||''):'');
 queueBody.append(row([pick,item.score+'/10',item.title,item.company,status,actions]));}
 document.getElementById('queue-table').hidden=data.queue.items.length===0;document.getElementById('no-queue').hidden=data.queue.items.length>0;document.getElementById('queue').hidden=false;
 document.getElementById('bulk').hidden=data.queue.items.length===0;document.getElementById('select-all').checked=false;updateBulk();
