@@ -19,6 +19,8 @@ pnpm admin users export <email|id> --out ./ada-export.json
 pnpm admin users delete <email|id> --confirm ada@example.com
 pnpm admin applications list <email|id> [--json]
 pnpm admin applications mark <email|id> <job-url|application-id> applied|failed [--title T --company C]
+pnpm admin recommendations run <email|id> [--min-score N] [--json]
+pnpm admin recommendations list <email|id> [--min-score N] [--limit N] [--json]
 pnpm admin sources health [--json]
 pnpm admin audit [--limit 50] [--json]
 ```
@@ -73,3 +75,7 @@ audited.
 sign-in, Chrome, the job collector, billing and the theme. It prints a fix for each problem and exits 1 if
 anything is broken. Add `--network` to also log in to SMTP and reach a local model server; neither costs
 anything. In Docker: `docker compose … exec api node --experimental-strip-types scripts/doctor.ts`.
+
+## Recommendations
+
+`recommendations run` scores the user's saved searches now, the same pass the worker runs every few hours, and queues jobs at or above `--min-score` (otherwise each search's own minimum). AI scores count toward the user's daily cap. Each run is audited as `recommendations.run`. `recommendations list` shows the best-scored jobs; a `~` after the score marks a word-matching estimate. See [recommendations](../features/recommendations.md).

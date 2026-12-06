@@ -97,6 +97,16 @@ await check('AI model', async () => {
   add('ok', 'AI model', `${label}, ${config.budget.limit} calls/day`);
 });
 
+await check('Recommendations', async () => {
+  const { readAiScoresPerDay } = await import('../packages/composition/src/scoring-runtime.ts');
+  const perDay = readAiScoresPerDay(env);
+  const interval = Number(env.JOBPILOT_RECOMMENDATIONS_INTERVAL_MINUTES || 360);
+  if (!Number.isInteger(interval) || interval < 0 || interval > 10_080) {
+    return add('fail', 'Recommendations', 'JOBPILOT_RECOMMENDATIONS_INTERVAL_MINUTES must be 0-10080', 'e.g. JOBPILOT_RECOMMENDATIONS_INTERVAL_MINUTES=360');
+  }
+  add('ok', 'Recommendations', `${perDay ? `${perDay} AI scores per user per day` : 'estimates only'}, ${interval ? `worker re-scores every ${interval} min` : 'scored only on request'}`);
+});
+
 await check('Sign-in', () => {
   const origin = env.APP_ORIGIN;
   if (origin) {

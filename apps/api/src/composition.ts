@@ -21,6 +21,7 @@ import { ExtensionAuthService } from '../../../packages/identity/src/extension-a
 import { emailSenderFromEnv } from '../../../packages/email/src/email-sender.ts';
 import { createAccountRuntime } from '../../../packages/composition/src/account-runtime.ts';
 import { createPrefillRuntime, mergeResumeFacts, type FillFact } from '../../../packages/composition/src/prefill-runtime.ts';
+import { createScoringService } from '../../../packages/composition/src/scoring-runtime.ts';
 import { SecretBox } from '../../../packages/security/src/secret-box.ts';
 
 export const store = new SqliteStore();
@@ -81,6 +82,8 @@ export const secretBox = SecretBox.fromEnv();
 export const { service: prefill, resumes, applicationAnswers } = createPrefillRuntime(store);
 // Billing (Paystack, off unless configured) and account export/deletion; shared with apps/admin-cli.
 export const { billing, accountData } = createAccountRuntime(store, { applicationAnswers, cvStorage });
+// Fit scores, saved searches, recommendations and the queue (docs/features/recommendations.md). Shares the drafting model and its budget.
+export const scoring = createScoringService(store, resumes, textGeneration);
 export const fillFacts = (userId: string, tenantId: string, facts: FillFact[]) => mergeResumeFacts(resumes, userId, tenantId, facts);
 export const runPrefillWorker = () => { void prefill.processPending().catch(() => console.error('Prefill worker failed to claim work.')); };
 export const port = Number(process.env.PORT ?? 3000);

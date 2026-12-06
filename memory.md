@@ -793,3 +793,13 @@ This work is being continued in `/mnt/data/jobpilot-git-work`, cloned from the e
 - **Bug fixed:** the collector re-ran every migration file on each pass, so on an API-created database it crashed ("duplicate column name"). The production collector would have crash-looped. Now it only creates the schema for a brand-new database. A regression test opens an API-migrated database and was shown to fail on the old code.
 - Duplicates: migration 019 adds `jobs.dedupe_key` (normalised company|title) and `dedupe_rank` (employer board 0, aggregator 1). The listing hides a job only when a different source has a better-ranked copy that also matches the filters.
 - `pnpm doctor` (13 checks, fixes, `--network`). `pnpm admin applications list|mark` with `ApplicationService.recordOutcome` (a deliberate override, audited; settles SUBMISSION_UNKNOWN).
+
+## 2026-12-06 — PR B: fit scores, saved searches, recommendations, queue
+
+- Migration 020: `saved_searches` (max 10 per user, min_score 1–10 default 7), `job_scores` (PK user/tenant/job; profile_hash + job_hash decide reuse), `application_queue` (UNIQUE user/tenant/job; QUEUED→PREPARING→READY→APPROVED, or DISMISSED/FAILED).
+- `packages/scoring`: `scoring.ts` is pure (profile, rules 0–100, JOB_FIT prompt and strict parser). `scoring-service.ts` holds passes, recommendations and the queue. `packages/composition/src/scoring-runtime.ts` is shared by the API, worker and CLI.
+- Two-stage scoring: rules for every candidate; AI 1–10 for the best (rules ≥25), within `JOBPILOT_AI_SCORES_PER_USER_PER_DAY` (50) and the global LLM budget. A provider outage stops AI for the pass. With AI configured, only AI scores are queued; without it, estimates are queued and labelled.
+- PREPARING follows the Instant Apply session (EXTRACTED→READY, FAILED→FAILED, CANCELLED→QUEUED); the sync runs on queue/counts reads.
+- Worker: `JOBPILOT_RECOMMENDATIONS_INTERVAL_MINUTES` (360; 0 = off); one due user per check, only when idle.
+- UI: Jobs → "Recommended for you" + "Save this search"; dashboard "Your queue" + next actions. CLI `admin recommendations run|list`. Doctor check added.
+- Deferred to PR C: auto-prepare, parallel workers, daily prepare caps, bulk approve.

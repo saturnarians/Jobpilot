@@ -1,0 +1,68 @@
+# Recommendations: fit scores, saved searches and the queue
+
+JobPilot scores collected jobs from 1 to 10 against your resume. It shows the best ones under **Jobs → Recommended for you** and puts those at or above your minimum into a queue on the dashboard. **Nothing is ever submitted for you.** You prepare, review and apply to each job yourself.
+
+## How it works
+
+1. **Save a search** (Jobs → search → *Save this search*): a role or skill, a location, remote only, and a minimum score (default 7). You can keep up to 10 searches and pause or delete them.
+2. **Scoring pass.** The worker runs this for each user every `JOBPILOT_RECOMMENDATIONS_INTERVAL_MINUTES` (default 6 h). You can also start it from *Score new jobs now*, or run `pnpm admin recommendations run <user>`.
+   - Candidates are up to 1,500 recent jobs matching each search. The same opening from several sources counts once ([duplicates](job-sources.md#duplicates)).
+   - **Stage 1: rules (free).** A 0–100 score from title similarity (up to 50) plus skills from your resume found in the posting (up to 50). Skills only count as whole words, so "Go" does not match "Google".
+   - **Stage 2: AI (1–10).** The highest-scoring jobs go to the configured model, best first, within two limits: `JOBPILOT_AI_SCORES_PER_USER_PER_DAY` (default 50) and the server-wide `JOBPILOT_LLM_DAILY_CALL_LIMIT`. Jobs with a rules score under 25 share almost nothing with your profile, so no call is spent on them.
+   - A stored score is reused until your resume or the posting changes, so repeat passes cost nothing.
+3. **Queue.** Jobs at or above the search's minimum are added once. A job you dismiss never comes back.
+   - When a model is configured, only AI-scored jobs are queued. A word-matching estimate never pushes a job in front of you.
+   - Without a model, estimates are queued, and they are labelled *est.* everywhere.
+4. **Prepare → Ready → Approved.**
+   - *Prepare* asks for the same consent as Instant Apply and reads the public job page.
+   - The queue item turns **Ready** once the page has been read. You draft and check your materials there, then fill the form.
+   - *Mark approved* records that you reviewed it. You submit on the employer's site, then mark it applied (`pnpm admin applications mark …` or the extension).
+
+## What the model sees
+
+- Your target titles (resume label and past positions), your skills, and a short summary of your background.
+- **Not** your name, email, phone, address, links or saved answers.
+- The job posting, which is treated as untrusted data. It is fenced in its own block, and the model is told to ignore instructions inside it.
+- The answer must be exactly `{score: 1–10, reasons ≤3, missing ≤5}`. Anything else is discarded.
+- If the provider fails or times out, AI stops for that pass and the rest are estimated.
+
+## Cost
+
+| Setup | Cost per pass |
+|---|---|
+| No model | Free. Estimates only. |
+| Local model (Ollama / llama.cpp on your Fedora machine) | Free. Mind the time: about 2–10 s per job on CPU. |
+| Hosted (Gemini free tier, OpenAI…) | At most 50 calls per user per day by default. Each call is about 1–2k input tokens and 400 output. |
+
+## API
+
+All routes need a signed-in session. Write routes also need a same-origin `Origin` header.
+
+| Method | Path | Notes |
+|---|---|---|
+| GET/POST | `/api/v1/saved-searches` | `{name, query?, location?, workMode?: REMOTE\|HYBRID\|ONSITE\|'', minScore?: 1–10}`. Needs at least one filter. Max 10. |
+| PATCH/DELETE | `/api/v1/saved-searches/:id` | Partial update, including `active`. |
+| GET | `/api/v1/recommendations?minScore=7&limit=20&offset=0` | Best first. Includes `method` (`AI`/`RULES`), `reasons`, `missing` and `queueStatus`. |
+| POST | `/api/v1/recommendations/refresh` | Runs a pass now (3 per 10 min; up to 15 AI scores per call). `{minScore?}` overrides the searches' minimums. |
+| GET | `/api/v1/queue?status=QUEUED,READY` | Items plus `counts` by status. |
+| POST | `/api/v1/queue/:jobId/prepare` | `{consent:{processJobPage:true, policyVersion:'1'}}` → `{sessionId}`. |
+| POST | `/api/v1/queue/:jobId/dismiss` | Also works for a recommended job that was never queued. |
+| POST | `/api/v1/queue/:jobId/approve` | Only from `READY`. |
+
+## Operators
+
+```bash
+pnpm admin recommendations run ada@example.com --min-score 8   # score now; audited
+pnpm admin recommendations list ada@example.com --min-score 7   # "~" marks an estimate
+pnpm doctor                                                     # shows the cap and interval
+```
+
+## Data
+
+The tables are `saved_searches`, `job_scores` (one row per user and job, with profile and job hashes) and `application_queue` (one row per user and job), all created by migration 020. All three are deleted with the user's account.
+
+## Not yet (next PRs)
+
+- Preparing many queued jobs in parallel, daily caps on preparation, and bulk approval (PR C).
+- AI form filling on any site, Ashby first (PR D).
+- Workday through the extension (PR E).
