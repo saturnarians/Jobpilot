@@ -803,3 +803,12 @@ This work is being continued in `/mnt/data/jobpilot-git-work`, cloned from the e
 - Worker: `JOBPILOT_RECOMMENDATIONS_INTERVAL_MINUTES` (360; 0 = off); one due user per check, only when idle.
 - UI: Jobs → "Recommended for you" + "Save this search"; dashboard "Your queue" + next actions. CLI `admin recommendations run|list`. Doctor check added.
 - Deferred to PR C: auto-prepare, parallel workers, daily prepare caps, bulk approve.
+
+## 2026-12-06 — PR C: hands-off pipeline, parallel workers, bulk actions
+
+- Migration 021: saved_searches gains auto_prepare / auto_fill (+ consent timestamps, `auto_consent_version` = `pipeline-1`, candidate_profile_id). application_queue gains prepared_at/prepared_by (USER|PIPELINE), fill_state (REQUESTED|UNSUPPORTED|NO_PROFILE|PLAN_LIMIT|ERROR), fill_requested_at, prefill_id.
+- `PipelineService.advance(user)`: QUEUED→prepare (Instant Apply intake, key `queue:<job>:auto`) within JOBPILOT_AUTO_PREPARE_PER_USER_PER_DAY (20, shared with bulk prepare); READY→fill (select profile if none, billing check, prefill REHEARSAL with key `queue:<job>:fill`) within JOBPILOT_AUTO_FILL_PER_USER_PER_DAY (10). Never SUBMIT. PLAN_LIMIT pauses without marking; UNSUPPORTED marks once.
+- Prefill `processPending(concurrency)` runs N Chrome lanes; claims order by the user's running count, then age (fair share).
+- Worker rewritten as parallel loops: JOBPILOT_WORKER_CONCURRENCY extraction lanes (default 2), a browser loop (JOBPILOT_PREFILL_CONCURRENCY, default 1), and a scheduler (scoring + pipeline). `--once` runs phases in order, then exits.
+- Fixed: an empty-profile scoring pass now sets last_run_at, so the worker does not pick the same user forever.
+- API: PUT saved-searches/:id/automation, GET /api/v1/pipeline, POST /api/v1/queue/bulk (≤50, per-item results). UI: Automate panel per saved search; dashboard checkboxes + bulk buttons. CLI `admin pipeline run`. Doctor: caps, lanes, RAM check.

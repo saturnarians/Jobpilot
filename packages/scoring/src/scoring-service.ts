@@ -17,7 +17,19 @@ import { GenerationUnavailableError, type GeneratorConfig } from '../../generati
 import { aiFitScore, buildScoringProfile, jobHash, rulesScore, rulesToTen, type ScorableJob } from './scoring.ts';
 
 export type WorkMode = '' | 'REMOTE' | 'HYBRID' | 'ONSITE';
-export interface SavedSearch { id: string; name: string; query: string; location: string; workMode: WorkMode; minScore: number; active: boolean; lastRunAt: string | null; createdAt: string; updatedAt: string }
+export interface SavedSearch {
+  id: string; name: string; query: string; location: string; workMode: WorkMode; minScore: number; active: boolean; lastRunAt: string | null; createdAt: string; updatedAt: string;
+  /** Pipeline opt-ins (docs/features/pipeline.md). */
+  autoPrepare: boolean; autoFill: boolean; candidateProfileId: string | null;
+}
+export interface AutomationInput { autoPrepare?: unknown; autoFill?: unknown; candidateProfileId?: unknown; consent?: unknown }
+
+/** What the user agrees to when turning each pipeline step on. Shown verbatim in the UI; the version is stored. */
+export const PIPELINE_CONSENT_VERSION = 'pipeline-1';
+export const PIPELINE_CONSENT = {
+  prepare: 'I agree that JobPilot may automatically retrieve and extract the public job pages of jobs this search adds to my queue, for my review.',
+  fill: 'I agree that JobPilot may automatically fill, but never submit, supported application forms for these jobs with the confirmed facts in the profile I chose.',
+} as const;
 export interface SavedSearchInput { name?: unknown; query?: unknown; location?: unknown; workMode?: unknown; minScore?: unknown; active?: unknown }
 export type QueueStatus = 'QUEUED' | 'PREPARING' | 'READY' | 'APPROVED' | 'DISMISSED' | 'FAILED';
 export interface PassOptions { minScore?: number; candidateLimit?: number; aiPerPass?: number; searchIds?: string[] }
@@ -61,10 +73,10 @@ export class ScoringService {
   // ---- Saved searches ---------------------------------------------------------------------------------------
 
   async listSearches(userId: string, tenantId: string): Promise<SavedSearch[]> {
-    const rows = await this.database.query<Omit<SavedSearch, "active"> & { active: number }>(`SELECT id, name, query, location, work_mode AS "workMode", min_score AS "minScore",
-      active, last_run_at AS "lastRunAt", created_at AS "createdAt", updated_at AS "updatedAt"
+    const rows = await this.database.query<Omit<SavedSearch, 'active' | 'autoPrepare' | 'autoFill'> & { active: number; autoPrepare: number; autoFill: number }>(`SELECT id, name, query, location, work_mode AS "workMode", min_score AS "minScore",
+      active, auto_prepare AS "autoPrepare", auto_fill AS "autoFill", candidate_profile_id AS "candidateProfileId", last_run_at AS "lastRunAt", created_at AS "createdAt", updated_at AS "updatedAt"
       FROM saved_searches WHERE user_id = $1 AND tenant_id = $2 ORDER BY created_at ASC`, [userId, tenantId]);
-    return rows.map((row) => ({ ...row, active: Boolean(row.active) }));
+    return rows.map((row) => ({ ...row, active: Boolean(row.active), autoPrepare: Boolean(row.autoPrepare), autoFill: Boolean(row.autoFill) }));
   }
 
   async createSearch(userId: string, tenantId: string, input: SavedSearchInput): Promise<SavedSearch> {
@@ -90,6 +102,48 @@ export class ScoringService {
       WHERE id = $8 AND user_id = $9 AND tenant_id = $10`,
       [next.name, next.query, next.location, next.workMode, next.minScore, next.active ? 1 : 0, this.now().toISOString(), id, userId, tenantId]);
     return { ...next, updatedAt: this.now().toISOString() };
+  }
+
+  /**
+   * Turns the pipeline steps on or off for one search. Turning a step on needs `consent: { version, prepare?: true, fill?: true }`
+   * matching PIPELINE_CONSENT; auto-fill also needs auto-prepare and a candidate profile owned by the user.
+   * Turning a step off clears its consent.
+   */
+  async setAutomation(userId: string, tenantId: string, id: string, input: AutomationInput,
+    ownsProfile: (profileId: string) => Promise<boolean>): Promise<SavedSearch> {
+    const current = (await this.listSearches(userId, tenantId)).find((search) => search.id === id);
+    if (!current) throw new ScoringError('NOT_FOUND', 'Saved search not found.');
+    const flag = (value: unknown, field: string, fallback: boolean) => {
+      if (value === undefined) return fallback;
+      if (typeof value !== 'boolean') throw new ScoringError('VALIDATION', `${field} must be true or false.`);
+      return value;
+    };
+    const autoPrepare = flag(input.autoPrepare, 'autoPrepare', current.autoPrepare);
+    const autoFill = flag(input.autoFill, 'autoFill', current.autoFill) && autoPrepare;
+    if (input.autoFill === true && !autoPrepare) throw new ScoringError('VALIDATION', 'Automatic form filling needs automatic preparation on too.');
+    let profileId = current.candidateProfileId;
+    if (input.candidateProfileId !== undefined) {
+      if (input.candidateProfileId !== null && (typeof input.candidateProfileId !== 'string' || !await ownsProfile(input.candidateProfileId))) {
+        throw new ScoringError('VALIDATION', 'Choose one of your candidate profiles.');
+      }
+      profileId = input.candidateProfileId as string | null;
+    }
+    if (autoFill && !profileId) throw new ScoringError('VALIDATION', 'Choose the candidate profile whose facts fill the forms.');
+    const consent = (input.consent ?? {}) as Record<string, unknown>;
+    const newlyPrepare = autoPrepare && !current.autoPrepare;
+    const newlyFill = autoFill && !current.autoFill;
+    if ((newlyPrepare || newlyFill) && consent.version !== PIPELINE_CONSENT_VERSION) throw new ScoringError('VALIDATION', 'Confirm the automation consent first.');
+    if (newlyPrepare && consent.prepare !== true) throw new ScoringError('VALIDATION', 'Confirm that JobPilot may prepare matches automatically.');
+    if (newlyFill && consent.fill !== true) throw new ScoringError('VALIDATION', 'Confirm that JobPilot may fill forms automatically.');
+    const now = this.now().toISOString();
+    await this.database.execute(`UPDATE saved_searches SET auto_prepare = $1,
+        auto_prepare_consented_at = CASE WHEN $1 = 0 THEN NULL WHEN $2 = 1 THEN $3 ELSE auto_prepare_consented_at END,
+        auto_fill = $4, auto_fill_consented_at = CASE WHEN $4 = 0 THEN NULL WHEN $5 = 1 THEN $3 ELSE auto_fill_consented_at END,
+        auto_consent_version = CASE WHEN $1 = 0 THEN NULL WHEN ($2 = 1 OR $5 = 1) THEN $6 ELSE auto_consent_version END,
+        candidate_profile_id = $7, updated_at = $3
+      WHERE id = $8 AND user_id = $9 AND tenant_id = $10`,
+      [autoPrepare ? 1 : 0, newlyPrepare ? 1 : 0, now, autoFill ? 1 : 0, newlyFill ? 1 : 0, PIPELINE_CONSENT_VERSION, profileId, id, userId, tenantId]);
+    return (await this.listSearches(userId, tenantId)).find((search) => search.id === id)!;
   }
 
   async deleteSearch(userId: string, tenantId: string, id: string): Promise<void> {
@@ -118,7 +172,10 @@ export class ScoringService {
     const profile = buildScoringProfile(resume, facts);
     if (!profile.titles.length && !profile.skills.length) {
       result.aiStoppedBecause = 'PROFILE_EMPTY';
-      return result; // Nothing to judge fit against yet; the dashboard asks for a resume.
+      // Nothing to judge fit against yet; the dashboard asks for a resume. Still counts as a run, so the worker
+      // moves on to other users instead of retrying this one every time.
+      await this.database.execute(`UPDATE saved_searches SET last_run_at = $1 WHERE user_id = $2 AND tenant_id = $3 AND active = 1`, [this.now().toISOString(), userId, tenantId]);
+      return result;
     }
 
     // 1. Candidates, each tied to the most permissive search that found it.
@@ -234,6 +291,7 @@ export class ScoringService {
     await this.syncPreparing(userId, tenantId);
     const marks = statuses.map((_, index) => `$${index + 3}`).join(', ');
     return this.database.query(`SELECT q.id, q.status, q.score, q.session_id AS "sessionId", q.error_code AS "errorCode", q.created_at AS "createdAt", q.updated_at AS "updatedAt",
+        q.prepared_by AS "preparedBy", q.fill_state AS "fillState", (SELECT p.status FROM prefill_rehearsals p WHERE p.id = q.prefill_id) AS "fillStatus",
         j.id AS "jobId", j.title, j.company, j.location, j.work_mode AS "workMode", j.apply_url AS "applyUrl", j.source_url AS "sourceUrl", s.attribution,
         ss.name AS "searchName"
       FROM application_queue q JOIN jobs j ON j.id = q.job_id JOIN job_sources s ON s.id = j.source_id LEFT JOIN saved_searches ss ON ss.id = q.saved_search_id
@@ -288,9 +346,11 @@ export class ScoringService {
   }
 
   /** Links a queued job to the Instant Apply session prepared for it (manual "Prepare" or the pipeline). */
-  async markPreparing(userId: string, tenantId: string, jobId: string, sessionId: string): Promise<void> {
-    await this.database.execute(`UPDATE application_queue SET status = 'PREPARING', session_id = $1, error_code = NULL, updated_at = $2
-      WHERE user_id = $3 AND tenant_id = $4 AND job_id = $5 AND status IN ('QUEUED', 'FAILED')`, [sessionId, this.now().toISOString(), userId, tenantId, jobId]);
+  async markPreparing(userId: string, tenantId: string, jobId: string, sessionId: string, by: 'USER' | 'PIPELINE' = 'USER'): Promise<void> {
+    const now = this.now().toISOString();
+    await this.database.execute(`UPDATE application_queue SET status = 'PREPARING', session_id = $1, error_code = NULL, prepared_at = $2, prepared_by = $6,
+        fill_state = NULL, prefill_id = NULL, updated_at = $2
+      WHERE user_id = $3 AND tenant_id = $4 AND job_id = $5 AND status IN ('QUEUED', 'FAILED')`, [sessionId, now, userId, tenantId, jobId, by]);
   }
 }
 

@@ -1,0 +1,128 @@
+/**
+ * The hands-off pipeline (docs/features/pipeline.md). For saved searches the user opted in:
+ *
+ *   QUEUED  --auto-prepare-->  PREPARING  --(page read)-->  READY  --auto-fill-->  form filled, waiting for review
+ *
+ * Each step is capped per user per UTC day, best score first. Filling never submits: it queues the same
+ * prefill rehearsal a user can start by hand, and the user reviews and submits. Plan limits still apply.
+ */
+import type { DatabasePort } from '../../persistence/src/database-port.ts';
+import type { ScoringService } from './scoring-service.ts';
+
+export interface PipelineCaps { preparePerDay: number; fillPerDay: number }
+
+export interface PipelineDeps {
+  scoring: Pick<ScoringService, 'markPreparing' | 'counts'>;
+  /** Starts page extraction; same as the user's Prepare button. */
+  prepare(userId: string, tenantId: string, sourceUrl: string, idempotencyKey: string): Promise<{ sessionId: string }>;
+  /**
+   * Queues a fill rehearsal with the chosen profile. Resolves the rehearsal id, or a reason it cannot run.
+   * UNSUPPORTED: not a portal this server can fill. PLAN_LIMIT: monthly form fills used up. NO_PROFILE: profile gone. ERROR: session gone.
+   */
+  fill(input: { userId: string; tenantId: string; sessionId: string; profileId: string; idempotencyKey: string }):
+    Promise<{ prefillId: string } | { reason: 'UNSUPPORTED' | 'PLAN_LIMIT' | 'NO_PROFILE' | 'ERROR' }>;
+  caps: PipelineCaps;
+  now?: () => Date;
+}
+
+export interface AdvanceResult { prepared: number; fillsRequested: number; skipped: number; stoppedBecause: 'PREPARE_CAP' | 'FILL_CAP' | 'PLAN_LIMIT' | null }
+
+export class PipelineService {
+  private readonly database: DatabasePort;
+  private readonly deps: PipelineDeps;
+
+  constructor(database: DatabasePort, deps: PipelineDeps) {
+    this.database = database;
+    this.deps = deps;
+  }
+
+  private now(): Date { return this.deps.now ? this.deps.now() : new Date(); }
+  private dayStart(): string { return `${this.now().toISOString().slice(0, 10)}T00:00:00`; }
+
+  /** Users with work the pipeline could do now (for the worker), fewest recently advanced first. */
+  async usersWithWork(limit = 20): Promise<Array<{ userId: string; tenantId: string }>> {
+    return this.database.query(`SELECT q.user_id AS "userId", q.tenant_id AS "tenantId"
+      FROM application_queue q JOIN saved_searches s ON s.id = q.saved_search_id AND s.active = 1
+      JOIN users u ON u.id = q.user_id AND u.suspended_at IS NULL
+      WHERE (q.status = 'QUEUED' AND s.auto_prepare = 1) OR (q.status = 'PREPARING')
+        OR (q.status = 'READY' AND s.auto_fill = 1 AND q.fill_state IS NULL)
+      GROUP BY q.user_id, q.tenant_id ORDER BY MAX(q.updated_at) ASC LIMIT $1`, [limit]);
+  }
+
+  async preparedToday(userId: string, tenantId: string): Promise<number> {
+    const row = await this.database.queryOne<{ count: number }>(`SELECT COUNT(*) AS count FROM application_queue
+      WHERE user_id = $1 AND tenant_id = $2 AND prepared_at >= $3`, [userId, tenantId, this.dayStart()]);
+    return Number(row?.count ?? 0);
+  }
+
+  async fillsToday(userId: string, tenantId: string): Promise<number> {
+    const row = await this.database.queryOne<{ count: number }>(`SELECT COUNT(*) AS count FROM application_queue
+      WHERE user_id = $1 AND tenant_id = $2 AND fill_requested_at >= $3 AND fill_state = 'REQUESTED'`, [userId, tenantId, this.dayStart()]);
+    return Number(row?.count ?? 0);
+  }
+
+  /** Moves one user's opted-in queue forward as far as today's caps allow. Safe to call repeatedly. */
+  async advance(userId: string, tenantId: string): Promise<AdvanceResult> {
+    const result: AdvanceResult = { prepared: 0, fillsRequested: 0, skipped: 0, stoppedBecause: null };
+    await this.deps.scoring.counts(userId, tenantId); // syncs PREPARING items with their extraction sessions
+
+    // 1. Prepare: QUEUED items from searches with auto-prepare, best first.
+    let prepareLeft = this.deps.caps.preparePerDay - await this.preparedToday(userId, tenantId);
+    const toPrepare = await this.database.query<{ jobId: string; applyUrl: string | null; sourceUrl: string | null }>(`SELECT q.job_id AS "jobId", j.apply_url AS "applyUrl", j.source_url AS "sourceUrl"
+      FROM application_queue q JOIN saved_searches s ON s.id = q.saved_search_id AND s.active = 1 AND s.auto_prepare = 1 JOIN jobs j ON j.id = q.job_id
+      WHERE q.user_id = $1 AND q.tenant_id = $2 AND q.status = 'QUEUED' ORDER BY q.score DESC, q.created_at ASC LIMIT 50`, [userId, tenantId]);
+    for (const item of toPrepare) {
+      if (prepareLeft <= 0) { result.stoppedBecause = 'PREPARE_CAP'; break; }
+      const url = item.applyUrl ?? item.sourceUrl;
+      if (!url) { result.skipped++; continue; }
+      try {
+        const { sessionId } = await this.deps.prepare(userId, tenantId, url, `queue:${item.jobId}:auto`);
+        await this.deps.scoring.markPreparing(userId, tenantId, item.jobId, sessionId, 'PIPELINE');
+        result.prepared++; prepareLeft--;
+      } catch {
+        // A URL the extractor refuses (not public HTTPS, blocked host) fails this item only.
+        await this.database.execute(`UPDATE application_queue SET status = 'FAILED', error_code = 'PREPARE_REJECTED', updated_at = $1
+          WHERE user_id = $2 AND tenant_id = $3 AND job_id = $4 AND status = 'QUEUED'`, [this.now().toISOString(), userId, tenantId, item.jobId]);
+        result.skipped++;
+      }
+    }
+
+    // 2. Fill: READY items from searches with auto-fill that have not been tried yet.
+    let fillLeft = this.deps.caps.fillPerDay - await this.fillsToday(userId, tenantId);
+    const toFill = await this.database.query<{ jobId: string; sessionId: string; profileId: string | null }>(`SELECT q.job_id AS "jobId", q.session_id AS "sessionId",
+        s.candidate_profile_id AS "profileId"
+      FROM application_queue q JOIN saved_searches s ON s.id = q.saved_search_id AND s.active = 1 AND s.auto_fill = 1
+      WHERE q.user_id = $1 AND q.tenant_id = $2 AND q.status = 'READY' AND q.fill_state IS NULL AND q.session_id IS NOT NULL
+      ORDER BY q.score DESC, q.created_at ASC LIMIT 50`, [userId, tenantId]);
+    for (const item of toFill) {
+      if (fillLeft <= 0) { result.stoppedBecause = result.stoppedBecause ?? 'FILL_CAP'; break; }
+      const now = this.now().toISOString();
+      const outcome = item.profileId
+        ? await this.deps.fill({ userId, tenantId, sessionId: item.sessionId, profileId: item.profileId, idempotencyKey: `queue:${item.jobId}:fill` })
+            .catch(() => ({ reason: 'ERROR' as const }))
+        : { reason: 'NO_PROFILE' as const };
+      if ('prefillId' in outcome) {
+        await this.setFill(userId, tenantId, item.jobId, 'REQUESTED', outcome.prefillId, now);
+        result.fillsRequested++; fillLeft--;
+        continue;
+      }
+      if (outcome.reason === 'PLAN_LIMIT') { result.stoppedBecause = 'PLAN_LIMIT'; break; } // retried next month or after an upgrade
+      await this.setFill(userId, tenantId, item.jobId, outcome.reason, null, now);
+      result.skipped++;
+    }
+    return result;
+  }
+
+  private async setFill(userId: string, tenantId: string, jobId: string, state: string, prefillId: string | null, now: string): Promise<void> {
+    await this.database.execute(`UPDATE application_queue SET fill_state = $1, prefill_id = $2, fill_requested_at = $3, updated_at = $3
+      WHERE user_id = $4 AND tenant_id = $5 AND job_id = $6`, [state, prefillId, now, userId, tenantId, jobId]);
+  }
+}
+
+export function readCap(env: NodeJS.ProcessEnv, name: string, fallback: number, max: number): number {
+  const raw = env[name];
+  if (raw === undefined || raw === '') return fallback;
+  const value = Number(raw);
+  if (!Number.isInteger(value) || value < 0 || value > max) throw new Error(`${name} must be a whole number from 0 to ${max}.`);
+  return value;
+}

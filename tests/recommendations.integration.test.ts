@@ -66,3 +66,53 @@ test('recommendations API: saved search → refresh → queue → prepare → di
   assert.deepEqual(theirs.data, []);
   assert.equal((await call('DELETE', `/api/v1/saved-searches/${created.body.data.id}`)).status, 200);
 });
+
+test('pipeline API: consent-gated automation and bulk actions with a daily cap', async (t) => {
+  const api = await startApi({ JOBPILOT_LLM_PROVIDER: '', GEMINI_API_KEY: '', JOBPILOT_TEST_INSTANT_APPLY_FIXTURE: '1', JOBPILOT_AUTO_PREPARE_PER_USER_PER_DAY: '2' });
+  t.after(() => api.stop());
+  const cookie = await signUp(api.base, 'kim@example.com');
+  const headers = { cookie, origin: api.base, 'content-type': 'application/json' };
+  const call = async (method: string, path: string, body?: unknown) => {
+    const response = await fetch(`${api.base}${path}`, { method, headers, body: body === undefined ? undefined : JSON.stringify(body) });
+    return { status: response.status, body: await response.json() };
+  };
+  await call('PUT', '/api/v1/resume', { expectedVersion: 0, resume: { basics: { name: 'Kim', label: 'Backend Engineer' }, skills: [{ name: 'TypeScript' }] } });
+  const store = new SqliteStore(api.dbPath);
+  const now = new Date().toISOString();
+  await store.execute(`INSERT INTO job_sources (id,name,feed_url,permission_basis,terms_url,terms_reviewed_at,attribution,allowed_hosts_json,enabled,created_at,updated_at)
+    VALUES ('fixture','Fixture','https://example.com/feed','Public API','https://example.com/terms',$1,'Fixture','["example.com"]',1,$1,$1)`, [now]);
+  for (const id of ['a', 'b', 'c']) {
+    await store.execute(`INSERT INTO jobs (id,source_id,external_id,title,company,location,work_mode,description,apply_url,source_url,posted_at,first_seen_at,last_seen_at,content_hash,dedupe_key,dedupe_rank)
+      VALUES ($1,'fixture',$1,'Backend Engineer','Fixture','Remote','REMOTE','TypeScript.','https://example.com/jobs/' || $1,'https://example.com/jobs/' || $1,$2,$2,$2,$1,$1,0)`, [id, now]);
+  }
+  store.close();
+  const search = (await call('POST', '/api/v1/saved-searches', { name: 'Backend', query: 'backend', minScore: 1 })).body.data;
+  await call('POST', '/api/v1/recommendations/refresh', {});
+
+  const status = (await call('GET', '/api/v1/pipeline')).body.data;
+  assert.equal(status.caps.preparePerDay, 2);
+  assert.match(status.consent.prepare, /automatically retrieve/);
+  assert.match(status.consent.fill, /never submit/);
+
+  assert.equal((await call('PUT', `/api/v1/saved-searches/${search.id}/automation`, { autoPrepare: true })).status, 400);
+  const on = await call('PUT', `/api/v1/saved-searches/${search.id}/automation`, { autoPrepare: true, consent: { version: status.consent.version, prepare: true } });
+  assert.equal(on.status, 200);
+  assert.equal(on.body.data.autoPrepare, true);
+  assert.equal((await call('PUT', `/api/v1/saved-searches/${search.id}/automation`,
+    { autoFill: true, candidateProfileId: '00000000-0000-4000-8000-000000000000', consent: { version: status.consent.version, fill: true } })).status, 400, 'not your profile');
+
+  assert.equal((await call('POST', '/api/v1/queue/bulk', { action: 'prepare', jobIds: ['a', 'b', 'c'] })).body.error.code, 'CONSENT_REQUIRED');
+  assert.equal((await call('POST', '/api/v1/queue/bulk', { action: 'launch', jobIds: ['a'] })).status, 400);
+  assert.equal((await call('POST', '/api/v1/queue/bulk', { action: 'dismiss', jobIds: [] })).status, 400);
+  const bulk = await call('POST', '/api/v1/queue/bulk', { action: 'prepare', jobIds: ['a', 'b', 'c', 'nope'], consent: { processJobPage: true, policyVersion: '1' } });
+  assert.equal(bulk.status, 200);
+  assert.deepEqual(bulk.body.data.results.map((item: { jobId: string; ok: boolean; error?: string }) => [item.jobId, item.ok, item.error ?? null]),
+    [['a', true, null], ['b', true, null], ['c', false, 'DAILY_CAP'], ['nope', false, 'NOT_FOUND']]);
+  assert.deepEqual((await call('GET', '/api/v1/pipeline')).body.data.today, { prepared: 2, fills: 0 });
+
+  const dismissed = await call('POST', '/api/v1/queue/bulk', { action: 'dismiss', jobIds: ['c'] });
+  assert.equal(dismissed.body.data.succeeded, 1);
+  const approve = await call('POST', '/api/v1/queue/bulk', { action: 'approve', jobIds: ['a', 'c'] });
+  assert.equal(approve.status, 200);
+  assert.ok(approve.body.data.results.every((item: { ok: boolean; error?: string }) => item.ok || item.error === 'NOT_READY'));
+});

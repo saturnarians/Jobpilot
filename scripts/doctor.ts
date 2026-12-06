@@ -107,6 +107,25 @@ await check('Recommendations', async () => {
   add('ok', 'Recommendations', `${perDay ? `${perDay} AI scores per user per day` : 'estimates only'}, ${interval ? `worker re-scores every ${interval} min` : 'scored only on request'}`);
 });
 
+await check('Pipeline', async () => {
+  const { readPipelineCaps } = await import('../packages/composition/src/scoring-runtime.ts');
+  const caps = readPipelineCaps(env);
+  const lanes = (name: string, fallback: number, max: number) => {
+    const value = Number(env[name] || fallback);
+    if (!Number.isInteger(value) || value < 1 || value > max) throw new Error(`${name} must be 1-${max}`);
+    return value;
+  };
+  const extraction = lanes('JOBPILOT_WORKER_CONCURRENCY', 2, 16);
+  const browsers = lanes('JOBPILOT_PREFILL_CONCURRENCY', 1, 8);
+  // Each Chrome needs roughly 300-500 MB; warn before a small VPS runs out of memory.
+  const { totalmem } = await import('node:os');
+  const needMb = browsers * 500 + 400;
+  const haveMb = Math.round(totalmem() / 1024 / 1024);
+  const detail = `${caps.preparePerDay} prepared and ${caps.fillPerDay} forms filled per user per day; ${extraction} page readers, ${browsers} browser${browsers === 1 ? '' : 's'}`;
+  if (needMb > haveMb) return add('warn', 'Pipeline', `${detail}; ${browsers} browsers need about ${needMb} MB, this machine has ${haveMb} MB`, 'lower JOBPILOT_PREFILL_CONCURRENCY');
+  add('ok', 'Pipeline', detail);
+});
+
 await check('Sign-in', () => {
   const origin = env.APP_ORIGIN;
   if (origin) {

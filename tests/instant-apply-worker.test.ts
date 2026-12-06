@@ -327,3 +327,51 @@ test('two standalone worker processes do not duplicate a live outbox claim', asy
     rmSync(ctx.directory, { recursive: true, force: true });
   }
 });
+
+test('worker --once scores, auto-prepares opted-in matches, reads their pages and exits', async () => {
+  const ctx = await setup('jobpilot-worker-once-');
+  const { ResumeService } = await import('../packages/resume/src/resume-service.ts');
+  const { ApiPersistence } = await import('../packages/persistence/src/api-persistence.ts');
+  const { ScoringService, PIPELINE_CONSENT_VERSION } = await import('../packages/scoring/src/scoring-service.ts');
+  const { userId, tenantId } = ctx.account;
+  const resumes = new ResumeService(ctx.store);
+  await resumes.put(userId, tenantId, { basics: { label: 'Platform Engineer' }, skills: [{ name: 'TypeScript', keywords: ['Node.js'] }] });
+  const now = new Date().toISOString();
+  await ctx.store.execute(`INSERT INTO job_sources (id,name,feed_url,permission_basis,terms_url,terms_reviewed_at,attribution,allowed_hosts_json,enabled,created_at,updated_at)
+    VALUES ('fixture','Fixture','https://example.com/feed','Public API','https://example.com/terms',$1,'Fixture','["example.com"]',1,$1,$1)`, [now]);
+  for (const id of ['one', 'two']) {
+    await ctx.store.execute(`INSERT INTO jobs (id,source_id,external_id,title,company,location,work_mode,description,apply_url,source_url,posted_at,first_seen_at,last_seen_at,content_hash,dedupe_key,dedupe_rank)
+      VALUES ($1,'fixture',$1,'Platform Engineer','Fixture Systems','Remote','REMOTE','TypeScript and Node.js.','https://example.com/jobs/' || $1,'https://example.com/jobs/' || $1,$2,$2,$2,$1,$1,0)`, [id, now]);
+  }
+  const scoring = new ScoringService(ctx.store, { persistence: new ApiPersistence(ctx.store), resumes, generation: null, aiPerUserPerDay: 0 });
+  const search = await scoring.createSearch(userId, tenantId, { name: 'Platform', query: 'platform', minScore: 5 });
+  await scoring.setAutomation(userId, tenantId, search.id, { autoPrepare: true, consent: { version: PIPELINE_CONSENT_VERSION, prepare: true } }, async () => false);
+  ctx.store.close();
+
+  const child = spawn(process.execPath, ['--experimental-strip-types', 'apps/worker/src/main.ts', '--once'], {
+    cwd: process.cwd(),
+    env: { ...process.env, NODE_ENV: 'test', JOBPILOT_DB_PATH: ctx.databasePath, JOBPILOT_TEST_INSTANT_APPLY_FIXTURE: '1', JOBPILOT_WORKER_POLL_MS: '100',
+      JOBPILOT_LLM_PROVIDER: '', GEMINI_API_KEY: '', JOBPILOT_AUTO_PREPARE_PER_USER_PER_DAY: '1' },
+    stdio: ['ignore', 'pipe', 'pipe'],
+  });
+  let output = '';
+  child.stdout?.on('data', (chunk: Buffer) => { output += chunk.toString(); });
+  child.stderr?.on('data', (chunk: Buffer) => { output += chunk.toString(); });
+  const code = await new Promise<number | null>((resolve) => {
+    const timer = setTimeout(() => { child.kill('SIGKILL'); resolve(null); }, 30_000);
+    child.once('exit', (exitCode) => { clearTimeout(timer); resolve(exitCode); });
+  });
+  try {
+    assert.equal(code, 0, `worker --once should exit cleanly. ${output}`);
+    assert.match(output, /"event":"recommendations_pass"/);
+    assert.match(output, /"event":"pipeline_advanced"/);
+    const reader = new DatabaseSync(ctx.databasePath, { readOnly: true });
+    const rows = reader.prepare(`SELECT q.status, q.prepared_by AS preparedBy, s.status AS sessionStatus FROM application_queue q
+      LEFT JOIN instant_apply_sessions s ON s.id = q.session_id ORDER BY q.status`).all() as Array<{ status: string; preparedBy: string | null; sessionStatus: string | null }>;
+    reader.close();
+    assert.equal(rows.length, 2);
+    const prepared = rows.filter((row) => row.preparedBy === 'PIPELINE');
+    assert.equal(prepared.length, 1, 'the daily cap of 1 holds');
+    assert.equal(prepared[0].sessionStatus, 'EXTRACTED', 'the page was read before exiting');
+  } finally { rmSync(ctx.directory, { recursive: true, force: true }); }
+});

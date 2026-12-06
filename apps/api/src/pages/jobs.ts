@@ -119,13 +119,42 @@ try{const {data}=await api('/api/v1/recommendations/refresh',{method:'POST',head
 if(!data.searches){recsStatus.textContent='Save a search first: switch to All jobs, search, then choose Save this search.';return;}
 await loadRecs();recsStatus.textContent='Checked '+data.candidates+' jobs ('+data.aiScored+' scored by AI, '+data.rulesScored+' estimated, '+data.reused+' unchanged). '+data.queued+' added to your queue.'+(data.aiStoppedBecause?' '+(STOPPED[data.aiStoppedBecause]||''):'');}
 catch(error){recsStatus.textContent=error.message;}finally{button.disabled=false;}});
+let pipelineInfo=null;let profiles=null;
+async function pipelineContext(){if(!pipelineInfo)pipelineInfo=(await api('/api/v1/pipeline')).data;if(!profiles)profiles=(await api('/api/v1/candidate-profiles')).data;return {info:pipelineInfo,profiles};}
+// Automation for one search: each step is off until the user ticks it and agrees to the statement shown beside it.
+function automationPanel(search,context){const panel=el('details');panel.append(el('summary','Automate'+(search.autoPrepare?' (on)':'')));
+const prepareId='auto-prepare-'+search.id,fillId='auto-fill-'+search.id,profileId='auto-profile-'+search.id;
+const prepareLabel=el('label','',{class:'check',for:prepareId});const prepare=el('input','',{type:'checkbox',id:prepareId});prepare.checked=search.autoPrepare;
+prepareLabel.append(prepare,document.createTextNode(' Prepare matches automatically'));
+const prepareConsent=el('p',context.info.consent.prepare,{class:'muted'});
+const fillLabel=el('label','',{class:'check',for:fillId});const fill=el('input','',{type:'checkbox',id:fillId});fill.checked=search.autoFill;
+fillLabel.append(fill,document.createTextNode(' Also fill supported forms (never submits)'));
+const fillConsent=el('p',context.info.consent.fill,{class:'muted'});
+const portals=context.info.fillPortals.length?'Forms this server can fill: '+context.info.fillPortals.join(', ')+'. Other jobs stop at Ready for you.':'Form filling is not enabled on this server; jobs stop at Ready for you.';
+const profileLabel=el('label','Profile whose facts fill the forms',{for:profileId});const profile=el('select','',{id:profileId});
+profile.append(el('option','Choose a profile',{value:''}));for(const item of context.profiles)profile.append(el('option',item.name,{value:item.id}));profile.value=search.candidateProfileId||'';
+const caps=el('p','Daily limits: '+context.info.caps.preparePerDay+' prepared, '+context.info.caps.fillPerDay+' forms filled. Used today: '+context.info.today.prepared+' and '+context.info.today.fills+'.',{class:'muted'});
+const save=el('button','Save automation',{type:'button'});const result=el('span','',{class:'muted',role:'status'});
+function sync(){fill.disabled=!prepare.checked;if(!prepare.checked)fill.checked=false;prepareConsent.hidden=!prepare.checked||search.autoPrepare;fillConsent.hidden=!fill.checked||search.autoFill;
+profileLabel.hidden=profile.hidden=!fill.checked;}
+prepare.addEventListener('change',sync);fill.addEventListener('change',sync);sync();
+if(!context.profiles.length)fillLabel.append(document.createTextNode(' — create a candidate profile first'));
+save.addEventListener('click',async()=>{save.disabled=true;result.textContent='';
+const consent={version:context.info.consent.version,prepare:prepare.checked&&!search.autoPrepare?true:undefined,fill:fill.checked&&!search.autoFill?true:undefined};
+try{await api('/api/v1/saved-searches/'+search.id+'/automation',{method:'PUT',headers:{'content-type':'application/json'},
+body:JSON.stringify({autoPrepare:prepare.checked,autoFill:fill.checked,candidateProfileId:fill.checked?(profile.value||null):undefined,consent})});
+pipelineInfo=null;loadSearches();}catch(error){result.textContent=error.message;save.disabled=false;}});
+panel.append(prepareLabel,prepareConsent,fillLabel,fillConsent,el('p',portals,{class:'muted'}),profileLabel,profile,caps,save,result);return panel;}
 async function loadSearches(){const list=document.getElementById('searches');list.replaceChildren();
 try{const {data}=await api('/api/v1/saved-searches');if(!data.length){list.append(el('li','None yet.',{class:'muted'}));return;}
-for(const search of data){const item=el('li');const text=el('span');text.append(el('strong',search.name),document.createTextNode(' · '+[search.query,search.location,MODE[search.workMode]].filter(Boolean).join(', ')+' · '+search.minScore+'+'+(search.active?'':' · paused')));
+const context=await pipelineContext().catch(()=>null);
+for(const search of data){const item=el('li');const text=el('span');
+const flags=[search.active?'':'paused',search.autoPrepare?'auto-prepare':'',search.autoFill?'auto-fill':''].filter(Boolean).join(', ');
+text.append(el('strong',search.name),document.createTextNode(' · '+[search.query,search.location,MODE[search.workMode]].filter(Boolean).join(', ')+' · '+search.minScore+'+'+(flags?' · '+flags:'')));
 const toggle=el('button',search.active?'Pause':'Resume',{type:'button',class:'secondary'});const remove=el('button','Delete',{type:'button',class:'secondary'});
 toggle.addEventListener('click',async()=>{toggle.disabled=true;try{await api('/api/v1/saved-searches/'+search.id,{method:'PATCH',headers:{'content-type':'application/json'},body:JSON.stringify({active:!search.active})});loadSearches();}catch(error){toggle.disabled=false;recsStatus.textContent=error.message;}});
 remove.addEventListener('click',async()=>{if(remove.dataset.confirm!=='1'){remove.dataset.confirm='1';remove.textContent='Confirm delete';return;}remove.disabled=true;try{await api('/api/v1/saved-searches/'+search.id,{method:'DELETE'});loadSearches();}catch(error){remove.disabled=false;recsStatus.textContent=error.message;}});
-const buttons=el('span');buttons.append(toggle,document.createTextNode(' '),remove);item.append(text,buttons);list.append(item);}}
+const buttons=el('span');buttons.append(toggle,document.createTextNode(' '),remove);item.append(text,buttons);if(context)item.append(automationPanel(search,context));list.append(item);}}
 catch(error){if(!error.signin)list.append(el('li',error.message,{class:'muted'}));}}
 if(initial.get('view')==='recommended')show('recs');else load(true);`;
   return page(body, script);
