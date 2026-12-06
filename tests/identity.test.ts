@@ -115,3 +115,22 @@ test('logout invalidates a session', async () => {
     assert.equal(await ctx.auth.resolveSession(login.token), null);
   } finally { ctx.cleanup(); }
 });
+
+test('signUp never reveals an existing account and never changes its password', async () => {
+  const ctx = await setup();
+  try {
+    const created = await ctx.auth.signUp('person@example.com', 'correct-horse-battery-42');
+    assert.equal(created.kind, 'CREATED');
+    // Unverified: a fresh link for the inbox; the first password still stands.
+    const pending = await ctx.auth.signUp('PERSON@example.com', 'attacker-chosen-password-1');
+    assert.equal(pending.kind, 'PENDING');
+    assert.ok(pending.kind === 'PENDING' && pending.verification.token);
+    await ctx.auth.verifyEmail(pending.kind === 'PENDING' ? pending.verification.token : '');
+    await assert.rejects(ctx.auth.login('person@example.com', 'attacker-chosen-password-1'), IdentityError);
+    assert.ok(await ctx.auth.login('person@example.com', 'correct-horse-battery-42'));
+    // Verified: only a notice to the owner.
+    assert.deepEqual(await ctx.auth.signUp('person@example.com', 'another-password-123'), { kind: 'EXISTS', email: 'person@example.com' });
+    assert.equal((ctx.store.db.prepare('SELECT COUNT(*) AS count FROM users').get() as { count: number }).count, 1);
+    await assert.rejects(ctx.auth.signUp('person@example.com', 'short'), (error: unknown) => error instanceof IdentityError && error.code === 'VALIDATION');
+  } finally { ctx.cleanup(); }
+});

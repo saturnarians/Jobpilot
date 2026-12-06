@@ -65,7 +65,7 @@ test('execution preference and consent HTTP routes enforce authentication, valid
         method: 'POST',
         body: { email, password: 'correct-horse-battery-42' },
       });
-      assert.equal(registration.status, 201);
+      assert.equal(registration.status, 202);
       const verified = await request('/api/v1/auth/verify-email', {
         method: 'POST',
         body: { token: registration.data.data.developmentVerificationToken },

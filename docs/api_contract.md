@@ -55,7 +55,7 @@ Known codes include `AUTH_REQUIRED`, `SESSION_INVALID`, `CSRF_REJECTED`, `VALIDA
 
 | Method and path | Request | Success |
 |---|---|---|
-| `POST /api/v1/auth/register` | `{ email, password }` | `201 { data: { userId, tenantId, verificationRequired } }`; development may include a one-time verification token |
+| `POST /api/v1/auth/register` | `{ email, password }` | `202 { data: { verificationRequired: true } }` for every outcome: new email, existing unverified account (a fresh link is emailed, the password is unchanged), or existing verified account (the owner gets a `jobpilot-account-exists` notice, at most hourly). It never returns ids or "taken". Outside production, new and unverified outcomes include `developmentVerificationToken`. Email is sent after the response. |
 | `POST /api/v1/auth/verify-email` | `{ token }` | `200 { data: { verified: true } }` |
 | `POST /api/v1/auth/verification/resend` | `{ email }` | `202 { data: { accepted: true } }`; development may expose a test token |
 | `POST /api/v1/auth/login` | `{ email, password }` | `200 { data: { userId, tenantId, expiresAt } }` and sets session cookie |

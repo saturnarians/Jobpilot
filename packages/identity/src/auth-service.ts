@@ -15,6 +15,10 @@ export class IdentityError extends Error {
 
 export interface IssuedAccountToken { token: string; userId: string; email: string; expiresAt: string; }
 export interface LoginResult { token: string; expiresAt: string; userId: string; tenantId: string; }
+export type SignUpOutcome =
+  | { kind: 'CREATED'; userId: string; tenantId: string; verification: IssuedAccountToken }
+  | { kind: 'PENDING'; verification: IssuedAccountToken }
+  | { kind: 'EXISTS'; email: string };
 export interface StoredSession { userId: string; tenantId: string; expiresAt: string; role: Role; }
 
 interface StoredUser {
@@ -52,6 +56,29 @@ export class AuthService {
       throw error;
     }
     return { userId, tenantId, verification };
+  }
+
+  /**
+   * Public sign-up. Unlike `register`, it never reveals whether the email already has an account: the caller
+   * gives the same answer for every outcome and emails the inbox instead.
+   * - CREATED: a new account; email the verification link.
+   * - PENDING: the email already has an unverified account; email it a fresh link. The existing password is
+   *   kept, so a second sign-up cannot take over an account someone else started.
+   * - EXISTS: the email belongs to a verified account; tell the owner someone tried to sign up.
+   * The password is hashed in every case (inside `register`), so timing does not separate the outcomes.
+   */
+  async signUp(emailInput: unknown, passwordInput: unknown): Promise<SignUpOutcome> {
+    try {
+      return { kind: 'CREATED', ...await this.register(emailInput, passwordInput) };
+    } catch (error) {
+      if (!(error instanceof IdentityError) || error.code !== 'EMAIL_TAKEN') throw error;
+      const email = normalizeEmail(emailInput);
+      const user = await this.database.queryOne<{ id: string; emailVerifiedAt: string | null }>(
+        'SELECT id, email_verified_at AS "emailVerifiedAt" FROM users WHERE email = $1', [email]);
+      if (!user) throw error; // Deleted between the insert and this read; let the caller retry.
+      if (!user.emailVerifiedAt) return { kind: 'PENDING', verification: await this.issueAccountToken(user.id, email, 'EMAIL_VERIFY') };
+      return { kind: 'EXISTS', email };
+    }
   }
 
   async login(emailInput: unknown, passwordInput: unknown): Promise<LoginResult> {

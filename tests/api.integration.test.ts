@@ -63,7 +63,10 @@ test('HTTP API completes Phase 1 identity, tenant isolation, profile, CV and per
     };
 
     const registration = await request('/api/v1/auth/register', { method: 'POST', body: { email: 'first@example.com', password: 'correct-horse-battery-42' } });
-    assert.equal(registration.status, 201);
+    assert.equal(registration.status, 202);
+    assert.equal(registration.data.data.userId, undefined, 'sign-up never returns account ids');
+    // Email is sent after the response (so timing does not reveal whether the account existed); wait for it.
+    for (let attempt = 0; attempt < 50 && deliveryEvents.length < 2; attempt++) await new Promise((resolve) => setTimeout(resolve, 50));
     assert.equal(deliveryEvents.length, 2, 'transient 5xx should be retried once');
     assert.equal(deliveryEvents[0].authorization, 'Bearer integration-test-token');
     assert.equal(deliveryEvents[0].body.to, 'first@example.com');
@@ -78,6 +81,19 @@ test('HTTP API completes Phase 1 identity, tenant isolation, profile, CV and per
     const login = await request('/api/v1/auth/login', { method: 'POST', body: { email: 'first@example.com', password: 'correct-horse-battery-42' } });
     assert.equal(login.status, 200);
     assert.ok(login.cookie);
+
+    // Signing up again with a registered email looks exactly like a new sign-up; only the owner's inbox learns more.
+    const eventsBefore = deliveryEvents.length;
+    const again = await request('/api/v1/auth/register', { method: 'POST', body: { email: 'FIRST@example.com', password: 'a-different-password-99' } });
+    assert.equal(again.status, registration.status);
+    assert.deepEqual(Object.keys(again.data.data), ['verificationRequired'], 'no development token, no ids, no "taken" error');
+    for (let attempt = 0; attempt < 50 && deliveryEvents.length === eventsBefore; attempt++) await new Promise((resolve) => setTimeout(resolve, 50));
+    assert.equal(deliveryEvents.at(-1)!.body.template, 'jobpilot-account-exists');
+    assert.equal(deliveryEvents.at(-1)!.body.to, 'first@example.com');
+    assert.equal(deliveryEvents.at(-1)!.body.token, undefined, 'the notice carries no token');
+    const stillOriginalPassword = await request('/api/v1/auth/login', { method: 'POST', body: { email: 'first@example.com', password: 'correct-horse-battery-42' } });
+    assert.equal(stillOriginalPassword.status, 200, 'a second sign-up never changes the existing password');
+    const firstIdentity = (await request('/api/v1/auth/me', { cookie: login.cookie })).data.data;
     let cookie = login.cookie!;
     assert.equal((await request('/api/v1/auth/me', { cookie })).status, 200);
 
@@ -351,7 +367,7 @@ test('HTTP API completes Phase 1 identity, tenant isolation, profile, CV and per
       id,user_id,tenant_id,application_id,provider,provider_message_id,classifier_version,
       outcome_type,confidence,status,evidence_received_at,detected_at,created_at,updated_at
     ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)`).run(
-      outcomeId, registration.data.data.userId, registration.data.data.tenantId, application.data.data.id,
+      outcomeId, firstIdentity.userId, firstIdentity.tenantId, application.data.data.id,
       'GMAIL', 'fixture-message-1', 'rules-v1', 'INTERVIEW_INVITATION', 0.98, 'RECORDED',
       outcomeNow, outcomeNow, outcomeNow, outcomeNow
     );
@@ -362,7 +378,7 @@ test('HTTP API completes Phase 1 identity, tenant isolation, profile, CV and per
     assert.equal(outcomes.data.data[0].id, outcomeId);
 
     const secondRegistration = await request('/api/v1/auth/register', { method: 'POST', body: { email: 'second@example.com', password: 'correct-horse-battery-43' } });
-    assert.equal(secondRegistration.status, 201);
+    assert.equal(secondRegistration.status, 202);
     assert.equal((await request('/api/v1/auth/verify-email', { method: 'POST', body: { token: secondRegistration.data.data.developmentVerificationToken } })).status, 200);
     const secondLogin = await request('/api/v1/auth/login', { method: 'POST', body: { email: 'second@example.com', password: 'correct-horse-battery-43' } });
     assert.equal(secondLogin.status, 200);

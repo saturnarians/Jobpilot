@@ -1,0 +1,68 @@
+/** Sign-up and email-verification pages. */
+import { page } from './layout.ts';
+
+export interface SignupPageOptions {
+  /** Shows "Continue with Google" when Google sign-in is configured. */
+  googleEnabled?: boolean;
+}
+
+/**
+ * Create-account page. Outside production, the API returns the verification token instead of emailing it,
+ * so the page offers a one-click "verify now" link. In production it only says "check your email".
+ */
+export function renderSignupPage(options: SignupPageOptions = {}): { html: string; nonce: string } {
+  const google = options.googleEnabled
+    ? '<p><a class="button" id="google" href="/api/v1/auth/google/start?returnTo=%2Fdashboard">Continue with Google</a></p><p class="muted">or create an account with your email</p>'
+    : '';
+  const body = `<div class="eyebrow">JobPilot · Account</div><h1>Create your account</h1>
+${google}
+<form id="signup"><label for="email">Email</label><input id="email" name="email" type="email" autocomplete="email" required>
+<label for="password">Password</label><input id="password" name="password" type="password" autocomplete="new-password" minlength="12" maxlength="256" required aria-describedby="password-help">
+<p id="password-help" class="muted">At least 12 characters. A few random words is easier to remember than symbols.</p>
+<label for="confirm">Repeat password</label><input id="confirm" name="confirm" type="password" autocomplete="new-password" required>
+<button id="submit" type="submit">Create account</button></form>
+<div id="status" role="status" aria-live="polite"></div>
+<section id="sent" hidden><h2>Check your email</h2><p>We sent a verification link to <strong id="sent-to"></strong>. Open it to finish, then sign in.</p>
+<p id="dev" hidden class="muted">Development server (no email service configured): <a id="dev-link" href="#">verify this account now</a>.</p>
+<p class="muted">No email after a few minutes? <a href="/verify-email">Send it again</a>.</p></section>
+<p class="muted">Already have an account? <a href="/login?returnTo=%2Fdashboard">Sign in</a></p>`;
+  const script = `const form=document.getElementById('signup');const button=document.getElementById('submit');const status=document.getElementById('status');
+form.addEventListener('submit',async(event)=>{event.preventDefault();const email=document.getElementById('email').value.trim();const password=document.getElementById('password').value;
+if(password!==document.getElementById('confirm').value){status.textContent='The two passwords do not match.';return;}
+button.disabled=true;status.textContent='Creating your account…';
+try{const response=await fetch('/api/v1/auth/register',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({email,password})});const result=await response.json().catch(()=>({}));
+if(!response.ok)throw new Error(result.error?.message||'Could not create the account.');
+form.hidden=true;status.textContent='';document.getElementById('sent-to').textContent=email;document.getElementById('sent').hidden=false;
+const devToken=result.data?.developmentVerificationToken;if(devToken){document.getElementById('dev-link').href='/verify-email#token='+encodeURIComponent(devToken);document.getElementById('dev').hidden=false;}}
+catch(error){status.textContent=error instanceof Error?error.message:'Could not create the account.';button.disabled=false;}});`;
+  return page(body, script);
+}
+
+/**
+ * Landing page for the emailed link, `/verify-email#token=…`. The token sits in the URL fragment, which the
+ * browser never sends to any server, so it stays out of access logs, proxies and Referer headers. The script
+ * removes it from the address bar before calling the API. Without a token, the page offers to resend the email.
+ */
+export function renderVerifyEmailPage(): { html: string; nonce: string } {
+  const body = `<div class="eyebrow">JobPilot · Account</div><h1>Verify your email</h1>
+<div id="status" role="status" aria-live="polite"></div>
+<section id="done" hidden><p>Your email is verified.</p><p><a class="button" href="/login?returnTo=%2Fdashboard">Sign in</a></p></section>
+<form id="resend" hidden><p>Enter your email and we will send a new verification link. Links expire, and each works once.</p>
+<label for="email">Email</label><input id="email" type="email" autocomplete="email" required>
+<button id="send" type="submit">Send verification email</button></form>
+<p id="dev" hidden class="muted">Development server: <a id="dev-link" href="#">verify now</a>.</p>
+<p class="muted"><a href="/signup">Create an account</a> · <a href="/login">Sign in</a></p>`;
+  const script = `const status=document.getElementById('status');const resend=document.getElementById('resend');
+async function post(path,body){const response=await fetch(path,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(body)});const result=await response.json().catch(()=>({}));if(!response.ok)throw new Error(result.error?.message||'Request failed.');return result.data||{};}
+async function verify(token){status.textContent='Verifying…';try{await post('/api/v1/auth/verify-email',{token});status.textContent='';document.getElementById('done').hidden=false;}
+catch(error){status.textContent='This link is invalid, expired or already used. Request a new one below.';resend.hidden=false;}}
+resend.addEventListener('submit',async(event)=>{event.preventDefault();const button=document.getElementById('send');button.disabled=true;
+try{const data=await post('/api/v1/auth/verification/resend',{email:document.getElementById('email').value.trim()});
+status.textContent='If that address has an unverified account, a new link is on its way.';
+if(data.developmentVerificationToken){document.getElementById('dev-link').href='/verify-email#token='+encodeURIComponent(data.developmentVerificationToken);document.getElementById('dev').hidden=false;}}
+catch(error){status.textContent=error.message;}finally{button.disabled=false;}});
+document.getElementById('dev-link').addEventListener('click',(event)=>{event.preventDefault();const token=new URLSearchParams(new URL(event.currentTarget.href).hash.slice(1)).get('token');document.getElementById('dev').hidden=true;resend.hidden=true;if(token)verify(token);});
+const token=new URLSearchParams(location.hash.slice(1)).get('token');history.replaceState(null,'',location.pathname);
+if(token)verify(token);else resend.hidden=false;`;
+  return page(body, script);
+}

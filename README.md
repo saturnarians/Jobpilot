@@ -51,7 +51,7 @@ The supported local setup uses the committed pnpm lockfile and native `better-sq
 
 ## Phase 1 endpoints
 
-- `POST /api/v1/auth/register` — creates a user and tenant; sends a verification token through the configured email webhook. In development, the one-time token is returned in the response.
+- `POST /api/v1/auth/register` — always answers `202 { verificationRequired: true }`, so it cannot be used to check which emails have accounts. A new email gets a verification link. An existing unverified account gets a fresh link (its password is not changed). A verified account's owner gets a `jobpilot-account-exists` notice. In development, the one-time token is returned for the first two cases.
 - `POST /api/v1/auth/verify-email` — consumes the one-time verification token.
 - `POST /api/v1/auth/verification/resend` — generic verification resend response; rate limited.
 - `POST /api/v1/auth/login` — requires a verified email and sets an HttpOnly session cookie.
@@ -74,7 +74,8 @@ The supported local setup uses the committed pnpm lockfile and native `better-sq
 Copy `.env.example` and set values through the environment. Never commit secrets. Production requires:
 
 - `APP_ORIGIN` — exact HTTPS origin used for CSRF validation.
-- `EMAIL_DELIVERY_URL` and `EMAIL_DELIVERY_TOKEN` — webhook accepting `{ to, template, token, expiresAt }` and returning a successful HTTP status.
+- `EMAIL_DELIVERY_URL` and `EMAIL_DELIVERY_TOKEN` — webhook accepting `{ to, template, token?, expiresAt?, link? }` (templates: `jobpilot-email-verification`, `jobpilot-password-reset`, `jobpilot-account-exists`) and returning a successful HTTP status. For verification emails, `link` is `${APP_ORIGIN}/verify-email#token=…`; put it in the email as is. The token is in the fragment so it never reaches server logs.
+- Accounts: `/signup` creates one, `/verify-email` handles the emailed link and resends, `/login` signs in. Outside production the sign-up page shows a "verify now" link instead of sending email.
 - `CV_STORAGE_DIR` — absolute private path outside the web root.
 - Installed `better-sqlite3` and `clamscan` executable.
 - `NODE_ENV=production`; this disables `x-dev-user-id` and enables Secure cookies.
