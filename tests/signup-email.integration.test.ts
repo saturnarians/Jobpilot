@@ -20,7 +20,7 @@ test('sign-up emails a verification link with the token in the fragment, and the
 
   for (const path of ['/signup', '/verify-email']) assert.equal((await fetch(`${api.base}${path}`)).status, 200);
   const registered = await fetch(`${api.base}/api/v1/auth/register`, { method: 'POST',
-    headers: { 'content-type': 'application/json', origin: api.base }, body: JSON.stringify({ email: 'mo@example.com', password: 'correct horse battery staple' }) });
+    headers: { 'content-type': 'application/json', origin: 'https://app.jobpilot.example' }, body: JSON.stringify({ email: 'mo@example.com', password: 'correct horse battery staple' }) });
   assert.equal(registered.status, 202);
   for (let attempt = 0; attempt < 50 && delivered.length === 0; attempt++) await new Promise((resolve) => setTimeout(resolve, 50));
   assert.equal(delivered.length, 1);
@@ -31,7 +31,7 @@ test('sign-up emails a verification link with the token in the fragment, and the
 
   // The emailed token verifies the account, once.
   const verify = () => fetch(`${api.base}/api/v1/auth/verify-email`, { method: 'POST',
-    headers: { 'content-type': 'application/json', origin: api.base }, body: JSON.stringify({ token: email.token }) });
+    headers: { 'content-type': 'application/json', origin: 'https://app.jobpilot.example' }, body: JSON.stringify({ token: email.token }) });
   assert.equal((await verify()).status, 200);
   assert.notEqual((await verify()).status, 200);
 });

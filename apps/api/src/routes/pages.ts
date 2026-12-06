@@ -4,7 +4,7 @@ import { renderAccountPage } from '../pages/account.ts';
 import { renderExtensionAuthorizePage } from '../pages/extension-authorize.ts';
 import { renderLauncherPage } from '../pages/launcher.ts';
 import { renderLoginPage } from '../pages/login.ts';
-import { renderSignupPage, renderVerifyEmailPage } from '../pages/signup.ts';
+import { renderResetPasswordPage, renderSignupPage, renderVerifyEmailPage } from '../pages/signup.ts';
 import { renderDashboardPage } from '../pages/dashboard.ts';
 import { renderResumePage } from '../pages/resume.ts';
 import { renderSessionPage } from '../pages/session.ts';
@@ -16,8 +16,9 @@ export async function pageRoutes(ctx: PublicContext): Promise<unknown> {
   const configuredExtensionId = process.env.JOBPILOT_EXTENSION_ID ?? '';
   const { request, response, url, method, sessionToken } = ctx;
   // The launcher pages contain no private data; all session data is loaded through authenticated APIs.
-  if (method === 'GET' && (url.pathname === '/signup' || url.pathname === '/verify-email')) {
-    const page = url.pathname === '/signup' ? renderSignupPage({ googleEnabled: googleSignIn !== null }) : renderVerifyEmailPage();
+  if (method === 'GET' && (url.pathname === '/signup' || url.pathname === '/verify-email' || url.pathname === '/reset-password')) {
+    const page = url.pathname === '/signup' ? renderSignupPage({ googleEnabled: googleSignIn !== null })
+      : url.pathname === '/verify-email' ? renderVerifyEmailPage() : renderResetPasswordPage();
     return sendHtml(response, page.html, page.nonce);
   }
   if (method === 'GET' && url.pathname === '/login') {

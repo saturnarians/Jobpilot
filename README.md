@@ -2,6 +2,12 @@
 
 JobPilot is a safety-first job discovery and application platform for Nigeria-first candidates and eligible global remote roles. Its product strategy is trusted automation on specifically supported portals, with explicit pre-authorization and strict safety gates. Its north-star metric is **interviews earned per 100 applications**, not application volume. **Current status and remaining work:** see [`docs/PROJECT_STATUS.md`](./docs/PROJECT_STATUS.md) before planning or contributing. See [Product Strategy](docs/product-strategy.md) and [Marketing Strategy](docs/marketing-strategy.md). These are strategic decisions, not a claim that automated submission is already available. The current implementation includes account identity, tenant isolation, profile facts, private CV storage, persistent application tracking, feed-first job discovery, explainable matching, provenance-aware draft materials, and user-guided application preparation.
 
+## Deploy to production (no domain needed)
+
+One server, Docker, a Gmail App Password: `./deploy/init.sh`, then
+`docker compose -f deploy/compose.production.yml --env-file deploy/.env.production up -d --build`.
+HTTPS is set up automatically for an `<your-ip>.sslip.io` hostname. Full guide: docs/operations/deploy-without-domain.md.
+
 ## Docker demo (recommended first run)
 
 The repository includes a local Docker Compose stack, a contract-only email webhook mock, and clearly labeled synthetic job fixtures. It requires no real job-board credentials, email provider, or LLM. It never submits applications.
@@ -74,6 +80,8 @@ The supported local setup uses the committed pnpm lockfile and native `better-sq
 Copy `.env.example` and set values through the environment. Never commit secrets. Production requires:
 
 - `APP_ORIGIN` — exact HTTPS origin used for CSRF validation.
+- `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASSWORD`, `EMAIL_FROM`: send account email over SMTP (Gmail works without a domain; docs/operations/email.md). Or use the webhook below.
+- `JOBPILOT_TRUST_PROXY=1`: behind a same-host reverse proxy, rate-limit by the forwarded client address.
 - `EMAIL_DELIVERY_URL` and `EMAIL_DELIVERY_TOKEN` — webhook accepting `{ to, template, token?, expiresAt?, link? }` (templates: `jobpilot-email-verification`, `jobpilot-password-reset`, `jobpilot-account-exists`) and returning a successful HTTP status. For verification emails, `link` is `${APP_ORIGIN}/verify-email#token=…`; put it in the email as is. The token is in the fragment so it never reaches server logs.
 - Accounts: `/signup` creates one, `/verify-email` handles the emailed link and resends, `/login` signs in. Outside production the sign-up page shows a "verify now" link instead of sending email.
 - `CV_STORAGE_DIR` — absolute private path outside the web root.

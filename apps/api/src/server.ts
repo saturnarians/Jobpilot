@@ -11,6 +11,7 @@ import { extensionTokenRoutes } from './routes/extension-auth.ts';
 import { billingWebhookRoute, billingRoutes } from './routes/billing.ts';
 import { healthRoutes } from './routes/health.ts';
 import { dashboardRoutes } from './routes/dashboard.ts';
+import { clientIp } from './http/client-ip.ts';
 import { googleAuthRoutes } from './routes/google-auth.ts';
 import { authRoutes, sessionRoutes } from './routes/auth.ts';
 import { instantApplyRoutes, instantApplyHandoffRoutes } from './routes/instant-apply.ts';
@@ -36,7 +37,7 @@ const server = createServer(async (request, response) => {
   // Chrome attaches the user's site cookie to extension requests; a bearer token must be the sole credential.
   const sessionToken = readBearerToken(request.headers.authorization) ? undefined : readCookie(request.headers.cookie, COOKIE_NAME);
   const method = request.method ?? 'GET';
-  const ip = request.socket.remoteAddress ?? 'unknown';
+  const ip = clientIp(request);
   const configuredExtensionId = process.env.JOBPILOT_EXTENSION_ID ?? '';
   const allowedExtensionOrigin = configuredExtensionId ? `chrome-extension://${configuredExtensionId}` : '';
   const requestOrigin = request.headers.origin;
@@ -63,7 +64,11 @@ const server = createServer(async (request, response) => {
   try {
     if ((await extensionTokenRoutes(publicContext)) !== NEXT) return;
 
-  if (sessionToken && ['POST', 'PUT', 'PATCH', 'DELETE'].includes(method) && !isValidOrigin(request.headers.origin, request.headers.host)) {
+  // Checked for signed-out requests too: a hostile page could otherwise post to sign-in (login CSRF), sign-up or
+  // password reset from a visitor's browser. Browsers always send Origin on cross-site POSTs; server-to-server
+  // callers (the Paystack webhook) send none and are not affected. The extension has its own origin and token.
+  const foreignBrowserOrigin = requestOrigin !== undefined && requestOrigin !== allowedExtensionOrigin;
+  if ((sessionToken || foreignBrowserOrigin) && ['POST', 'PUT', 'PATCH', 'DELETE'].includes(method) && !isValidOrigin(requestOrigin, request.headers.host)) {
     return send(response, 403, { error: { code: 'CSRF_REJECTED', message: 'Request origin is not allowed.' } });
   }
 

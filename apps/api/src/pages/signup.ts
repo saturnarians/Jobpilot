@@ -66,3 +66,41 @@ const token=new URLSearchParams(location.hash.slice(1)).get('token');history.rep
 if(token)verify(token);else resend.hidden=false;`;
   return page(body, script);
 }
+
+/**
+ * Forgot-password flow on one page. Without a token: ask for the email, always answer the same way. With
+ * `#token=` (from the emailed link): choose a new password. Signing in again is required afterwards, because
+ * a reset ends every existing session.
+ */
+export function renderResetPasswordPage(): { html: string; nonce: string } {
+  const body = `<div class="eyebrow">JobPilot · Account</div><h1>Reset your password</h1>
+<div id="status" role="status" aria-live="polite"></div>
+<form id="request" hidden><p>Enter your account email and we will send a link to choose a new password.</p>
+<label for="email">Email</label><input id="email" type="email" autocomplete="email" required>
+<button id="send" type="submit">Send reset link</button></form>
+<p id="dev" hidden class="muted">Development server: <a id="dev-link" href="#">open the reset link</a>.</p>
+<form id="choose" hidden><label for="password">New password</label><input id="password" type="password" autocomplete="new-password" minlength="12" maxlength="256" required aria-describedby="password-help">
+<p id="password-help" class="muted">At least 12 characters. Signing out everywhere else is part of the reset.</p>
+<label for="confirm">Repeat new password</label><input id="confirm" type="password" autocomplete="new-password" required>
+<button id="save" type="submit">Save new password</button></form>
+<section id="done" hidden><p>Your password is changed and every other session is signed out.</p><p><a class="button" href="/login?returnTo=%2Fdashboard">Sign in</a></p></section>
+<p class="muted"><a href="/login">Sign in</a> · <a href="/signup">Create an account</a></p>`;
+  const script = `const status=document.getElementById('status');const requestForm=document.getElementById('request');const choose=document.getElementById('choose');let token=null;
+async function post(path,body){const response=await fetch(path,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(body)});const result=await response.json().catch(()=>({}));if(!response.ok){const error=new Error(result.error?.message||'Request failed.');error.status=response.status;throw error;}return result.data||{};}
+function useToken(value){token=value;requestForm.hidden=true;document.getElementById('dev').hidden=true;choose.hidden=false;status.textContent='';}
+requestForm.addEventListener('submit',async(event)=>{event.preventDefault();const button=document.getElementById('send');button.disabled=true;
+try{const data=await post('/api/v1/auth/password-reset/request',{email:document.getElementById('email').value.trim()});
+status.textContent='If that address has an account, a reset link is on its way. It expires soon and works once.';
+if(data.developmentResetToken){document.getElementById('dev-link').dataset.token=data.developmentResetToken;document.getElementById('dev').hidden=false;}}
+catch(error){status.textContent=error.message;}finally{button.disabled=false;}});
+document.getElementById('dev-link').addEventListener('click',(event)=>{event.preventDefault();useToken(event.currentTarget.dataset.token);});
+choose.addEventListener('submit',async(event)=>{event.preventDefault();const password=document.getElementById('password').value;
+if(password!==document.getElementById('confirm').value){status.textContent='The two passwords do not match.';return;}
+const button=document.getElementById('save');button.disabled=true;
+try{await post('/api/v1/auth/password-reset/confirm',{token,password});choose.hidden=true;status.textContent='';document.getElementById('done').hidden=false;}
+catch(error){status.textContent=error.status===400&&/12/.test(error.message)?error.message:'This link is invalid, expired or already used. Request a new one.';if(!/12/.test(error.message)){choose.hidden=true;requestForm.hidden=false;}}
+finally{button.disabled=false;}});
+const fromLink=new URLSearchParams(location.hash.slice(1)).get('token');history.replaceState(null,'',location.pathname);
+if(fromLink)useToken(fromLink);else requestForm.hidden=false;`;
+  return page(body, script);
+}

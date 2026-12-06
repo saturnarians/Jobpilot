@@ -1,0 +1,24 @@
+# Caddy: HTTPS in front of JobPilot (docs/operations/deploy-without-domain.md).
+# JOBPILOT_HOSTNAME is either an sslip.io name for the server's IP (e.g. 203-0-113-5.sslip.io; recommended, works
+# with Google sign-in) or a real domain later. Caddy gets and renews the Let's Encrypt certificate itself.
+{
+	email {$ACME_EMAIL}
+}
+
+{$JOBPILOT_HOSTNAME} {
+	tls {
+		issuer acme {
+			# "classic" (90 days) for hostnames; "shortlived" (6 days, renewed automatically) is required when
+			# JOBPILOT_HOSTNAME is a bare IP address.
+			profile {$ACME_PROFILE}
+		}
+	}
+	encode zstd gzip
+	header {
+		Strict-Transport-Security "max-age=31536000"
+		-Server
+	}
+	# Caddy replaces any client-sent X-Forwarded-For with the address it saw; the API reads that
+	# (JOBPILOT_TRUST_PROXY=1) so rate limits apply per person, not to everyone at once.
+	reverse_proxy api:3000
+}

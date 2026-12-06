@@ -1,0 +1,13 @@
+# Keep secrets, local data and host-built modules out of every image build context.
+.git
+**/node_modules
+.data
+.private
+.env
+.env.*
+!.env.example
+deploy/.env.production
+deploy/backups
+**/*.sqlite
+**/*.sqlite-*
+coverage
