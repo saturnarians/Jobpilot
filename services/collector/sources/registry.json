@@ -8,7 +8,7 @@
       "permission_basis": "Greenhouse Job Board API: public, unauthenticated GET endpoints that employers publish so their open jobs can be shown on other sites. Read-only; JobPilot never calls the application endpoint.",
       "attribution": "Open role on {company}'s careers page (Greenhouse)",
       "min_interval_seconds": 21600,
-      "max_response_bytes": 30000000,
+      "max_response_bytes": 80000000,
       "max_records_per_response": 5000,
       "retention_days": 30
     },
@@ -19,7 +19,7 @@
       "permission_basis": "Lever Postings API: public, keyless read API for published postings, designed for showing a company's jobs on other sites. Read-only; JobPilot never calls the apply endpoint.",
       "attribution": "Open role on {company}'s careers page (Lever)",
       "min_interval_seconds": 21600,
-      "max_response_bytes": 30000000,
+      "max_response_bytes": 80000000,
       "max_records_per_response": 5000,
       "retention_days": 30
     },
@@ -30,7 +30,7 @@
       "permission_basis": "Ashby public Job Posting API: documented, keyless read API for a company's published job board.",
       "attribution": "Open role on {company}'s careers page (Ashby)",
       "min_interval_seconds": 21600,
-      "max_response_bytes": 30000000,
+      "max_response_bytes": 80000000,
       "max_records_per_response": 5000,
       "retention_days": 30
     },
@@ -42,6 +42,7 @@
       "attribution": "Remote job via Himalayas (himalayas.app)",
       "min_interval_seconds": 86400,
       "max_requests_per_run": 25,
+      "max_response_bytes": 5000000,
       "max_records_per_response": 600,
       "retention_days": 14
     },
@@ -52,6 +53,7 @@
       "permission_basis": "Jobicy Remote Jobs API: free public API. Terms: credit Jobicy with a direct link to each listing, never present listings as original postings, no redistribution to aggregators, query only a few times a day.",
       "attribution": "Remote job via Jobicy (jobicy.com)",
       "min_interval_seconds": 21600,
+      "max_response_bytes": 10000000,
       "max_records_per_response": 100,
       "retention_days": 14
     },
@@ -63,6 +65,7 @@
       "attribution": "Job via Arbeitnow (arbeitnow.com)",
       "min_interval_seconds": 21600,
       "max_requests_per_run": 5,
+      "max_response_bytes": 20000000,
       "max_records_per_response": 600,
       "retention_days": 14
     }

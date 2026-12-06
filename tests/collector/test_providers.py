@@ -99,6 +99,17 @@ class ProviderParsers(unittest.TestCase):
         self.assertTrue(has_more_pages("arbeitnow", payload, 0, 1))
         self.assertFalse(has_more_pages("arbeitnow", {"data": [], "links": {"next": None}}, 1, 0))
 
+    def test_found_in_live_data_long_locations_and_plain_http_links(self) -> None:
+        # Both cases came from the live check: a 40-city location list, and an employer careers link on http.
+        cities = ", ".join(f"City {index}" for index in range(60))
+        payload = {"jobs": [{"id": 77, "title": "Engineer", "location": {"name": cities},
+                             "absolute_url": "http://careers.example.com/jobs?gh_jid=77", "content": ""}]}
+        [job] = to_canonical("greenhouse", payload, company="Example", board="example")
+        self.assertLessEqual(len(job["location"]), 300)
+        self.assertTrue(job["location"].endswith("…"))
+        self.assertEqual(job["apply_url"], "https://job-boards.greenhouse.io/example/jobs/77")
+        canonical_ok(job)
+
     def test_wrong_shapes_are_rejected_not_guessed(self) -> None:
         for provider, payload in (("greenhouse", []), ("lever", {"jobs": []}), ("ashby", {"data": []}), ("himalayas", "x")):
             with self.assertRaises(ValueError, msg=provider):

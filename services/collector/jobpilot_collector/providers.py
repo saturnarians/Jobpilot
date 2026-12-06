@@ -61,8 +61,10 @@ def has_more_pages(provider: str, payload: Any, page: int, records: int) -> bool
     return False
 
 
-def to_canonical(provider: str, payload: Any, *, company: str | None = None) -> list[dict[str, Any]]:
+def to_canonical(provider: str, payload: Any, *, company: str | None = None, board: str | None = None) -> list[dict[str, Any]]:
     """All records in one response, converted. `company` names the employer for single-company boards."""
+    if provider == "greenhouse":
+        return _greenhouse(payload, company, board)
     parser: Callable[[Any, str | None], list[dict[str, Any]]] = {
         "jobpilot": _jobpilot, "greenhouse": _greenhouse, "lever": _lever, "ashby": _ashby,
         "himalayas": _himalayas, "jobicy": _jobicy, "arbeitnow": _arbeitnow,
@@ -77,12 +79,15 @@ def _jobpilot(payload: Any, _company: str | None) -> list[dict[str, Any]]:
     return records if isinstance(records, list) else _invalid()
 
 
-def _greenhouse(payload: Any, company: str | None) -> list[dict[str, Any]]:
+def _greenhouse(payload: Any, company: str | None, board: str | None = None) -> list[dict[str, Any]]:
     jobs = _list(payload, "jobs")
     out = []
     for job in jobs:
-        location = _text((job.get("location") or {}).get("name") if isinstance(job.get("location"), dict) else None)
+        location = _location((job.get("location") or {}).get("name") if isinstance(job.get("location"), dict) else None)
         url = _text(job.get("absolute_url"))
+        if board and not (url or "").startswith("https://") and _text(job.get("id")):
+            # Some employers link to a plain-http careers page; Greenhouse's own job page is always https.
+            url = f"https://job-boards.greenhouse.io/{quote(board, safe='')}/jobs/{_text(job.get('id'))}"
         out.append({
             "id": _text(job.get("id")),
             "title": _text(job.get("title")),
@@ -105,7 +110,7 @@ def _lever(payload: Any, company: str | None) -> list[dict[str, Any]]:
         if not isinstance(job, dict):
             continue
         categories = job.get("categories") if isinstance(job.get("categories"), dict) else {}
-        location = _text(categories.get("location"))
+        location = _location(categories.get("location"))
         workplace = (_text(job.get("workplaceType")) or "").lower()
         sections = "\n\n".join(
             f"{_text(item.get('text')) or ''}\n{_html_to_text(_text(item.get('content')) or '')}"
@@ -131,7 +136,7 @@ def _ashby(payload: Any, company: str | None) -> list[dict[str, Any]]:
     for job in jobs:
         if job.get("isListed") is False:
             continue
-        location = _text(job.get("location"))
+        location = _location(job.get("location"))
         workplace = (_text(job.get("workplaceType")) or "").lower().replace("-", "").replace(" ", "")
         mode = "REMOTE" if job.get("isRemote") is True or workplace == "remote" else {"hybrid": "HYBRID", "onsite": "ONSITE"}.get(workplace)
         out.append({
@@ -162,7 +167,7 @@ def _himalayas(payload: Any, _company: str | None) -> list[dict[str, Any]]:
             "id": _text(job.get("guid")) or link,
             "title": _text(job.get("title")),
             "company": _text(job.get("companyName")),
-            "location": location,
+            "location": _location(location),
             "work_mode": "REMOTE",  # Himalayas lists remote jobs only.
             "description": _html_to_text(_text(job.get("description")) or _text(job.get("excerpt")) or ""),
             "apply_url": link,
@@ -181,7 +186,7 @@ def _jobicy(payload: Any, _company: str | None) -> list[dict[str, Any]]:
             "id": _text(job.get("id")) or url,
             "title": html.unescape(_text(job.get("jobTitle")) or ""),
             "company": html.unescape(_text(job.get("companyName")) or ""),
-            "location": _text(job.get("jobGeo")) or "Anywhere",
+            "location": _location(job.get("jobGeo")) or "Anywhere",
             "work_mode": "REMOTE",  # Jobicy lists remote jobs only.
             "description": _html_to_text(_text(job.get("jobDescription")) or _text(job.get("jobExcerpt")) or ""),
             # Jobicy's terms: credit Jobicy and link to the listing on Jobicy.
@@ -197,7 +202,7 @@ def _arbeitnow(payload: Any, _company: str | None) -> list[dict[str, Any]]:
     out = []
     for job in jobs:
         url = _text(job.get("url"))
-        location = _text(job.get("location"))
+        location = _location(job.get("location"))
         out.append({
             "id": _text(job.get("slug")) or url,
             "title": _text(job.get("title")),
@@ -288,6 +293,14 @@ def _html_to_text(value: str) -> str | None:
     text = html.unescape(_TAG.sub("", text))
     lines = [re.sub(r"[ \t ]+", " ", line).strip() for line in text.splitlines()]
     return _clip("\n".join(line for line in lines if line))
+
+
+def _location(value: Any) -> str | None:
+    """Locations can list dozens of cities; keep the first 300 characters (the collector's limit), whole words."""
+    text = _text(value)
+    if not text or len(text) <= 300:
+        return text
+    return text[:297].rsplit(" ", 1)[0].rstrip(",;/ ") + "…"
 
 
 def _clip(value: str | None) -> str | None:

@@ -123,7 +123,7 @@ class Collector:
     @staticmethod
     def _canonical(policy: SourcePolicy, payload: Any) -> list[Any]:
         try:
-            records = to_canonical(policy.provider, payload, company=policy.company)
+            records = to_canonical(policy.provider, payload, company=policy.company, board=policy.board)
         except ProviderPayloadError as exc:
             raise CollectionError("FEED_INVALID", "Response does not match the provider's documented format.") from exc
         if len(records) > policy.max_records_per_response:

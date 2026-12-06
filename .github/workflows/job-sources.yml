@@ -19,7 +19,7 @@ permissions:
 jobs:
   verify:
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -29,6 +29,10 @@ jobs:
       - name: Verify every source live
         working-directory: services/collector
         run: python -m jobpilot_collector.collect_all --verify --report "$RUNNER_TEMP/sources-report.json" > "$RUNNER_TEMP/sources.log"
+      - name: Discover boards for candidate slugs
+        if: hashFiles('services/collector/sources/discover-candidates.txt') != ''
+        working-directory: services/collector
+        run: python -m jobpilot_collector.collect_all --discover sources/discover-candidates.txt --report "$RUNNER_TEMP/discovered.json" > /dev/null
       - name: Summary
         if: always()
         run: |
@@ -68,4 +72,13 @@ jobs:
               print(f"{r['source']}\t{r['status']}\t{r.get('valid', '')}/{r.get('records', '')}\t{r.get('http', r.get('error', ''))}\t{'LIMIT' if r.get('over_record_limit') or r.get('over_size_limit') else ''}\t{extra}")
           print("```\n</details>")
           PY
+          if [ -f "$RUNNER_TEMP/discovered.json" ]; then
+            python - "$RUNNER_TEMP/discovered.json" >> "$RUNNER_TEMP/comment.md" <<'PY'
+          import json, sys
+          found = json.load(open(sys.argv[1]))
+          print(f"\n**Discovered boards:** {len(found)}\n\n<details><summary>slug provider region jobs</summary>\n\n```")
+          for f in found: print(f"{f['slug']}\t{f['provider']}\t{f['region'] or ''}\t{f['jobs']}")
+          print("```\n</details>")
+          PY
+          fi
           gh pr comment "${{ github.event.pull_request.number }}" --repo "${{ github.repository }}" --body-file "$RUNNER_TEMP/comment.md"

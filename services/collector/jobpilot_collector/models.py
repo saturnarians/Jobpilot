@@ -35,6 +35,8 @@ class SourcePolicy:
     provider: str = "jobpilot"
     # Employer name for single-company boards (Lever and Ashby responses do not include it).
     company: str | None = None
+    # The provider's board slug, used to build provider-hosted job links when an employer link is unusable.
+    board: str | None = None
 
     @staticmethod
     def validate_url_host(url: str, hosts: tuple[str, ...]) -> None:

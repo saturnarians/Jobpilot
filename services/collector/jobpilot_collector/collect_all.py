@@ -76,6 +76,7 @@ def load_registry(path: Path = DEFAULT_REGISTRY) -> list[RegistrySource]:
             retention_days=int(rules.get("retention_days", 30)),
             provider=provider,
             company=company,
+            board=board,
         )
         policy.validate()
         sources.append(RegistrySource(policy=policy, board=board, region=region))
@@ -145,7 +146,7 @@ def verify(sources: list[RegistrySource], *, log=print) -> list[dict[str, Any]]:
                     outcome["status"] = "HTTP_ERROR"
                 else:
                     payload = response.json()
-                    records = to_canonical(policy.provider, payload, company=policy.company)
+                    records = to_canonical(policy.provider, payload, company=policy.company, board=policy.board)
                     valid = 0
                     errors: dict[str, int] = {}
                     for record in records:
@@ -169,14 +170,64 @@ def verify(sources: list[RegistrySource], *, log=print) -> list[dict[str, Any]]:
     return results
 
 
+def discover(names: list[str], *, log=print) -> list[dict[str, Any]]:
+    """For each candidate company slug, finds which public board (Greenhouse, Lever US/EU, Ashby) answers.
+
+    Uses only the providers' public read endpoints, at the verification pace. A hit is a board that exists;
+    `jobs` says how many postings it has right now.
+    """
+    found: list[dict[str, Any]] = []
+    last_request_at: dict[str, float] = {}
+    attempts = (("greenhouse", None), ("lever", None), ("lever", "eu"), ("ashby", None))
+    with httpx.Client(timeout=20.0, follow_redirects=False, headers={"accept": "application/json",
+            "user-agent": "JobPilot-Collector/0.1 (source discovery)"}) as client:
+        for raw in names:
+            slug = raw.strip()
+            if not slug or slug.startswith("#"):
+                continue
+            for provider, region in attempts:
+                try:
+                    url = feed_url(provider, slug)
+                except ValueError:
+                    continue
+                if region == "eu":
+                    url = url.replace("https://api.lever.co/", "https://api.eu.lever.co/")
+                host = url.split("/")[2]
+                wait = HOST_SPACING_SECONDS / 2 - (time.monotonic() - last_request_at.get(host, 0.0))
+                if wait > 0:
+                    time.sleep(wait)
+                try:
+                    response = client.get(url)
+                    if response.status_code != 200:
+                        continue
+                    records = to_canonical(provider, response.json(), company=slug)
+                except (httpx.HTTPError, ValueError, ProviderPayloadError):
+                    continue
+                finally:
+                    last_request_at[host] = time.monotonic()
+                hit = {"slug": slug, "provider": provider, "region": region, "jobs": len(records)}
+                found.append(hit)
+                log(json.dumps(hit))
+                break
+    return found
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--registry", type=Path, default=DEFAULT_REGISTRY)
     parser.add_argument("--only", help="Comma-separated source ids.")
     parser.add_argument("--loop", type=int, metavar="SECONDS", help="Repeat a pass every SECONDS (at least 60).")
     parser.add_argument("--verify", action="store_true", help="Live check every source; writes nothing to the database.")
-    parser.add_argument("--report", type=Path, help="With --verify: write the results as JSON here.")
+    parser.add_argument("--report", type=Path, help="With --verify or --discover: write the results as JSON here.")
+    parser.add_argument("--discover", type=Path, metavar="FILE", help="Find which public board each slug in FILE (one per line) uses.")
     args = parser.parse_args(argv)
+
+    if args.discover:
+        found = discover(args.discover.read_text(encoding="utf-8").splitlines())
+        if args.report:
+            args.report.write_text(json.dumps(found, indent=2), encoding="utf-8")
+        print(json.dumps({"found": len(found)}))
+        return 0
 
     sources = load_registry(args.registry)
     if args.only:
