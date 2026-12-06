@@ -11,6 +11,8 @@
  *   pnpm admin users set-plan <email|id> FREE|PRO --reason "..."
  *   pnpm admin users export <email|id> --out ./ada.json
  *   pnpm admin users delete <email|id> --confirm <the user's email>
+ *   pnpm admin applications list <email|id> [--json]
+ *   pnpm admin applications mark <email|id> <job-url|application-id> applied|failed [--title T --company C]
  *   pnpm admin sources health [--json]
  *   pnpm admin audit [--limit 50] [--json]
  *
@@ -26,6 +28,7 @@ import { UserAdminError, UserAdminService, type UserSummary } from '../../../pac
 import { BillingError } from '../../../packages/billing/src/billing-service.ts';
 import { createPrefillRuntime } from '../../../packages/composition/src/prefill-runtime.ts';
 import { createAccountRuntime } from '../../../packages/composition/src/account-runtime.ts';
+import { ApplicationService } from '../../../packages/applications/src/application-service.ts';
 import { CvStorageService } from '../../../packages/storage/src/cv-storage.ts';
 
 const USAGE = `Usage: pnpm admin <command>
@@ -37,6 +40,8 @@ const USAGE = `Usage: pnpm admin <command>
   users set-plan <email|id> FREE|PRO --reason TEXT
   users export <email|id> --out FILE
   users delete <email|id> --confirm EMAIL
+  applications list <email|id> [--json]
+  applications mark <email|id> <job-url|application-id> applied|failed [--title TEXT --company TEXT]
   sources health [--json]
   audit [--limit N] [--json]`;
 
@@ -48,6 +53,7 @@ export async function run(argv: string[], out: (line: string) => void = (line) =
     options: {
       json: { type: 'boolean', default: false }, search: { type: 'string' }, limit: { type: 'string' },
       reason: { type: 'string' }, out: { type: 'string' }, confirm: { type: 'string' }, help: { type: 'boolean', short: 'h', default: false },
+      title: { type: 'string' }, company: { type: 'string' },
     },
   });
   if (values.help || positionals.length === 0) { out(USAGE); return positionals.length === 0 && !values.help ? 2 : 0; }
@@ -104,6 +110,42 @@ export async function run(argv: string[], out: (line: string) => void = (line) =
           out(`Deleted ${user.email} and all their data.`); return 0;
         }
       }
+    }
+    if (area === 'applications' && command === 'list' && reference) {
+      const user = await admin.findUser(reference);
+      const applications = await new ApplicationService(store).listForUser(user.id, user.tenantId);
+      print(applications, () => applications.length ? table(applications.map((item) => ({ id: item.id, job: item.jobTitle, company: item.companyName,
+        status: item.status, updated: item.updatedAt.slice(0, 16).replace('T', ' ') }))) : `${user.email} has no applications.`);
+      return 0;
+    }
+    if (area === 'applications' && command === 'mark' && reference && argument) {
+      const outcomeWord = positionals[4]?.toLowerCase();
+      if (outcomeWord !== 'applied' && outcomeWord !== 'failed') throw new UsageError('Say whether it was applied or failed: … mark <user> <job-url|application-id> applied|failed');
+      const outcome = outcomeWord === 'applied' ? 'SUBMITTED' as const : 'FAILED' as const;
+      const user = await admin.findUser(reference);
+      const service = new ApplicationService(store);
+      let result;
+      let jobId: string | null = null;
+      if (/^https?:\/\//i.test(argument)) {
+        // A job URL: find the collected job (apply or source link), or use --title/--company for one found elsewhere.
+        const trimmed = argument.replace(/\/+$/, '');
+        const job = await store.queryOne<{ id: string; title: string; company: string }>(
+          `SELECT id, title, company FROM jobs WHERE rtrim(apply_url, '/') = $1 OR rtrim(source_url, '/') = $1 ORDER BY dedupe_rank ASC, last_seen_at DESC LIMIT 1`, [trimmed]);
+        const jobTitle = values.title ?? job?.title;
+        const companyName = values.company ?? job?.company;
+        if (!jobTitle || !companyName) throw new UsageError('No collected job has that URL. Add --title and --company to record it anyway.');
+        jobId = job?.id ?? null;
+        result = await service.recordOutcome(user.id, user.tenantId, { jobTitle, companyName }, outcome);
+      } else {
+        result = await service.recordOutcome(user.id, user.tenantId, { applicationId: argument }, outcome);
+      }
+      if (jobId && outcome === 'SUBMITTED') {
+        await store.execute(`INSERT INTO saved_jobs (user_id, tenant_id, job_id, status, saved_at, updated_at) VALUES ($1, $2, $3, 'APPLIED', $4, $4)
+          ON CONFLICT (user_id, tenant_id, job_id) DO UPDATE SET status = 'APPLIED', updated_at = excluded.updated_at`, [user.id, user.tenantId, jobId, new Date().toISOString()]);
+      }
+      await admin.record(actor, 'application.mark', user.id, { applicationId: result.application.id, outcome, created: result.created, ...(jobId ? { jobId } : {}) });
+      out(`${result.created ? 'Recorded' : 'Updated'} "${result.application.jobTitle}" at ${result.application.companyName} as ${outcomeWord} for ${user.email}.`);
+      return 0;
     }
     if (area === 'sources' && command === 'health') {
       const sources = await new ApiPersistence(store).listJobSources();

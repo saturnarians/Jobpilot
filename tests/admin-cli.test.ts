@@ -112,3 +112,34 @@ test('usage and unknown commands', async () => {
   await assert.rejects(cli('users', 'frobnicate', 'ada@example.com'), /Unknown command/);
   assert.match((await cli('sources', 'health')).output, /No job sources configured|name/);
 });
+
+test('applications: mark a collected job applied by URL, an outside job with --title/--company, and an application failed by id', async () => {
+  const ada = await seedUser('marker@example.com');
+  const store = new SqliteStore();
+  const now = new Date().toISOString();
+  await store.execute(`INSERT INTO job_sources (id,name,feed_url,permission_basis,terms_url,terms_reviewed_at,attribution,allowed_hosts_json,enabled,created_at,updated_at)
+    VALUES ('greenhouse-acme','Acme','https://example.com/f','Public API','https://example.com/t',$1,'Acme','["example.com"]',1,$1,$1)`, [now]);
+  await store.execute(`INSERT INTO jobs (id,source_id,external_id,title,company,apply_url,source_url,first_seen_at,last_seen_at,content_hash)
+    VALUES ('job-1','greenhouse-acme','1','Backend Engineer','Acme','https://job-boards.greenhouse.io/acme/jobs/1','https://job-boards.greenhouse.io/acme/jobs/1',$1,$1,'h')`, [now]);
+  store.close();
+
+  assert.match((await cli('applications', 'mark', 'marker@example.com', 'https://job-boards.greenhouse.io/acme/jobs/1/', 'applied')).output,
+    /Recorded "Backend Engineer" at Acme as applied/);
+  await assert.rejects(cli('applications', 'mark', 'marker@example.com', 'https://elsewhere.example/jobs/9', 'applied'), /Add --title and --company/);
+  assert.equal((await cli('applications', 'mark', 'marker@example.com', 'https://elsewhere.example/jobs/9', 'applied', '--title', 'Designer', '--company', 'Globex')).code, 0);
+  await assert.rejects(cli('applications', 'mark', 'marker@example.com', 'https://x.example', 'maybe'), /applied or failed/);
+
+  const listed = JSON.parse((await cli('applications', 'list', 'marker@example.com', '--json')).output) as Array<{ id: string; jobTitle: string; status: string }>;
+  assert.deepEqual(listed.map((item) => [item.jobTitle, item.status]).sort(), [['Backend Engineer', 'SUBMITTED'], ['Designer', 'SUBMITTED']]);
+  const backend = listed.find((item) => item.jobTitle === 'Backend Engineer')!;
+  // Marking the same job again updates it rather than creating a second application.
+  assert.match((await cli('applications', 'mark', 'marker@example.com', backend.id, 'failed')).output, /Updated "Backend Engineer" at Acme as failed/);
+  assert.equal(JSON.parse((await cli('applications', 'list', 'marker@example.com', '--json')).output).length, 2);
+
+  const check = new SqliteStore();
+  const saved = await check.queryOne<{ status: string }>('SELECT status FROM saved_jobs WHERE user_id = $1 AND job_id = $2', [ada.userId, 'job-1']);
+  check.close();
+  assert.equal(saved?.status, 'APPLIED', 'the collected job shows as applied on the jobs list');
+  const audit = JSON.parse((await cli('audit', '--limit', '1', '--json')).output);
+  assert.equal(audit[0].action, 'application.mark');
+});

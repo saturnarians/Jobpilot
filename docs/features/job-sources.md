@@ -107,7 +107,22 @@ You can also run `python -m jobpilot_collector.collect_all --discover FILE` your
 
 - **Company boards rather than big job sites.** Many more sources to maintain, but the data comes straight from
   employers, under terms that permit this use, and links straight to the real application.
-- **Duplicates across sources.** Arbeitnow and Himalayas sometimes list a job that also appears on the employer's
-  own board. The listing does not merge them yet.
+- **Duplicates across sources** are hidden (see below). The match is on employer and title, not location, so a
+  rare false match is possible, for example two different "Engineer" roles at one company listed by two
+  aggregators.
 - **Registry display names.** A few were derived from the board name. The attribution link always opens the
   real posting, so the name never misdirects anyone.
+
+## Duplicates
+
+When a job appears in more than one source (an aggregator and the employer's own board, say), `/jobs` shows one copy:
+
+- **Same opening** = same employer and same job title after normalising. "Acme, Inc." matches "acme", and
+  "Engineer (Go)" matches "engineer – go". Location is left out because aggregators word it differently.
+- **Which copy wins:** the employer's own board (Greenhouse, Lever, Ashby) beats an aggregator. Between two
+  aggregators, the lower source id wins, so the result is stable.
+- **Several openings with the same title in one source** are all kept (Lagos and Berlin are two real jobs).
+- **Filters are respected:** a copy is hidden only if the preferred copy also matches your search. If only the
+  Himalayas copy says "Nigeria", it still shows when you filter by Nigeria.
+
+The collector stores `dedupe_key` and `dedupe_rank` on each job (migration 019).

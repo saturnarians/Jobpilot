@@ -81,6 +81,96 @@ export class GeminiTextGenerator implements TextGenerationPort {
 }
 
 // ---------------------------------------------------------------------------------------------------
+// OpenAI-compatible adapter: one adapter for OpenAI, Ollama, llama.cpp's server, and any other server that
+// speaks the Chat Completions API (Groq, OpenRouter, vLLM, LM Studio, …). Plain fetch, no SDK.
+
+export type OpenAiCompatibleFlavor = 'openai' | 'ollama' | 'llamacpp' | 'openai-compatible';
+export interface OpenAiCompatibleOptions { flavor: OpenAiCompatibleFlavor; baseUrl: string; model: string; apiKey?: string; fetchImpl?: typeof fetch }
+
+export class OpenAiCompatibleTextGenerator implements TextGenerationPort {
+  readonly model: string;
+  readonly flavor: OpenAiCompatibleFlavor;
+  readonly #baseUrl: string;
+  readonly #apiKey: string | undefined;
+  readonly #fetch: typeof fetch;
+
+  constructor(options: OpenAiCompatibleOptions) {
+    if (!options.model) throw new Error('An explicit model name is required.');
+    if (!/^[A-Za-z0-9._:/@-]{1,200}$/.test(options.model)) throw new Error('Model name has unexpected characters.');
+    const base = new URL(options.baseUrl);
+    // Prompts carry the candidate's facts and the key authorises billing: never send either in clear text
+    // to another machine. Plain http is allowed only for the local and private-network servers people self-host.
+    if (base.protocol !== 'https:' && !(base.protocol === 'http:' && isLocalOrPrivateHost(base.hostname))) {
+      throw new Error('The model server URL must use https unless it is on this machine or a private network.');
+    }
+    if (options.flavor === 'openai' && !options.apiKey) throw new Error('OpenAI requires an API key.');
+    this.flavor = options.flavor;
+    this.model = options.model;
+    this.#baseUrl = base.href.replace(/\/+$/, '');
+    this.#apiKey = options.apiKey || undefined;
+    this.#fetch = options.fetchImpl ?? fetch;
+  }
+
+  async generate(request: GenerationRequest, signal: AbortSignal): Promise<GenerationResponse> {
+    const body: Record<string, unknown> = {
+      model: this.model,
+      messages: [{ role: 'system', content: request.systemInstruction }, { role: 'user', content: request.userContent }],
+      response_format: { type: 'json_schema', json_schema: { name: request.purpose.toLowerCase(), schema: toJsonSchema(request.responseSchema), strict: false } },
+    };
+    if (this.flavor === 'openai') {
+      // Current OpenAI models take max_completion_tokens and only their default temperature.
+      body.max_completion_tokens = request.maxOutputTokens;
+    } else {
+      body.max_tokens = request.maxOutputTokens;
+      body.temperature = 0.3;
+    }
+    const response = await this.#fetch(`${this.#baseUrl}/chat/completions`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', ...(this.#apiKey ? { authorization: `Bearer ${this.#apiKey}` } : {}) },
+      body: JSON.stringify(body),
+      signal,
+    });
+    // Provider bodies can echo prompts; only the status leaves this function.
+    if (!response.ok) throw new GenerationUnavailableError('PROVIDER_ERROR', `${this.flavor} returned HTTP ${response.status}.`);
+    const result = await response.json() as {
+      choices?: Array<{ message?: { content?: string | null; refusal?: string | null } }>;
+      usage?: { prompt_tokens?: number; completion_tokens?: number };
+      model?: string;
+    };
+    const text = result.choices?.[0]?.message?.content ?? '';
+    if (!text) throw new GenerationUnavailableError('INVALID_OUTPUT', `${this.flavor} returned no text.`);
+    return { text, model: this.model, inputTokens: result.usage?.prompt_tokens ?? null, outputTokens: result.usage?.completion_tokens ?? null };
+  }
+}
+
+/** Converts the prompts' Gemini-style schema (type: 'OBJECT') to standard JSON Schema (type: 'object'). */
+export function toJsonSchema(schema: unknown): unknown {
+  if (Array.isArray(schema)) return schema.map(toJsonSchema);
+  if (!schema || typeof schema !== 'object') return schema;
+  const out: Record<string, unknown> = {};
+  for (const [key, value] of Object.entries(schema as Record<string, unknown>)) {
+    if (key === 'type' && typeof value === 'string') out[key] = value.toLowerCase();
+    else if (key === 'properties' && value && typeof value === 'object') {
+      out[key] = Object.fromEntries(Object.entries(value as Record<string, unknown>).map(([name, child]) => [name, toJsonSchema(child)]));
+    } else out[key] = toJsonSchema(value);
+  }
+  return out;
+}
+
+/** Loopback, RFC 1918, link-local, *.local and Docker-style single-label names (e.g. "ollama"). */
+export function isLocalOrPrivateHost(hostname: string): boolean {
+  const host = hostname.replace(/^\[|\]$/g, '').toLowerCase();
+  if (host === 'localhost' || host === '::1' || host.endsWith('.local') || host.endsWith('.internal')) return true;
+  if (/^[a-z0-9-]+$/.test(host)) return true; // single-label service name on a private network
+  const v4 = host.match(/^(\d+)\.(\d+)\.(\d+)\.(\d+)$/);
+  if (v4) {
+    const [a, b] = [Number(v4[1]), Number(v4[2])];
+    return a === 127 || a === 10 || (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168) || (a === 169 && b === 254);
+  }
+  return host.startsWith('fc') || host.startsWith('fd') || host.startsWith('fe80');
+}
+
+// ---------------------------------------------------------------------------------------------------
 // Budget: a simple per-process daily cap. ADR-0002 runs one API instance, so in-memory is enough;
 // replace with a persisted counter if the API is ever scaled out.
 
@@ -101,20 +191,55 @@ export class DailyCallBudget {
 
 export interface GeneratorConfig { generator: TextGenerationPort; budget: DailyCallBudget; timeoutMs: number }
 
+export const LLM_PROVIDERS = ['gemini', 'openai', 'ollama', 'llamacpp', 'openai-compatible'] as const;
+export type LlmProvider = typeof LLM_PROVIDERS[number];
+const DEFAULT_BASE_URL: Record<Exclude<LlmProvider, 'gemini' | 'openai-compatible'>, string> = {
+  openai: 'https://api.openai.com/v1',
+  ollama: 'http://127.0.0.1:11434/v1',
+  llamacpp: 'http://127.0.0.1:8080/v1',
+};
+
 /**
- * Builds the configured generator, or null when generation is off. Fails closed: the provider must be
- * named, the key and model set, and the operator must confirm the provider's data-use terms were reviewed.
+ * Builds the configured generator, or null when generation is off (docs/llm-strategy.md).
+ *
+ *   JOBPILOT_LLM_PROVIDER   gemini | openai | ollama | llamacpp | openai-compatible
+ *   JOBPILOT_LLM_MODEL      model name (Gemini also accepts the older JOBPILOT_GEMINI_MODEL)
+ *   JOBPILOT_LLM_API_KEY    key for hosted providers (Gemini also accepts JOBPILOT_GEMINI_API_KEY)
+ *   JOBPILOT_LLM_BASE_URL   server URL; defaults for openai, ollama and llamacpp; required for openai-compatible
+ *
+ * Fails closed: a hosted provider also needs JOBPILOT_LLM_DATA_USE_REVIEWED=true (the operator confirmed its
+ * data-use terms). A model server on this machine or a private network keeps the data there, so it does not.
+ * Throws on a configuration that is set but wrong, so a typo cannot silently turn generation off.
  */
 export function generatorFromEnv(env: Record<string, string | undefined> = process.env): GeneratorConfig | null {
-  if (env.JOBPILOT_LLM_PROVIDER !== 'gemini') return null;
-  if (env.JOBPILOT_LLM_DATA_USE_REVIEWED !== 'true') return null;
-  if (!env.JOBPILOT_GEMINI_API_KEY || !env.JOBPILOT_GEMINI_MODEL) return null;
+  const provider = env.JOBPILOT_LLM_PROVIDER?.trim();
+  if (!provider) return null;
+  if (!(LLM_PROVIDERS as readonly string[]).includes(provider)) throw new Error(`JOBPILOT_LLM_PROVIDER must be one of ${LLM_PROVIDERS.join(', ')}.`);
+  const isLocal = provider === 'ollama' || provider === 'llamacpp' || provider === 'openai-compatible';
   const limit = Number(env.JOBPILOT_LLM_DAILY_CALL_LIMIT ?? 200);
-  const timeoutMs = Number(env.JOBPILOT_LLM_TIMEOUT_MS ?? 15_000);
+  // Local models are slower; allow up to two minutes per call for them.
+  const maxTimeout = isLocal ? 120_000 : 60_000;
+  const timeoutMs = Number(env.JOBPILOT_LLM_TIMEOUT_MS ?? (isLocal ? 60_000 : 15_000));
+  let generator: TextGenerationPort;
+  if (provider === 'gemini') {
+    const apiKey = env.JOBPILOT_LLM_API_KEY || env.JOBPILOT_GEMINI_API_KEY;
+    const model = env.JOBPILOT_LLM_MODEL || env.JOBPILOT_GEMINI_MODEL;
+    if (!apiKey || !model) throw new Error('Gemini needs JOBPILOT_LLM_API_KEY (or JOBPILOT_GEMINI_API_KEY) and JOBPILOT_LLM_MODEL.');
+    if (env.JOBPILOT_LLM_DATA_USE_REVIEWED !== 'true') return null;
+    generator = new GeminiTextGenerator({ apiKey, model });
+  } else {
+    const flavor = provider as OpenAiCompatibleFlavor;
+    const baseUrl = env.JOBPILOT_LLM_BASE_URL || (flavor === 'openai-compatible' ? '' : DEFAULT_BASE_URL[flavor]);
+    if (!baseUrl) throw new Error('openai-compatible needs JOBPILOT_LLM_BASE_URL (e.g. https://api.groq.com/openai/v1).');
+    if (!env.JOBPILOT_LLM_MODEL) throw new Error(`${provider} needs JOBPILOT_LLM_MODEL (e.g. ${flavor === 'ollama' ? 'llama3.1:8b' : flavor === 'openai' ? 'gpt-4.1-mini' : 'the model your server runs'}).`);
+    generator = new OpenAiCompatibleTextGenerator({ flavor, baseUrl, model: env.JOBPILOT_LLM_MODEL, apiKey: env.JOBPILOT_LLM_API_KEY });
+    const staysLocal = isLocalOrPrivateHost(new URL(baseUrl).hostname);
+    if (!staysLocal && env.JOBPILOT_LLM_DATA_USE_REVIEWED !== 'true') return null;
+  }
   return {
-    generator: new GeminiTextGenerator({ apiKey: env.JOBPILOT_GEMINI_API_KEY, model: env.JOBPILOT_GEMINI_MODEL }),
+    generator,
     budget: new DailyCallBudget(Number.isInteger(limit) && limit >= 0 ? limit : 200),
-    timeoutMs: Number.isFinite(timeoutMs) && timeoutMs >= 1000 && timeoutMs <= 60_000 ? timeoutMs : 15_000,
+    timeoutMs: Number.isFinite(timeoutMs) && timeoutMs >= 1000 && timeoutMs <= maxTimeout ? timeoutMs : (isLocal ? 60_000 : 15_000),
   };
 }
 

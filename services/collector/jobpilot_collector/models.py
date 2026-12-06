@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import re
+
 from dataclasses import dataclass
 from typing import Any
 from urllib.parse import urlparse
@@ -152,3 +154,20 @@ def normalize_job(raw: Any, *, allowed_hosts: tuple[str, ...], allow_loopback_ht
 
 def utc_now() -> str:
     return datetime.now(timezone.utc).isoformat(timespec="seconds")
+
+
+_COMPANY_SUFFIX = re.compile(r"\b(inc|incorporated|ltd|limited|llc|plc|gmbh|ag|sa|sas|bv|corp|corporation|co|company|technologies|labs?|hq)\b")
+
+
+def dedupe_key(company: str, title: str) -> str:
+    """Same employer + same title = the same opening listed by two sources ("Acme, Inc." ~ "acme").
+
+    Location is left out on purpose: aggregators word it differently ("Nigeria, Kenya" vs "Remote - EMEA").
+    The listing only collapses rows from *different* sources, so two real openings with the same title at one
+    employer (Lagos and Berlin, say) both stay.
+    """
+    def normal(value: str) -> str:
+        value = re.sub(r"[^a-z0-9]+", " ", value.lower())
+        return re.sub(r"\s+", " ", value).strip()
+    company_key = " ".join(_COMPANY_SUFFIX.sub(" ", normal(company)).split()) or normal(company)
+    return f"{company_key}|{normal(title)}"

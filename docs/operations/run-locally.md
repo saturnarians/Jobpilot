@@ -29,6 +29,7 @@ read `.env` automatically. The database lives in `./.data/jobpilot.sqlite`; dele
 ## 1. Checks
 
 ```bash
+pnpm doctor                                  # what is set up, what is missing, how to fix it
 pnpm typecheck && pnpm check && pnpm test
 ```
 

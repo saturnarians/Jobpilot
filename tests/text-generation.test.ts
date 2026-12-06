@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  DailyCallBudget, GeminiTextGenerator, GenerationUnavailableError, buildRequest, generateGroundedMaterial, generatorFromEnv, validateGrounding,
+  DailyCallBudget, GeminiTextGenerator, GenerationUnavailableError, OpenAiCompatibleTextGenerator, buildRequest, generateGroundedMaterial, generatorFromEnv, validateGrounding,
   type GenerationEvidence, type GenerationRequest, type GeneratorConfig, type TextGenerationPort,
 } from '../packages/generation/src/text-generation.ts';
 
@@ -87,10 +87,69 @@ test('daily budget resets on a new UTC day', () => {
 });
 
 test('generation is off unless provider, key, model and data-use review are all set', () => {
-  const full = { JOBPILOT_LLM_PROVIDER: 'gemini', JOBPILOT_LLM_DATA_USE_REVIEWED: 'true', JOBPILOT_GEMINI_API_KEY: 'k', JOBPILOT_GEMINI_MODEL: 'some-model' };
+  const full = { JOBPILOT_LLM_PROVIDER: 'gemini', JOBPILOT_LLM_DATA_USE_REVIEWED: 'true', JOBPILOT_GEMINI_API_KEY: 'k', JOBPILOT_GEMINI_MODEL: 'm' };
   assert.ok(generatorFromEnv(full));
-  for (const key of Object.keys(full)) assert.equal(generatorFromEnv({ ...full, [key]: undefined }), null, key);
+  assert.equal(generatorFromEnv({ ...full, JOBPILOT_LLM_PROVIDER: undefined }), null, 'no provider means off');
+  assert.equal(generatorFromEnv({ ...full, JOBPILOT_LLM_DATA_USE_REVIEWED: undefined }), null, 'hosted provider needs the review');
   assert.equal(generatorFromEnv({ ...full, JOBPILOT_LLM_DATA_USE_REVIEWED: 'yes' }), null);
+  // A provider that is named but incomplete is a mistake, reported at startup rather than silently ignored.
+  assert.throws(() => generatorFromEnv({ ...full, JOBPILOT_GEMINI_API_KEY: undefined }), /JOBPILOT_LLM_API_KEY/);
+  assert.throws(() => generatorFromEnv({ ...full, JOBPILOT_GEMINI_MODEL: undefined }), /JOBPILOT_LLM_MODEL/);
+  assert.throws(() => generatorFromEnv({ ...full, JOBPILOT_LLM_PROVIDER: 'gpt' }), /must be one of/);
+  // The newer generic names work for Gemini too.
+  assert.ok(generatorFromEnv({ JOBPILOT_LLM_PROVIDER: 'gemini', JOBPILOT_LLM_DATA_USE_REVIEWED: 'true', JOBPILOT_LLM_API_KEY: 'k', JOBPILOT_LLM_MODEL: 'm' }));
+});
+
+test('OpenAI, Ollama, llama.cpp and other compatible servers', () => {
+  const openai = generatorFromEnv({ JOBPILOT_LLM_PROVIDER: 'openai', JOBPILOT_LLM_API_KEY: 'sk', JOBPILOT_LLM_MODEL: 'gpt-4.1-mini', JOBPILOT_LLM_DATA_USE_REVIEWED: 'true' });
+  assert.equal((openai?.generator as OpenAiCompatibleTextGenerator).flavor, 'openai');
+  assert.equal(generatorFromEnv({ JOBPILOT_LLM_PROVIDER: 'openai', JOBPILOT_LLM_API_KEY: 'sk', JOBPILOT_LLM_MODEL: 'gpt-4.1-mini' }), null, 'hosted: review required');
+  assert.throws(() => generatorFromEnv({ JOBPILOT_LLM_PROVIDER: 'openai', JOBPILOT_LLM_MODEL: 'gpt-4.1-mini', JOBPILOT_LLM_DATA_USE_REVIEWED: 'true' }), /API key/);
+
+  // Local servers keep data on the machine: no review needed, a longer default timeout, http allowed.
+  const ollama = generatorFromEnv({ JOBPILOT_LLM_PROVIDER: 'ollama', JOBPILOT_LLM_MODEL: 'llama3.1:8b' });
+  assert.ok(ollama);
+  assert.equal(ollama.timeoutMs, 60_000);
+  assert.ok(generatorFromEnv({ JOBPILOT_LLM_PROVIDER: 'llamacpp', JOBPILOT_LLM_MODEL: 'qwen2.5-7b-instruct' }));
+  assert.ok(generatorFromEnv({ JOBPILOT_LLM_PROVIDER: 'ollama', JOBPILOT_LLM_MODEL: 'm', JOBPILOT_LLM_BASE_URL: 'http://ollama:11434/v1' }), 'Docker service name');
+  assert.ok(generatorFromEnv({ JOBPILOT_LLM_PROVIDER: 'ollama', JOBPILOT_LLM_MODEL: 'm', JOBPILOT_LLM_BASE_URL: 'http://192.168.1.20:11434/v1' }));
+
+  // Remote servers: https only, and the data-use review applies even to "local" flavours pointed elsewhere.
+  assert.throws(() => generatorFromEnv({ JOBPILOT_LLM_PROVIDER: 'ollama', JOBPILOT_LLM_MODEL: 'm', JOBPILOT_LLM_BASE_URL: 'http://203.0.113.9:11434/v1' }), /https/);
+  assert.equal(generatorFromEnv({ JOBPILOT_LLM_PROVIDER: 'openai-compatible', JOBPILOT_LLM_MODEL: 'llama-3.3-70b', JOBPILOT_LLM_BASE_URL: 'https://api.groq.com/openai/v1' }), null);
+  assert.ok(generatorFromEnv({ JOBPILOT_LLM_PROVIDER: 'openai-compatible', JOBPILOT_LLM_MODEL: 'llama-3.3-70b', JOBPILOT_LLM_BASE_URL: 'https://api.groq.com/openai/v1', JOBPILOT_LLM_DATA_USE_REVIEWED: 'true' }));
+  assert.throws(() => generatorFromEnv({ JOBPILOT_LLM_PROVIDER: 'openai-compatible', JOBPILOT_LLM_MODEL: 'm' }), /JOBPILOT_LLM_BASE_URL/);
+});
+
+test('OpenAI-compatible adapter sends standard JSON Schema and reads the chat completion', async () => {
+  const calls: Array<{ url: string; init: RequestInit }> = [];
+  const fetchImpl = (async (url: string, init: RequestInit) => {
+    calls.push({ url, init });
+    return new Response(JSON.stringify({ choices: [{ message: { content: '{"highlights":[]}' } }], usage: { prompt_tokens: 11, completion_tokens: 4 } }), { status: 200 });
+  }) as unknown as typeof fetch;
+  const openai = new OpenAiCompatibleTextGenerator({ flavor: 'openai', baseUrl: 'https://api.openai.com/v1/', model: 'gpt-4.1-mini', apiKey: 'sk-secret', fetchImpl });
+  const reply = await openai.generate(buildRequest('TAILORED_CV', job, evidence), new AbortController().signal);
+  assert.deepEqual([reply.text, reply.inputTokens, reply.outputTokens], ['{"highlights":[]}', 11, 4]);
+  assert.equal(calls[0]!.url, 'https://api.openai.com/v1/chat/completions');
+  assert.equal((calls[0]!.init.headers as Record<string, string>).authorization, 'Bearer sk-secret');
+  const sent = JSON.parse(String(calls[0]!.init.body));
+  assert.equal(sent.response_format.type, 'json_schema');
+  assert.equal(sent.response_format.json_schema.schema.type, 'object', 'Gemini OBJECT becomes JSON Schema object');
+  assert.equal(sent.response_format.json_schema.schema.properties.highlights.items.properties.text.type, 'string');
+  assert.ok(sent.max_completion_tokens && sent.temperature === undefined, 'OpenAI: max_completion_tokens, default temperature');
+
+  const local = new OpenAiCompatibleTextGenerator({ flavor: 'ollama', baseUrl: 'http://127.0.0.1:11434/v1', model: 'llama3.1:8b', fetchImpl });
+  await local.generate(buildRequest('COVER_LETTER', job, evidence), new AbortController().signal);
+  const localBody = JSON.parse(String(calls[1]!.init.body));
+  assert.ok(localBody.max_tokens && localBody.temperature === 0.3);
+  assert.equal((calls[1]!.init.headers as Record<string, string>).authorization, undefined, 'no key, no header');
+});
+
+test('OpenAI-compatible adapter errors carry no provider body', async () => {
+  const fetchImpl = (async () => new Response('{"error":"prompt echoed: secret fact"}', { status: 400 })) as unknown as typeof fetch;
+  const adapter = new OpenAiCompatibleTextGenerator({ flavor: 'llamacpp', baseUrl: 'http://localhost:8080/v1', model: 'm', fetchImpl });
+  await assert.rejects(adapter.generate(buildRequest('TAILORED_CV', job, evidence), new AbortController().signal),
+    (error: unknown) => error instanceof GenerationUnavailableError && error.message === 'llamacpp returned HTTP 400.');
 });
 
 test('Gemini adapter sends the key in a header and parses JSON text', async () => {

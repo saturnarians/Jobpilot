@@ -7,7 +7,7 @@ from pathlib import Path
 from typing import Iterable
 from uuid import uuid4
 
-from .models import NormalizedJob, SourcePolicy, utc_now
+from .models import NormalizedJob, SourcePolicy, dedupe_key, utc_now
 
 
 class JobStore:
@@ -19,10 +19,21 @@ class JobStore:
         self.connection.row_factory = sqlite3.Row
         self.connection.execute("PRAGMA foreign_keys = ON")
         self.connection.execute("PRAGMA busy_timeout = 5000")
-        if migrations_dir:
+        # The API owns migrations (packages/persistence/src/sqlite-store.ts applies each one exactly once). Re-running
+        # its files here would repeat one-off ALTER TABLE statements and crash on an existing database, so the
+        # collector creates the schema only for a brand-new database (every gated file records its own version).
+        fresh = self.connection.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='job_sources'").fetchone() is None
+        if migrations_dir and fresh:
             root = Path(migrations_dir)
             for migration in sorted(root.glob("*.sql")):
                 self.connection.executescript(migration.read_text(encoding="utf-8"))
+        if fresh and not migrations_dir:
+            raise RuntimeError("Database has no JobPilot schema; start the API once or pass migrations_dir.")
+        job_columns = {row["name"] for row in self.connection.execute("PRAGMA table_info(jobs)").fetchall()}
+        for name, definition in {"dedupe_key": "TEXT", "dedupe_rank": "INTEGER NOT NULL DEFAULT 1"}.items():
+            if name not in job_columns:
+                self.connection.execute(f"ALTER TABLE jobs ADD COLUMN {name} {definition}")
+        self.connection.execute("CREATE INDEX IF NOT EXISTS jobs_dedupe_key_idx ON jobs(dedupe_key)")
         columns = {row["name"] for row in self.connection.execute("PRAGMA table_info(job_sources)").fetchall()}
         for name, definition in {
             "terms_url": "TEXT", "terms_reviewed_at": "TEXT",
@@ -73,7 +84,8 @@ class JobStore:
         )
         self.connection.commit()
 
-    def save_jobs(self, source_id: str, jobs: Iterable[NormalizedJob]) -> tuple[int, int]:
+    def save_jobs(self, source_id: str, jobs: Iterable[NormalizedJob], *, dedupe_rank: int = 1) -> tuple[int, int]:
+        """`dedupe_rank` 0 = the employer's own board, 1 = an aggregator; the listing prefers the lower rank."""
         inserted = updated = 0
         now = utc_now()
         with self.connection:
@@ -86,18 +98,20 @@ class JobStore:
                     job_id = hashlib.sha256(f"{source_id}\0{job.external_id}".encode()).hexdigest()
                     self.connection.execute(
                         """INSERT INTO jobs (id,source_id,external_id,title,company,location,work_mode,description,
-                        apply_url,source_url,posted_at,first_seen_at,last_seen_at,content_hash,active)
-                        VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,1)""",
+                        apply_url,source_url,posted_at,first_seen_at,last_seen_at,content_hash,active,dedupe_key,dedupe_rank)
+                        VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,1,?,?)""",
                         (job_id, source_id, job.external_id, job.title, job.company, job.location, job.work_mode,
-                         job.description, job.apply_url, job.source_url, job.posted_at, now, now, job.content_hash),
+                         job.description, job.apply_url, job.source_url, job.posted_at, now, now, job.content_hash,
+                         dedupe_key(job.company, job.title), dedupe_rank),
                     )
                     inserted += 1
                 else:
                     self.connection.execute(
                         """UPDATE jobs SET title=?,company=?,location=?,work_mode=?,description=?,apply_url=?,source_url=?,
-                        posted_at=?,last_seen_at=?,content_hash=?,active=1 WHERE id=?""",
+                        posted_at=?,last_seen_at=?,content_hash=?,active=1,dedupe_key=?,dedupe_rank=? WHERE id=?""",
                         (job.title, job.company, job.location, job.work_mode, job.description, job.apply_url,
-                         job.source_url, job.posted_at, now, job.content_hash, current["id"]),
+                         job.source_url, job.posted_at, now, job.content_hash, dedupe_key(job.company, job.title),
+                         dedupe_rank, current["id"]),
                     )
                     if current["content_hash"] != job.content_hash:
                         updated += 1
