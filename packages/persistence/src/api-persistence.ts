@@ -128,7 +128,8 @@ export class ApiPersistence {
       const limit = add(search.limit), offset = add(search.offset);
       const rows = await tx.query(`SELECT j.id,j.title,j.company,j.location,j.work_mode AS "workMode",j.description,
         j.apply_url AS "applyUrl",j.source_url AS "sourceUrl",j.posted_at AS "postedAt",j.first_seen_at AS "firstSeenAt",
-        j.last_seen_at AS "lastSeenAt",s.id AS "sourceId",s.name AS "sourceName",s.attribution
+        j.last_seen_at AS "lastSeenAt",s.id AS "sourceId",s.name AS "sourceName",s.attribution,
+        j.pay_min AS "payMin",j.pay_max AS "payMax",j.pay_currency AS "payCurrency",j.pay_period AS "payPeriod",j.pay_source AS "paySource"
         FROM jobs j JOIN job_sources s ON s.id=j.source_id WHERE ${whereSql}
         ORDER BY COALESCE(j.posted_at,j.last_seen_at) DESC,j.id ASC LIMIT ${limit} OFFSET ${offset}`,
         [...params,search.limit,search.offset]);

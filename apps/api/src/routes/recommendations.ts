@@ -105,6 +105,16 @@ export async function recommendationRoutes(ctx: AuthedContext): Promise<unknown>
       return send(response, 200, { data: { results, succeeded: results.filter((item) => item.ok).length } });
     }
 
+    // "Score these with AI" on the jobs page: the listed jobs (up to 50), within the daily AI cap. Nothing is queued.
+    if (path === '/api/v1/recommendations/score' && method === 'POST') {
+      if (!await rateLimit(response, `recommendations-score:${tenantId}:${userId}`, 6, 10 * 60_000)) return;
+      const body = await readJson(request);
+      if (!Array.isArray(body.jobIds) || !body.jobIds.length || body.jobIds.length > 50) {
+        return send(response, 400, { error: { code: 'VALIDATION', message: 'Send between 1 and 50 job ids.' } });
+      }
+      return send(response, 200, { data: await scoring.scoreJobs(userId, tenantId, body.jobIds as string[]) });
+    }
+
     if (path === '/api/v1/queue' && method === 'GET') {
       const requested = (url.searchParams.get('status') ?? '').toUpperCase().split(',').filter(Boolean);
       if (requested.some((status) => !QUEUE_STATUSES.includes(status as QueueStatus))) {

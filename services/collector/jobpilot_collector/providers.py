@@ -29,7 +29,7 @@ def feed_url(provider: str, board: str | None, *, page: int = 0) -> str:
     if provider == "lever":
         return f"https://api.lever.co/v0/postings/{slug}?mode=json"
     if provider == "ashby":
-        return f"https://api.ashbyhq.com/posting-api/job-board/{slug}?includeCompensation=false"
+        return f"https://api.ashbyhq.com/posting-api/job-board/{slug}?includeCompensation=true"
     if provider == "himalayas":
         return f"https://himalayas.app/jobs/api?limit=20&offset={page * 20}"
     if provider == "jobicy":
@@ -73,6 +73,13 @@ def to_canonical(provider: str, payload: Any, *, company: str | None = None, boa
 
 
 # ---- Providers -------------------------------------------------------------------------------------------
+
+def _pay(low: Any, high: Any, currency: Any, period: Any) -> dict[str, Any] | None:
+    """A provider's structured pay as the canonical {min, max, currency, period}; validated later by pay.structured()."""
+    if low in (None, "", 0) and high in (None, "", 0):
+        return None
+    return {"min": low, "max": high, "currency": currency, "period": period}
+
 
 def _jobpilot(payload: Any, _company: str | None) -> list[dict[str, Any]]:
     records = payload.get("jobs") if isinstance(payload, dict) else payload
@@ -126,8 +133,23 @@ def _lever(payload: Any, company: str | None) -> list[dict[str, Any]]:
             "apply_url": _text(job.get("applyUrl")) or _text(job.get("hostedUrl")),
             "source_url": _text(job.get("hostedUrl")),
             "posted_at": _iso(job.get("createdAt")),
+            # Lever's structured range: {min, max, currency, interval: "per-year-salary" | "per-hour-wage" | ...}
+            "pay": _pay(salary.get("min"), salary.get("max"), salary.get("currency"), salary.get("interval"))
+            if isinstance((salary := job.get("salaryRange")), dict) else None,
         })
     return out
+
+
+def _ashby_pay(job: dict[str, Any], payload: Any) -> dict[str, Any] | None:
+    # includeCompensation=true: summaryComponents[] with compensationType, interval ("1 YEAR"), currencyCode, minValue,
+    # maxValue. The docs place it on each job but their example shows it beside "jobs", so both are read.
+    for holder in (job.get("compensation"), payload.get("compensation") if isinstance(payload, dict) and len(_list(payload, "jobs")) == 1 else None):
+        if not isinstance(holder, dict):
+            continue
+        for component in holder.get("summaryComponents") or []:
+            if isinstance(component, dict) and str(component.get("compensationType", "")).lower() == "salary":
+                return _pay(component.get("minValue"), component.get("maxValue"), component.get("currencyCode"), component.get("interval"))
+    return None
 
 
 def _ashby(payload: Any, company: str | None) -> list[dict[str, Any]]:
@@ -149,6 +171,7 @@ def _ashby(payload: Any, company: str | None) -> list[dict[str, Any]]:
             "apply_url": _text(job.get("applyUrl")) or _text(job.get("jobUrl")),
             "source_url": _text(job.get("jobUrl")),
             "posted_at": _iso(job.get("publishedAt")),
+            "pay": _ashby_pay(job, payload),
         })
     return out
 
@@ -173,6 +196,8 @@ def _himalayas(payload: Any, _company: str | None) -> list[dict[str, Any]]:
             "apply_url": link,
             "source_url": page,
             "posted_at": _iso(job.get("pubDate")),
+            # minSalary, maxSalary, currency, salaryPeriod (hourly, weekly, fortnightly, monthly, annual by default)
+            "pay": _pay(job.get("minSalary"), job.get("maxSalary"), job.get("currency"), job.get("salaryPeriod") or "annual"),
         })
     return out
 
@@ -193,6 +218,9 @@ def _jobicy(payload: Any, _company: str | None) -> list[dict[str, Any]]:
             "apply_url": url,
             "source_url": url,
             "posted_at": _iso(job.get("pubDate")),
+            # salaryMin/salaryMax/salaryCurrency/salaryPeriod; older responses used annualSalaryMin/annualSalaryMax.
+            "pay": _pay(job.get("salaryMin", job.get("annualSalaryMin")), job.get("salaryMax", job.get("annualSalaryMax")),
+                        job.get("salaryCurrency"), job.get("salaryPeriod") or ("annual" if job.get("annualSalaryMin") is not None else None)),
         })
     return out
 

@@ -100,3 +100,4 @@ ul.searches button { margin: 0; padding: 8px 12px; font-size: 13px; }
 ul.searches li { flex-wrap: wrap; }
 ul.searches li details { flex-basis: 100%; }
 ul.searches li details summary { cursor: pointer; color: var(--jp-color-accent-soft); }
+.pay { margin: 4px 0; }

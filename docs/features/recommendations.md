@@ -18,6 +18,18 @@ JobPilot scores collected jobs from 1 to 10 against your resume. It shows the be
    - The queue item turns **Ready** once the page has been read. You draft and check your materials there, then fill the form.
    - *Mark approved* records that you reviewed it. You submit on the employer's site, then mark it applied (`pnpm admin applications mark …` or the extension).
 
+## Fit on every job card
+
+When you're signed in, each card on **Jobs** shows a fit badge.
+
+- **Your AI score** appears when one is stored for that job and is still valid (same resume, same posting).
+- **Otherwise, a free word-match estimate** is shown, marked *est.*
+- **Score these with AI** replaces the estimates on the listed jobs (up to 50) with AI scores, within your daily AI scoring limit. Nothing is queued.
+
+Cards with no resume behind them say *"Add your resume to see how well each job fits you."*
+
+API: `GET /api/v1/jobs` returns `fit: {score, method, reasons}` per job and `fitStatus` (`OK`, `NO_PROFILE`, `SIGNED_OUT`). `POST /api/v1/recommendations/score {jobIds}` scores the listed jobs (6 calls per 10 minutes).
+
 ## What the model sees
 
 - Your target titles (resume label and past positions), your skills, and a short summary of your background.

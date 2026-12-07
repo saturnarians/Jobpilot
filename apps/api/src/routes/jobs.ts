@@ -1,6 +1,6 @@
 /** Routes: jobs. Each function returns NEXT when the request is not one of its routes. */
 import { draftApplicationMaterials, scoreJob } from '../../../../packages/matching/src/matching.ts';
-import { persistence, service } from '../composition.ts';
+import { scoring, persistence, service } from '../composition.ts';
 import { boundedInteger, send, readJson } from '../http/http.ts';
 import { readMatchPreferences, withinPlan, saveMaterial } from '../application/drafting.ts';
 import { NEXT, type AuthedContext } from './context.ts';
@@ -17,7 +17,16 @@ export async function jobRoutes(ctx: AuthedContext): Promise<unknown> {
     const limit = boundedInteger(url.searchParams.get('limit'), 20, 1, 50);
     const offset = boundedInteger(url.searchParams.get('offset'), 0, 0, 10_000);
     const { rows, total } = await persistence.listJobs({ query, location, workMode, limit, offset });
-    return send(response, 200, { data: rows, pagination: { limit, offset, total, hasMore: offset + rows.length < total } });
+    // Signed in: each card gets a fit score: the stored AI score when still valid, otherwise a free word-match
+    // estimate (method RULES). fitStatus says why there is none (no resume yet / signed out).
+    let fitStatus: 'OK' | 'NO_PROFILE' | 'SIGNED_OUT' = 'SIGNED_OUT';
+    let data = rows;
+    if (tenantId) {
+      const fits = await scoring.cardScores(userId, tenantId, rows as never);
+      fitStatus = fits ? 'OK' : 'NO_PROFILE';
+      if (fits) data = rows.map((row) => ({ ...row, fit: fits.get(String(row.id)) ?? null }));
+    }
+    return send(response, 200, { data, fitStatus, pagination: { limit, offset, total, hasMore: offset + rows.length < total } });
   }
 
   if (url.pathname === '/api/v1/jobs/saved' && method === 'GET') {

@@ -55,11 +55,18 @@ export class SqliteStore implements DatabasePort {
     this.applyOnce(16, '016_billing_and_account.sql');
     this.applyOnce(17, '017_instant_apply_worker_queue.sql');
     this.applyOnce(18, '018_oauth_and_roles.sql');
+    // The collector may add the dedupe columns before the API upgrades; then 019's ALTERs would fail, so only the
+    // version is recorded (the collector already wrote exact keys).
+    if (this.hasColumn('jobs', 'dedupe_key')) this.db.exec("INSERT OR IGNORE INTO schema_migrations(version, applied_at) VALUES (19, CURRENT_TIMESTAMP)");
     this.applyOnce(19, '019_job_dedupe.sql');
     this.applyOnce(20, '020_recommendations.sql');
     this.applyOnce(21, '021_pipeline.sql');
     this.rebuildOnce(22, 'prefill_rehearsals', '022_prefill_adapters.sql');
     this.applyOnce(23, '023_fill_reviews.sql');
+    for (const [column, definition] of [['pay_min', 'REAL'], ['pay_max', 'REAL'], ['pay_currency', 'TEXT'], ['pay_period', 'TEXT'], ['pay_source', 'TEXT']]) {
+      this.ensureColumn('jobs', column, definition);
+    }
+    this.applyOnce(24, '024_job_pay.sql');
     // Lightweight forward migration for databases created by earlier JobPilot phase builds.
     this.ensureColumn('users', 'email_verified_at', 'TEXT');
     this.ensureColumn('cv_documents', 'scan_status', "TEXT NOT NULL DEFAULT 'PENDING'");
@@ -141,9 +148,12 @@ export class SqliteStore implements DatabasePort {
 
   close(): void { this.db.close(); }
 
+  private hasColumn(table: string, column: string): boolean {
+    return (this.db.prepare(`PRAGMA table_info(${table})`).all() as Array<{ name: string }>).some((item) => item.name === column);
+  }
+
   private ensureColumn(table: string, column: string, definition: string): void {
-    const columns = this.db.prepare(`PRAGMA table_info(${table})`).all() as Array<{ name: string }>;
-    if (!columns.some((item) => item.name === column)) this.db.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${definition}`);
+    if (!this.hasColumn(table, column)) this.db.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${definition}`);
   }
 
   // Forward migrations with ALTER TABLE are applied once under a write lock.

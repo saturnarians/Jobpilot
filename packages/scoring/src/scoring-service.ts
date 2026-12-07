@@ -14,7 +14,7 @@ import type { DatabasePort } from '../../persistence/src/database-port.ts';
 import type { ApiPersistence } from '../../persistence/src/api-persistence.ts';
 import type { ResumeService } from '../../resume/src/resume-service.ts';
 import { GenerationUnavailableError, type GeneratorConfig } from '../../generation/src/text-generation.ts';
-import { aiFitScore, buildScoringProfile, jobHash, rulesScore, rulesToTen, type ScorableJob } from './scoring.ts';
+import { aiFitScore, buildScoringProfile, jobHash, rulesScore, rulesToTen, type ScorableJob, type ScoringProfile } from './scoring.ts';
 
 export type WorkMode = '' | 'REMOTE' | 'HYBRID' | 'ONSITE';
 export interface SavedSearch {
@@ -190,14 +190,41 @@ export class ScoringService {
     }
     result.candidates = candidates.size;
 
-    // 2. Stored scores that are still valid.
+    // 2-3. Reuse valid scores; AI for the most promising within both caps; rules estimates for the rest.
+    const fresh = await this.scoreAndStore(userId, tenantId, profile, [...candidates.values()].map(({ job }) => job), options.aiPerPass ?? 25, result);
+    const ai = this.deps.generation;
+
+    // 4. Queue what clears the bar (never twice; dismissed jobs stay dismissed).
+    const now = this.now().toISOString();
+    for (const [jobId, score] of fresh) {
+      const { search } = candidates.get(jobId)!;
+      const bar = options.minScore ?? search.minScore;
+      if (score.score < bar || (ai && score.method !== 'AI')) continue;
+      const inserted = await this.database.execute(`INSERT INTO application_queue (id, user_id, tenant_id, job_id, saved_search_id, status, score, created_at, updated_at)
+        VALUES ($1, $2, $3, $4, $5, 'QUEUED', $6, $7, $7) ON CONFLICT (user_id, tenant_id, job_id) DO NOTHING`,
+        [randomUUID(), userId, tenantId, jobId, search.id, score.score, now]);
+      if (inserted.changes > 0) result.queued++;
+    }
+    await this.database.execute(`UPDATE saved_searches SET last_run_at = $1 WHERE user_id = $2 AND tenant_id = $3 AND active = 1`, [now, userId, tenantId]);
+    return result;
+  }
+
+
+  /**
+   * Scores jobs for one user and stores the results: valid stored scores are reused; the most promising of the
+   * rest get an AI score within the per-user daily cap, the process-wide budget and `aiPerPass`; others get a
+   * rules estimate. Counters are added to `result`.
+   */
+  private async scoreAndStore(userId: string, tenantId: string, profile: ScoringProfile, jobs: ScorableJob[], aiPerPass: number,
+    result: Pick<PassResult, 'reused' | 'rulesScored' | 'aiScored' | 'aiStoppedBecause'>): Promise<Map<string, { score: number; method: 'AI' | 'RULES' }>> {
+    // Stored scores that are still valid.
     const stored = new Map((await this.database.query<{ jobId: string; score: number; method: string; rulesScore: number; profileHash: string; jobHash: string }>(
       `SELECT job_id AS "jobId", score, method, rules_score AS "rulesScore", profile_hash AS "profileHash", job_hash AS "jobHash"
        FROM job_scores WHERE user_id = $1 AND tenant_id = $2`, [userId, tenantId])).map((row) => [row.jobId, row]));
     const ai = this.deps.generation;
     const fresh = new Map<string, { score: number; method: 'AI' | 'RULES' }>();
     const toScore: Array<{ job: ScorableJob; hash: string; rules: number }> = [];
-    for (const { job } of candidates.values()) {
+    for (const job of jobs) {
       const hash = jobHash(job);
       const previous = stored.get(job.id);
       const stillValid = previous && previous.profileHash === profile.hash && previous.jobHash === hash
@@ -206,9 +233,9 @@ export class ScoringService {
       toScore.push({ job, hash, rules: rulesScore(profile, job).score });
     }
 
-    // 3. AI for the most promising, within both caps; rules estimates for the rest.
+    // AI for the most promising, within both caps; rules estimates for the rest.
     toScore.sort((a, b) => b.rules - a.rules);
-    let aiLeft = ai ? Math.max(0, Math.min(options.aiPerPass ?? 25, this.deps.aiPerUserPerDay - await this.aiScoresToday(userId, tenantId))) : 0;
+    let aiLeft = ai ? Math.max(0, Math.min(aiPerPass, this.deps.aiPerUserPerDay - await this.aiScoresToday(userId, tenantId))) : 0;
     if (ai && aiLeft === 0) result.aiStoppedBecause = 'DAILY_CAP';
     for (const item of toScore) {
       let saved: { score: number; method: 'AI' | 'RULES'; model: string | null; reasons: string[]; missing: string[] } | null = null;
@@ -239,19 +266,54 @@ export class ScoringService {
       fresh.set(item.job.id, { score: saved.score, method: saved.method });
     }
 
-    // 4. Queue what clears the bar (never twice; dismissed jobs stay dismissed).
-    const now = this.now().toISOString();
-    for (const [jobId, score] of fresh) {
-      const { search } = candidates.get(jobId)!;
-      const bar = options.minScore ?? search.minScore;
-      if (score.score < bar || (ai && score.method !== 'AI')) continue;
-      const inserted = await this.database.execute(`INSERT INTO application_queue (id, user_id, tenant_id, job_id, saved_search_id, status, score, created_at, updated_at)
-        VALUES ($1, $2, $3, $4, $5, 'QUEUED', $6, $7, $7) ON CONFLICT (user_id, tenant_id, job_id) DO NOTHING`,
-        [randomUUID(), userId, tenantId, jobId, search.id, score.score, now]);
-      if (inserted.changes > 0) result.queued++;
+    return fresh;
+  }
+
+  /** The user's scoring profile (titles, skills, summary) from their resume and confirmed facts. */
+  async profileFor(userId: string, tenantId: string): Promise<ScoringProfile> {
+    const resume = (await this.deps.resumes.get(userId, tenantId))?.resume;
+    const facts = await this.deps.persistence.listProfileFacts(userId, tenantId) as Array<{ key: string; value: string }>;
+    return buildScoringProfile(resume, facts);
+  }
+
+  /**
+   * Fit for job cards, read-only: a stored score when it is still valid (same resume, same posting), otherwise a
+   * free rules estimate computed now and not stored. Null when the user has no titles or skills yet.
+   */
+  async cardScores(userId: string, tenantId: string, jobs: ScorableJob[]): Promise<Map<string, { score: number; method: 'AI' | 'RULES'; reasons: string[] }> | null> {
+    const profile = await this.profileFor(userId, tenantId);
+    if (!profile.titles.length && !profile.skills.length) return null;
+    const out = new Map<string, { score: number; method: 'AI' | 'RULES'; reasons: string[] }>();
+    if (!jobs.length) return out;
+    const marks = jobs.map((_, index) => `$${index + 3}`).join(', ');
+    const stored = new Map((await this.database.query<{ jobId: string; score: number; method: 'AI' | 'RULES'; reasonsJson: string; profileHash: string; jobHash: string }>(
+      `SELECT job_id AS "jobId", score, method, reasons_json AS "reasonsJson", profile_hash AS "profileHash", job_hash AS "jobHash"
+       FROM job_scores WHERE user_id = $1 AND tenant_id = $2 AND job_id IN (${marks})`, [userId, tenantId, ...jobs.map((job) => job.id)])).map((row) => [row.jobId, row]));
+    for (const job of jobs) {
+      const previous = stored.get(job.id);
+      if (previous && previous.profileHash === profile.hash && previous.jobHash === jobHash(job)) {
+        out.set(job.id, { score: previous.score, method: previous.method, reasons: JSON.parse(previous.reasonsJson) as string[] });
+        continue;
+      }
+      const rules = rulesScore(profile, job);
+      out.set(job.id, { score: rulesToTen(rules.score), method: 'RULES',
+        reasons: rules.matchedSkills.length ? [`Mentions ${rules.matchedSkills.slice(0, 5).join(', ')} from your skills.`] : ['Little overlap with your titles and skills.'] });
     }
-    await this.database.execute(`UPDATE saved_searches SET last_run_at = $1 WHERE user_id = $2 AND tenant_id = $3 AND active = 1`, [now, userId, tenantId]);
-    return result;
+    return out;
+  }
+
+  /** "Score these with AI": up to 50 listed jobs, within the same caps as a pass. Nothing is queued. */
+  async scoreJobs(userId: string, tenantId: string, jobIds: string[]) {
+    const ids = [...new Set(jobIds.filter((id) => typeof id === 'string' && id.length <= 200))].slice(0, 50);
+    const result = { jobs: ids.length, reused: 0, rulesScored: 0, aiScored: 0, aiStoppedBecause: null as string | null };
+    if (!ids.length) return { ...result, scores: {} as Record<string, { score: number; method: 'AI' | 'RULES' }> };
+    const profile = await this.profileFor(userId, tenantId);
+    if (!profile.titles.length && !profile.skills.length) return { ...result, aiStoppedBecause: 'PROFILE_EMPTY', scores: {} };
+    const marks = ids.map((_, index) => `$${index + 1}`).join(', ');
+    const jobs = await this.database.query<ScorableJob>(`SELECT id, title, company, location, work_mode AS "workMode", description FROM jobs
+      WHERE active = 1 AND id IN (${marks})`, ids);
+    const fresh = await this.scoreAndStore(userId, tenantId, profile, jobs, 50, result);
+    return { ...result, scores: Object.fromEntries(fresh) };
   }
 
   private async aiScoresToday(userId: string, tenantId: string): Promise<number> {
