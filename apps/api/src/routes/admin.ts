@@ -1,5 +1,5 @@
 /** Routes: admin. Each function returns NEXT when the request is not one of its routes. */
-import { fillAccuracy, persistence, userAdmin } from '../composition.ts';
+import { fillAccuracy, persistence, retention, systemStatus, userAdmin } from '../composition.ts';
 import { boundedInteger, send } from '../http/http.ts';
 import { NEXT, type AuthedContext } from './context.ts';
 import { requireAdmin } from './guards.ts';
@@ -17,6 +17,19 @@ export async function adminRoutes(ctx: AuthedContext): Promise<unknown> {
   if (url.pathname === '/api/v1/admin/accuracy' && method === 'GET') {
     if (!requireAdmin(ctx)) return;
     return send(response, 200, { data: await fillAccuracy.forOperators(boundedInteger(url.searchParams.get('days'), 30, 1, 365)) });
+  }
+
+  // Per-module status, queues and heartbeats (docs/operations/monitoring.md). 503 when anything is DOWN.
+  if (url.pathname === '/api/v1/admin/status' && method === 'GET') {
+    if (!requireAdmin(ctx)) return;
+    const report = await systemStatus.report();
+    return send(response, report.level === 'DOWN' ? 503 : 200, { data: report });
+  }
+
+  // Signup cohorts and active users; totals only (docs/operations/monitoring.md#retention).
+  if (url.pathname === '/api/v1/admin/retention' && method === 'GET') {
+    if (!requireAdmin(ctx)) return;
+    return send(response, 200, { data: await retention.report(boundedInteger(url.searchParams.get('weeks'), 8, 1, 26)) });
   }
 
   if (url.pathname === '/api/v1/admin/audit-log' && method === 'GET') {

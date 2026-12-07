@@ -4,7 +4,8 @@
  */
 import { createServer } from 'node:http';
 import { randomUUID } from 'node:crypto';
-import { store, persistence, auth, extensionAuth, instantApply, runPrefillWorker, port, isProduction, enableInlineTestWorker, host } from './composition.ts';
+import { store, persistence, auth, extensionAuth, instantApply, runPrefillWorker, port, isProduction, enableInlineTestWorker, host, metrics, errorReporter, activity } from './composition.ts';
+import { moduleOf } from '../../../packages/observability/src/metrics.ts';
 import { readBearerToken, rateLimit, isValidOrigin, setJsonHeaders, send, readCookie, COOKIE_NAME } from './http/http.ts';
 import { pageRoutes } from './routes/pages.ts';
 import { extensionTokenRoutes } from './routes/extension-auth.ts';
@@ -37,6 +38,9 @@ const server = createServer(async (request, response) => {
   const requestId = randomUUID();
   response.setHeader('x-request-id', requestId);
   const url = new URL(request.url ?? '/', `http://${request.headers.host ?? 'localhost'}`);
+  // Request rate, status and duration per module (docs/operations/monitoring.md).
+  const startedAt = performance.now();
+  response.once('finish', () => metrics.observe(url.pathname, request.method ?? 'GET', response.statusCode, (performance.now() - startedAt) / 1000));
   // Chrome attaches the user's site cookie to extension requests; a bearer token must be the sole credential.
   const sessionToken = readBearerToken(request.headers.authorization) ? undefined : readCookie(request.headers.cookie, COOKIE_NAME);
   const method = request.method ?? 'GET';
@@ -91,6 +95,8 @@ const server = createServer(async (request, response) => {
       ?? (typeof devUserId === 'string' && devUserId.trim() ? devUserId.trim() : undefined);
     const tenantId = session?.tenantId ?? extensionPrincipal?.tenantId;
     if (!userId) return send(response, 401, { error: { code: 'AUTH_REQUIRED', message: 'Sign in to continue.' } });
+    // Retention: this user used JobPilot today (signed-in session or extension; not the development shim).
+    if (session || extensionPrincipal) void activity.touch(userId);
     const usingExtensionToken = !session && !!extensionPrincipal;
     if (usingExtensionToken) {
       // Chrome omits Origin on GETs from an extension with host permission; a web page's cross-origin GET still sends one.
@@ -138,7 +144,9 @@ const server = createServer(async (request, response) => {
 
     return send(response, 404, { error: { code: 'NOT_FOUND', message: 'Route not found.' } });
   } catch (error) {
-    return sendError(response, error, requestId);
+    sendError(response, error, requestId);
+    if (response.statusCode >= 500) { metrics.error(moduleOf(url.pathname)); errorReporter.capture(error, moduleOf(url.pathname)); }
+    return;
   }
 });
 

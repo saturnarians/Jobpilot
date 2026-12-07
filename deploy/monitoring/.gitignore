@@ -1,0 +1,4 @@
+# Written by init.sh from .env; never commit.
+.env
+secrets/
+alertmanager/alertmanager.yml

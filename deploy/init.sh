@@ -81,6 +81,14 @@ JOBPILOT_DATA_ENCRYPTION_KEY=$(random_base64 32)
 # For scripts and monitoring calling /api/v1/admin/*; people use an ADMIN account instead.
 JOBPILOT_ADMIN_TOKEN=$(random_base64 32 | tr '+/' '-_' | tr -d '=')
 
+# Monitoring (docs/operations/monitoring.md). Prometheus reads /metrics with this token; put the same value in
+# deploy/monitoring/.env. Heartbeat URLs: create free checks at healthchecks.io and paste their ping URLs.
+JOBPILOT_METRICS_TOKEN=$(head -c 32 /dev/urandom | od -An -tx1 | tr -d ' \n')
+# JOBPILOT_HEARTBEAT_URL_WORKER=
+# JOBPILOT_HEARTBEAT_URL_COLLECTOR=
+# JOBPILOT_HEARTBEAT_URL_BACKUP=
+# SENTRY_DSN=
+
 # Google sign-in (optional; docs/features/google-sign-in.md). Authorised redirect URI to register:
 #   https://$JOBPILOT_HOSTNAME/api/v1/auth/google/callback
 # GOOGLE_OAUTH_CLIENT_ID=
@@ -103,4 +111,5 @@ Next:
   3. Open https://$JOBPILOT_HOSTNAME/signup and create your account.
   4. docker compose -f deploy/compose.production.yml --env-file deploy/.env.production exec api \\
        node --experimental-strip-types apps/admin-cli/src/main.ts users role <your email> ADMIN
+  5. Monitoring and alerts: docs/operations/monitoring.md (deploy/monitoring).
 NEXT

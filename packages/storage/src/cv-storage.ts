@@ -24,7 +24,7 @@ export class CvStorageService {
   private readonly database: DatabasePort;
   private readonly production: boolean;
 
-  constructor(database: DatabasePort, root = process.env.CV_STORAGE_DIR ?? './.private/cvs', production = process.env.NODE_ENV === 'production') {
+  constructor(database: DatabasePort, root = process.env.CV_STORAGE_DIR || './.private/cvs', production = process.env.NODE_ENV === 'production') {
     this.database = database;
     this.production = production;
     this.root = resolve(root);
