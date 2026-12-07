@@ -26,6 +26,10 @@ import { FillAccuracyService } from '../../../packages/browser-prefill/src/fill-
 import { OutreachService } from '../../../packages/outreach/src/outreach-service.ts';
 import { searchFromEnv } from '../../../packages/outreach/src/search.ts';
 import { readRetentionDays, SearchChatService } from '../../../packages/search-chat/src/search-chat-service.ts';
+import { readThresholds, SystemStatus } from '../../../packages/observability/src/status.ts';
+import { ActivityRecorder, RetentionService } from '../../../packages/observability/src/retention.ts';
+import { Metrics, readMetricsToken } from '../../../packages/observability/src/metrics.ts';
+import { errorReporterFromEnv } from '../../../packages/observability/src/errors.ts';
 import { fetchPublicJobPage } from '../../../packages/extraction/src/public-job-fetch.ts';
 import { SecretBox } from '../../../packages/security/src/secret-box.ts';
 
@@ -116,16 +120,31 @@ export const outreach = new OutreachService(store, {
 export const searchChat = new SearchChatService(store, { scoring, generation: textGeneration, retentionDays: readRetentionDays() });
 export const fillFacts = (userId: string, tenantId: string, facts: FillFact[]) => mergeResumeFacts(resumes, userId, tenantId, facts);
 export const runPrefillWorker = () => { void prefill.processPending().catch(() => console.error('Prefill worker failed to claim work.')); };
-export const port = Number(process.env.PORT ?? 3000);
+export const port = Number(process.env.PORT || 3000);
 export const isProduction = process.env.NODE_ENV === 'production';
 // Production API processes only accept and persist work. Inline execution is a test harness compatibility path.
 export const enableInlineTestWorker = process.env.NODE_ENV === 'test'
   && process.env.JOBPILOT_DISABLE_INSTANT_APPLY_WORKER !== '1';
 // Containers need a non-loopback bind; local development remains loopback-only.
-export const host = process.env.HOST ?? (isProduction ? '0.0.0.0' : '127.0.0.1');
+// `||`, not `??`: an empty HOST= line in .env must not mean "every interface".
+export const host = process.env.HOST || (isProduction ? '0.0.0.0' : '127.0.0.1');
 
 /** SMTP (Gmail, Brevo, …) or a delivery webhook; null outside production means emails are skipped and tokens shown in responses. */
 export const emailSender = emailSenderFromEnv(process.env, isProduction);
+
+// Monitoring (docs/operations/monitoring.md): per-module status, retention, Prometheus metrics, error reports.
+export const systemStatus = new SystemStatus(store, () => ({
+  ai: textGeneration ? { configured: true, used: textGeneration.budget.used, limit: textGeneration.budget.limit } : null,
+  email: Boolean(emailSender),
+  search: outreach.searchAvailable,
+}), readThresholds());
+export const retention = new RetentionService(store);
+/** One row per user per active day, for retention. */
+export const activity = new ActivityRecorder(store);
+export const metrics = new Metrics({ status: systemStatus, retention, service: 'api' });
+/** /metrics is off unless this is set (at least 32 characters). */
+export const metricsToken = readMetricsToken();
+export const errorReporter = await errorReporterFromEnv('api');
 
 if (isProduction) {
   if (!process.env.APP_ORIGIN) throw new Error('APP_ORIGIN is required in production for CSRF validation.');

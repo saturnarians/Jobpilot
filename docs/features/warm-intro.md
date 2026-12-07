@@ -39,7 +39,7 @@ Free first. Pick one, then run `pnpm doctor` to check it.
 **SearXNG on your Fedora machine: free, open source, self-hosted.**
 
 ```bash
-sudo dnf install podman
+# Docker CE installed as in docs/operations/run-locally.md
 mkdir -p ~/searxng && cat > ~/searxng/settings.yml <<'YAML'
 use_default_settings: true
 server:
@@ -48,7 +48,7 @@ server:
 search:
   formats: [html, json]
 YAML
-podman run -d --name searxng -p 127.0.0.1:8888:8080 -v ~/searxng:/etc/searxng:Z docker.io/searxng/searxng:latest
+docker run -d --name searxng --restart unless-stopped -p 127.0.0.1:8888:8080 -v ~/searxng:/etc/searxng:Z docker.io/searxng/searxng:latest
 ```
 
 Then add these to `.env`:

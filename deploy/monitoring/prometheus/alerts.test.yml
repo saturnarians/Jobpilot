@@ -1,0 +1,84 @@
+# Unit tests for alerts.yml (promtool test rules). Run by .github/workflows/monitoring.yml.
+rule_files: [alerts.yml]
+evaluation_interval: 1m
+
+tests:
+  - name: a silent worker pages after the grace period, not before
+    interval: 1m
+    input_series:
+      - series: 'jobpilot_heartbeat_age_seconds{process="worker"}'
+        values: '30 60 200 260 320 380'
+    alert_rule_test:
+      - { eval_time: 2m, alertname: JobPilotWorkerSilent, exp_alerts: [] }
+      - eval_time: 5m
+        alertname: JobPilotWorkerSilent
+        exp_alerts:
+          - exp_labels: { severity: critical, process: worker }
+            exp_annotations:
+              summary: The worker has not reported for 6m 20s.
+              action: "docker compose ... ps worker; logs --tail 200 worker. Nothing is being prepared or filled until it is back."
+
+  - name: a module down for 3 minutes is critical; degraded backup does not raise the generic alert
+    interval: 1m
+    input_series:
+      - series: 'jobpilot_component_status{component="collector"}'
+        values: '2x10'
+      - series: 'jobpilot_component_status{component="backup"}'
+        values: '1x30'
+    alert_rule_test:
+      - eval_time: 4m
+        alertname: JobPilotModuleDown
+        exp_alerts:
+          - exp_labels: { severity: critical, component: collector }
+            exp_annotations: { summary: Module collector is DOWN., action: "Run `pnpm admin status` on the server for the detail." }
+      - { eval_time: 20m, alertname: JobPilotModuleDegraded, exp_alerts: [] }
+
+  - name: a queue backlog warns after 5 minutes over 15 minutes old
+    interval: 1m
+    input_series:
+      - series: 'jobpilot_queue_oldest_ready_seconds{queue="prefill"}'
+        values: '0 1000 1060 1120 1180 1240 1300 1360'
+    alert_rule_test:
+      - { eval_time: 3m, alertname: JobPilotQueueBacklog, exp_alerts: [] }
+      - eval_time: 7m
+        alertname: JobPilotQueueBacklog
+        exp_alerts:
+          - exp_labels: { severity: warning, queue: prefill }
+            exp_annotations:
+              summary: The prefill queue's oldest item has waited 22m 40s.
+              action: "Is the worker running? If yes, the work is arriving faster than it finishes: raise JOBPILOT_WORKER_CONCURRENCY / JOBPILOT_PREFILL_CONCURRENCY if memory allows."
+
+  - name: a 5% server-error rate on one module pages; a quiet module with one error does not
+    interval: 1m
+    input_series:
+      # jobs: 60 requests/min, 3 of them 5xx (5%)
+      - series: 'jobpilot_http_requests_total{module="jobs",method="GET",status="2xx"}'
+        values: '0+57x30'
+      - series: 'jobpilot_http_requests_total{module="jobs",method="GET",status="5xx"}'
+        values: '0+3x30'
+      # admin: almost no traffic, one error
+      - series: 'jobpilot_http_requests_total{module="admin",method="GET",status="5xx"}'
+        values: '0 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1'
+    alert_rule_test:
+      - eval_time: 25m
+        alertname: JobPilotHighErrorRate
+        exp_alerts:
+          - exp_labels: { severity: critical, module: jobs }
+            exp_annotations:
+              summary: "jobs: 5% of requests fail with a server error."
+              action: "The error tracker (module tag) or `docker compose ... logs api | grep 'Unhandled API error'`."
+
+  - name: no backup ever recorded is a warning
+    interval: 1m
+    input_series:
+      - series: 'jobpilot_heartbeat_age_seconds{process="worker"}'
+        values: '10x60'
+    alert_rule_test:
+      - eval_time: 40m
+        alertname: JobPilotBackupMissing
+        exp_alerts:
+          # absent() carries over the label it was asked about.
+          - exp_labels: { severity: warning, process: backup }
+            exp_annotations:
+              summary: No successful database backup in the last 26 hours.
+              action: "Run scripts/backup-restore-check.mjs (see docs/operations/production-runbook.md) and check its timer."

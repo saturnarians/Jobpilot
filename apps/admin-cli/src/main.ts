@@ -19,6 +19,8 @@
  *   pnpm admin accuracy [--days 30] [--json]
  *   pnpm admin sources health [--json]
  *   pnpm admin audit [--limit 50] [--json]
+ *   pnpm admin status [--json]                  every module, queue and heartbeat (exit 1 when anything is DOWN)
+ *   pnpm admin retention [--weeks 8] [--json]   active users and signup cohorts
  *
  * Every change is written to admin_audit_log with actor `cli:<os user>`.
  */
@@ -37,6 +39,11 @@ import { createPipelineService, createScoringService } from '../../../packages/c
 import { InstantApplyService } from '../../../packages/instant-apply/src/instant-apply-service.ts';
 import { FillAccuracyService } from '../../../packages/browser-prefill/src/fill-accuracy.ts';
 import { CvStorageService } from '../../../packages/storage/src/cv-storage.ts';
+import { readThresholds, SystemStatus } from '../../../packages/observability/src/status.ts';
+import { RetentionService } from '../../../packages/observability/src/retention.ts';
+import { generatorFromEnv } from '../../../packages/generation/src/text-generation.ts';
+import { emailSenderFromEnv } from '../../../packages/email/src/email-sender.ts';
+import { searchFromEnv } from '../../../packages/outreach/src/search.ts';
 
 const USAGE = `Usage: pnpm admin <command>
   users list [--search TEXT] [--limit N] [--json]
@@ -54,7 +61,9 @@ const USAGE = `Usage: pnpm admin <command>
   pipeline run <email|id> [--json]
   accuracy [--days N] [--json]
   sources health [--json]
-  audit [--limit N] [--json]`;
+  audit [--limit N] [--json]
+  status [--json]
+  retention [--weeks N] [--json]`;
 
 class UsageError extends Error {}
 
@@ -64,7 +73,7 @@ export async function run(argv: string[], out: (line: string) => void = (line) =
     options: {
       json: { type: 'boolean', default: false }, search: { type: 'string' }, limit: { type: 'string' },
       reason: { type: 'string' }, out: { type: 'string' }, confirm: { type: 'string' }, help: { type: 'boolean', short: 'h', default: false },
-      title: { type: 'string' }, company: { type: 'string' }, 'min-score': { type: 'string' }, days: { type: 'string' },
+      title: { type: 'string' }, company: { type: 'string' }, 'min-score': { type: 'string' }, days: { type: 'string' }, weeks: { type: 'string' },
     },
   });
   if (values.help || positionals.length === 0) { out(USAGE); return positionals.length === 0 && !values.help ? 2 : 0; }
@@ -208,6 +217,33 @@ export async function run(argv: string[], out: (line: string) => void = (line) =
       const sources = await new ApiPersistence(store).listJobSources();
       print(sources, () => sources.length ? table(sources.map((source) => ({ name: String(source.name), enabled: String(Boolean(source.enabled)),
         status: String(source.status ?? '-'), lastFetchedAt: String(source.lastFetchedAt ?? '-'), lastError: String(source.lastError ?? '') }))) : 'No job sources configured.');
+      return 0;
+    }
+    if (area === 'status') {
+      const generator = generatorFromEnv();
+      const report = await new SystemStatus(store, () => ({
+        ai: generator ? { configured: true, used: null, limit: generator.budget.limit } : null,
+        email: Boolean(emailSenderFromEnv(process.env, false)),
+        search: Boolean(searchFromEnv()),
+      }), readThresholds()).report();
+      print(report, () => `Overall: ${report.level}\n\n${table(report.components.map((component) => ({ module: component.name, level: component.level, detail: component.detail })))}`);
+      return report.level === 'DOWN' ? 1 : 0;
+    }
+    if (area === 'retention') {
+      const weeks = values.weeks === undefined ? 8 : Number(values.weeks);
+      if (!Number.isInteger(weeks) || weeks < 2 || weeks > 26) throw new UsageError('--weeks must be a whole number from 2 to 26.');
+      const report = await new RetentionService(store).report(weeks);
+      const pct = (value: number | null) => (value === null ? '-' : `${Math.round(value * 100)}%`);
+      print(report, () => [
+        `Users: ${report.totalUsers} · active today ${report.active.day}, this week ${report.active.week}, last 30 days ${report.active.month}`
+          + ` · stickiness (day/month) ${pct(report.active.stickiness)} · signups 7 d ${report.signups.week}, 30 d ${report.signups.month}`,
+        '',
+        'Share of each signup week still active N weeks later ("-" = not reached yet)',
+        table(report.cohorts.map((cohort) => ({ cohort: cohort.week, users: String(cohort.users),
+          ...Object.fromEntries(cohort.retained.map((value, index) => [`wk${index + 1}`, pct(value)])) }))),
+        '',
+        `Average: ${report.average.map((value, index) => `wk${index + 1} ${pct(value)}`).join(' · ')}`,
+      ].join('\n'));
       return 0;
     }
     if (area === 'audit') {

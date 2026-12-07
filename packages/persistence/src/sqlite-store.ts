@@ -26,7 +26,7 @@ export class SqliteStore implements DatabasePort {
   private operationTail: Promise<void> = Promise.resolve();
   readonly db: any;
 
-  constructor(filePath = process.env.JOBPILOT_DB_PATH ?? './.data/jobpilot.sqlite') {
+  constructor(filePath = process.env.JOBPILOT_DB_PATH || './.data/jobpilot.sqlite') {
     const absolutePath = filePath === ':memory:' ? ':memory:' : resolve(filePath);
     if (absolutePath !== ':memory:') mkdirSync(dirname(absolutePath), { recursive: true, mode: 0o700 });
     const useNodeSqlite = process.env.JOBPILOT_SQLITE_DRIVER === 'node' && process.env.NODE_ENV !== 'production';
@@ -69,6 +69,7 @@ export class SqliteStore implements DatabasePort {
     this.applyOnce(24, '024_job_pay.sql');
     this.applyOnce(25, '025_warm_intro.sql');
     this.applyOnce(26, '026_search_chat.sql');
+    this.applyOnce(27, '027_service_heartbeats.sql');
     // Lightweight forward migration for databases created by earlier JobPilot phase builds.
     this.ensureColumn('users', 'email_verified_at', 'TEXT');
     this.ensureColumn('cv_documents', 'scan_status', "TEXT NOT NULL DEFAULT 'PENDING'");

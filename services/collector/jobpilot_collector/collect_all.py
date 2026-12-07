@@ -15,6 +15,7 @@ import json
 import os
 import sys
 import time
+import uuid
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
@@ -26,6 +27,7 @@ from .models import CollectionError, SourcePolicy, normalize_job
 from .providers import ProviderPayloadError, allowed_hosts, feed_url, has_more_pages, to_canonical
 from .runner import Collector
 from .store import JobStore
+from .monitoring import ping_heartbeat, read_heartbeat_url
 
 DEFAULT_REGISTRY = Path(__file__).resolve().parents[1] / "sources" / "registry.json"
 HOST_SPACING_SECONDS = 1.0
@@ -254,12 +256,18 @@ def main(argv: list[str] | None = None) -> int:
     if args.loop is not None and args.loop < 60:
         print("--loop must be at least 60 seconds.", file=sys.stderr)
         return 2
+    # Monitoring (docs/operations/monitoring.md): a heartbeat row after every pass, and an outside ping when set.
+    heartbeat_url = read_heartbeat_url(os.environ.get("JOBPILOT_HEARTBEAT_URL_COLLECTOR"))
+    instance = f"collector:{uuid.uuid4()}"
+    started_at = datetime.now(timezone.utc).isoformat(timespec="seconds")
     while True:
         store = JobStore(db_path, root / "packages" / "persistence" / "migrations")
         try:
             totals = collect_pass(store, sources)
+            store.record_heartbeat(instance, started_at, {"lastPass": totals, "loopSeconds": args.loop})
         finally:
             store.close()
+        ping_heartbeat(heartbeat_url)
         print(json.dumps({"pass": datetime.now(timezone.utc).isoformat(timespec="seconds"), **totals}), flush=True)
         if args.loop is None:
             return 0 if totals["failed"] == 0 else 1
