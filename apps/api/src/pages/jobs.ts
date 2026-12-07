@@ -17,6 +17,7 @@ export function renderJobsPage(): { html: string; nonce: string } {
 <div id="status" role="status" aria-live="polite">Loading…</div>
 <ol id="results" class="cards jobs"></ol>
 <p><button id="more" type="button" hidden>Show more</button></p>
+<p><button id="score-ai" type="button" class="secondary" hidden>Score these with AI</button> <span id="score-ai-status" class="muted" role="status"></span></p>
 <p><button id="save-open" type="button" class="secondary">Save this search</button></p>
 <div id="save-panel" class="save-search" hidden>
 <label for="save-name">Name</label><input id="save-name" maxlength="100" placeholder="e.g. Remote backend roles">
@@ -49,11 +50,22 @@ try{const {data}=queued
 ?await api('/api/v1/queue/'+encodeURIComponent(job.id)+'/prepare',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({consent:CONSENT})})
 :await api('/api/v1/instant-apply/intakes',{method:'POST',headers:{'content-type':'application/json','idempotency-key':crypto.randomUUID()},body:JSON.stringify({sourceUrl:apply,consent:CONSENT})});
 location.assign('/instant-apply/sessions/'+encodeURIComponent(data.sessionId));}catch(error){prepare.disabled=false;result.textContent=error.signin?'Sign in to prepare applications.':error.message;}});}
+// Pay as published: "USD 120K–150K / year". Text-read ranges say so, because they are an interpretation.
+const PER={YEAR:'year',MONTH:'month',WEEK:'week',DAY:'day',HOUR:'hour'};
+function formatPay(job){if(job.payMin==null&&job.payMax==null)return null;
+const money=(value)=>{try{return new Intl.NumberFormat(undefined,{notation:value>=10000?'compact':'standard',maximumFractionDigits:value>=10000?1:2}).format(value);}catch{return String(value);}};
+const range=job.payMin===job.payMax?money(job.payMin):money(job.payMin)+'–'+money(job.payMax);
+return (job.payCurrency?job.payCurrency+' ':'')+range+(job.payPeriod?' / '+PER[job.payPeriod]:'');}
+function fitBadge(fit){const estimate=fit.method!=='AI';const badge=el('span',fit.score+'/10'+(estimate?' est.':''),{class:'score'+(estimate?' estimate':''),
+title:(estimate?'Estimate from matching words in your resume. ':'Scored by AI against your resume. ')+(fit.reasons&&fit.reasons[0]?fit.reasons[0]:'')});return badge;}
 function card(job){const item=el('li');item.dataset.jobId=job.id;
-const title=el('h2',job.title,{class:'job-title'});const meta=el('p',[job.company,job.location,MODE[job.workMode],ago(job.postedAt||job.firstSeenAt)].filter(Boolean).join(' · '),{class:'muted'});
+const title=el('h2','',{class:'job-title'});if(job.fit)title.append(fitBadge(job.fit));title.append(document.createTextNode(job.title));
+const meta=el('p',[job.company,job.location,MODE[job.workMode],ago(job.postedAt||job.firstSeenAt)].filter(Boolean).join(' · '),{class:'muted'});
+const pay=formatPay(job);const payLine=pay?el('p','',{class:'pay'}):null;
+if(payLine){payLine.append(el('strong',pay));if(job.paySource==='TEXT')payLine.append(el('span',' · read from the description',{class:'muted'}));}
 const source=safeHttps(job.sourceUrl);const credit=el('p','',{class:'muted attribution'});
 if(source){const link=el('a',job.attribution||job.sourceName||'Original posting',{href:source,target:'_blank',rel:'noopener noreferrer'});credit.append(link);}else credit.textContent=job.attribution||'';
-item.append(title,meta,credit);
+item.append(title,meta);if(payLine)item.append(payLine);item.append(credit);
 if(job.description){const details=el('details');details.append(el('summary','Description'),el('pre',job.description.slice(0,4000)+(job.description.length>4000?'…':'')));item.append(details);}
 const actions=el('p','',{class:'actions'});const fit=el('button','Check fit',{type:'button'});const save=el('button','Save',{type:'button'});const prepare=el('button','Prepare application',{type:'button','aria-describedby':'prepare-note-'+job.id});
 const note=el('span','',{class:'muted',id:'prepare-note-'+job.id});const result=el('p','',{class:'muted',role:'status'});
@@ -69,9 +81,19 @@ const params=new URLSearchParams({limit:String(PAGE),offset:String(offset)});con
 if(query)params.set('query',query);if(where)params.set('location',where);if(document.getElementById('remote').checked)params.set('workMode','REMOTE');
 history.replaceState(null,'','/jobs'+(params.toString()?'?'+[...params].filter(([key])=>key!=='limit'&&key!=='offset').map(([k,v])=>k+'='+encodeURIComponent(v)).join('&'):''));
 try{const result=await api('/api/v1/jobs?'+params);total=result.pagination.total;for(const job of result.data)list.append(card(job));offset+=result.data.length;
-status.textContent=total===0?'No jobs match yet. Try fewer words, or check back after the next collection run.':'Showing '+offset+' of '+total.toLocaleString()+' jobs';more.hidden=!result.pagination.hasMore;}
+status.textContent=total===0?'No jobs match yet. Try fewer words, or check back after the next collection run.':'Showing '+offset+' of '+total.toLocaleString()+' jobs'
++(result.fitStatus==='NO_PROFILE'?'. Add your resume to see how well each job fits you.':'');more.hidden=!result.pagination.hasMore;
+document.getElementById('score-ai').hidden=result.fitStatus!=='OK'||!list.querySelector('.score.estimate');}
 catch(error){if(error.signin){status.replaceChildren(el('a','Sign in to browse jobs',{href:'/login?returnTo=%2Fjobs'}));}else status.textContent=error.message;}}
 const initial=new URLSearchParams(location.search);document.getElementById('query').value=initial.get('query')||'';document.getElementById('location').value=initial.get('location')||'';document.getElementById('remote').checked=initial.get('workMode')==='REMOTE';
+// Replace word-match estimates on the listed jobs with AI scores (counts toward the daily AI scoring limit).
+document.getElementById('score-ai').addEventListener('click',async()=>{const button=document.getElementById('score-ai');const note=document.getElementById('score-ai-status');
+const ids=[...list.querySelectorAll('li')].filter((item)=>item.querySelector('.score.estimate')).map((item)=>item.dataset.jobId).slice(0,50);if(!ids.length)return;
+button.disabled=true;note.textContent='Scoring '+ids.length+' jobs against your resume…';
+try{const {data}=await api('/api/v1/recommendations/score',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({jobIds:ids})});
+for(const [id,fit] of Object.entries(data.scores)){const item=list.querySelector('li[data-job-id="'+CSS.escape(id)+'"]');const old=item&&item.querySelector('.score');if(old)old.replaceWith(fitBadge(fit));}
+note.textContent=data.aiScored+' scored by AI.'+(data.aiStoppedBecause?' '+(STOPPED[data.aiStoppedBecause]||''):'');button.hidden=!list.querySelector('.score.estimate');}
+catch(error){note.textContent=error.message;}finally{button.disabled=false;}});
 document.getElementById('search').addEventListener('submit',(event)=>{event.preventDefault();load(true);});more.addEventListener('click',()=>load(false));
 for(const id of ['min','save-min'])for(let score=10;score>=1;score--)document.getElementById(id).append(el('option',score+(score===10?'':' or more'),{value:String(score)}));
 document.getElementById('min').value='7';document.getElementById('save-min').value='7';

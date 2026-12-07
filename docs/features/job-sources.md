@@ -130,3 +130,27 @@ When a job appears in more than one source (an aggregator and the employer's own
   Himalayas copy says "Nigeria", it still shows when you filter by Nigeria.
 
 The collector stores `dedupe_key` and `dedupe_rank` on each job (migration 019).
+
+## Pay
+
+Each job card shows the pay range when the posting has one, with where the figure came from.
+
+| Source | Where the pay comes from |
+|---|---|
+| Ashby | Structured compensation (`includeCompensation=true`): the *Salary* component's min, max, currency and interval. Equity and bonus are not shown as pay. |
+| Lever | Structured `salaryRange` (min, max, currency, interval), when the employer filled it in. |
+| Himalayas | `minSalary`, `maxSalary`, `currency`, `salaryPeriod`. |
+| Jobicy | `salaryMin`/`salaryMax` (older responses: `annualSalaryMin`/`annualSalaryMax`), `salaryCurrency`, `salaryPeriod`. |
+| Greenhouse and everything else | Read from the description (marked *read from the description*). Greenhouse publishes structured ranges only through a per-job request, which would mean one extra request per job across 163 boards. |
+
+The description reader (`services/collector/jobpilot_collector/pay.py`) is strict on purpose:
+
+- A number counts only with a **currency** right next to it **and salary wording** nearby ("salary", "compensation", "pay range", "base", "per year", "/hr").
+- A single amount also needs a period ("per year", "hourly").
+- Funding, revenue, budgets and 401(k) are ignored.
+- Ranges that are implausibly wide or large are dropped.
+- When a posting lists several pay zones in one currency, the overall low–high is shown.
+
+Fortnightly amounts are shown per year. Amounts stay in the posting's own currency: nothing is converted.
+
+Columns: `jobs.pay_min`, `pay_max`, `pay_currency`, `pay_period` (`YEAR`/`MONTH`/`WEEK`/`DAY`/`HOUR`) and `pay_source` (`STRUCTURED`/`TEXT`). Both the API and the collector add them if missing, so either can be upgraded first (migration 024).

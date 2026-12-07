@@ -90,6 +90,12 @@ class NormalizedJob:
     source_url: str
     posted_at: str | None
     content_hash: str
+    # Pay range (pay.py): from the source's own fields (STRUCTURED) or read from the description (TEXT).
+    pay_min: float | None = None
+    pay_max: float | None = None
+    pay_currency: str | None = None
+    pay_period: str | None = None
+    pay_source: str | None = None
 
 
 def normalize_job(raw: Any, *, allowed_hosts: tuple[str, ...], allow_loopback_http: bool = False) -> NormalizedJob:
@@ -144,11 +150,15 @@ def normalize_job(raw: Any, *, allowed_hosts: tuple[str, ...], allow_loopback_ht
         "source_url": source_url, "posted_at": posted_at,
     }
     digest = hashlib.sha256(json.dumps(canonical, sort_keys=True, ensure_ascii=False).encode()).hexdigest()
+    from .pay import from_record  # local import: pay.py has no dependency on models
+    pay = from_record(raw, description) or {}
     return NormalizedJob(
         external_id=external_id, title=title, company=company,
         location=canonical["location"], work_mode=work_mode,
         description=description, apply_url=apply_url, source_url=source_url,
         posted_at=posted_at, content_hash=digest,
+        pay_min=pay.get("min"), pay_max=pay.get("max"), pay_currency=pay.get("currency"),
+        pay_period=pay.get("period"), pay_source=pay.get("source"),
     )
 
 

@@ -839,3 +839,10 @@ This work is being continued in `/mnt/data/jobpilot-git-work`, cloned from the e
 - Live eval: `pnpm eval:forms` (--from-db N | --urls FILE, --ai, --generic, --score report.json), synthetic persona Testa Evalworth, never submits; core in packages/browser-prefill/src/fill-eval.ts. Workflow `form-eval` (PR paths + dispatch) posts summary comment, artifact 14 days, continue-on-error.
 - Next planned (user asked): pay range + match score on job cards; chat to set saved search; warm-intro outreach (scope: contact named in posting or user-provided page only; no people search/email guessing/LinkedIn scraping).
 - Found by the live eval: collector `_get` re-wrapped the already-decompressed streamed body with the original Content-Encoding header, so every real gzipped source failed (SOURCE_FETCH_FAILED); weekly verify used a different path and missed it. Fixed (encoding headers dropped; size limit on decompressed bytes) with a gzip regression test.
+
+## 2026-12-07 — PR G: pay range and fit on job cards
+
+- Collector `pay.py`: `structured()` (provider fields; intervals like "1 YEAR", "per-year-salary"; fortnightly → yearly; plausibility checks) and strict `parse_pay_text()` (currency + salary context required; funding/401k/revenue rejected; pay zones merged). Providers: Ashby includeCompensation=true (Salary summaryComponent, job-level or top-level), Lever salaryRange, Himalayas min/maxSalary, Jobicy salaryMin/Max (or annualSalary*). Greenhouse: text only (structured ranges need a per-job request).
+- jobs.pay_min/max/currency/period/source: ensured by both writers; 024 records the version. Fixed latent 019 ordering bug (collector-first → duplicate column): API records 19 when dedupe_key already exists.
+- ScoringService: extracted `scoreAndStore` (shared by runPass and `scoreJobs`), `profileFor`, read-only `cardScores` (valid stored score or unstored rules estimate). GET /api/v1/jobs adds `fit` + `fitStatus`; POST /api/v1/recommendations/score {jobIds ≤50}.
+- Jobs page: fit badge in the title, pay line ("read from the description" for TEXT), "Score these with AI".

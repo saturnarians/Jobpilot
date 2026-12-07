@@ -30,7 +30,9 @@ class JobStore:
         if fresh and not migrations_dir:
             raise RuntimeError("Database has no JobPilot schema; start the API once or pass migrations_dir.")
         job_columns = {row["name"] for row in self.connection.execute("PRAGMA table_info(jobs)").fetchall()}
-        for name, definition in {"dedupe_key": "TEXT", "dedupe_rank": "INTEGER NOT NULL DEFAULT 1"}.items():
+        for name, definition in {"dedupe_key": "TEXT", "dedupe_rank": "INTEGER NOT NULL DEFAULT 1",
+                                 # Pay range (pay.py); migration 024 adds the same columns on the API side.
+                                 "pay_min": "REAL", "pay_max": "REAL", "pay_currency": "TEXT", "pay_period": "TEXT", "pay_source": "TEXT"}.items():
             if name not in job_columns:
                 self.connection.execute(f"ALTER TABLE jobs ADD COLUMN {name} {definition}")
         self.connection.execute("CREATE INDEX IF NOT EXISTS jobs_dedupe_key_idx ON jobs(dedupe_key)")
@@ -98,20 +100,23 @@ class JobStore:
                     job_id = hashlib.sha256(f"{source_id}\0{job.external_id}".encode()).hexdigest()
                     self.connection.execute(
                         """INSERT INTO jobs (id,source_id,external_id,title,company,location,work_mode,description,
-                        apply_url,source_url,posted_at,first_seen_at,last_seen_at,content_hash,active,dedupe_key,dedupe_rank)
-                        VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,1,?,?)""",
+                        apply_url,source_url,posted_at,first_seen_at,last_seen_at,content_hash,active,dedupe_key,dedupe_rank,
+                        pay_min,pay_max,pay_currency,pay_period,pay_source)
+                        VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,1,?,?,?,?,?,?,?)""",
                         (job_id, source_id, job.external_id, job.title, job.company, job.location, job.work_mode,
                          job.description, job.apply_url, job.source_url, job.posted_at, now, now, job.content_hash,
-                         dedupe_key(job.company, job.title), dedupe_rank),
+                         dedupe_key(job.company, job.title), dedupe_rank,
+                         job.pay_min, job.pay_max, job.pay_currency, job.pay_period, job.pay_source),
                     )
                     inserted += 1
                 else:
                     self.connection.execute(
                         """UPDATE jobs SET title=?,company=?,location=?,work_mode=?,description=?,apply_url=?,source_url=?,
-                        posted_at=?,last_seen_at=?,content_hash=?,active=1,dedupe_key=?,dedupe_rank=? WHERE id=?""",
+                        posted_at=?,last_seen_at=?,content_hash=?,active=1,dedupe_key=?,dedupe_rank=?,
+                        pay_min=?,pay_max=?,pay_currency=?,pay_period=?,pay_source=? WHERE id=?""",
                         (job.title, job.company, job.location, job.work_mode, job.description, job.apply_url,
                          job.source_url, job.posted_at, now, job.content_hash, dedupe_key(job.company, job.title),
-                         dedupe_rank, current["id"]),
+                         dedupe_rank, job.pay_min, job.pay_max, job.pay_currency, job.pay_period, job.pay_source, current["id"]),
                     )
                     if current["content_hash"] != job.content_hash:
                         updated += 1
