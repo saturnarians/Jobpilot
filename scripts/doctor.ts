@@ -161,6 +161,13 @@ await check('Form filling', async () => {
   add('ok', 'Form filling', `${adapters.join(', ')}; AI field mapping ${ai ? 'on' : 'off'}`);
 });
 
+await check('Warm intro search', async () => {
+  const { searchFromEnv } = await import('../packages/outreach/src/search.ts');
+  const search = searchFromEnv(env); // throws with a clear message when half-configured
+  if (!search) return add('ok', 'Warm intro search', 'off (posting, chosen pages and manual entry still work)');
+  add('ok', 'Warm intro search', `${search.provider}${search.provider === 'searxng' ? ` at ${env.JOBPILOT_SEARCH_URL}` : ''}`);
+});
+
 await check('Job collector', () => {
   const python = spawnSync('python3', ['-c', 'import httpx, sys; sys.path.insert(0, "services/collector"); from jobpilot_collector.collect_all import load_registry; print(len(load_registry()))'],
     { cwd: root, encoding: 'utf8', timeout: 20_000 });

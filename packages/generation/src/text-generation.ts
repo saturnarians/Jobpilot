@@ -10,7 +10,7 @@ export interface GenerationFact { id: string; key: string; value: string; verifi
 export interface GenerationEvidence { requirement: string; fact: GenerationFact }
 export interface GenerationJob { title: string; company: string; description?: string | null; requirements?: string[] }
 
-export type GenerationPurpose = 'TAILORED_CV' | 'COVER_LETTER' | 'SCREENING_ANSWERS' | 'JOB_FIT' | 'FIELD_MAP';
+export type GenerationPurpose = 'TAILORED_CV' | 'COVER_LETTER' | 'SCREENING_ANSWERS' | 'JOB_FIT' | 'FIELD_MAP' | 'CONTACT_FIND' | 'OUTREACH';
 export interface GenerationRequest {
   purpose: GenerationPurpose;
   /** Prompt + output schema version, recorded with every material so outputs stay reproducible. */
