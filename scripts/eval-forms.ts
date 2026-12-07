@@ -4,6 +4,7 @@
  *   pnpm eval:forms --from-db 25                         25 recent collected postings, spread across Greenhouse, Lever and Ashby
  *   pnpm eval:forms --urls eval/urls.txt                 one application or posting URL per line
  *   pnpm eval:forms --urls eval/urls.txt --ai            also use AI field mapping (JOBPILOT_LLM_* model)
+ *   pnpm eval:forms --urls eval/urls.txt --drafts        also AI-draft open questions ("Why us?") from made-up career facts
  *   pnpm eval:forms --urls eval/urls.txt --generic       also try forms on other public sites
  *   pnpm eval:forms --score eval-out/<run>/report.json   recompute after marking wrong fields
  *
@@ -14,7 +15,9 @@ import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import { openStagehandSession, stagehandOptionsFromEnv } from '../packages/browser-prefill/src/stagehand-session.ts';
-import { parseUrlList, runEval, score, toMarkdown, type EvalReport } from '../packages/browser-prefill/src/fill-eval.ts';
+import { EVAL_STORY, parseUrlList, runEval, score, toMarkdown, type EvalReport } from '../packages/browser-prefill/src/fill-eval.ts';
+import { generateScreeningAnswers } from '../packages/generation/src/text-generation.ts';
+import { SENSITIVE_QUESTION } from '../packages/matching/src/matching.ts';
 import { createAiFieldMapper } from '../packages/browser-prefill/src/ai-field-map.ts';
 import { generatorFromEnv } from '../packages/generation/src/text-generation.ts';
 import { validateJobUrl } from '../packages/extraction/src/public-job-fetch.ts';
@@ -22,11 +25,12 @@ import type { PrefillAdapterId } from '../packages/browser-prefill/src/prefill-r
 
 const { values } = parseArgs({ options: {
   urls: { type: 'string' }, 'from-db': { type: 'string' }, score: { type: 'string' }, out: { type: 'string' }, ai: { type: 'boolean', default: false },
+  drafts: { type: 'boolean', default: false },
   generic: { type: 'boolean', default: false }, delay: { type: 'string', default: '4000' }, help: { type: 'boolean', short: 'h', default: false },
 } });
 
 if (values.help || (!values.urls && !values.score && !values['from-db'])) {
-  process.stdout.write('Usage: pnpm eval:forms --from-db N | --urls FILE [--ai] [--generic] [--out DIR] [--delay MS]\n       pnpm eval:forms --score report.json\n');
+  process.stdout.write('Usage: pnpm eval:forms --from-db N | --urls FILE [--ai] [--drafts] [--generic] [--out DIR] [--delay MS]\n       pnpm eval:forms --score report.json\n');
   process.exit(values.help ? 0 : 2);
 }
 
@@ -49,13 +53,23 @@ const resumePath = join(out, 'testa-evalworth-cv.pdf');
 writeFileSync(resumePath, '%PDF-1.4\n% JobPilot evaluation CV for a made-up applicant (Testa Evalworth). Not a real person.\n');
 const mapper = values.ai ? createAiFieldMapper(generatorFromEnv()) : null;
 if (values.ai && !mapper) { process.stderr.write('--ai needs JOBPILOT_LLM_PROVIDER and JOBPILOT_LLM_MODEL (docs/llm-strategy.md).\n'); process.exit(2); }
+// --drafts: the same grounded generator as production, over made-up facts; answers that cite nothing are dropped.
+const draftModel = values.drafts ? generatorFromEnv() : null;
+if (values.drafts && !draftModel) { process.stderr.write('--drafts needs JOBPILOT_LLM_PROVIDER and JOBPILOT_LLM_MODEL (docs/llm-strategy.md).\n'); process.exit(2); }
+const keyOf = new Map(EVAL_STORY.map((fact) => [fact.id, fact.key]));
+const draftAnswersFor = draftModel ? (_url: string, site: string) => async (questions: string[]) => {
+  const result = await generateScreeningAnswers(draftModel, { title: 'this role', company: site, description: null }, questions, EVAL_STORY,
+    (question) => SENSITIVE_QUESTION.test(question));
+  return result.answers.flatMap((answer, index) => answer.status === 'DRAFTED' && answer.answer && answer.factIds.length
+    ? [{ index, text: answer.answer, factKeys: answer.factIds.map((id) => keyOf.get(id) ?? id) }] : []);
+} : null;
 
 const adapters = new Set<PrefillAdapterId>(['greenhouse-rehearsal', 'lever-rehearsal', 'ashby-rehearsal', ...(values.generic ? ['generic-rehearsal' as const] : [])]);
 const report = await runEval(urls, {
   openSession: () => openStagehandSession(stagehandOptionsFromEnv()),
   enabledAdapters: adapters,
   isPublicUrl: async (url) => { try { await validateJobUrl(url); return true; } catch { return false; } },
-  mapFields: mapper, resumePath, delayMs,
+  mapFields: mapper, draftAnswersFor, resumePath, delayMs,
   saveScreenshot: async (index, site, image) => {
     const name = `${String(index + 1).padStart(2, '0')}-${site.replace(/[^a-z0-9.-]/gi, '_')}.png`;
     writeFileSync(join(out, name), image);

@@ -111,10 +111,13 @@ const server = createServer(async (request, response) => {
         && extensionPrincipal.scopes.includes('instant_apply:sessions:read');
       const canReadFill = method === 'GET' && /^\/api\/v1\/instant-apply\/sessions\/[0-9a-f-]{36}\/fill-data$/i.test(url.pathname)
         && extensionPrincipal.scopes.includes('instant_apply:fill:read');
-      if (!canCreateIntake && !canReadSession && !canReadFill) {
+      // One-click apply (application/quick-fill.ts): what to fill, plus drafts for open questions when the user allowed them.
+      const canQuickFill = method === 'POST' && /^\/api\/v1\/instant-apply\/sessions\/[0-9a-f-]{36}\/quick-fill$/i.test(url.pathname)
+        && extensionPrincipal.scopes.includes('instant_apply:quick_fill');
+      if (!canCreateIntake && !canReadSession && !canReadFill && !canQuickFill) {
         return send(response, 403, { error: { code: 'SCOPE_INVALID', message: 'The extension token does not grant this operation.' } });
       }
-      if ((canReadSession || canReadFill) && !await rateLimit(response, `extension-session-read:${tenantId}:${userId}`, 60, 60_000)) return;
+      if ((canReadSession || canReadFill || canQuickFill) && !await rateLimit(response, `extension-session-read:${tenantId}:${userId}`, 60, 60_000)) return;
     }
 
     const authed: AuthedContext = { ...publicContext, session, userId, tenantId, usingExtensionToken, extensionPrincipal, role: session?.role ?? 'USER' };

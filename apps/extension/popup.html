@@ -3,47 +3,31 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>JobPilot Instant Apply</title>
+  <title>JobPilot Apply</title>
   <link rel="stylesheet" href="popup.css">
 </head>
 <body>
   <main>
     <header>
       <p class="eyebrow">JobPilot</p>
-      <h1>Instant Apply</h1>
-      <p class="muted">Capture a job page. Review it. Send it to your JobPilot workspace.</p>
+      <h1>Apply</h1>
     </header>
 
-    <label for="api-origin">JobPilot server</label>
-    <input id="api-origin" type="url" value="http://127.0.0.1:3000" autocomplete="url">
+    <button id="apply" type="button">Apply with JobPilot</button>
+    <p class="muted">Sends this job to your JobPilot, opens its form if needed and fills it with your confirmed details. It never submits: you check and submit.</p>
 
-    <section class="actions">
-      <button id="connect" type="button">Connect account</button>
-      <button id="disconnect" class="secondary" type="button" hidden>Disconnect</button>
-    </section>
-
-    <div id="connection" class="status" role="status" aria-live="polite">Not connected</div>
-
-    <button id="capture" type="button" disabled>Capture this job page</button>
-
-    <section id="review" hidden>
-      <h2>Review captured content</h2>
-      <pre id="preview"></pre>
-      <label class="consent">
-        <input id="consent" type="checkbox">
-        I confirm this is the job page I want JobPilot to process and store as a normalized job preview.
-      </label>
-      <button id="send" type="button" disabled>Send to JobPilot</button>
-    </section>
-
-    <section id="fill-section" hidden>
-      <h2>Fill an application form</h2>
-      <p class="muted">Open the employer's application form, then click Fill. JobPilot fills empty fields with your confirmed facts and approved drafts for your last sent job. Check every field, then submit it yourself.</p>
-      <button id="fill" type="button">Fill this form</button>
-      <ul id="filled"></ul>
-    </section>
     <div id="status" class="status" role="status" aria-live="polite"></div>
-    <footer>JobPilot never submits an application. You review and decide what happens next.</footer>
+    <ul id="results"></ul>
+    <p id="session-link" hidden><a id="session-href" target="_blank" rel="noopener">Open this job in JobPilot</a></p>
+
+    <details id="settings">
+      <summary>Settings</summary>
+      <label class="consent"><input id="ai-drafts" type="checkbox"> Let AI draft open questions (“Why us?”) from my confirmed facts. Drafts are outlined on the form for me to read. Needs document generation on in JobPilot settings.</label>
+      <label for="api-origin">JobPilot server</label>
+      <input id="api-origin" type="url" value="http://127.0.0.1:3000" autocomplete="url">
+      <p id="connection" class="muted" role="status">Not connected</p>
+      <button id="disconnect" class="secondary" type="button" hidden>Disconnect</button>
+    </details>
   </main>
   <script type="module" src="popup.js"></script>
 </body>

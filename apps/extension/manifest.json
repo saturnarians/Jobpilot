@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
-  "name": "JobPilot — Instant Apply",
-  "description": "Capture a job page in the side panel, review it and send it to JobPilot with your confirmation.",
-  "version": "0.2.0",
+  "name": "JobPilot \u2014 Instant Apply",
+  "description": "One click on a job page: send it to JobPilot and fill the application form with your confirmed details. You check and submit.",
+  "version": "0.3.0",
   "minimum_chrome_version": "116",
   "permissions": [
     "activeTab",
@@ -26,7 +26,7 @@
     "type": "module"
   },
   "action": {
-    "default_title": "Open JobPilot side panel"
+    "default_title": "Open JobPilot (Apply with one click)"
   },
   "side_panel": {
     "default_path": "sidepanel.html"

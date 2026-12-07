@@ -880,3 +880,11 @@ This work is being continued in `/mnt/data/jobpilot-git-work`, cloned from the e
 - Autopilot `maybeSubmit` refuses any form holding a filled AI draft, regardless of flags.
 - `composition/open-question-drafter.ts`: gated by `JOBPILOT_PREFILL_AI_DRAFTS=true` + model + `assertCanGenerate(..., 'SCREENING_ANSWERS')`; evidence = confirmed session facts + resume; each batch saved as SCREENING_ANSWERS material (NEEDS_USER_REVIEW) with provenance before filling, so the per-job generation limit applies.
 - Evidence: tests/draft-open-questions.test.ts (9 tests); full suite 299 pass / 1 skipped; tsc clean. Not yet: extension (fill-form.js) click-to-fill does not draft; live-model eval on real forms (`scripts/eval-forms.ts`) not run.
+
+## 2026-12-07 — PR #49: one-click apply in the extension
+
+- User asked for fewer extension buttons, everything in the background on one click.
+- Panel now has one button (Apply with JobPilot); server URL, AI-draft switch and Disconnect live in a Settings <details>. popup.html and sidepanel.html share the markup.
+- popup.js: permission prompt (server + all ATS optional hosts) and launchWebAuthFlow both start synchronously in the click; PKCE prepared on panel load. Then: probe frames → reuse session for same job (session storage) or capture+send (click = consent) → wait EXTRACTED → Lever/Ashby navigate to /apply or /application → quick-fill → jobpilotFill → optional drafts via quick-fill {draftOpenQuestions, questions} → jobpilotFillDrafts (orange outline) → report.
+- New: apps/api/src/application/quick-fill.ts (buildFillFields shared with GET fill-data; auto-selects the only profile; drafting gated by JOBPILOT_PREFILL_AI_DRAFTS + generation preference + switch; grants SCREENING_ANSWERS consent ≤2/24h; sensitive questions dropped; material saved NEEDS_USER_REVIEW), scope instant_apply:quick_fill, apply-flow.js (pure helpers), settings.js (non-secret local switch; check-project guards it).
+- Evidence: tests/extension-one-click.test.ts (incl. real-Chrome draft fill), tests/extension-quick-fill.integration.test.ts. Not tested: the full panel in a loaded unpacked extension (identity flow needs a real profile).

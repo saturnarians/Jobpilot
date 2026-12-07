@@ -4,6 +4,7 @@ import { autopilotFlagsFromEnv } from '../../../../packages/browser-prefill/src/
 import { persistence, service, candidateProfiles, instantApply, fillFacts, enableInlineTestWorker, applicationAnswers } from '../composition.ts';
 import { rateLimit, cleanText, send, readJson } from '../http/http.ts';
 import { assessSessionRequirements, readMatchPreferences, draftWithModelOrTemplate, withinPlan, draftScreeningWithModelOrTemplate, parseScreeningContent, saveMaterial } from '../application/drafting.ts';
+import { buildFillFields, quickFill } from '../application/quick-fill.ts';
 import { NEXT, type AuthedContext } from './context.ts';
 
 export async function instantApplyRoutes(ctx: AuthedContext): Promise<unknown> {
@@ -129,27 +130,18 @@ export async function instantApplyHandoffRoutes(ctx: AuthedContext): Promise<unk
     if (!session) return send(response, 404, { error: { code: 'NOT_FOUND', message: 'Intake session not found.' } });
     const profile = await candidateProfiles.getSessionProfile(userId, tenantId, session.id);
     if (!profile) return send(response, 409, { error: { code: 'PROFILE_REQUIRED', message: 'Select a candidate profile for this job before filling a form.' } });
-    // Only what the user confirmed: verified facts, and approved drafts made from the profile version this session uses.
-    const facts = (await candidateProfiles.getSessionFacts(userId, tenantId, session.id)).filter((fact) => fact.verified);
-    const materials = (await persistence.listApprovedSessionMaterials(session.id, userId, tenantId))
-      .filter((material) => material.profileId === profile.profileId && material.profileVersion === profile.version);
-    const materialKeys: Record<string, string[]> = { COVER_LETTER: ['cover letter'], TAILORED_CV: ['resume', 'cv'] };
-    // Saved answers follow the same autopilot switches as the server rehearsal (off by default). The extension fills
-    // them in the user's own signed-in tab, so no external login ever reaches JobPilot.
-    const flags = autopilotFlagsFromEnv();
-    const categoryKeys: Record<string, string> = { WORK_AUTHORIZATION: 'authorized to work', VISA_SPONSORSHIP: 'sponsorship', SALARY: 'salary',
-      NOTICE_PERIOD: 'notice period', RELOCATION: 'relocation', EEO_GENDER: 'gender', EEO_RACE_ETHNICITY: 'ethnicity', EEO_VETERAN: 'veteran', EEO_DISABILITY: 'disability' };
-    const savedAnswers = (flags.reuseAnswers || flags.sensitiveDefaults ? await applicationAnswers.forPlanning(userId, tenantId) : [])
-      .flatMap((item) => item.question && flags.reuseAnswers ? [{ key: item.question, value: item.answer }]
-        : item.category && flags.sensitiveDefaults ? [{ key: categoryKeys[item.category], value: item.answer }] : []);
-    const seen = new Set<string>();
-    // Approved screening answers fill the matching question on the employer form.
-    const approvedAnswers = materials.filter((material) => material.type === 'SCREENING_ANSWERS').flatMap((material) => parseScreeningContent(material.content));
-    const withResume = await fillFacts(userId, tenantId, facts.map((fact) => ({ key: fact.key, value: fact.value, verified: true })));
-    const fields = [...withResume.map((fact) => ({ key: fact.key, value: fact.value })), ...approvedAnswers,
-      ...materials.flatMap((material) => (materialKeys[material.type] ?? []).map((key) => ({ key, value: material.content }))), ...savedAnswers]
-      .filter((field) => !seen.has(field.key) && seen.add(field.key)); // newest approved draft per key wins
+    const fields = await buildFillFields(userId, tenantId, session.id, profile);
     return send(response, 200, { data: { instantApplySessionId: session.id, fields, automatedSubmission: false } });
+  }
+
+  // One-click apply from the extension: picks your only profile if none is selected, returns what to fill and, when
+  // you allowed it, drafts for the open questions left on the form (application/quick-fill.ts).
+  const quickFillRoute = url.pathname.match(/^\/api\/v1\/instant-apply\/sessions\/([0-9a-f-]{36})\/quick-fill$/i);
+  if (quickFillRoute && method === 'POST') {
+    if (!tenantId) return send(response, 403, { error: { code: 'AUTH_REQUIRED', message: 'Instant Apply requires an authenticated tenant session.' } });
+    const result = await quickFill(userId, tenantId, quickFillRoute[1], await readJson(request));
+    if ('error' in result) return send(response, result.status, { error: result.error });
+    return send(response, 200, { data: result });
   }
 
   const sessionHandoff = url.pathname.match(/^\/api\/v1\/instant-apply\/sessions\/([0-9a-f-]{36})\/prepare$/i);

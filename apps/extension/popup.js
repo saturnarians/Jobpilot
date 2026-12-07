@@ -1,17 +1,23 @@
+// JobPilot side panel: one button, "Apply with JobPilot". One click on a job page:
+//   1. first time only: Chrome asks for JobPilot server + supported job-site access, and you sign in to JobPilot;
+//   2. sends the job page to JobPilot (the click is your confirmation) and waits until it is read;
+//   3. opens the application form when the posting has none (Lever /apply, Ashby /application);
+//   4. fills empty fields with your confirmed facts and approved drafts;
+//   5. if you switched it on in Settings, AI drafts the open questions that are left, outlined for you to read;
+//   6. lists what is still yours to answer. It never clicks the employer's buttons and never submits.
+import { applicationFormUrl, hasForm, sameQuestion } from './apply-flow.js';
+import { readSettings, saveSetting } from './settings.js';
+
 const $ = (id) => document.getElementById(id);
 const apiOriginInput = $('api-origin');
-const connectButton = $('connect');
+const applyButton = $('apply');
 const disconnectButton = $('disconnect');
-const captureButton = $('capture');
-const review = $('review');
-const preview = $('preview');
-const consent = $('consent');
-const sendButton = $('send');
+const aiDrafts = $('ai-drafts');
 const connection = $('connection');
 const status = $('status');
-const fillSection = $('fill-section');
-const fillButton = $('fill');
-const filledList = $('filled');
+const results = $('results');
+const sessionLink = $('session-link');
+const sessionHref = $('session-href');
 
 // Production/staging origins must be reviewed and added here before distribution.
 // This branch intentionally allows only local development origins.
@@ -19,34 +25,31 @@ const TRUSTED_API_ORIGINS = new Set([
   'http://127.0.0.1:3000',
   'http://localhost:3000',
 ]);
+const SCOPES = ['instant_apply:intake:create', 'instant_apply:sessions:read', 'instant_apply:fill:read', 'instant_apply:quick_fill'];
+// Supported job sites are exactly the HTTPS entries of optional_host_permissions: Chrome can only ask for hosts listed there.
+const ATS_ORIGINS = (chrome.runtime.getManifest().optional_host_permissions || []).filter((pattern) => pattern.startsWith('https://'));
 
-let captured = null;
-let activeTabUrl = null;
-let idempotencyKey = null;
-let pendingAuthorization = null;
+// Chrome hides a tab's URL until the user invokes the extension on that tab (activeTab); switching tabs or navigating ends it.
+const NO_TAB_ACCESS = 'JobPilot can only read this tab after you click its toolbar icon here. Click the JobPilot icon on this page (twice if the panel closes), then click Apply again.';
+
+// Kept in panel memory so the click handler can start Chrome's prompts synchronously (they need the click's gesture).
+const state = { credential: null, hostsGranted: false, pendingAuthorization: null, running: false };
 
 function randomBase64Url(byteLength = 32) {
-  const bytes = crypto.getRandomValues(new Uint8Array(byteLength));
-  return toBase64Url(bytes);
+  return toBase64Url(crypto.getRandomValues(new Uint8Array(byteLength)));
 }
-
 function toBase64Url(bytes) {
   let binary = '';
   for (const byte of bytes) binary += String.fromCharCode(byte);
   return btoa(binary).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/g, '');
 }
-
 async function pkceChallenge(verifier) {
   const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(verifier));
   return toBase64Url(new Uint8Array(digest));
 }
 
-// Chrome hides a tab's URL until the user invokes the extension on that tab (activeTab); switching tabs or navigating ends it.
-const NO_TAB_ACCESS = 'JobPilot can only read this tab after you click its toolbar icon here. Click the JobPilot icon on this page (twice if the panel closes), then try again.';
-
 function getApiOrigin() {
-  const value = apiOriginInput.value.trim();
-  const parsed = new URL(value);
+  const parsed = new URL(apiOriginInput.value.trim());
   if (parsed.username || parsed.password || parsed.search || parsed.hash || parsed.pathname !== '/') {
     throw new Error('Enter only the JobPilot server origin, without a path or credentials.');
   }
@@ -55,18 +58,15 @@ function getApiOrigin() {
   }
   return parsed.origin;
 }
-
-async function grantHostPermission(origin) {
-  const parsed = new URL(origin);
-  // Chrome match patterns do not scope permissions by port; the API still validates the exact origin.
-  const hostPattern = `${parsed.protocol}//${parsed.hostname}/*`;
-  const granted = await chrome.permissions.request({ origins: [hostPattern] });
-  if (!granted) throw new Error('JobPilot server permission was not granted.');
-}
+// Chrome match patterns do not scope permissions by port; the API still validates the exact origin.
+const serverPattern = (origin) => `${new URL(origin).protocol}//${new URL(origin).hostname}/*`;
+const neededOrigins = (origin) => [serverPattern(origin), ...ATS_ORIGINS];
 
 async function loadCredential() {
   const stored = await chrome.storage.session.get(['accessToken', 'expiresAt', 'scopes', 'apiOrigin']);
-  if (!stored.accessToken || !stored.expiresAt || !TRUSTED_API_ORIGINS.has(stored.apiOrigin) || Date.parse(stored.expiresAt) <= Date.now()) {
+  // A token from before one-click apply lacks its scope: treat it as signed out, so the next click reconnects.
+  if (!stored.accessToken || !stored.expiresAt || !TRUSTED_API_ORIGINS.has(stored.apiOrigin) || Date.parse(stored.expiresAt) <= Date.now()
+    || !SCOPES.every((scope) => stored.scopes?.includes(scope))) {
     await chrome.storage.session.remove(['accessToken', 'expiresAt', 'scopes']);
     return null;
   }
@@ -74,76 +74,56 @@ async function loadCredential() {
   return stored;
 }
 
+/** Everything the sign-in needs, computed ahead so the click can open Chrome's sign-in window straight away. */
 async function prepareAuthorization() {
-  status.textContent = 'Requesting permission for the JobPilot server…';
+  state.pendingAuthorization = null;
   const apiOrigin = getApiOrigin();
-  await grantHostPermission(apiOrigin);
-
   const verifier = randomBase64Url(32);
   const challenge = await pkceChallenge(verifier);
   const nonce = randomBase64Url(24);
-  const state = randomBase64Url(24);
+  const authState = randomBase64Url(24);
   const extensionId = chrome.runtime.id;
   const redirectUri = chrome.identity.getRedirectURL();
-  const scopes = ['instant_apply:intake:create', 'instant_apply:sessions:read', 'instant_apply:fill:read'];
   const authorizationUrl = new URL('/extension/authorize', apiOrigin);
   authorizationUrl.searchParams.set('client_id', extensionId);
   authorizationUrl.searchParams.set('redirect_uri', redirectUri);
-  authorizationUrl.searchParams.set('state', state);
+  authorizationUrl.searchParams.set('state', authState);
   authorizationUrl.searchParams.set('code_challenge', challenge);
   authorizationUrl.searchParams.set('nonce', nonce);
-  authorizationUrl.searchParams.set('scope', scopes.join(' '));
-
-  // Keep the verifier only in popup memory until the one-time exchange completes.
-  pendingAuthorization = { apiOrigin, verifier, nonce, state, extensionId, redirectUri, authorizationUrl: authorizationUrl.toString() };
-  connectButton.textContent = 'Continue to JobPilot';
-  status.textContent = 'Server permission granted. Click Continue to sign in and approve the extension.';
+  authorizationUrl.searchParams.set('scope', SCOPES.join(' '));
+  // Keep the verifier only in panel memory until the one-time exchange completes.
+  state.pendingAuthorization = { apiOrigin, verifier, nonce, state: authState, extensionId, redirectUri, authorizationUrl: authorizationUrl.toString() };
 }
 
-async function completeAuthorization() {
-  if (!pendingAuthorization) throw new Error('Start the connection flow again.');
-  if (getApiOrigin() !== pendingAuthorization.apiOrigin) {
-    pendingAuthorization = null;
-    await prepareAuthorization();
-    return;
-  }
-  const auth = pendingAuthorization;
-  status.textContent = 'Waiting for you to authorize JobPilot in the browser…';
-  // Invoke the interactive Chrome flow directly from this click before awaiting other work.
-  const flow = chrome.identity.launchWebAuthFlow({ url: auth.authorizationUrl, interactive: true });
-  const callbackUrl = await flow;
-  if (!callbackUrl) throw new Error('Authorization was cancelled.');
+async function exchangeCode(auth, callbackUrl) {
+  if (!callbackUrl) throw new Error('Sign-in was cancelled.');
   const callback = new URL(callbackUrl);
   if (callback.searchParams.get('state') !== auth.state) throw new Error('Authorization state did not match.');
   const code = callback.searchParams.get('code');
   if (!code) throw new Error('JobPilot did not return an authorization code.');
-
-  status.textContent = 'Exchanging the one-time code…';
   const response = await fetch(`${auth.apiOrigin}/api/v1/extension/auth/exchange`, {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({
-      code, codeVerifier: auth.verifier, extensionId: auth.extensionId,
-      redirectUri: auth.redirectUri, nonce: auth.nonce,
-    }),
+    body: JSON.stringify({ code, codeVerifier: auth.verifier, extensionId: auth.extensionId, redirectUri: auth.redirectUri, nonce: auth.nonce }),
   });
   const result = await response.json();
   if (!response.ok) throw new Error(result.error?.message || 'Could not connect to JobPilot.');
-
-  await chrome.storage.session.set({
-    accessToken: result.data.accessToken,
-    expiresAt: result.data.expiresAt,
-    scopes: result.data.scopes,
-    apiOrigin: auth.apiOrigin,
-  });
-  pendingAuthorization = null;
-  connectButton.textContent = 'Connect account';
-  connection.textContent = 'Connected for this browser session';
-  status.textContent = 'Connected. Your extension token is stored for this browser session only.';
-  captureButton.disabled = false;
-  disconnectButton.hidden = false;
-  fillSection.hidden = false;
+  await chrome.storage.session.set({ accessToken: result.data.accessToken, expiresAt: result.data.expiresAt, scopes: result.data.scopes, apiOrigin: auth.apiOrigin });
+  return loadCredential();
 }
+
+async function api(credential, path, options = {}) {
+  const response = await fetch(`${credential.apiOrigin}${path}`, {
+    method: options.method ?? 'GET',
+    headers: { authorization: `Bearer ${credential.accessToken}`, ...(options.body ? { 'content-type': 'application/json' } : {}), ...(options.headers ?? {}) },
+    body: options.body ? JSON.stringify(options.body) : undefined,
+  });
+  const result = await response.json().catch(() => ({}));
+  if (response.status === 401) { await chrome.storage.session.remove(['accessToken', 'expiresAt', 'scopes']); state.credential = null; }
+  return { ok: response.ok, status: response.status, data: result.data, error: result.error };
+}
+
+// ---- Page ------------------------------------------------------------------------------------------------------
 
 async function captureVisibleJobPage() {
   const main = document.querySelector('main') || document.querySelector('article') || document.body;
@@ -171,253 +151,267 @@ async function captureVisibleJobPage() {
   };
 }
 
-async function capture() {
-  const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
-  if (!tab?.id) throw new Error('No active page is available to capture.');
-  if (!tab.url) throw new Error(NO_TAB_ACCESS);
-  const pageUrl = new URL(tab.url);
-  if (pageUrl.protocol !== 'https:' || pageUrl.username || pageUrl.password) {
-    throw new Error('Only HTTPS job pages without embedded credentials can be captured.');
-  }
-  // Drop common credential-like query parameters and fragments before persisting the source URL.
+/** The tab's URL without credential-like query parameters or a fragment, as JobPilot stores it. */
+function cleanPageUrl(url) {
+  const pageUrl = new URL(url);
+  if (pageUrl.protocol !== 'https:' || pageUrl.username || pageUrl.password) throw new Error('Open the job on an HTTPS page first.');
   for (const key of [...pageUrl.searchParams.keys()]) {
-    if (/(token|auth|code|secret|session|password|signature|credential|jwt|nonce|state)/i.test(key)) {
-      pageUrl.searchParams.delete(key);
-    }
+    if (/(token|auth|code|secret|session|password|signature|credential|jwt|nonce|state)/i.test(key)) pageUrl.searchParams.delete(key);
   }
   pageUrl.hash = '';
-  const [result] = await chrome.scripting.executeScript({
-    target: { tabId: tab.id },
-    func: captureVisibleJobPage,
-  });
-  if (!result?.result?.visibleText) throw new Error('No visible page text was available to capture.');
-  captured = result.result;
-  activeTabUrl = pageUrl.toString();
-  idempotencyKey = crypto.randomUUID();
-  preview.textContent = JSON.stringify(captured, null, 2);
-  review.hidden = false;
-  consent.checked = false;
-  consent.disabled = false;
-  sendButton.disabled = true;
-  status.textContent = 'Review the captured fields and confirm before sending.';
+  return pageUrl;
 }
 
-async function waitForSession(apiOrigin, token, sessionId) {
-  for (let attempt = 0; attempt < 20; attempt++) {
-    const response = await fetch(`${apiOrigin}/api/v1/instant-apply/sessions/${encodeURIComponent(sessionId)}`, {
-      headers: { authorization: `Bearer ${token}` },
-    });
-    const result = await response.json();
-    if (!response.ok) throw new Error(result.error?.message || 'Could not read the intake session.');
-    if (['EXTRACTED', 'FAILED', 'CANCELLED'].includes(result.data.status)) return result.data;
-    await new Promise((resolve) => setTimeout(resolve, 1000));
-  }
+/** Runs fill-form.js and one of its functions in the page and every frame Chrome lets us reach. */
+async function inPage(tabId, func, args = []) {
+  const run = async (target) => {
+    await chrome.scripting.executeScript({ target, files: ['fill-form.js'] });
+    return chrome.scripting.executeScript({ target, func, args });
+  };
+  // If Chrome refuses the whole call over one inaccessible frame, still run in the page itself.
+  const injections = await run({ tabId, allFrames: true }).catch(() => run({ tabId }));
+  return injections.filter((injection) => injection.result).map((injection) => ({ frameId: injection.frameId, ...injection.result }));
+}
+
+
+function waitForTabComplete(tabId, timeoutMs = 15_000) {
+  return new Promise((resolve) => {
+    const done = () => { clearTimeout(timer); chrome.tabs.onUpdated.removeListener(listener); resolve(); };
+    const listener = (id, info) => { if (id === tabId && info.status === 'complete') done(); };
+    const timer = setTimeout(done, timeoutMs);
+    chrome.tabs.onUpdated.addListener(listener);
+  });
+}
+const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+/** Same job if JobPilot already has this page, or it is a later page of the job we sent last (/apply, a Workday step). */
+async function knownSession(pageUrl) {
+  const { jobs = {}, lastJob } = await chrome.storage.session.get(['jobs', 'lastJob']);
+  const key = pageUrl.origin + pageUrl.pathname.replace(/\/$/, '');
+  if (jobs[key]) return jobs[key];
+  if (lastJob && lastJob.origin === pageUrl.origin && (pageUrl.pathname.startsWith(lastJob.path) || /myworkday(jobs|site)\.com$/i.test(pageUrl.hostname))) return lastJob.id;
   return null;
 }
-
-async function sendSnapshot() {
-  if (!captured || !activeTabUrl || !consent.checked) throw new Error('Review the capture and confirm consent first.');
-  const credential = await loadCredential();
-  if (!credential) throw new Error('Your JobPilot connection has expired. Connect again.');
-  const response = await fetch(`${credential.apiOrigin}/api/v1/instant-apply/intakes`, {
-    method: 'POST',
-    headers: {
-      authorization: `Bearer ${credential.accessToken}`,
-      'content-type': 'application/json',
-      'idempotency-key': idempotencyKey || (idempotencyKey = crypto.randomUUID()),
-    },
-    body: JSON.stringify({
-      sourceUrl: activeTabUrl,
-      consent: { processJobPage: true, policyVersion: '1' },
-      snapshot: captured,
-    }),
-  });
-  const result = await response.json();
-  if (!response.ok) throw new Error(result.error?.message || 'JobPilot could not accept this page.');
-  await chrome.storage.session.set({ lastSessionId: result.data.sessionId });
-  // Keep the same idempotency key if the request is retried after a network failure.
-  sendButton.disabled = true;
-  consent.disabled = true;
-  status.textContent = 'Job accepted. Checking extraction status…';
-  const session = await waitForSession(credential.apiOrigin, credential.accessToken, result.data.sessionId);
-  if (session?.status === 'EXTRACTED') {
-    status.textContent = 'Job extracted. Opening your JobPilot review page…';
-  } else if (session?.status === 'FAILED') {
-    status.textContent = session.errorMessage || 'JobPilot could not extract this page.';
-    return;
-  } else {
-    status.textContent = 'Job accepted and still processing. Opening your session…';
-  }
-  await chrome.tabs.create({ url: `${credential.apiOrigin}/instant-apply/sessions/${encodeURIComponent(result.data.sessionId)}` });
+async function rememberSession(pageUrl, id) {
+  const { jobs = {} } = await chrome.storage.session.get('jobs');
+  const key = pageUrl.origin + pageUrl.pathname.replace(/\/$/, '');
+  const recent = Object.entries({ ...jobs, [key]: id }).slice(-30);
+  await chrome.storage.session.set({ jobs: Object.fromEntries(recent), lastJob: { id, origin: pageUrl.origin, path: pageUrl.pathname.replace(/\/$/, '') }, lastSessionId: id });
 }
 
-async function fillActiveForm() {
-  const credential = await loadCredential();
-  if (!credential) throw new Error('Your JobPilot connection has expired. Connect again.');
-  if (!credential.scopes?.includes('instant_apply:fill:read')) throw new Error('Disconnect and connect again to allow form filling.');
-  const { lastSessionId } = await chrome.storage.session.get('lastSessionId');
-  if (!lastSessionId) throw new Error('Send a job to JobPilot first, then approve its drafts before filling a form.');
-  const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
-  if (!tab?.id) throw new Error('Open the employer application form first.');
-  if (!tab.url) throw new Error(NO_TAB_ACCESS);
-  if (new URL(tab.url).protocol !== 'https:') throw new Error('Open the employer application form on an HTTPS page first.');
-  const response = await fetch(`${credential.apiOrigin}/api/v1/instant-apply/sessions/${encodeURIComponent(lastSessionId)}/fill-data`, {
-    headers: { authorization: `Bearer ${credential.accessToken}` },
+async function sendJob(credential, tab, pageUrl) {
+  say('Reading this job page…');
+  const [capture] = await chrome.scripting.executeScript({ target: { tabId: tab.id }, func: captureVisibleJobPage });
+  const snapshot = capture?.result;
+  if (!snapshot?.visibleText) throw new Error('No visible page text was available to read.');
+  say('Sending the job to JobPilot…');
+  const sent = await api(credential, '/api/v1/instant-apply/intakes', {
+    method: 'POST', headers: { 'idempotency-key': crypto.randomUUID() },
+    body: { sourceUrl: pageUrl.toString(), consent: { processJobPage: true, policyVersion: '1' }, snapshot },
   });
-  const result = await response.json();
-  if (!response.ok) throw new Error(result.error?.message || 'Could not load your details for this job.');
-  if (!result.data.fields.length) throw new Error('Nothing to fill yet. Confirm your profile facts and approve a draft for this job in JobPilot.');
-  // allFrames reaches the top page (activeTab) plus any ATS frame the user already allowed; Chrome skips frames it may not access.
-  const inject = async (target) => {
-    await chrome.scripting.executeScript({ target, files: ['fill-form.js'] });
-    return chrome.scripting.executeScript({ target, func: (fields) => jobpilotFill(fields), args: [result.data.fields] });
-  };
-  // If Chrome refuses the whole call over one inaccessible frame, still fill the page itself.
-  const injections = await inject({ tabId: tab.id, allFrames: true }).catch(() => inject({ tabId: tab.id }));
-  const frames = injections.map((injection) => injection.result).filter(Boolean);
-  const filled = frames.flatMap((frame) => frame.filled);
-  const reached = new Set(frames.map((frame) => frame.origin));
-  const embeddedForms = [...new Set(frames.flatMap((frame) => frame.embeddedForms))].filter((src) => !reached.has(new URL(src).origin));
-  filledList.replaceChildren(...filled.map((item) => {
-    const row = document.createElement('li');
-    row.textContent = `${item.label} ← ${item.key}`;
-    return row;
-  }));
-  for (const src of embeddedForms) filledList.append(embeddedFormRow(src));
-  const embeddedNote = embeddedForms.length ? ' This page also embeds a form from another site: allow JobPilot there, or open it in its own tab and click Fill again.' : '';
-  const skipped = frames.map((frame) => frame.skipped).find(Boolean);
-  const workday = frames.some((frame) => frame.workday);
-  const needsYou = frames.reduce((total, frame) => total + (frame.needsYou || 0), 0);
-  if (skipped && !filled.length) {
-    status.textContent = SKIPPED[skipped] || 'JobPilot does not fill this page.';
-    if (workday) await offerWorkdayAccess();
-    return;
+  if (!sent.ok) throw new Error(sent.error?.message || 'JobPilot could not accept this page.');
+  const id = sent.data.sessionId;
+  await rememberSession(pageUrl, id);
+  say('JobPilot is reading the job…');
+  for (let attempt = 0; attempt < 30; attempt++) {
+    const read = await api(credential, `/api/v1/instant-apply/sessions/${encodeURIComponent(id)}`);
+    if (!read.ok) throw new Error(read.error?.message || 'Could not read the job in JobPilot.');
+    if (read.data.status === 'EXTRACTED') return id;
+    if (read.data.status === 'FAILED' || read.data.status === 'CANCELLED') throw new Error(read.data.errorMessage || 'JobPilot could not read a job on this page. Open the job posting and click Apply again.');
+    await pause(1000);
   }
-  // Workday is a multi-step form: Fill works one step at a time and never presses Save and Continue.
-  const workdayNote = workday ? ` Workday: fill each step this way, then press Save and Continue yourself.${needsYou ? ` ${needsYou} dropdown(s) or date(s) on this step are yours to pick.` : ''}` : '';
-  status.textContent = (filled.length
-    ? `Filled ${filled.length} field(s). Check every field on the page, then submit it yourself.`
-    : 'No empty fields on this page matched your confirmed facts or approved drafts.') + embeddedNote + workdayNote;
-  if (workday) await offerWorkdayAccess();
+  throw new Error('JobPilot is still reading this job. Click Apply again in a moment.');
+}
+
+// ---- One click ---------------------------------------------------------------------------------------------------
+
+function say(text) { status.textContent = text; }
+function row(text, className = '') {
+  const item = document.createElement('li');
+  item.textContent = text;
+  if (className) item.className = className;
+  results.append(item);
+  return item;
 }
 
 const SKIPPED = {
-  SIGN_IN: 'This is a sign-in or create-account page. JobPilot never fills logins: sign in yourself, then click Fill on the application form.',
+  SIGN_IN: 'This is a sign-in or create-account page. JobPilot never fills logins: sign in yourself, then click Apply on the application form.',
   EQUAL_OPPORTUNITY: 'This step asks equal-opportunity questions (gender, ethnicity, disability, veteran status). Those answers are always yours, so JobPilot leaves this step alone.',
 };
+const DRAFT_SKIPS = {
+  DISABLED: 'AI drafting is turned off on this JobPilot server (JOBPILOT_PREFILL_AI_DRAFTS).',
+  GENERATION_DISABLED: 'Turn on document generation in JobPilot settings to let AI draft open questions.',
+  BUDGET_EXHAUSTED: 'This job has used its AI draft limit.',
+  PLAN_LIMIT: 'Your plan has no AI drafts left this period.',
+  RATE_LIMITED: 'Too many drafts in a minute; click Apply again shortly.',
+  NOTHING_TO_DRAFT: 'Your confirmed facts did not support an answer to the open questions, so they are left for you.',
+};
 
-// Workday moves between steps without a new page load, and Chrome's one-click access can end in between. Allowing
-// JobPilot on Workday sites once (an optional, revocable permission) lets Fill work on every step.
-const WORKDAY_ORIGINS = ['https://*.myworkdayjobs.com/*', 'https://*.myworkdaysite.com/*'];
-async function offerWorkdayAccess() {
-  if (await chrome.permissions.contains({ origins: WORKDAY_ORIGINS }).catch(() => true)) return;
-  if (filledList.querySelector('[data-workday-access]')) return;
-  const row = document.createElement('li');
-  const button = document.createElement('button');
-  button.type = 'button';
-  button.className = 'secondary';
-  button.dataset.workdayAccess = '1';
-  button.textContent = 'Allow JobPilot on Workday sites (so Fill works on every step)';
-  // Chrome shows the prompt only during the click, so request before anything else awaits.
-  button.addEventListener('click', () => chrome.permissions.request({ origins: WORKDAY_ORIGINS }).then((granted) => {
-    status.textContent = granted ? 'Allowed. Click Fill on each Workday step.' : 'Not allowed. Click the JobPilot icon on each step instead.';
-    if (granted) row.remove();
-  }).catch(() => undefined));
-  row.append(button);
-  filledList.append(row);
-}
+async function applyOnce(credential) {
+  results.replaceChildren();
+  sessionLink.hidden = true;
+  let [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+  if (!tab?.id) throw new Error('Open a job page first.');
+  if (!tab.url) throw new Error(NO_TAB_ACCESS);
+  let pageUrl = cleanPageUrl(tab.url);
 
-// Supported ATS hosts are exactly the HTTPS entries of optional_host_permissions: Chrome can only ask for hosts listed there.
-const atsPatterns = (chrome.runtime.getManifest().optional_host_permissions || []).filter((pattern) => pattern.startsWith('https://'));
+  let probe = await inPage(tab.id, () => jobpilotProbe());
+  const guard = probe.map((frame) => frame.guard).find(Boolean);
+  if (guard) { say(SKIPPED[guard]); return; }
 
-// The browser hides forms embedded from another site; a supported ATS can be allowed once, anything else opens in its own tab.
-function embeddedFormRow(src) {
-  const host = new URL(src).hostname;
-  const pattern = `https://${host}/*`;
-  const row = document.createElement('li');
-  const button = document.createElement('button');
-  button.type = 'button';
-  button.className = 'secondary';
-  if (atsPatterns.includes(pattern)) {
-    button.textContent = `Allow JobPilot on ${host} and fill its form`;
-    // Chrome shows the prompt only during the click, so request before anything else awaits.
-    button.addEventListener('click', () => chrome.permissions.request({ origins: [pattern] }).then((granted) => {
-      if (!granted) { status.textContent = `JobPilot was not allowed on ${host}. You can open the form in its own tab instead.`; return; }
-      return fillActiveForm();
-    }).catch((error) => { status.textContent = error instanceof Error ? error.message : 'Could not fill this form.'; }));
-  } else {
-    button.textContent = `Open embedded form from ${host} in its own tab`;
-    button.addEventListener('click', () => chrome.tabs.create({ url: src }));
+  let sessionId = await knownSession(pageUrl) ?? await sendJob(credential, tab, pageUrl);
+  sessionHref.href = `${credential.apiOrigin}/instant-apply/sessions/${encodeURIComponent(sessionId)}`;
+  sessionLink.hidden = false;
+
+  // The posting has no form: open the employer's application page in this tab (a navigation, not a click on their site).
+  const formUrl = hasForm(probe) ? null : applicationFormUrl(pageUrl.toString());
+  if (formUrl) {
+    say('Opening the application form…');
+    await chrome.tabs.update(tab.id, { url: formUrl });
+    await waitForTabComplete(tab.id);
+    for (let attempt = 0; attempt < 4 && !hasForm(probe); attempt++) {
+      await pause(attempt ? 1000 : 400); // forms render after load on these sites
+      probe = await inPage(tab.id, () => jobpilotProbe()).catch(() => []);
+    }
+    [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+    pageUrl = cleanPageUrl(tab.url || formUrl);
+    await rememberSession(pageUrl, sessionId);
   }
-  row.append(button);
-  return row;
-}
 
-async function disconnect() {
-  const credential = await loadCredential();
-  if (credential) {
-    await fetch(`${credential.apiOrigin}/api/v1/extension/auth/revoke`, {
-      method: 'POST',
-      headers: { authorization: `Bearer ${credential.accessToken}` },
+  say('Filling the form with your confirmed details…');
+  let prepared = await api(credential, `/api/v1/instant-apply/sessions/${encodeURIComponent(sessionId)}/quick-fill`, { method: 'POST', body: {} });
+  if (prepared.status === 404) {
+    // JobPilot no longer has the job we remembered (deleted or another account): send this page again.
+    await chrome.storage.session.remove(['jobs', 'lastJob']);
+    sessionId = await sendJob(credential, tab, pageUrl);
+    sessionHref.href = `${credential.apiOrigin}/instant-apply/sessions/${encodeURIComponent(sessionId)}`;
+    prepared = await api(credential, `/api/v1/instant-apply/sessions/${encodeURIComponent(sessionId)}/quick-fill`, { method: 'POST', body: {} });
+  }
+  if (!prepared.ok) throw new Error(prepared.error?.message || 'Could not load your details for this job.');
+  if (prepared.data.profileAutoSelected) row('Used your candidate profile for this job.');
+  const frames = await inPage(tab.id, (fields) => jobpilotFill(fields), [prepared.data.fields]);
+  const filled = frames.flatMap((frame) => frame.filled);
+
+  // Open questions still empty: drafted only when you switched it on, never for sensitive questions.
+  let drafted = 0;
+  const draftedLabels = new Set();
+  const open = frames.flatMap((frame) => frame.left.filter((item) => item.open).map((item) => ({ ...item, frameId: frame.frameId }))).slice(0, 10);
+  if (aiDrafts.checked && open.length) {
+    say(`Drafting ${open.length} open question(s) from your confirmed facts…`);
+    const drafts = await api(credential, `/api/v1/instant-apply/sessions/${encodeURIComponent(sessionId)}/quick-fill`, {
+      method: 'POST', body: { draftOpenQuestions: true, questions: open.map((item) => item.label) },
     });
+    if (drafts.ok && drafts.data.drafts.length) {
+      for (const frameId of new Set(open.map((item) => item.frameId))) {
+        const mine = open.filter((item) => item.frameId === frameId).flatMap((item) => {
+          const draft = drafts.data.drafts.find((candidate) => sameQuestion(candidate.question, item.label));
+          if (!draft) return [];
+          draftedLabels.add(item.label);
+          return [{ i: item.i, value: draft.answer }];
+        });
+        if (!mine.length) continue;
+        const [done] = await chrome.scripting.executeScript({ target: { tabId: tab.id, frameIds: [frameId] }, func: (list) => jobpilotFillDrafts(list), args: [mine] });
+        drafted += done?.result || 0;
+      }
+    } else if (drafts.ok && drafts.data.draftsSkipped) row(DRAFT_SKIPS[drafts.data.draftsSkipped] || 'No AI drafts this time.', 'you');
+    else if (!drafts.ok) row(drafts.error?.message || 'AI drafts are unavailable right now.', 'you');
   }
-  await chrome.storage.session.remove(['accessToken', 'expiresAt', 'scopes', 'apiOrigin', 'lastSessionId']);
-  captureButton.disabled = true;
-  fillSection.hidden = true;
-  filledList.replaceChildren();
-  disconnectButton.hidden = true;
-  review.hidden = true;
-  captured = null;
-  activeTabUrl = null;
-  idempotencyKey = null;
-  connection.textContent = 'Not connected';
-  status.textContent = 'Disconnected.';
+
+  for (const item of filled) row(`✓ ${item.label} ← ${item.key}`);
+  if (drafted) row(`${drafted} AI draft(s), outlined in orange on the form: read and edit each one.`, 'draft');
+  const yours = frames.flatMap((frame) => frame.left).filter((item) => item.required && !draftedLabels.has(item.label));
+  for (const item of yours.slice(0, 12)) row(`Your answer: ${item.label.slice(0, 120)}`, 'you');
+  const needsYou = frames.reduce((total, frame) => total + (frame.needsYou || 0), 0);
+  if (needsYou) row(`${needsYou} dropdown(s) or date(s) on this Workday step are yours to pick.`, 'you');
+
+  // Forms from another site that Chrome would not let us reach: offer to open them in their own tab.
+  const reached = new Set(frames.map((frame) => frame.origin));
+  for (const src of [...new Set(frames.flatMap((frame) => frame.embeddedForms))].filter((src) => !reached.has(new URL(src).origin))) {
+    const item = row('');
+    const button = document.createElement('button');
+    button.type = 'button'; button.className = 'secondary';
+    button.textContent = `Open the embedded form from ${new URL(src).hostname} in its own tab`;
+    button.addEventListener('click', () => chrome.tabs.create({ url: src }));
+    item.append(button);
+  }
+  const workday = frames.some((frame) => frame.workday) ? ' On Workday, click Apply on each step, then press Save and Continue yourself.' : '';
+  const embedded = frames.some((frame) => frame.embeddedForms.length);
+  if (!filled.length && !drafted && !embedded && !frames.some((frame) => frame.left.length)) {
+    say('Job saved to JobPilot. This page has no form: open the application form, then click Apply again.');
+    return;
+  }
+  say((filled.length || drafted
+    ? `Filled ${filled.length} field(s)${drafted ? ` and drafted ${drafted}` : ''}. Check every field, then submit it yourself.`
+    : 'Nothing on this page matched your confirmed details.') + workday);
 }
 
-connectButton.addEventListener('click', async () => {
-  connectButton.disabled = true;
-  try {
-    if (pendingAuthorization) await completeAuthorization();
-    else await prepareAuthorization();
-  } catch (error) {
-    pendingAuthorization = null;
-    connectButton.textContent = 'Connect account';
-    status.textContent = error instanceof Error ? error.message : 'Could not connect.';
-  } finally { connectButton.disabled = false; }
+function setConnected(credential) {
+  state.credential = credential;
+  connection.textContent = credential ? 'Connected for this browser session' : 'Not connected';
+  disconnectButton.hidden = !credential;
+}
+
+// Chrome shows its permission prompt and sign-in window only during the click, so both start before anything awaits.
+applyButton.addEventListener('click', () => {
+  if (state.running) return;
+  let origin;
+  try { origin = getApiOrigin(); } catch (error) { say(error.message); return; }
+  const auth = !state.credential ? state.pendingAuthorization : null;
+  if (!state.credential && (!auth || auth.apiOrigin !== origin)) { say('Getting ready… click Apply again.'); void prepareAuthorization().catch((error) => say(error.message)); return; }
+  const hosts = state.hostsGranted ? Promise.resolve(true) : chrome.permissions.request({ origins: neededOrigins(origin) });
+  const signIn = auth ? chrome.identity.launchWebAuthFlow({ url: auth.authorizationUrl, interactive: true }) : null;
+  // Handled below after the permission answer; this stops an early sign-in failure from surfacing as unhandled.
+  signIn?.catch(() => undefined);
+  state.running = true;
+  applyButton.disabled = true;
+  void (async () => {
+    try {
+      if (!await hosts) throw new Error('JobPilot needs access to your JobPilot server and the supported job sites to apply.');
+      state.hostsGranted = true;
+      let credential = state.credential;
+      if (signIn) {
+        say('Waiting for you to sign in to JobPilot…');
+        credential = await exchangeCode(auth, await signIn);
+        state.pendingAuthorization = null;
+        setConnected(credential);
+      }
+      await applyOnce(credential);
+    } catch (error) {
+      say(error instanceof Error ? error.message : 'Could not apply on this page.');
+    } finally {
+      if (!state.credential && !state.pendingAuthorization) void prepareAuthorization().catch(() => undefined);
+      state.running = false;
+      applyButton.disabled = false;
+    }
+  })();
 });
-captureButton.addEventListener('click', async () => {
-  captureButton.disabled = true;
-  try { await capture(); }
-  catch (error) { status.textContent = error instanceof Error ? error.message : 'Could not capture the page.'; }
-  finally { captureButton.disabled = false; }
+
+aiDrafts.addEventListener('change', () => { void saveSetting('aiDrafts', aiDrafts.checked); });
+apiOriginInput.addEventListener('change', () => {
+  void chrome.permissions.contains({ origins: neededOrigins(getApiOrigin()) }).then((granted) => { state.hostsGranted = granted; }).catch(() => undefined);
+  if (!state.credential) void prepareAuthorization().catch((error) => say(error.message));
 });
-consent.addEventListener('change', () => { sendButton.disabled = !consent.checked || !captured; });
-sendButton.addEventListener('click', async () => {
-  sendButton.disabled = true;
-  try { await sendSnapshot(); }
-  catch (error) {
-    status.textContent = error instanceof Error ? error.message : 'Could not send the job page.';
-    sendButton.disabled = !consent.checked;
-  }
-});
-fillButton.addEventListener('click', async () => {
-  fillButton.disabled = true;
-  try { await fillActiveForm(); }
-  catch (error) { status.textContent = error instanceof Error ? error.message : 'Could not fill this form.'; }
-  finally { fillButton.disabled = false; }
-});
+
 disconnectButton.addEventListener('click', async () => {
   disconnectButton.disabled = true;
-  try { await disconnect(); }
-  catch (error) { status.textContent = 'Could not revoke the extension token. Remove the extension session from JobPilot and retry.'; }
-  finally { disconnectButton.disabled = false; }
+  try {
+    const credential = await loadCredential();
+    if (credential) await fetch(`${credential.apiOrigin}/api/v1/extension/auth/revoke`, { method: 'POST', headers: { authorization: `Bearer ${credential.accessToken}` } });
+    await chrome.storage.session.remove(['accessToken', 'expiresAt', 'scopes', 'apiOrigin', 'lastSessionId', 'jobs', 'lastJob']);
+    setConnected(null);
+    results.replaceChildren();
+    sessionLink.hidden = true;
+    say('Disconnected.');
+    await prepareAuthorization();
+  } catch {
+    say('Could not revoke the extension token. Remove the extension session from JobPilot and retry.');
+  } finally { disconnectButton.disabled = false; }
 });
 
-void loadCredential().then((credential) => {
-  if (credential) {
-    captureButton.disabled = false;
-    disconnectButton.hidden = false;
-    fillSection.hidden = false;
-    connection.textContent = 'Connected for this browser session';
-  }
-}).catch(() => { connection.textContent = 'Not connected'; });
+void (async () => {
+  const [credential, settings] = await Promise.all([loadCredential().catch(() => null), readSettings()]);
+  setConnected(credential);
+  aiDrafts.checked = settings.aiDrafts;
+  try { state.hostsGranted = await chrome.permissions.contains({ origins: neededOrigins(getApiOrigin()) }); } catch { state.hostsGranted = false; }
+  if (!credential) await prepareAuthorization().catch((error) => say(error.message));
+})();

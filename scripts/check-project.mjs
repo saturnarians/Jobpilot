@@ -42,6 +42,12 @@ if (missing.length) {
     console.error('The extension access token must use chrome.storage.session, never local or synced storage.');
     process.exitCode = 1;
   }
+  // settings.js keeps non-secret switches (AI drafts on/off) across restarts; it must never hold a token.
+  const settingsSource = await readFile(join(root, 'apps/extension/settings.js'), 'utf8');
+  if (/token|credential|secret/i.test(settingsSource.replace(/^\s*\/\/.*$/gm, ''))) {
+    console.error('apps/extension/settings.js may store only non-secret preferences.');
+    process.exitCode = 1;
+  }
   const pkg = JSON.parse(await readFile(join(root, 'package.json'), 'utf8'));
   if (!pkg.packageManager?.startsWith('pnpm@')) {
     console.error('package.json must declare pnpm as the package manager');
