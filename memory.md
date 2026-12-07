@@ -873,7 +873,7 @@ This work is being continued in `/mnt/data/jobpilot-git-work`, cloned from the e
 - Fixes found: worker shutdown took 26 s (30 s idle sleeps; Docker kills at 10 s) → AbortController sleeps, ~1.5 s. Empty `HOST=` in .env would bind all interfaces (`??` → `||` for HOST/PORT/DB path/CV dir/APP_ORIGIN default). .env.example was missing APP_ORIGIN, CV_STORAGE_DIR, JOBPILOT_DB_PATH etc.; rewritten with REQUIRED labels; tests/env-example.test.ts keeps it complete.
 - Scaling decision (docs/operations/scaling.md): no LB/Redis yet; order = bigger server → more lanes → Postgres → 2nd API behind Caddy → remote workers → Redis only with evidence.
 
-## 2026-12-07 — PR J: draft open questions during a fill
+## 2026-12-07 — PR #47: draft open questions during a fill
 
 - Gap closed: open-ended form questions ("Why do you want to join us?") no fact/saved answer/material covered stopped a fill as NEEDS_USER_INPUT; drafting needed the user to paste questions into the session page.
 - `prefill-rehearsal.ts`: optional `draftAnswers` port, `isOpenQuestion()` (textarea, or text ending `?`/starting why/what/how/describe…; never SENSITIVE_QUESTION), `draftOpenQuestions()` runs last (one call, ≤10 questions). Drafts fill + read back, `source: AI_DRAFT {factKeys}`, `draftedByAi: true`. Drafts with no cited facts are dropped. Drafter failure = rules-only plan.
