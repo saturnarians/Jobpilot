@@ -60,7 +60,7 @@ def render_issue(decision: dict[str, Any], *, run_url: str | None = None, now: d
     for item in decision["confirmed"]:
         lines.append(f"| `{item['source']}` | {item.get('company') or '—'} | {item['status']} | {item.get('http', item.get('error', ''))} | {ADVICE[item['status']]} |")
     if decision["watching"]:
-        lines += ["", f"Also failing this week for the first time (alerted next week if they still fail): "
+        lines += ["", "Also failing this week for the first time (alerted next week if they still fail): "
                   + ", ".join(f"`{item['source']}`" for item in decision["watching"]) + "."]
     lines += ["", "This issue updates itself every Monday and closes when the confirmed sources pass again."]
     if run_url:

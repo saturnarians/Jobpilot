@@ -1,6 +1,6 @@
 /** Routes: materials. Each function returns NEXT when the request is not one of its routes. */
 import { exportContentTypes, exportFormats, toDocx, toPdf, type ExportFormat } from '../../../../packages/documents/src/document-export.ts';
-import { store, persistence } from '../composition.ts';
+import { persistence } from '../composition.ts';
 import { send, readJson } from '../http/http.ts';
 import { NEXT, type AuthedContext } from './context.ts';
 

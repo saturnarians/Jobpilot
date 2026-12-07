@@ -56,7 +56,3 @@ export const HIGH_CONFIDENCE_OUTCOME_THRESHOLD = 0.9;
 export function isApplicationOutcomeType(value: unknown): value is ApplicationOutcomeType {
   return typeof value === 'string' && applicationOutcomeTypes.includes(value as ApplicationOutcomeType);
 }
-
-export function isOutcomeProvider(value: unknown): value is OutcomeProvider {
-  return typeof value === 'string' && outcomeProviders.includes(value as OutcomeProvider);
-}

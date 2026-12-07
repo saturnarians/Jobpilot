@@ -1,13 +1,13 @@
 /** Routes: prefill. Each function returns NEXT when the request is not one of its routes. */
 import { PrefillError } from '../../../../packages/browser-prefill/src/prefill-service.ts';
-import { store, candidateProfiles, instantApply, runPrefillWorker, enableInlineTestWorker, prefill, fillAccuracy } from '../composition.ts';
+import { candidateProfiles, instantApply, runPrefillWorker, enableInlineTestWorker, prefill, fillAccuracy } from '../composition.ts';
 import { FillReviewError } from '../../../../packages/browser-prefill/src/fill-accuracy.ts';
 import { boundedInteger, rateLimit, send, readJson } from '../http/http.ts';
 import { withinPlan } from '../application/drafting.ts';
 import { NEXT, type AuthedContext } from './context.ts';
 
 export async function prefillRoutes(ctx: AuthedContext): Promise<unknown> {
-  const { request, response, url, method, session, userId, tenantId } = ctx;
+  const { request, response, url, method, userId, tenantId } = ctx;
   // Prefill rehearsal: fills a server-side copy of a Greenhouse/Lever form for review. Never submits.
   const prefillRoute = url.pathname.match(/^\/api\/v1\/instant-apply\/sessions\/([0-9a-f-]{36})\/prefill-rehearsals(?:\/([0-9a-f-]{36})\/screenshot)?$/i);
   if (prefillRoute && ((method === 'POST' && !prefillRoute[2]) || method === 'GET')) {

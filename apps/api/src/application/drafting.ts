@@ -7,7 +7,6 @@ import { generateGroundedMaterial, generateScreeningAnswers, GenerationUnavailab
 import { CandidateProfileError } from '../../../../packages/candidate-profiles/src/candidate-profile-service.ts';
 import { BillingError } from '../../../../packages/billing/src/billing-service.ts';
 import { resumeEvidence } from '../../../../packages/resume/src/resume.ts';
-import { normalizeQuestion } from '../../../../packages/application-answers/src/answers.ts';
 import { persistence, textGeneration, billing, resumes } from '../composition.ts';
 import { send } from '../http/http.ts';
 

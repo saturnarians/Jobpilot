@@ -1,5 +1,4 @@
 /** Routes: outcomes. Each function returns NEXT when the request is not one of its routes. */
-import { OutcomeService } from '../../../../packages/outcomes/src/outcome-service.ts';
 import { isApplicationOutcomeType } from '../../../../packages/contracts/src/outcomes.ts';
 import { outcomeService } from '../composition.ts';
 import { send, readJson } from '../http/http.ts';

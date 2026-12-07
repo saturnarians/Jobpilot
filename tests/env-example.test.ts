@@ -7,7 +7,8 @@ import { join } from 'node:path';
  * Every environment variable the code reads must be listed in .env.example (commented or not), so a new setting
  * cannot ship undocumented. Variables that belong to the operating system or CI are listed here instead.
  */
-const NOT_OURS = new Set(['USER', 'HOME', 'PATH', 'CI', 'GITHUB_ENV', 'GITHUB_OUTPUT', 'GITHUB_STEP_SUMMARY', 'RUNNER_TEMP', 'TMPDIR', 'PYTHONPATH']);
+// CHROME_PATH is Stagehand's own fallback; JobPilot's documented setting is JOBPILOT_CHROME_PATH (doctor mirrors both).
+const NOT_OURS = new Set(['USER', 'HOME', 'PATH', 'CI', 'GITHUB_ENV', 'GITHUB_OUTPUT', 'GITHUB_STEP_SUMMARY', 'RUNNER_TEMP', 'TMPDIR', 'PYTHONPATH', 'CHROME_PATH']);
 const ROOTS = ['apps', 'packages', 'services', 'scripts'];
 const SKIP = /node_modules|__pycache__|\/dist\/|\/tests?\/|\.test\.|_test\.py|test_/;
 

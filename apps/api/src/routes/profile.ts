@@ -4,7 +4,7 @@ import { cryptoRandomId, rateLimit, cleanText, send, readJson, readRaw, MAX_CV_B
 import { NEXT, type AuthedContext } from './context.ts';
 
 export async function profileRoutes(ctx: AuthedContext): Promise<unknown> {
-  const { request, response, url, method, session, userId, tenantId } = ctx;
+  const { request, response, url, method, userId, tenantId } = ctx;
   const candidateTenantId = tenantId ?? '';
   const candidateProfilePath = url.pathname.startsWith('/api/v1/candidate-profiles')
     || url.pathname === '/api/v1/generation-preference'

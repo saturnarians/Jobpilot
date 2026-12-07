@@ -4,7 +4,7 @@
  */
 import { createServer } from 'node:http';
 import { randomUUID } from 'node:crypto';
-import { store, persistence, auth, extensionAuth, instantApply, runPrefillWorker, port, isProduction, enableInlineTestWorker, host, metrics, errorReporter, activity } from './composition.ts';
+import { store, auth, extensionAuth, instantApply, runPrefillWorker, port, isProduction, enableInlineTestWorker, host, metrics, errorReporter, activity } from './composition.ts';
 import { moduleOf } from '../../../packages/observability/src/metrics.ts';
 import { readBearerToken, rateLimit, isValidOrigin, setJsonHeaders, send, readCookie, COOKIE_NAME } from './http/http.ts';
 import { pageRoutes } from './routes/pages.ts';

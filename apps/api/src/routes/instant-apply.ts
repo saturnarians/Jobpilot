@@ -1,14 +1,13 @@
 /** Routes: instant-apply. Each function returns NEXT when the request is not one of its routes. */
 import { draftApplicationMaterials, draftTailoredCv, scoreJob } from '../../../../packages/matching/src/matching.ts';
-import { autopilotFlagsFromEnv } from '../../../../packages/browser-prefill/src/autopilot.ts';
-import { persistence, service, candidateProfiles, instantApply, fillFacts, enableInlineTestWorker, applicationAnswers } from '../composition.ts';
+import { persistence, service, candidateProfiles, instantApply, enableInlineTestWorker } from '../composition.ts';
 import { rateLimit, cleanText, send, readJson } from '../http/http.ts';
-import { assessSessionRequirements, readMatchPreferences, draftWithModelOrTemplate, withinPlan, draftScreeningWithModelOrTemplate, parseScreeningContent, saveMaterial } from '../application/drafting.ts';
+import { assessSessionRequirements, readMatchPreferences, draftWithModelOrTemplate, withinPlan, draftScreeningWithModelOrTemplate, saveMaterial } from '../application/drafting.ts';
 import { buildFillFields, quickFill } from '../application/quick-fill.ts';
 import { NEXT, type AuthedContext } from './context.ts';
 
 export async function instantApplyRoutes(ctx: AuthedContext): Promise<unknown> {
-  const { request, response, url, method, session, userId, tenantId } = ctx;
+  const { request, response, url, method, userId, tenantId } = ctx;
   if (url.pathname === '/api/v1/instant-apply/intakes' && method === 'POST') {
     if (!tenantId) return send(response, 403, { error: { code: 'AUTH_REQUIRED', message: 'Instant Apply requires an authenticated tenant session.' } });
     if (!await rateLimit(response, `instant-apply:${tenantId}:${userId}`, 10, 60_000)) return;
@@ -121,7 +120,7 @@ export async function instantApplyRoutes(ctx: AuthedContext): Promise<unknown> {
 }
 
 export async function instantApplyHandoffRoutes(ctx: AuthedContext): Promise<unknown> {
-  const { request, response, url, method, session, userId, tenantId } = ctx;
+  const { request, response, url, method, userId, tenantId } = ctx;
   // IA-3d: the guided employer handoff for a session. Every material brought along must already be APPROVED by the user.
   const sessionFill = url.pathname.match(/^\/api\/v1\/instant-apply\/sessions\/([0-9a-f-]{36})\/fill-data$/i);
   if (sessionFill && method === 'GET') {

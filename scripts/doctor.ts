@@ -8,7 +8,7 @@
  */
 import { accessSync, constants, existsSync, mkdirSync, readdirSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
-import { dirname, isAbsolute, resolve } from 'node:path';
+import { delimiter, dirname, isAbsolute, join, resolve } from 'node:path';
 
 type Level = 'ok' | 'warn' | 'fail';
 interface Finding { level: Level; area: string; detail: string; fix?: string }
@@ -18,7 +18,7 @@ const env = process.env;
 const production = env.NODE_ENV === 'production';
 const network = process.argv.includes('--network');
 const findings: Finding[] = [];
-const add = (level: Level, area: string, detail: string, fix?: string) => findings.push({ level, area, detail, ...(fix ? { fix } : {}) });
+const add = (level: Level, area: string, detail: string, fix?: string): void => { findings.push({ level, area, detail, ...(fix ? { fix } : {}) }); };
 
 async function check(area: string, run: () => Promise<void> | void): Promise<void> {
   try { await run(); } catch (error) { add('fail', area, error instanceof Error ? error.message : String(error)); }
@@ -143,8 +143,7 @@ await check('Browser', async () => {
     if (!existsSync(configured)) return add('fail', 'Browser', `JOBPILOT_CHROME_PATH=${configured} does not exist`, 'sudo dnf install chromium  (path: /usr/bin/chromium-browser)');
     return add('ok', 'Browser', configured);
   }
-  const { Launcher } = await import('chrome-launcher').catch(() => ({ Launcher: null as null | { getInstallations(): string[] } }));
-  const found = Launcher?.getInstallations()[0];
+  const found = findChrome();
   if (found) add('ok', 'Browser', `${found} (auto-detected)`);
   else add('warn', 'Browser', 'no Chrome or Chromium found; form prefill will not run', 'sudo dnf install chromium, then JOBPILOT_CHROME_PATH=/usr/bin/chromium-browser');
 });
@@ -226,3 +225,19 @@ const failed = findings.filter((finding) => finding.level === 'fail').length;
 const warned = findings.filter((finding) => finding.level === 'warn').length;
 console.log(`\n${failed ? `${failed} problem(s)` : 'Ready'}${warned ? `, ${warned} warning(s)` : ''}.`);
 process.exitCode = failed ? 1 : 0;
+
+/**
+ * Where Stagehand looks when JOBPILOT_CHROME_PATH is unset: CHROME_PATH, then these names on PATH (Linux),
+ * or the standard app locations (macOS). Kept in step with Stagehand's own lookup so the doctor agrees with it.
+ */
+function findChrome(): string | undefined {
+  if (env.CHROME_PATH && existsSync(env.CHROME_PATH)) return env.CHROME_PATH;
+  if (process.platform === 'darwin') {
+    return ['/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', '/Applications/Chromium.app/Contents/MacOS/Chromium'].find((path) => existsSync(path));
+  }
+  const directories = (env.PATH ?? '').split(delimiter).filter(Boolean);
+  for (const name of ['google-chrome-stable', 'google-chrome', 'chromium-browser', 'chromium']) {
+    for (const directory of directories) if (existsSync(join(directory, name))) return join(directory, name);
+  }
+  return undefined;
+}

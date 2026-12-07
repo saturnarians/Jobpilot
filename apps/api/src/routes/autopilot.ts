@@ -6,7 +6,7 @@ import { send, readJson } from '../http/http.ts';
 import { NEXT, type AuthedContext } from './context.ts';
 
 export async function autopilotRoutes(ctx: AuthedContext): Promise<unknown> {
-  const { request, response, url, method, session, userId, tenantId } = ctx;
+  const { request, response, url, method, userId, tenantId } = ctx;
   // What autopilot can do for this user on this server (for the session page).
   if (url.pathname === '/api/v1/autopilot' && method === 'GET') {
     if (!tenantId) return send(response, 403, { error: { code: 'AUTH_REQUIRED', message: 'Sign in to continue.' } });
