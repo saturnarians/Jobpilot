@@ -21,6 +21,10 @@ export interface SavedSearch {
   id: string; name: string; query: string; location: string; workMode: WorkMode; minScore: number; active: boolean; lastRunAt: string | null; createdAt: string; updatedAt: string;
   /** Pipeline opt-ins (docs/features/pipeline.md). */
   autoPrepare: boolean; autoFill: boolean; candidateProfileId: string | null;
+  /** Pay floor per year in payCurrency; jobs with no stated pay are kept unless includeUnstatedPay is false. */
+  minPay: number | null; payCurrency: string | null; includeUnstatedPay: boolean;
+  /** Words that hide a job when found in its title or company. */
+  exclude: string[];
 }
 export interface AutomationInput { autoPrepare?: unknown; autoFill?: unknown; candidateProfileId?: unknown; consent?: unknown }
 
@@ -30,7 +34,8 @@ export const PIPELINE_CONSENT = {
   prepare: 'I agree that JobPilot may automatically retrieve and extract the public job pages of jobs this search adds to my queue, for my review.',
   fill: 'I agree that JobPilot may automatically fill, but never submit, supported application forms for these jobs with the confirmed facts in the profile I chose.',
 } as const;
-export interface SavedSearchInput { name?: unknown; query?: unknown; location?: unknown; workMode?: unknown; minScore?: unknown; active?: unknown }
+export interface SavedSearchInput { name?: unknown; query?: unknown; location?: unknown; workMode?: unknown; minScore?: unknown; active?: unknown;
+  minPay?: unknown; payCurrency?: unknown; includeUnstatedPay?: unknown; exclude?: unknown }
 export type QueueStatus = 'QUEUED' | 'PREPARING' | 'READY' | 'APPROVED' | 'DISMISSED' | 'FAILED';
 export interface PassOptions { minScore?: number; candidateLimit?: number; aiPerPass?: number; searchIds?: string[] }
 export interface PassResult { searches: number; candidates: number; reused: number; rulesScored: number; aiScored: number; queued: number; aiStoppedBecause: string | null }
@@ -73,10 +78,13 @@ export class ScoringService {
   // ---- Saved searches ---------------------------------------------------------------------------------------
 
   async listSearches(userId: string, tenantId: string): Promise<SavedSearch[]> {
-    const rows = await this.database.query<Omit<SavedSearch, 'active' | 'autoPrepare' | 'autoFill'> & { active: number; autoPrepare: number; autoFill: number }>(`SELECT id, name, query, location, work_mode AS "workMode", min_score AS "minScore",
-      active, auto_prepare AS "autoPrepare", auto_fill AS "autoFill", candidate_profile_id AS "candidateProfileId", last_run_at AS "lastRunAt", created_at AS "createdAt", updated_at AS "updatedAt"
+    const rows = await this.database.query<Omit<SavedSearch, 'active' | 'autoPrepare' | 'autoFill' | 'includeUnstatedPay' | 'exclude'>
+      & { active: number; autoPrepare: number; autoFill: number; includeUnstatedPay: number; excludeJson: string }>(`SELECT id, name, query, location, work_mode AS "workMode", min_score AS "minScore",
+      active, auto_prepare AS "autoPrepare", auto_fill AS "autoFill", candidate_profile_id AS "candidateProfileId",
+      min_pay AS "minPay", pay_currency AS "payCurrency", include_unstated_pay AS "includeUnstatedPay", exclude_json AS "excludeJson", last_run_at AS "lastRunAt", created_at AS "createdAt", updated_at AS "updatedAt"
       FROM saved_searches WHERE user_id = $1 AND tenant_id = $2 ORDER BY created_at ASC`, [userId, tenantId]);
-    return rows.map((row) => ({ ...row, active: Boolean(row.active), autoPrepare: Boolean(row.autoPrepare), autoFill: Boolean(row.autoFill) }));
+    return rows.map(({ excludeJson, ...row }) => ({ ...row, active: Boolean(row.active), autoPrepare: Boolean(row.autoPrepare), autoFill: Boolean(row.autoFill),
+      includeUnstatedPay: Boolean(row.includeUnstatedPay), exclude: JSON.parse(excludeJson || '[]') as string[] }));
   }
 
   async createSearch(userId: string, tenantId: string, input: SavedSearchInput): Promise<SavedSearch> {
@@ -86,9 +94,11 @@ export class ScoringService {
     await this.database.transaction(async (tx) => {
       const count = await tx.queryOne<{ count: number }>('SELECT COUNT(*) AS count FROM saved_searches WHERE user_id = $1 AND tenant_id = $2', [userId, tenantId]);
       if (Number(count?.count ?? 0) >= MAX_SEARCHES) throw new ScoringError('LIMIT', `You can keep up to ${MAX_SEARCHES} saved searches.`);
-      await tx.execute(`INSERT INTO saved_searches (id, user_id, tenant_id, name, query, location, work_mode, min_score, active, created_at, updated_at)
-        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $10)`,
-        [id, userId, tenantId, values.name, values.query ?? '', values.location ?? '', values.workMode ?? '', values.minScore ?? 7, values.active === false ? 0 : 1, now]);
+      await tx.execute(`INSERT INTO saved_searches (id, user_id, tenant_id, name, query, location, work_mode, min_score, active, created_at, updated_at,
+          min_pay, pay_currency, include_unstated_pay, exclude_json)
+        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $10, $11, $12, $13, $14)`,
+        [id, userId, tenantId, values.name, values.query ?? '', values.location ?? '', values.workMode ?? '', values.minScore ?? 7, values.active === false ? 0 : 1, now,
+          values.minPay ?? null, values.payCurrency ?? null, values.includeUnstatedPay === false ? 0 : 1, JSON.stringify(values.exclude ?? [])]);
     });
     return (await this.listSearches(userId, tenantId)).find((search) => search.id === id)!;
   }
@@ -98,9 +108,12 @@ export class ScoringService {
     const current = (await this.listSearches(userId, tenantId)).find((search) => search.id === id);
     if (!current) throw new ScoringError('NOT_FOUND', 'Saved search not found.');
     const next = { ...current, ...Object.fromEntries(Object.entries(values).filter(([, value]) => value !== undefined)) } as SavedSearch;
-    await this.database.execute(`UPDATE saved_searches SET name = $1, query = $2, location = $3, work_mode = $4, min_score = $5, active = $6, updated_at = $7
+    if (next.minPay !== null && !next.payCurrency) throw new ScoringError('VALIDATION', 'A minimum pay needs a currency.');
+    await this.database.execute(`UPDATE saved_searches SET name = $1, query = $2, location = $3, work_mode = $4, min_score = $5, active = $6, updated_at = $7,
+        min_pay = $11, pay_currency = $12, include_unstated_pay = $13, exclude_json = $14
       WHERE id = $8 AND user_id = $9 AND tenant_id = $10`,
-      [next.name, next.query, next.location, next.workMode, next.minScore, next.active ? 1 : 0, this.now().toISOString(), id, userId, tenantId]);
+      [next.name, next.query, next.location, next.workMode, next.minScore, next.active ? 1 : 0, this.now().toISOString(), id, userId, tenantId,
+        next.minPay, next.payCurrency, next.includeUnstatedPay ? 1 : 0, JSON.stringify(next.exclude)]);
     return { ...next, updatedAt: this.now().toISOString() };
   }
 
@@ -182,6 +195,7 @@ export class ScoringService {
     const candidates = new Map<string, { job: ScorableJob; search: SavedSearch }>();
     for (const search of searches) {
       const { rows } = await this.deps.persistence.listJobs({ query: search.query, location: search.location, workMode: search.workMode,
+        minPayYearly: search.minPay, payCurrency: search.payCurrency, includeUnstatedPay: search.includeUnstatedPay, exclude: search.exclude,
         limit: Math.min(5000, options.candidateLimit ?? 1500), offset: 0 });
       for (const row of rows as unknown as ScorableJob[]) {
         const existing = candidates.get(row.id);
@@ -442,6 +456,30 @@ function validateSearch(input: SavedSearchInput, creating: boolean): Partial<Omi
     if (typeof input.active !== 'boolean') throw new ScoringError('VALIDATION', 'active must be true or false.');
     out.active = input.active;
   }
+  if (input.minPay !== undefined) {
+    if (input.minPay === null || input.minPay === '') out.minPay = null;
+    else {
+      const value = Number(input.minPay);
+      if (!Number.isFinite(value) || value <= 0 || value > 100_000_000) throw new ScoringError('VALIDATION', 'minPay must be a positive yearly amount.');
+      out.minPay = Math.round(value);
+    }
+  }
+  if (input.payCurrency !== undefined) {
+    if (input.payCurrency === null || input.payCurrency === '') out.payCurrency = null;
+    else if (typeof input.payCurrency !== 'string' || !/^[A-Za-z]{3}$/.test(input.payCurrency)) throw new ScoringError('VALIDATION', 'payCurrency must be a 3-letter code such as USD.');
+    else out.payCurrency = input.payCurrency.toUpperCase();
+  }
+  if (input.includeUnstatedPay !== undefined) {
+    if (typeof input.includeUnstatedPay !== 'boolean') throw new ScoringError('VALIDATION', 'includeUnstatedPay must be true or false.');
+    out.includeUnstatedPay = input.includeUnstatedPay;
+  }
+  if (input.exclude !== undefined) {
+    if (!Array.isArray(input.exclude) || input.exclude.length > 20 || input.exclude.some((word) => typeof word !== 'string' || word.trim().length < 2 || word.length > 60)) {
+      throw new ScoringError('VALIDATION', 'exclude must be up to 20 words or phrases (2-60 characters each).');
+    }
+    out.exclude = [...new Set((input.exclude as string[]).map((word) => word.trim()))];
+  }
+  if (creating && out.minPay && !out.payCurrency) throw new ScoringError('VALIDATION', 'A minimum pay needs a currency.');
   if (creating && !out.query && !out.location && !out.workMode) throw new ScoringError('VALIDATION', 'Give the search at least a role, skill, location or work mode.');
   return out;
 }

@@ -25,6 +25,7 @@ import { createPipelineService, createScoringService, readPipelineCaps } from '.
 import { FillAccuracyService } from '../../../packages/browser-prefill/src/fill-accuracy.ts';
 import { OutreachService } from '../../../packages/outreach/src/outreach-service.ts';
 import { searchFromEnv } from '../../../packages/outreach/src/search.ts';
+import { readRetentionDays, SearchChatService } from '../../../packages/search-chat/src/search-chat-service.ts';
 import { fetchPublicJobPage } from '../../../packages/extraction/src/public-job-fetch.ts';
 import { SecretBox } from '../../../packages/security/src/secret-box.ts';
 
@@ -111,6 +112,8 @@ export const outreach = new OutreachService(store, {
   generation: textGeneration,
   search: searchFromEnv(),
 });
+// Search chat (docs/features/search-chat.md): describe the job you want; history kept 30 days; memory only on "yes".
+export const searchChat = new SearchChatService(store, { scoring, generation: textGeneration, retentionDays: readRetentionDays() });
 export const fillFacts = (userId: string, tenantId: string, facts: FillFact[]) => mergeResumeFacts(resumes, userId, tenantId, facts);
 export const runPrefillWorker = () => { void prefill.processPending().catch(() => console.error('Prefill worker failed to claim work.')); };
 export const port = Number(process.env.PORT ?? 3000);

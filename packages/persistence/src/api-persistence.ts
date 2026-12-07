@@ -19,7 +19,16 @@ export interface SaveMaterialInput {
 }
 export interface JobSearch {
   query: string; location: string; workMode: string; limit: number; offset: number;
+  /** Minimum pay per year in `payCurrency` (compared with the top of the job's range, made yearly). */
+  minPayYearly?: number | null; payCurrency?: string | null;
+  /** Keep jobs that state no pay, or pay in another currency (no conversion is done). Default true. */
+  includeUnstatedPay?: boolean;
+  /** Words that hide a job when they appear in its title or company (e.g. an agency, a sector). */
+  exclude?: string[];
 }
+
+/** Multipliers that turn a pay period into a yearly amount (2,080 working hours, 260 working days). */
+export const YEARLY_SQL = (alias: string) => `(CASE ${alias}.pay_period WHEN 'YEAR' THEN 1 WHEN 'MONTH' THEN 12 WHEN 'WEEK' THEN 52 WHEN 'DAY' THEN 260 WHEN 'HOUR' THEN 2080 END)`;
 export interface JobSearchResult { rows: Record<string, unknown>[]; total: number; }
 
 /**
@@ -110,12 +119,18 @@ export class ApiPersistence {
     const query = search.query ? add(likePattern(search.query)) : null;
     const location = search.location ? add(likePattern(search.location)) : null;
     const workMode = search.workMode ? add(search.workMode) : null;
+    const minPay = typeof search.minPayYearly === 'number' && search.minPayYearly > 0 ? add(search.minPayYearly) : null;
+    const currency = search.payCurrency && /^[A-Z]{3}$/.test(search.payCurrency) ? add(search.payCurrency) : null;
+    const excluded = (search.exclude ?? []).map((word) => word.trim().toLowerCase()).filter((word) => word.length >= 2).slice(0, 20).map((word) => add(likePattern(word)));
     // The same filters, for any table alias (the listing and its duplicate check must agree).
     const filters = (alias: string): string[] => [
       `${alias}.active = 1`,
       ...(query ? [`(lower(${alias}.title) LIKE ${query} ESCAPE '!' OR lower(${alias}.company) LIKE ${query} ESCAPE '!' OR lower(COALESCE(${alias}.description, '')) LIKE ${query} ESCAPE '!')`] : []),
       ...(location ? [`lower(COALESCE(${alias}.location, '')) LIKE ${location} ESCAPE '!'`] : []),
       ...(workMode ? [`${alias}.work_mode = ${workMode}`] : []),
+      ...(minPay !== null && currency ? [`((${alias}.pay_currency = ${currency} AND ${alias}.pay_max * ${YEARLY_SQL(alias)} >= ${minPay})${
+        search.includeUnstatedPay === false ? '' : ` OR ${alias}.pay_max IS NULL OR ${alias}.pay_currency IS NULL OR ${alias}.pay_currency <> ${currency}`})`] : []),
+      ...excluded.map((word) => `NOT (lower(${alias}.title) LIKE ${word} ESCAPE '!' OR lower(${alias}.company) LIKE ${word} ESCAPE '!')`),
     ];
     // Duplicates: hide a job when a *different* source lists the same opening (same dedupe_key) with a better
     // rank (the employer's own board beats an aggregator; ties go to the lower source id), and that copy also

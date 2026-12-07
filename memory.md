@@ -854,3 +854,12 @@ This work is being continued in `/mnt/data/jobpilot-git-work`, cloned from the e
 - Migration 025: outreach_contacts / outreach_drafts tied to instant_apply_sessions (cascade) — no cross-application person profiles. Routes registered before instantApplyRoutes. Never sends: copy or mailto.
 - Branch stacked on PR G (#44) — merge #44 first.
 - User agreed (2026-12-07) that looking up the hiring manager via web search is legitimate with these guardrails.
+
+## 2026-12-07 — PR I: search chat
+
+- packages/search-chat: `chat.ts` (pure: prompt SEARCH_CHAT v1, `parseTurn` strict validation, `rulesTurn` fallback, `isSensitive` blocklist, `parseMoney`, `proposalFromMemory`), `search-chat-service.ts` (chats, messages with explicit `seq`, memory, save, purge).
+- Migration 026: saved_searches + min_pay/pay_currency/include_unstated_pay/exclude_json; search_chats (expires_at = last message + retention), search_chat_messages (cascade), search_memory (kind whitelist, UNIQUE per user/kind/value).
+- listJobs: yearly pay floor via `YEARLY_SQL` (same currency only; unknown pay/other currency kept unless includeUnstatedPay=false) + exclude words on title/company. GET /api/v1/jobs gets minPay/payCurrency/includeUnstatedPay/exclude.
+- Decisions (user approved defaults 2026-12-07): history 30 days (JOBPILOT_SEARCH_CHAT_RETENTION_DAYS), memory only on explicit Yes, sensitive details never remembered, saved search only on Save. Model suggestions must be grounded in the user's words; pay numbers must appear in user text.
+- Worker purges expired chats hourly. Account export/deletion cover the new tables automatically (user_id columns).
+- UI /jobs/chat; script has no backslashes (test guards it).

@@ -101,3 +101,25 @@ ul.searches li { flex-wrap: wrap; }
 ul.searches li details { flex-basis: 100%; }
 ul.searches li details summary { cursor: pointer; color: var(--jp-color-accent-soft); }
 .pay { margin: 4px 0; }
+/* Search chat (/jobs/chat) */
+.visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+.chat-layout { display: grid; gap: 20px; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); align-items: start; }
+@media (max-width: 760px) { .chat-layout { grid-template-columns: 1fr; } }
+ol.chat { list-style: none; padding: 0; margin: 0 0 12px; max-height: 60vh; overflow-y: auto; display: flex; flex-direction: column; gap: 8px; }
+ol.chat .msg { padding: 10px 12px; border-radius: var(--jp-radius); border: 1px solid var(--jp-color-border); max-width: 90%; }
+ol.chat .msg p { margin: 2px 0 0; white-space: pre-wrap; }
+ol.chat .mine { align-self: flex-end; background: var(--jp-color-surface); }
+ol.chat .theirs { align-self: flex-start; }
+ol.chat .who { font-size: 12px; color: var(--jp-color-text-muted); }
+.suggest { padding: 10px 12px; border: 1px dashed var(--jp-color-border); border-radius: var(--jp-radius); margin-bottom: 12px; }
+.suggest[hidden] { display: none; }
+.suggestion button { margin: 0 0 0 4px; padding: 6px 10px; font-size: 13px; }
+.proposal { padding: 14px; border: 1px solid var(--jp-color-border); border-radius: var(--jp-radius-card); }
+.proposal .summary { font-weight: 600; }
+ul.memory { list-style: none; padding: 0; display: flex; flex-wrap: wrap; gap: 8px; }
+ul.memory li { display: flex; align-items: center; gap: 6px; padding: 4px 4px 4px 10px; border: 1px solid var(--jp-color-border); border-radius: 999px; }
+ul.memory li button { margin: 0; padding: 4px 10px; font-size: 12px; }
+.inline-form { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.inline-form input, .inline-form select { width: auto; }
+button.link { background: none; border: 0; padding: 0; margin: 0; color: var(--jp-color-accent-soft); text-decoration: underline; cursor: pointer; }
+button.link.current { font-weight: 600; }
