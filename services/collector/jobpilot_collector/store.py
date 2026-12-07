@@ -133,6 +133,22 @@ class JobStore:
         self.connection.commit()
         return cursor.rowcount
 
+    def record_heartbeat(self, instance: str, started_at: str, details: dict) -> bool:
+        """Records that the collector is alive (docs/operations/monitoring.md). False if the API has not created
+        the table yet (it applies migrations); monitoring must never stop collection."""
+        try:
+            self.connection.execute(
+                """INSERT INTO service_heartbeats (service, instance, started_at, last_seen_at, details_json)
+                VALUES ('collector', ?, ?, ?, ?)
+                ON CONFLICT (service) DO UPDATE SET instance = excluded.instance, started_at = excluded.started_at,
+                last_seen_at = excluded.last_seen_at, details_json = excluded.details_json""",
+                (instance, started_at, utc_now(), json.dumps(details)[:4000]),
+            )
+            self.connection.commit()
+            return True
+        except sqlite3.OperationalError:
+            return False
+
     def record_run(self, source_id: str, *, started_at: str, status: str, http_status: int | None = None,
                    records_seen: int = 0, inserted: int = 0, updated: int = 0,
                    rejected: int = 0, error_code: str | None = None) -> None:

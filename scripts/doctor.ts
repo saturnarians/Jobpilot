@@ -37,7 +37,7 @@ await check('.env', () => {
 });
 
 await check('Database', async () => {
-  const path = resolve(root, env.JOBPILOT_DB_PATH ?? '.data/jobpilot.sqlite');
+  const path = resolve(root, env.JOBPILOT_DB_PATH || '.data/jobpilot.sqlite');
   mkdirSync(dirname(path), { recursive: true });
   accessSync(dirname(path), constants.W_OK);
   const { SqliteStore } = await import('../packages/persistence/src/sqlite-store.ts');
@@ -51,7 +51,7 @@ await check('Database', async () => {
 });
 
 await check('CV storage', () => {
-  const dir = env.CV_STORAGE_DIR ?? resolve(root, '.private/cvs');
+  const dir = env.CV_STORAGE_DIR || resolve(root, '.private/cvs');
   if (production && !isAbsolute(dir)) return add('fail', 'CV storage', 'CV_STORAGE_DIR must be absolute in production');
   mkdirSync(dir, { recursive: true });
   accessSync(dir, constants.W_OK);
@@ -175,6 +175,22 @@ await check('Job collector', () => {
   if (python.status !== 0) return add('warn', 'Job collector', /httpx/.test(python.stderr) ? 'httpx is not installed' : 'the source registry did not load',
     'python3 -m venv .venv && source .venv/bin/activate && pip install -r services/collector/requirements.txt');
   add('ok', 'Job collector', `${python.stdout.trim()} sources ready (pnpm collect)`);
+});
+
+await check('Monitoring', async () => {
+  // Validates the values the API and worker would refuse at startup, and says what is missing (docs/operations/monitoring.md).
+  const { readMetricsToken } = await import('../packages/observability/src/metrics.ts');
+  const { readHeartbeatUrl } = await import('../packages/observability/src/heartbeats.ts');
+  const { readThresholds } = await import('../packages/observability/src/status.ts');
+  readThresholds(env);
+  const metrics = readMetricsToken(env);
+  const pings = ['WORKER', 'COLLECTOR', 'BACKUP'].filter((name) => readHeartbeatUrl(`JOBPILOT_HEARTBEAT_URL_${name}`, env));
+  const errors = env.SENTRY_DSN ? 'error reports on' : 'error reports off';
+  const detail = `metrics ${metrics ? 'on' : 'off'}, ${pings.length}/3 heartbeat pings, ${errors}`;
+  if (production && (!metrics || pings.length < 3)) {
+    return add('warn', 'Monitoring', detail, 'Without these you learn about outages from users: set JOBPILOT_METRICS_TOKEN and the JOBPILOT_HEARTBEAT_URL_* pings (free at healthchecks.io).');
+  }
+  add('ok', 'Monitoring', detail);
 });
 
 await check('Billing', () => {
