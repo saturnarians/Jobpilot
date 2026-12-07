@@ -32,7 +32,7 @@ export function billingConfigFromEnv(env: Record<string, string | undefined> = p
   const proPlanCode = env.PAYSTACK_PRO_PLAN_CODE;
   const proAmountKobo = Number(env.PAYSTACK_PRO_AMOUNT_KOBO);
   if (!secretKey || !proPlanCode || !/^PLN_[A-Za-z0-9]+$/.test(proPlanCode) || !Number.isInteger(proAmountKobo) || proAmountKobo <= 0) return null;
-  const origin = env.APP_ORIGIN ?? 'http://127.0.0.1:3000';
+  const origin = env.APP_ORIGIN || 'http://127.0.0.1:3000';
   return { client: createPaystackClient(secretKey), proPlanCode, proAmountKobo, callbackUrl: `${origin}/account?billing=returned` };
 }
 

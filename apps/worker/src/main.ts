@@ -8,6 +8,8 @@ import { createPipelineService, createScoringService } from '../../../packages/c
 import { createAccountRuntime } from '../../../packages/composition/src/account-runtime.ts';
 import { CvStorageService } from '../../../packages/storage/src/cv-storage.ts';
 import { readRetentionDays, SearchChatService } from '../../../packages/search-chat/src/search-chat-service.ts';
+import { Heartbeats, LoopTracker, pingHeartbeatUrl, readHeartbeatUrl } from '../../../packages/observability/src/heartbeats.ts';
+import { errorReporterFromEnv } from '../../../packages/observability/src/errors.ts';
 
 const pollMs = readBoundedInteger(process.env.JOBPILOT_WORKER_POLL_MS, 1_000, 100, 30_000);
 const workerId = 'instant-apply:' + randomUUID();
@@ -67,34 +69,64 @@ const pipeline = createPipelineService(store, { scoring, instantApply: service, 
 const searchChats = new SearchChatService(store, { scoring, generation: null, retentionDays: readRetentionDays() });
 let lastChatPurge = 0;
 
+// Monitoring (docs/operations/monitoring.md): a heartbeat every 30 s with each loop's last progress. The outside
+// dead-man's-switch URL is pinged only while every loop is making progress, so a stuck loop also raises an alert.
+// A loop counts as stuck after 15 minutes without finishing an iteration (a form fill takes at most a few minutes).
+const heartbeats = new Heartbeats(store);
+const loops = new LoopTracker(readBoundedInteger(process.env.JOBPILOT_WORKER_LOOP_STALE_MINUTES, 15, 2, 240) * 60_000);
+const heartbeatUrl = readHeartbeatUrl('JOBPILOT_HEARTBEAT_URL_WORKER');
+const errorReporter = await errorReporterFromEnv('worker');
+const workerStartedAt = new Date().toISOString();
+
 let stopping = false;
-process.once('SIGINT', () => { stopping = true; });
-process.once('SIGTERM', () => { stopping = true; });
+// Every idle wait ends at once on SIGTERM/SIGINT, so a deploy never waits out a 30 s sleep (Docker kills after 10 s).
+const stopController = new AbortController();
+const stop = () => { stopping = true; stopController.abort(); };
+process.once('SIGINT', stop);
+process.once('SIGTERM', stop);
+const sleep = (ms: number) => delay(ms, undefined, { signal: stopController.signal }).catch(() => undefined);
 
 function log(level: 'info' | 'error', event: string, fields: Record<string, string | number> = {}) {
   process.stdout.write(JSON.stringify({ level, event, workerId, at: new Date().toISOString(), ...fields }) + '\n');
 }
 // Never log job URLs, page content, credentials, or raw provider error messages.
-const failed = (event: string, error: unknown) => log('error', event, { errorClass: error instanceof Error ? error.name : 'UnknownError' });
+const failed = (event: string, error: unknown) => {
+  log('error', event, { errorClass: error instanceof Error ? error.name : 'UnknownError' });
+  errorReporter.capture(error, event.replace(/_failed$/, ''));
+};
+
+async function heartbeatLoop(): Promise<void> {
+  let lastPing = 0;
+  while (!stopping) {
+    const { loops: progress, stale } = loops.snapshot();
+    try { await heartbeats.beat('worker', workerId, workerStartedAt, { loops: progress, stale, extractionLanes, browserLanes }); }
+    catch (error) { failed('heartbeat_failed', error); }
+    if (stale.length) log('error', 'worker_loops_stale', { loops: stale.join(',') });
+    else if (heartbeatUrl && Date.now() - lastPing >= 60_000 && await pingHeartbeatUrl(heartbeatUrl)) lastPing = Date.now();
+    await sleep(30_000);
+  }
+}
 
 /** One extraction lane: claims intake items until none are ready, then waits (or returns, with --once). */
 async function extractionLane(lane: number): Promise<void> {
   const owner = `${workerId}:${lane}`;
   while (!stopping) {
+    loops.tick(`extraction-${lane}`);
     try {
       if (await service.processOne(owner)) continue;
       if (once) return;
-      await delay(pollMs);
-    } catch (error) { failed('extraction_failed', error); await delay(Math.max(pollMs, 1_000)); }
+      await sleep(pollMs);
+    } catch (error) { failed('extraction_failed', error); await sleep(Math.max(pollMs, 1_000)); }
   }
 }
 
 async function browserLoop(): Promise<void> {
   while (!stopping) {
+    loops.tick('browser');
     try { await prefill.processPending(browserLanes); }
     catch (error) { failed('prefill_failed', error); }
     if (once) return;
-    await delay(Math.max(pollMs, 1_000));
+    await sleep(Math.max(pollMs, 1_000));
   }
 }
 
@@ -131,10 +163,11 @@ async function schedulerTick(dueBefore?: number): Promise<boolean> {
 
 async function schedulerLoop(): Promise<void> {
   while (!stopping) {
+    loops.tick('scheduler');
     let didWork = false;
     try { didWork = await schedulerTick(); }
     catch (error) { failed('scheduler_failed', error); }
-    await delay(didWork ? pollMs : 30_000);
+    await sleep(didWork ? pollMs : 30_000);
   }
 }
 
@@ -152,9 +185,10 @@ async function main() {
   log('info', 'worker_started', { pollMs, extractionLanes, browserLanes, once: once ? 1 : 0 });
   try {
     if (once) await runOnce();
-    else await Promise.all([...Array.from({ length: extractionLanes }, (_, lane) => extractionLane(lane)), browserLoop(), schedulerLoop()]);
+    else await Promise.all([...Array.from({ length: extractionLanes }, (_, lane) => extractionLane(lane)), browserLoop(), schedulerLoop(), heartbeatLoop()]);
     log('info', 'worker_stopping');
   } finally {
+    await errorReporter.flush();
     store.close();
     log('info', 'worker_stopped');
   }

@@ -20,5 +20,7 @@
 	}
 	# Caddy replaces any client-sent X-Forwarded-For with the address it saw; the API reads that
 	# (JOBPILOT_TRUST_PROXY=1) so rate limits apply per person, not to everyone at once.
+	# Metrics are for Prometheus on the private network only (docs/operations/monitoring.md).
+	respond /metrics 404
 	reverse_proxy api:3000
 }

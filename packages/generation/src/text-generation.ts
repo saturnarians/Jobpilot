@@ -187,6 +187,8 @@ export class DailyCallBudget {
     this.#used += 1;
     return true;
   }
+  /** Calls used so far today (for monitoring; read-only). */
+  get used(): number { return this.#now().toISOString().slice(0, 10) === this.#day ? this.#used : 0; }
 }
 
 export interface GeneratorConfig { generator: TextGenerationPort; budget: DailyCallBudget; timeoutMs: number }

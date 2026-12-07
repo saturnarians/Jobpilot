@@ -1,0 +1,152 @@
+# Alert rules (docs/operations/monitoring.md#alerts). severity: critical = users are affected now (page);
+# warning = needs attention today. Every alert says what to check first.
+groups:
+  - name: jobpilot-availability
+    rules:
+      - alert: JobPilotApiDown
+        expr: up{job="jobpilot-api"} == 0
+        for: 2m
+        labels: { severity: critical }
+        annotations:
+          summary: The JobPilot API is not answering Prometheus.
+          action: "docker compose -f deploy/compose.production.yml ps api; docker compose ... logs --tail 100 api. If the API is up, check JOBPILOT_METRICS_TOKEN matches secrets/metrics-token."
+
+      - alert: JobPilotModuleDown
+        expr: jobpilot_component_status == 2
+        for: 3m
+        labels: { severity: critical }
+        annotations:
+          summary: "Module {{ $labels.component }} is DOWN."
+          action: "Run `pnpm admin status` on the server for the detail."
+
+      - alert: JobPilotModuleDegraded
+        expr: jobpilot_component_status{component!="backup"} == 1
+        for: 15m
+        labels: { severity: warning }
+        annotations:
+          summary: "Module {{ $labels.component }} has been degraded for 15 minutes."
+          action: "Run `pnpm admin status` on the server for the detail."
+
+  - name: jobpilot-background
+    rules:
+      - alert: JobPilotWorkerSilent
+        expr: jobpilot_heartbeat_age_seconds{process="worker"} > 180
+        for: 2m
+        labels: { severity: critical }
+        annotations:
+          summary: "The worker has not reported for {{ $value | humanizeDuration }}."
+          action: "docker compose ... ps worker; logs --tail 200 worker. Nothing is being prepared or filled until it is back."
+
+      - alert: JobPilotWorkerLoopStuck
+        expr: jobpilot_worker_stale_loops > 0
+        for: 5m
+        labels: { severity: warning }
+        annotations:
+          summary: "{{ $value }} worker loop(s) stopped making progress while the process runs."
+          action: "`pnpm admin status` names the loop; restart the worker (its leases expire and work is picked up again)."
+
+      - alert: JobPilotCollectorSilent
+        expr: jobpilot_heartbeat_age_seconds{process="collector"} > 2700
+        for: 5m
+        labels: { severity: warning }
+        annotations:
+          summary: "No job collection pass for {{ $value | humanizeDuration }}; new jobs have stopped arriving."
+          action: "docker compose ... logs --tail 100 collector"
+
+      - alert: JobPilotSourcesFailing
+        expr: jobpilot_collector_sources{state="failing"} / clamp_min(jobpilot_collector_sources{state="enabled"}, 1) > 0.2
+        for: 1h
+        labels: { severity: warning }
+        annotations:
+          summary: "{{ $value | humanizePercentage }} of job sources failed on their last attempt."
+          action: "`pnpm admin sources health`; a provider may have changed its API, or the server's network is blocked."
+
+      - alert: JobPilotBackupMissing
+        expr: jobpilot_heartbeat_age_seconds{process="backup"} > 93600 or absent(jobpilot_heartbeat_age_seconds{process="backup"})
+        for: 30m
+        labels: { severity: warning }
+        annotations:
+          summary: No successful database backup in the last 26 hours.
+          action: "Run scripts/backup-restore-check.mjs (see docs/operations/production-runbook.md) and check its timer."
+
+  - name: jobpilot-queues
+    rules:
+      - alert: JobPilotQueueBacklog
+        expr: jobpilot_queue_oldest_ready_seconds > 900
+        for: 5m
+        labels: { severity: warning }
+        annotations:
+          summary: "The {{ $labels.queue }} queue's oldest item has waited {{ $value | humanizeDuration }}."
+          action: "Is the worker running? If yes, the work is arriving faster than it finishes: raise JOBPILOT_WORKER_CONCURRENCY / JOBPILOT_PREFILL_CONCURRENCY if memory allows."
+
+      - alert: JobPilotQueueStuck
+        expr: jobpilot_queue_stuck > 0
+        for: 10m
+        labels: { severity: warning }
+        annotations:
+          summary: "{{ $value }} item(s) stuck in the {{ $labels.queue }} queue."
+          action: "Usually a worker that died mid-task; its leases expire and the work is retried. If it persists, check worker logs."
+
+      - alert: JobPilotQueueFailures
+        expr: jobpilot_queue_failed_24h > 5
+        for: 10m
+        labels: { severity: warning }
+        annotations:
+          summary: "{{ $value }} {{ $labels.queue }} item(s) failed permanently in 24 hours."
+          action: "Worker logs (errorClass) and the error tracker; a site may have changed."
+
+  - name: jobpilot-http
+    rules:
+      - alert: JobPilotHighErrorRate
+        expr: |
+          sum by (module) (rate(jobpilot_http_requests_total{status="5xx"}[10m]))
+            / clamp_min(sum by (module) (rate(jobpilot_http_requests_total[10m])), 0.001) > 0.02
+          and sum by (module) (rate(jobpilot_http_requests_total[10m])) > 0.01
+        for: 10m
+        labels: { severity: critical }
+        annotations:
+          summary: "{{ $labels.module }}: {{ $value | humanizePercentage }} of requests fail with a server error."
+          action: "The error tracker (module tag) or `docker compose ... logs api | grep 'Unhandled API error'`."
+
+      - alert: JobPilotSlowRequests
+        expr: |
+          histogram_quantile(0.95, sum by (le, module) (rate(jobpilot_http_request_duration_seconds_bucket{module!~"instant_apply|prefill|search_chat|warm_intro"}[15m]))) > 1
+        for: 15m
+        labels: { severity: warning }
+        annotations:
+          summary: "{{ $labels.module }}: 95% of requests take up to {{ $value | humanizeDuration }}."
+          action: "Database latency in `pnpm admin status`; CPU and disk in Grafana. (Modules that call an AI model or a browser are excluded.)"
+
+      - alert: JobPilotAiBudgetNearlyUsed
+        expr: jobpilot_ai_calls_today{kind="used"} / clamp_min(jobpilot_ai_calls_today{kind="limit"}, 1) > 0.9
+        for: 5m
+        labels: { severity: warning }
+        annotations:
+          summary: "{{ $value | humanizePercentage }} of today's AI budget is used; after it, features fall back to word matching."
+          action: "Raise JOBPILOT_LLM_DAILY_CALL_LIMIT if the provider bill allows, or wait for midnight UTC."
+
+  - name: host
+    rules:
+      - alert: HostDiskFilling
+        expr: node_filesystem_avail_bytes{fstype!~"tmpfs|overlay|squashfs"} / node_filesystem_size_bytes{fstype!~"tmpfs|overlay|squashfs"} < 0.2
+        for: 15m
+        labels: { severity: warning }
+        annotations:
+          summary: "{{ $labels.mountpoint }} has {{ $value | humanizePercentage }} free."
+          action: "docker system df; old backups; logs are capped by compose. SQLite needs free space to write."
+
+      - alert: HostMemoryLow
+        expr: node_memory_MemAvailable_bytes / node_memory_MemTotal_bytes < 0.1
+        for: 10m
+        labels: { severity: warning }
+        annotations:
+          summary: "Only {{ $value | humanizePercentage }} of memory is free."
+          action: "Chromium (form filling) is the largest user: lower JOBPILOT_PREFILL_CONCURRENCY or move to a bigger server."
+
+      - alert: HostCpuBusy
+        expr: 1 - avg(rate(node_cpu_seconds_total{mode="idle"}[10m])) > 0.85
+        for: 30m
+        labels: { severity: warning }
+        annotations:
+          summary: "CPU has been {{ $value | humanizePercentage }} busy for 30 minutes."
+          action: "This is the signal to scale up (see docs/operations/scaling.md)."

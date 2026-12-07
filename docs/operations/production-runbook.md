@@ -25,6 +25,8 @@ Run the API and worker as two supervised processes on the same host. Both must r
 
 Before public production, add process supervision, worker liveness/queue-age alerts, measured concurrency limits and a restore drill that includes the SQLite database and associated private files. This M4.3 implementation alone does not prove those operational controls.
 
+Monitoring now covers worker liveness (heartbeats and per-loop progress), queue age, stuck and failed work, module status, backups and alerts: see [monitoring.md](monitoring.md). The worker stops within about 2 seconds of SIGTERM. Scaling guidance: [scaling.md](scaling.md).
+
 ## Release gates
 
 1. Keep the initial deployment to one API instance and one same-host worker process using one SQLite database file on persistent local block storage. Enable and verify WAL mode, configure a bounded busy timeout, keep write transactions short, and never share the database over a network filesystem or another host. Revisit PostgreSQL before introducing multiple API instances or multi-host workers.
