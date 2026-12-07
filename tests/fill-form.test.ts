@@ -76,3 +76,16 @@ test('Workday field ids match fact keys once split into words', () => {
   assert.equal(key('Phone Number phone-number'), 'phone');
   assert.equal(key('Email Address email'), 'email');
 });
+
+test('autocomplete given-name/family-name mean the applicant, while free-text qualifiers still mean someone else', () => {
+  const facts = [{ key: 'first name', value: 'Ada' }, { key: 'last name', value: 'Obi' }, { key: 'name', value: 'Ada Obi' }];
+  const key = (label: string) => jobpilotMatch(label, facts)?.key ?? null;
+  // Seen on every live Greenhouse form: these were left empty before this fix.
+  assert.equal(key('First Name* First Name given-name first_name'), 'first name');
+  assert.equal(key('Last Name* Last Name family-name last_name'), 'last name');
+  assert.equal(key('Name of a family member'), null, 'free-text "family" still means someone else');
+  assert.equal(key('Reference given name'), null);
+  const withFull = [...facts, { key: 'full name', value: 'Ada Obi' }];
+  assert.equal(jobpilotMatch('Legal Name Type here... _systemfield_name', withFull)?.key, 'full name', 'Ashby: "Legal Name" is your full name');
+  assert.equal(jobpilotMatch('Legal first name', withFull)?.key, 'first name');
+});

@@ -22,6 +22,7 @@ pnpm admin applications mark <email|id> <job-url|application-id> applied|failed 
 pnpm admin recommendations run <email|id> [--min-score N] [--json]
 pnpm admin recommendations list <email|id> [--min-score N] [--limit N] [--json]
 pnpm admin pipeline run <email|id> [--json]
+pnpm admin accuracy [--days 30] [--json]
 pnpm admin sources health [--json]
 pnpm admin audit [--limit 50] [--json]
 ```
@@ -84,3 +85,7 @@ anything. In Docker: `docker compose … exec api node --experimental-strip-type
 ## Pipeline
 
 `pipeline run` moves a user's opted-in queue forward now: it prepares queued jobs, then requests form fills for jobs that are ready, within the same daily caps as the worker. The page reading and form filling themselves happen in `pnpm worker`. Each run is audited as `pipeline.run`. See [pipeline](../features/pipeline.md).
+
+## Accuracy
+
+`accuracy` shows form-fill coverage and reviewed accuracy across all users. It's broken down by portal, and by employer site only where at least 3 users filled forms there; smaller sites are folded together. It contains no user ids or values. See [fill accuracy](../features/fill-accuracy.md).

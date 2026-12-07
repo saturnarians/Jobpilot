@@ -172,3 +172,68 @@ test('Ashby-style form in Chrome: yes/no buttons are listed but never pressed; t
     // The browser port has no click operation at all (see "the browser port exposes no way to click or submit").
   } finally { server.close(); }
 });
+
+// A form that rebuilds itself the first time a field gets focus, like a React page hydrating late.
+const rerenderForm = (reorder: boolean) => `<!doctype html><html><body><div id="root"></div><script>
+const fields = [['name','Full name'],['email','Email'],['phone','Phone']];
+const render = (list) => { document.getElementById('root').innerHTML = list.map(([id, label]) => '<label for="' + id + '">' + label + '</label><input id="' + id + '">').join(''); };
+render(fields);
+let done = false;
+document.addEventListener('focusin', () => { if (done) return; done = true; setTimeout(() => render(${reorder ? 'fields.slice().reverse()' : 'fields'}), 0); });
+</script></body></html>`;
+
+for (const reorder of [false, true]) {
+  test(`a form that re-renders while filling: ${reorder ? 're-ordered fields are left for the user' : 'same order is re-tagged and filled'}`,
+    { skip: chrome ? false : 'Chrome is not installed', timeout: 90_000 }, async () => {
+      const server = createServer((_request, response) => { response.setHeader('content-type', 'text/html; charset=utf-8'); response.end(rerenderForm(reorder)); }).listen(0, '127.0.0.1');
+      await new Promise((resolve) => server.once('listening', resolve));
+      const address = server.address();
+      const url = `http://127.0.0.1:${typeof address === 'object' && address ? address.port : 0}/`;
+      const lever = 'https://jobs.lever.co/acme/0f1e2d3c-4b5a-6978-8a9b-0c1d2e3f4a5b';
+      try {
+        const run = await runPrefillRehearsal({
+          userId: 'u1', sessionId: 's1', jobUrl: lever,
+          consent: { userId: 'u1', sessionId: 's1', scope: PREFILL_CONSENT_SCOPE, consentedAt: new Date().toISOString() },
+          enabledAdapters: new Set(['lever-rehearsal']),
+          facts: [{ key: 'full name', value: 'Ada Lovelace', verified: true }, { key: 'email', value: 'ada@example.com', verified: true }, { key: 'phone', value: '+234 800', verified: true }],
+        }, async () => {
+          const real = await openStagehandSession({ executablePath: chrome, headless: true, disableSandbox: Boolean(process.env.CI) });
+          return { ...real, open: async () => { await real.open(url); return { finalUrl: `${lever}/apply` }; } };
+        });
+        const by = (label: string) => run.fields.find((field) => field.label.startsWith(label))!;
+        // Whatever happened, every value that reads back as filled sits in the field it was planned for.
+        for (const field of run.fields) {
+          if (field.verified && field.source?.type === 'FACT') {
+            for (const word of field.source.key.split(' ')) assert.ok(field.label.toLowerCase().includes(word), `${field.source.key} went into "${field.label}"`);
+          }
+        }
+        // The re-render wipes the value typed before it; that is reported, not hidden.
+        assert.equal(by('Full name').verified, false);
+        assert.equal(by('Email').verified, true, 'Email sits in the middle, so it keeps its place either way');
+        if (!reorder) assert.equal(by('Phone').verified, true, 'same order: re-tagged and filled');
+        else assert.equal(by('Phone').filled, false, 're-ordered: Phone now sits where Full name was, so nothing is written there');
+      } finally { server.close(); }
+    });
+}
+
+test('a widget that rewrites its own label (phone with a country picker) is still the same field', { skip: chrome ? false : 'Chrome is not installed', timeout: 90_000 }, async () => {
+  const html = `<!doctype html><html><body>
+    <label for="phone" id="phone-label">Phone</label><input id="phone" name="phone" type="tel">
+    <script>document.getElementById('phone').addEventListener('focus', () => { document.getElementById('phone-label').textContent = 'Phone 🇳🇬 +234'; });</script></body></html>`;
+  const server = createServer((_request, response) => { response.setHeader('content-type', 'text/html; charset=utf-8'); response.end(html); }).listen(0, '127.0.0.1');
+  await new Promise((resolve) => server.once('listening', resolve));
+  const address = server.address();
+  const url = `http://127.0.0.1:${typeof address === 'object' && address ? address.port : 0}/`;
+  const lever = 'https://jobs.lever.co/acme/0f1e2d3c-4b5a-6978-8a9b-0c1d2e3f4a5b';
+  try {
+    const run = await runPrefillRehearsal({
+      userId: 'u1', sessionId: 's1', jobUrl: lever,
+      consent: { userId: 'u1', sessionId: 's1', scope: PREFILL_CONSENT_SCOPE, consentedAt: new Date().toISOString() },
+      enabledAdapters: new Set(['lever-rehearsal']), facts: [{ key: 'phone', value: '+234 800 000 0000', verified: true }],
+    }, async () => {
+      const real = await openStagehandSession({ executablePath: chrome, headless: true, disableSandbox: Boolean(process.env.CI) });
+      return { ...real, open: async () => { await real.open(url); return { finalUrl: `${lever}/apply` }; } };
+    });
+    assert.equal(run.fields[0].verified, true, 'same name and id, so the label change does not block it');
+  } finally { server.close(); }
+});

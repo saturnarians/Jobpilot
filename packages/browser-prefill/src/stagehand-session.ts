@@ -23,6 +23,8 @@ export interface StagehandSessionOptions {
   disableSandbox?: boolean;
   /** Attach the autopilot submit operation. Only true when JOBPILOT_AUTOPILOT_SUBMIT is on. */
   allowSubmit?: boolean;
+  /** How long open() waits for a JavaScript-built form to appear. Default 15 s. */
+  formWaitMs?: number;
 }
 
 export function stagehandOptionsFromEnv(env: Record<string, string | undefined> = process.env): StagehandSessionOptions {
@@ -76,6 +78,8 @@ const LIST_FIELDS_SCRIPT = `(() => {
       required: element.required || element.getAttribute('aria-required') === 'true',
       currentValue: kind === 'file' ? (element.files && element.files.length ? 'file' : '') : (kind === 'checkbox' || kind === 'radio') ? (element.checked ? 'on' : '') : String(element.value || ''),
       options: element.tagName === 'SELECT' ? [...element.options].filter((option) => option.value).map((option) => ({ value: option.value, text: option.text.trim() })).slice(0, 300) : undefined,
+      // Identity for the "same field?" check: name and id survive re-renders even when a widget rewrites the label.
+      identity: (element.name || element.id) ? element.tagName + '|' + element.type + '|' + element.name + '|' + element.id : '',
     });
   }
   return out.slice(0, 200);
@@ -88,6 +92,24 @@ const CHALLENGE_SCRIPT = `(() => {
   if (frames.length || [...document.querySelectorAll('.cf-turnstile, .h-captcha')].some(visible)) return 'VISIBLE_CHALLENGE';
   if (document.querySelector('input[type=password]')) return 'LOGIN_REQUIRED';
   return 'NONE';
+})()`;
+
+// True once the page shows a usable form control, a password field or a challenge widget (anything listFields or
+// detectChallenge would act on). Hidden inputs do not count.
+const FORM_READY_SCRIPT = `(() => {
+  const usable = [...document.querySelectorAll('input:not([type=hidden]), textarea, select')].some((element) => element.getClientRects().length);
+  return usable || Boolean(document.querySelector('iframe[src*="hcaptcha"], iframe[src*="recaptcha"], iframe[src*="challenges.cloudflare"], .cf-turnstile, .h-captcha'));
+})()`;
+
+// For evaluation logs only: what made detectChallenge() see a check (frame hosts and sizes, widget classes and modes).
+const CHALLENGE_EVIDENCE_SCRIPT = `(() => {
+  const size = (element) => { const box = element.getBoundingClientRect(); return Math.round(box.width) + 'x' + Math.round(box.height); };
+  const frames = [...document.querySelectorAll('iframe')].filter((frame) => /recaptcha|hcaptcha|challenges\\.cloudflare/.test(frame.src))
+    .map((frame) => { let host = ''; try { host = new URL(frame.src).hostname + new URL(frame.src).pathname.slice(0, 30); } catch {} return 'iframe ' + host + ' ' + size(frame); });
+  const widgets = [...document.querySelectorAll('.cf-turnstile, .h-captcha, [data-hcaptcha-widget-id], [data-sitekey]')]
+    .map((element) => (element.className || element.tagName) + ' size=' + (element.getAttribute('data-size') || '-') + ' ' + size(element));
+  const password = [...document.querySelectorAll('input[type=password]')].filter((element) => element.getClientRects().length).length;
+  return [...frames, ...widgets, password ? 'password fields: ' + password : ''].filter(Boolean).join('; ').slice(0, 500);
 })()`;
 
 const selectorFor = (ref: string) => {
@@ -112,20 +134,54 @@ export async function openStagehandSession(options: StagehandSessionOptions = {}
     const [page] = await browser.context.pages();
     if (!page) throw new Error('Chrome opened without a page.');
     const timeout = options.navigationTimeoutMs ?? 30_000;
-
+    // React and similar pages can re-render after listFields() tagged the controls: tags vanish, or a re-ordered form
+    // ends up with different controls under the same tags. Before every action the controls are listed again (same DOM
+    // order, cheap) and the action runs only if the control at that ref still has the label it was planned for. A value
+    // can therefore never be written into, or read back from, a different field; that field is left for the user.
+    // Identity is tag, type, name and id when the control has a name or id (stable through re-renders and widgets that
+    // rewrite their label, such as phone inputs with a country picker); otherwise the label.
+    const labels = new Map<string, string>();
+    const identityOf = (field: FormField & { identity?: string }) => field.identity || `label:${field.label}`;
+    class FieldMovedError extends Error { constructor() { super('The form changed under this field.'); this.name = 'FieldMovedError'; } }
+    const stillSame = async (ref: string) => {
+      const now = await page.evaluate(LIST_FIELDS_SCRIPT) as FormField[];
+      const field = now.find((item) => item.ref === ref);
+      return labels.has(ref) && Boolean(field) && identityOf(field!) === labels.get(ref);
+    };
+    const guarded = async (ref: string, action: () => Promise<unknown>) => {
+      if (!await stillSame(ref)) throw new FieldMovedError();
+      await action();
+    };
     return {
       async open(url) {
         await page.goto(url, { timeout } as never);
         await page.waitForLoadState('domcontentloaded', timeout).catch(() => undefined);
+        // Single-page apps (Ashby and many career sites) build the form with JavaScript after the page loads.
+        // Wait until a visible form control or a verification check appears, up to formWaitMs.
+        const deadline = Date.now() + (options.formWaitMs ?? 15_000);
+        while (Date.now() < deadline) {
+          const ready = await page.evaluate(FORM_READY_SCRIPT).catch(() => false) as boolean;
+          if (ready) break;
+          await new Promise((resolve) => setTimeout(resolve, 500));
+        }
         return { finalUrl: await page.url() };
       },
+      async challengeEvidence() { return String(await page.evaluate(CHALLENGE_EVIDENCE_SCRIPT).catch(() => '')); },
       async detectChallenge() { return await page.evaluate(CHALLENGE_SCRIPT) as ChallengeState; },
-      async listFields() { return await page.evaluate(LIST_FIELDS_SCRIPT) as FormField[]; },
-      async fill(ref, value) { await page.locator(selectorFor(ref)).fill(value); },
-      async selectOption(ref, value) { await page.locator(selectorFor(ref)).selectOption(value); },
-      async upload(ref, path) { await page.locator(selectorFor(ref)).setInputFiles(path); },
+      async listFields() {
+        const fields = await page.evaluate(LIST_FIELDS_SCRIPT) as FormField[];
+        labels.clear();
+        for (const field of fields) labels.set(field.ref, identityOf(field));
+        // The identity is internal to this adapter; the planner and reports never see it.
+        return fields.map(({ identity: _identity, ...field }: FormField & { identity?: string }) => field);
+      },
+      async fill(ref, value) { await guarded(ref, () => page.locator(selectorFor(ref)).fill(value)); },
+      async selectOption(ref, value) { await guarded(ref, () => page.locator(selectorFor(ref)).selectOption(value)); },
+      async upload(ref, path) { await guarded(ref, () => page.locator(selectorFor(ref)).setInputFiles(path)); },
       async currentUrl() { return await page.url(); },
       async readValue(ref) {
+        // Read back only from the same field; anything else counts as "did not stick".
+        if (!await stillSame(ref)) return '';
         const selector = selectorFor(ref);
         return await page.evaluate(`(() => { const e = document.querySelector(${JSON.stringify(selector)}); if (!e) return ''; return e.type === 'file' ? (e.files && e.files.length ? e.files[0].name : '') : String(e.value || ''); })()`) as string;
       },
