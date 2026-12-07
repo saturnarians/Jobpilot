@@ -30,6 +30,11 @@ export async function rateLimit(response: ServerResponse, key: string, limit: nu
   return false;
 }
 
+/** Same counter as rateLimit(), for callers that degrade instead of answering 429. */
+export async function rateLimitAllowed(key: string, limit: number, windowMs: number): Promise<boolean> {
+  return store.consumeRateLimit(key, limit, windowMs);
+}
+
 export function isValidOrigin(originHeader: string | undefined, hostHeader: string | undefined): boolean {
   if (!originHeader) return !isProduction;
   try {

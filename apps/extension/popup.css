@@ -25,3 +25,6 @@ button:disabled { opacity: .45; cursor: not-allowed; }
 .consent { display: flex; align-items: flex-start; gap: 8px; font-weight: 500; font-size: 12px; line-height: 1.4; }
 .consent input { margin-top: 2px; }
 footer { border-top: 1px solid #ffffff20; margin-top: 18px; padding-top: 12px; }
+#apply{font-size:15px;padding:14px}#results{list-style:none;padding:0;margin:8px 0;font-size:12px}#results li{padding:6px 0;border-bottom:1px solid #ffffff14}
+#results li.draft{color:#f5c26b}#results li.you{color:#ffb4b4}#results button{margin-top:6px}
+details{margin-top:18px;border-top:1px solid #ffffff20;padding-top:10px}summary{cursor:pointer;color:#b9afc7;font-size:12px}a{color:#c6a8ff}

@@ -1,7 +1,7 @@
 import { createHash, randomBytes } from 'node:crypto';
 import type { DatabasePort } from '../../persistence/src/database-port.ts';
 
-export const EXTENSION_SCOPES = ['instant_apply:intake:create', 'instant_apply:sessions:read', 'instant_apply:fill:read'] as const;
+export const EXTENSION_SCOPES = ['instant_apply:intake:create', 'instant_apply:sessions:read', 'instant_apply:fill:read', 'instant_apply:quick_fill'] as const;
 export type ExtensionScope = typeof EXTENSION_SCOPES[number];
 const CODE_TTL_MS = 60_000;
 const ACCESS_TOKEN_TTL_MS = 15 * 60_000;

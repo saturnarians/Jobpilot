@@ -1,5 +1,5 @@
-// Injected into the page the user is looking at, only after they click "Fill" in the side panel.
-// It fills empty, visible fields and never submits: the user checks every field and submits themselves.
+// Injected into the page the user is looking at, only after they click "Apply with JobPilot" in the side panel.
+// It fills empty, visible fields and never submits or clicks anything: the user checks every field and submits themselves.
 
 // `var` and function declarations: the file is injected again on every click, and `const` would throw on redeclaration.
 // A label naming one of these is about someone or something else ("First name", "Company phone", "Referee email").
@@ -77,31 +77,78 @@ function jobpilotIsEmbeddedForm(src, pageOrigin) {
   catch (error) { return false; }
 }
 
+// Same list as SENSITIVE_QUESTION in packages/matching/src/matching.ts: these answers are always the user's.
+var JOBPILOT_SENSITIVE = /salary|compensation|\bpay\b|\brate\b|visa|sponsor|right to work|work permit|citizen|nationality|disab|gender|\bsex\b|race|ethnic|religio|\bage\b|date of birth|criminal|convict|health|medical|pregnan|marital|\bunion\b|veteran/i;
+var JOBPILOT_QUESTION_START = /^(why|what|how|describe|tell us|tell me|explain|share|give an example|walk us|in a few|briefly|please (describe|tell|explain|share)|anything else|is there anything)\b/i;
+var JOBPILOT_SKIP_TYPES = ['hidden', 'password', 'file', 'submit', 'button', 'reset', 'image', 'checkbox', 'radio'];
+
+/** What a person reads next to the field (labels, aria, placeholder), without ids or names. */
+function jobpilotQuestionText(element) {
+  var parts = [];
+  for (var label of element.labels || []) parts.push(label.innerText.replace(element.innerText || '', ''));
+  var labelledBy = element.getAttribute('aria-labelledby');
+  if (labelledBy) for (var id of labelledBy.split(/\s+/)) parts.push(document.getElementById(id)?.innerText || '');
+  if (!parts.join('').trim()) parts.push(element.getAttribute('aria-label') || '', element.getAttribute('placeholder') || '');
+  return parts.join(' ').replace(/\s+/g, ' ').replace(/[*\s]+$/, '').trim();
+}
+
+/** An open-ended question an AI draft could answer (same rule as isOpenQuestion in prefill-rehearsal.ts). */
+function jobpilotIsOpenQuestion(text, tagName, type) {
+  var label = String(text || '').trim();
+  if (label.length < 12 || label.length > 500 || JOBPILOT_SENSITIVE.test(label)) return false;
+  if (String(tagName).toUpperCase() === 'TEXTAREA') return true;
+  return String(tagName).toUpperCase() === 'INPUT' && (!type || type === 'text') && (label.endsWith('?') || JOBPILOT_QUESTION_START.test(label));
+}
+
+function jobpilotFillable(element) {
+  return !element.disabled && !element.readOnly && !JOBPILOT_SKIP_TYPES.includes(element.type) && jobpilotVisible(element);
+}
+
+function jobpilotSetValue(element, value) {
+  // Use the native setter so frameworks that track input state (React, Vue) see the change.
+  Object.getOwnPropertyDescriptor(Object.getPrototypeOf(element), 'value').set.call(element, value);
+  element.dispatchEvent(new Event('input', { bubbles: true }));
+  element.dispatchEvent(new Event('change', { bubbles: true }));
+  // Workday (and some other React forms) commit a value when the field loses focus.
+  element.dispatchEvent(new FocusEvent('blur', { bubbles: false }));
+  element.dispatchEvent(new FocusEvent('focusout', { bubbles: true }));
+}
+
+/** Read-only look at this frame: how many empty fields it has and whether it shows a job posting. Changes nothing. */
+function jobpilotProbe() {
+  var fields = [...document.querySelectorAll('input, textarea, select')].filter(function (element) { return jobpilotFillable(element) && !element.value; }).length;
+  var posting = [...document.querySelectorAll('script[type="application/ld+json"]')].some(function (script) { return /"jobposting"/i.test(script.textContent || ''); });
+  return { origin: location.origin, emptyFields: fields, jobPosting: posting, guard: jobpilotPageGuard(), workday: jobpilotIsWorkdayHost(location.hostname) };
+}
+
 function jobpilotFill(fields) {
   var workday = jobpilotIsWorkdayHost(location.hostname);
   var guard = jobpilotPageGuard();
-  if (guard) return { origin: location.origin, filled: [], embeddedForms: [], skipped: guard, workday: workday, needsYou: 0 };
+  // Fields still empty after this pass, kept by index so drafts can be filled into exactly these elements.
+  window.jobpilotPending = [];
+  if (guard) return { origin: location.origin, filled: [], embeddedForms: [], skipped: guard, workday: workday, needsYou: 0, left: [] };
   var filled = [];
-  var skipTypes = ['hidden', 'password', 'file', 'submit', 'button', 'reset', 'image', 'checkbox', 'radio'];
+  var left = [];
   for (var element of document.querySelectorAll('input, textarea, select')) {
-    if (element.disabled || element.readOnly || skipTypes.includes(element.type) || !element.getClientRects().length) continue;
+    if (!jobpilotFillable(element)) continue;
     if (element.value) continue; // never overwrite what the user or the site already entered
     var label = jobpilotLabelOf(element);
     var field = jobpilotMatch(label, fields);
-    if (!field) continue;
+    if (!field) {
+      var question = jobpilotQuestionText(element);
+      window.jobpilotPending.push(element);
+      left.push({ i: window.jobpilotPending.length - 1, label: (question || label).slice(0, 500),
+        open: jobpilotIsOpenQuestion(question, element.tagName, element.type),
+        required: Boolean(element.required || element.getAttribute('aria-required') === 'true') });
+      continue;
+    }
     var value = field.value;
     if (element.tagName === 'SELECT') {
       var option = [...element.options].find(function (item) { return item.text.trim().toLowerCase() === value.trim().toLowerCase(); });
       if (!option) continue;
       value = option.value;
     }
-    // Use the native setter so frameworks that track input state (React, Vue) see the change.
-    Object.getOwnPropertyDescriptor(Object.getPrototypeOf(element), 'value').set.call(element, value);
-    element.dispatchEvent(new Event('input', { bubbles: true }));
-    element.dispatchEvent(new Event('change', { bubbles: true }));
-    // Workday (and some other React forms) commit a value when the field loses focus.
-    element.dispatchEvent(new FocusEvent('blur', { bubbles: false }));
-    element.dispatchEvent(new FocusEvent('focusout', { bubbles: true }));
+    jobpilotSetValue(element, value);
     filled.push({ label: label.slice(0, 80), key: field.key });
   }
   // Small frames are ads, chat widgets or trackers, not application forms.
@@ -109,5 +156,25 @@ function jobpilotFill(fields) {
     .filter(function (frame) { var box = frame.getBoundingClientRect(); return box.width >= 300 && box.height >= 200 && jobpilotIsEmbeddedForm(frame.src, location.origin); })
     .map(function (frame) { return frame.src; });
   return { origin: location.origin, filled: filled, embeddedForms: [...new Set(embedded)].slice(0, 3), skipped: null, workday: workday,
-    needsYou: workday ? jobpilotCustomControlsLeft() : 0 };
+    needsYou: workday ? jobpilotCustomControlsLeft() : 0, left: left.slice(0, 40) };
+}
+
+/**
+ * Types AI drafts into fields the last jobpilotFill left empty. Each draft is outlined so it stands out: the user
+ * reads and edits it before submitting. A field the user has typed into since is left alone.
+ */
+function jobpilotFillDrafts(drafts) {
+  var pending = window.jobpilotPending || [];
+  var done = 0;
+  for (var draft of drafts || []) {
+    var element = pending[draft.i];
+    if (!element || !element.isConnected || element.value || !jobpilotFillable(element) || typeof draft.value !== 'string' || !draft.value.trim()) continue;
+    var limit = element.maxLength > 0 ? element.maxLength : element.tagName === 'TEXTAREA' ? 4000 : 500;
+    jobpilotSetValue(element, draft.value.slice(0, limit));
+    element.style.outline = '2px dashed #d97706';
+    element.style.outlineOffset = '2px';
+    element.title = 'Drafted by JobPilot AI from your confirmed facts. Read and edit it before you submit.';
+    done++;
+  }
+  return done;
 }
