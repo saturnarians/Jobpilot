@@ -34,7 +34,9 @@ export interface PlannedField {
   /** What will be written: text for FILL, option value for SELECT, file path for UPLOAD. */
   value?: string;
   /** Where the value came from, for the review screen and provenance. */
-  source?: { type: 'FACT'; key: string } | { type: 'MATERIAL'; name: 'COVER_LETTER' | 'RESUME' } | { type: 'SAVED_ANSWER'; category: string | null };
+  source?: { type: 'FACT'; key: string } | { type: 'MATERIAL'; name: 'COVER_LETTER' | 'RESUME' } | { type: 'SAVED_ANSWER'; category: string | null }
+    /** An AI draft grounded in the named facts (keys only, never values). Always needs the candidate's review. */
+    | { type: 'AI_DRAFT'; factKeys: string[] };
   reason: string;
 }
 

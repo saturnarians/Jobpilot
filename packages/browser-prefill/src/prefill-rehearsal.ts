@@ -8,6 +8,7 @@
  * port operation after every gate in maybeSubmit() passes.
  */
 import { planFields, type FormField, type PlanFact, type PlanMaterials, type PlannedField } from './field-plan.ts';
+import { SENSITIVE_QUESTION } from '../../matching/src/matching.ts';
 import { AUTOPILOT_OFF, type AutopilotFlags } from './autopilot.ts';
 import type { SavedAnswer } from '../../application-answers/src/answers.ts';
 
@@ -147,7 +148,11 @@ export function classifySubmission(evidence: SubmitEvidence, formUrl: string): '
 // Use case.
 
 export type RehearsalStatus = 'READY_FOR_REVIEW' | 'NEEDS_USER_INPUT' | 'BLOCKED' | 'FAILED' | 'SUBMITTED' | 'SUBMISSION_UNKNOWN';
-export interface FieldReport extends PlannedField { filled: boolean; verified: boolean; locatedByAi: boolean }
+export interface FieldReport extends PlannedField {
+  filled: boolean; verified: boolean; locatedByAi: boolean;
+  /** The value is an AI-written answer. It is never auto-submitted: the candidate reads and keeps or edits it. */
+  draftedByAi: boolean;
+}
 export interface RehearsalResult {
   status: RehearsalStatus;
   adapterId: PrefillAdapterId | null;
@@ -187,7 +192,18 @@ export interface RehearsalInput {
   isPublicUrl?: (url: string) => Promise<boolean>;
   /** Optional AI mapping for fields the rules could not place (ai-field-map.ts). Receives labels and fact keys only. */
   mapFields?: FieldMapper;
+  /**
+   * Optional: drafts answers to open-ended questions ("Why do you want to join us?") that no fact, saved answer or
+   * approved material covers. Grounded in the candidate's confirmed facts; see draftOpenQuestions().
+   */
+  draftAnswers?: AnswerDrafter;
 }
+
+/**
+ * Given open-ended questions (page text), return grounded drafts. `index` points into `questions`; `factKeys` names the
+ * facts each answer rests on. Questions it cannot answer from the facts are left out, never guessed.
+ */
+export type AnswerDrafter = (questions: string[]) => Promise<Array<{ index: number; text: string; factKeys: string[] }>>;
 
 /** Given form fields (page data) and the names of the user's facts, suggest which fact belongs in which field. */
 export type FieldMapper = (fields: Array<{ index: number; label: string; kind: string; options?: string[] }>, factKeys: string[]) => Promise<Array<{ index: number; key: string }>>;
@@ -242,9 +258,11 @@ export async function runPrefillRehearsal(input: RehearsalInput, openSession: ()
     const plan = planFields(fields, input.facts, input.materials, { answers: input.answers, flags });
     const locatedByAi = await placeWithAi(session, fields, plan, input);
     for (const ref of await mapWithAi(fields, plan, input)) locatedByAi.add(ref);
+    // Last, so facts and saved answers always win over a generated answer.
+    const drafted = await draftOpenQuestions(fields, plan, input);
     const reports: FieldReport[] = [];
     for (const field of plan) {
-      const report: FieldReport = { ...field, filled: false, verified: false, locatedByAi: locatedByAi.has(field.ref) };
+      const report: FieldReport = { ...field, filled: false, verified: false, locatedByAi: locatedByAi.has(field.ref), draftedByAi: drafted.has(field.ref) };
       if (field.status === 'PLANNED' && field.value !== undefined) {
         try {
           if (field.action === 'FILL') await session.fill(field.ref, field.value);
@@ -269,8 +287,10 @@ export async function runPrefillRehearsal(input: RehearsalInput, openSession: ()
     if (!await stillSafe()) return offSite();
     const screenshot = await session.screenshot();
     const open = reports.filter((item) => item.status === 'NEEDS_USER_INPUT' && item.required).length;
+    const draftedCount = reports.filter((item) => item.draftedByAi && item.filled).length;
+    const draftNote = draftedCount ? ` ${draftedCount} answer(s) were drafted by AI from your facts: read and edit them before you submit.` : '';
     return result(open ? 'NEEDS_USER_INPUT' : 'READY_FOR_REVIEW',
-      open ? `${open} required field(s) need your answer before you submit.` : 'Filled. Review every field, then submit on the employer site yourself.',
+      (open ? `${open} required field(s) need your answer before you submit.` : 'Filled. Review every field, then submit on the employer site yourself.') + draftNote,
       { adapterId: target.adapterId, formUrl: target.formUrl, fields: reports, screenshot });
   } catch {
     return result('FAILED', 'The rehearsal could not finish. Nothing was submitted.', { adapterId: target.adapterId, formUrl: target.formUrl });
@@ -289,6 +309,8 @@ async function maybeSubmit(session: BrowserSession, input: RehearsalInput, flags
   if (target.adapterId === 'generic-rehearsal') return notSubmitted('automatic submission is never used on sites JobPilot does not recognise.');
   if (!flags.submit || !flags.submitAdapters.has(target.adapterId) || !session.submit) return notSubmitted('automatic submission is turned off.');
   if (!validateSubmitConsent(input.submitConsent, input.userId, input.sessionId)) return notSubmitted('submission needs your consent for this job (valid for 30 minutes).');
+  // AI-drafted answers are never sent without the candidate reading them, whatever the autopilot flags say.
+  if (reports.some((item) => item.draftedByAi && item.filled)) return notSubmitted('some answers were drafted by AI and need your review.');
   const pending = reports.filter((item) => item.status === 'NEEDS_USER_INPUT' || (item.required && !item.verified && item.status !== 'ALREADY_FILLED'));
   if (pending.length) return notSubmitted(`${pending.length} field(s) still need your answer.`);
   let challenge = await session.detectChallenge();
@@ -374,10 +396,48 @@ async function mapWithAi(fields: FormField[], plan: PlannedField[], input: Rehea
   return located;
 }
 
+// An open-ended question, as opposed to a short fact field ("Phone", "Portfolio URL").
+const QUESTION_START = /^(why|what|how|describe|tell us|tell me|explain|share|give an example|walk us|in a few|briefly|please (describe|tell|explain|share)|anything else|is there anything)\b/i;
+const MAX_DRAFT_QUESTIONS = 10;
+export function isOpenQuestion(label: string, kind: FormField['kind']): boolean {
+  const text = label.replace(/[*\s]+$/, '').trim();
+  if (text.length < 12 || text.length > 500 || SENSITIVE_QUESTION.test(text)) return false;
+  if (kind === 'textarea') return true;
+  return kind === 'text' && (text.endsWith('?') || QUESTION_START.test(text));
+}
+
+/**
+ * For open-ended questions nothing else covered, ask the drafter for answers grounded in confirmed facts. One call per
+ * form. A draft is written into the field and read back like any value, but the field is marked draftedByAi: the report
+ * asks the candidate to read it, and autopilot submit refuses to send a form that has one. Sensitive questions are
+ * never sent, and any drafter failure leaves the rules-only plan as it was.
+ */
+async function draftOpenQuestions(fields: FormField[], plan: PlannedField[], input: RehearsalInput): Promise<Set<string>> {
+  const drafted = new Set<string>();
+  if (!input.draftAnswers) return drafted;
+  const open = plan.map((planned, index) => ({ planned, index, field: fields[index] })).filter(({ planned, field }) =>
+    field && !planned.source && (planned.status === 'SKIPPED' || planned.status === 'NEEDS_USER_INPUT')
+    && planned.reason.includes('None of your facts') && isOpenQuestion(field.label, field.kind)).slice(0, MAX_DRAFT_QUESTIONS);
+  if (!open.length) return drafted;
+  let answers: Awaited<ReturnType<AnswerDrafter>>;
+  try { answers = await input.draftAnswers(open.map(({ field }) => field.label.slice(0, 500))); } catch { return drafted; }
+  for (const answer of answers) {
+    const target = open[answer.index];
+    const text = typeof answer.text === 'string' ? answer.text.trim() : '';
+    if (!target || drafted.has(target.field.ref) || !text || !Array.isArray(answer.factKeys) || !answer.factKeys.length) continue;
+    const limit = target.field.kind === 'textarea' ? 4000 : 500;
+    plan[target.index] = { ...target.planned, status: 'PLANNED', action: 'FILL', value: text.slice(0, limit),
+      source: { type: 'AI_DRAFT', factKeys: answer.factKeys.slice(0, 10).map(String) },
+      reason: `AI draft from your facts (${answer.factKeys.slice(0, 5).join(', ')}). Read and edit it before you submit.` };
+    drafted.add(target.field.ref);
+  }
+  return drafted;
+}
+
 /** Report without values: safe for logs and audit events (docs/automation-safety.md §8). */
 export function summarizeForAudit(run: RehearsalResult) {
   return {
     status: run.status, adapterId: run.adapterId, submitted: run.submitted,
-    fields: run.fields.map((field) => ({ kind: field.kind, required: field.required, status: field.status, filled: field.filled, verified: field.verified, source: field.source ?? null, locatedByAi: field.locatedByAi })),
+    fields: run.fields.map((field) => ({ kind: field.kind, required: field.required, status: field.status, filled: field.filled, verified: field.verified, source: field.source ?? null, locatedByAi: field.locatedByAi, draftedByAi: field.draftedByAi })),
   };
 }
