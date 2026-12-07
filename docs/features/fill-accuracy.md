@@ -31,6 +31,18 @@ pnpm eval:forms --from-db 25 --ai    # also with AI field mapping (needs JOBPILO
 pnpm eval:forms --urls my-urls.txt   # or your own list, one URL per line
 ```
 
+### Draft quality (`--drafts`)
+
+`pnpm eval:forms --from-db 25 --drafts` also drafts the open questions ("Why do you want to join us?", "Describe a project") with the same grounded generator as production. It drafts from five **made-up career facts** (`EVAL_STORY` in `fill-eval.ts`), never your own. Needs `JOBPILOT_LLM_PROVIDER` and `JOBPILOT_LLM_MODEL`.
+
+In the report, drafted answers are marked **AI draft** with the full text. Mark a draft **wrong** if it:
+
+- states anything the five facts don't say (an invented number, employer or skill);
+- is generic filler that would fit any company;
+- doesn't answer the question asked.
+
+Drafts are scored with the other fields, so the "Correct" figure includes them.
+
 - **The report** is written to `eval-out/<time>/report.md`. It has one table per form (label → which fact → value → result) and a screenshot for each.
 - **Correctness:**
   1. Open each screenshot.

@@ -8,6 +8,7 @@
 import { runPrefillRehearsal, resolvePrefillTarget, PREFILL_CONSENT_SCOPE, type BrowserSession, type FieldMapper, type PrefillAdapterId, type FieldReport } from './prefill-rehearsal.ts';
 import { summarize, portalOf, siteOf, type AccuracyStats } from './fill-accuracy.ts';
 import type { PlanFact } from './field-plan.ts';
+import type { AnswerDrafter } from './prefill-rehearsal.ts';
 
 /** Clearly fake, so a report can show values safely and no real person is ever entered into a form. */
 export const EVAL_PERSONA: PlanFact[] = [
@@ -17,18 +18,32 @@ export const EVAL_PERSONA: PlanFact[] = [
   ['current company', 'Example Labs'], ['current title', 'Software Engineer'],
 ].map(([key, value]) => ({ key, value, verified: true }));
 
+/**
+ * Made-up career facts for `--drafts`: enough for "Why us?" / "Describe a project" answers, and clearly fake.
+ * Only the drafter sees these; field filling still uses EVAL_PERSONA.
+ */
+export const EVAL_STORY: Array<{ id: string; key: string; value: string; verified: true }> = [
+  ['story-1', 'headline', 'Backend engineer focused on payments and reliability'],
+  ['story-2', 'years of experience', '6 years building backend services'],
+  ['story-3', 'skills', 'TypeScript, Node.js, Postgres, Redis, queues, Docker'],
+  ['story-4', 'recent project', 'Led a rewrite of a payout service at Example Labs that cut failed payouts by 40%'],
+  ['story-5', 'motivation', 'Wants to work on products used daily by small businesses'],
+].map(([id, key, value]) => ({ id, key, value, verified: true as const }));
+
 export interface EvalCase { url: string; formUrl: string | null; adapter: string; site: string; status: string; reason: string;
-  fields: Array<Pick<FieldReport, 'label' | 'kind' | 'required' | 'status' | 'filled' | 'verified' | 'locatedByAi' | 'reason' | 'value'> & { source: string | null }>;
+  fields: Array<Pick<FieldReport, 'label' | 'kind' | 'required' | 'status' | 'filled' | 'verified' | 'locatedByAi' | 'reason' | 'value'> & { source: string | null; draftedByAi?: boolean }>;
   screenshot: string | null; wrong: number[] | null; durationMs: number;
   /** For stopped forms: what looked like a verification check (frame hosts, sizes, widget modes). */
   evidence?: string }
-export interface EvalReport { startedAt: string; persona: string; ai: boolean; cases: EvalCase[]; total: AccuracyStats; byPortal: Array<{ name: string } & AccuracyStats> }
+export interface EvalReport { startedAt: string; persona: string; ai: boolean; drafts?: boolean; cases: EvalCase[]; total: AccuracyStats; byPortal: Array<{ name: string } & AccuracyStats> }
 
 export interface EvalDeps {
   openSession: () => Promise<BrowserSession>;
   enabledAdapters: Set<PrefillAdapterId>;
   isPublicUrl: (url: string) => Promise<boolean>;
   mapFields?: FieldMapper | null;
+  /** `--drafts`: a drafter per posting (the site name stands in for the company). */
+  draftAnswersFor?: ((url: string, site: string) => AnswerDrafter) | null;
   resumePath?: string;
   /** Saves a screenshot and returns its file name. */
   saveScreenshot?: (index: number, site: string, image: Uint8Array) => Promise<string>;
@@ -62,13 +77,14 @@ export async function runEval(urls: string[], deps: EvalDeps): Promise<EvalRepor
       userId: 'eval', sessionId: 'eval', jobUrl: url, facts: EVAL_PERSONA, materials: { resumePath: deps.resumePath },
       consent: { userId: 'eval', sessionId: 'eval', scope: PREFILL_CONSENT_SCOPE, consentedAt: now().toISOString() },
       enabledAdapters: deps.enabledAdapters, isPublicUrl: deps.isPublicUrl, mapFields: deps.mapFields ?? undefined, mode: 'REHEARSAL',
+      draftAnswers: deps.draftAnswersFor ? deps.draftAnswersFor(url, siteOf(url)) : undefined,
     }, openSession);
     const site = siteOf(run.formUrl ?? url);
     const screenshot = run.screenshot && deps.saveScreenshot ? await deps.saveScreenshot(index, site, run.screenshot) : null;
     cases.push({
       url, formUrl: run.formUrl, adapter: portalOf(run.adapterId ?? target?.adapterId ?? 'unsupported'), site, status: run.status, reason: run.reason,
       fields: run.fields.map((field) => ({ label: field.label, kind: field.kind, required: field.required, status: field.status, filled: field.filled,
-        verified: field.verified, locatedByAi: field.locatedByAi, reason: field.reason, source: field.source ? ('key' in field.source ? field.source.key : 'name' in field.source ? field.source.name : field.source.type === 'AI_DRAFT' ? 'AI draft' : 'saved answer') : null,
+        verified: field.verified, locatedByAi: field.locatedByAi, draftedByAi: field.draftedByAi, reason: field.reason, source: field.source ? ('key' in field.source ? field.source.key : 'name' in field.source ? field.source.name : field.source.type === 'AI_DRAFT' ? 'AI draft' : 'saved answer') : null,
         // Persona values are fake, so they are shown to make checking easy. File paths are shortened.
         value: field.action === 'UPLOAD' ? '(CV file)' : field.value })),
       screenshot, wrong: null, durationMs: Date.now() - started, ...(run.status === 'BLOCKED' && evidence ? { evidence } : {}),
@@ -79,7 +95,7 @@ export async function runEval(urls: string[], deps: EvalDeps): Promise<EvalRepor
       + (unstuck.length ? ` · did not stick: ${unstuck.join(' | ')}` : '') + (left.length ? ` · left: ${left.slice(0, 10).join(' | ')}` : '')
       + (run.status === 'BLOCKED' && evidence ? ` · check: ${evidence}` : ''));
   }
-  return score({ startedAt: now().toISOString(), persona: 'Testa Evalworth (synthetic)', ai: Boolean(deps.mapFields), cases });
+  return score({ startedAt: now().toISOString(), persona: 'Testa Evalworth (synthetic)', ai: Boolean(deps.mapFields), drafts: Boolean(deps.draftAnswersFor), cases });
 }
 
 /** Recomputes the numbers, e.g. after a person filled in each case's "wrong" list. */
@@ -98,7 +114,8 @@ export function toMarkdown(report: EvalReport): string {
   const lines = [
     `# Form-fill evaluation — ${report.startedAt.slice(0, 16).replace('T', ' ')} UTC`,
     '',
-    `Applicant: ${report.persona}. AI field mapping: ${report.ai ? 'on' : 'off'}. Nothing was submitted.`,
+    `Applicant: ${report.persona}. AI field mapping: ${report.ai ? 'on' : 'off'}. AI drafts: ${report.drafts ? `on (${report.cases.reduce((total, item) => total + item.fields.filter((field) => field.draftedByAi && field.filled).length, 0)} drafted)` : 'off'}. Nothing was submitted.`,
+    ...(report.drafts ? ['', 'Drafts are marked **AI draft**. Mark one wrong if it states something the applicant\'s facts do not say, is generic filler, or does not answer the question.'] : []),
     '',
     `**${report.total.runs} forms** · filled ${pct(report.total.coverage)} of fields needing an answer · ${report.total.didNotStick} values did not stick · `
       + `${report.total.blocked} blocked · ${report.total.failed} failed · correct: ${report.total.reviewedRuns ? `${pct(report.total.accuracy)} over ${report.total.reviewedRuns} reviewed` : 'not reviewed yet'}`,
@@ -115,7 +132,7 @@ export function toMarkdown(report: EvalReport): string {
     lines.push('', '| # | Field | Result | From | Value |', '|---|---|---|---|---|');
     item.fields.forEach((field, position) => {
       const result = field.filled ? (field.verified ? 'filled ✓' : 'did not stick') : field.status.toLowerCase().replace(/_/g, ' ');
-      lines.push(`| ${position} | ${cell(`${field.required ? '* ' : ''}${field.label || '(no label)'}`)} | ${result}${field.locatedByAi ? ' (AI)' : ''}${item.wrong?.includes(position) ? ' ✗ wrong' : ''} | ${cell(field.source ?? '')} | ${cell(field.value ?? '')} |`);
+      lines.push(`| ${position} | ${cell(`${field.required ? '* ' : ''}${field.label || '(no label)'}`)} | ${result}${field.locatedByAi ? ' (AI)' : ''}${field.draftedByAi ? ' **AI draft**' : ''}${item.wrong?.includes(position) ? ' ✗ wrong' : ''} | ${cell(field.source ?? '')} | ${cell(field.value ?? '')} |`);
     });
   });
   return `${lines.join('\n')}\n`;

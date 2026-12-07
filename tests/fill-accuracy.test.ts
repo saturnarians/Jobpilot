@@ -137,3 +137,21 @@ test('the eval runs rehearsals with the made-up applicant, reports per field, an
   assert.equal(scored.total.accuracy, 0.5);
   assert.match(toMarkdown(scored), /✗ wrong/);
 });
+
+test('--drafts: open questions get drafts per posting, marked in the report for review', async () => {
+  const field = (ref: string, label: string, extra: Partial<FormField> = {}): FormField => ({ ref, label, kind: 'text', required: false, currentValue: '', ...extra });
+  const asked: Array<{ site: string; questions: string[] }> = [];
+  const report = await runEval(['https://jobs.lever.co/acme/0f1e2d3c-4b5a-6978-8a9b-0c1d2e3f4a5b'], {
+    openSession: async () => new FakeSession([field('0', 'Full name'), field('1', 'Why do you want to join us?', { kind: 'textarea', required: true })]),
+    enabledAdapters: new Set(['lever-rehearsal']), isPublicUrl: async () => true,
+    draftAnswersFor: (_url, site) => async (questions) => { asked.push({ site, questions }); return [{ index: 0, text: 'Six years on payment systems.', factKeys: ['years of experience'] }]; },
+  });
+  assert.deepEqual(asked, [{ site: 'jobs.lever.co', questions: ['Why do you want to join us?'] }]);
+  const draft = report.cases[0].fields[1];
+  assert.equal(draft.draftedByAi, true);
+  assert.equal(draft.value, 'Six years on payment systems.');
+  assert.equal(report.drafts, true);
+  const markdown = toMarkdown(report);
+  assert.match(markdown, /AI drafts: on \(1 drafted\)/);
+  assert.match(markdown, /\*\*AI draft\*\*/);
+});
