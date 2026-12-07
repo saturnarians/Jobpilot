@@ -10,13 +10,15 @@ import { AUTOPILOT_OFF, type AutopilotFlags } from './autopilot.ts';
 import type { SavedAnswer } from '../../application-answers/src/answers.ts';
 import {
   PREFILL_CONSENT_SCOPE, SUBMIT_CONSENT_SCOPE, resolvePrefillTarget, runPrefillRehearsal, type FieldMapper,
-  type BrowserSession, type FieldReport, type PrefillAdapterId, type RehearsalStatus,
+  type AnswerDrafter, type BrowserSession, type FieldReport, type PrefillAdapterId, type RehearsalStatus,
 } from './prefill-rehearsal.ts';
 
 export type RehearsalRecordStatus = 'QUEUED' | 'RUNNING' | RehearsalStatus;
 export interface StoredFieldReport {
   label: string; kind: FieldReport['kind']; required: boolean; status: FieldReport['status'];
   filled: boolean; verified: boolean; locatedByAi: boolean; source: FieldReport['source'] | null; reason: string;
+  /** Absent on reports stored before AI drafting existed. */
+  draftedByAi?: boolean;
 }
 export interface RehearsalRecord {
   id: string; sessionId: string; formUrl: string; adapterId: PrefillAdapterId; mode: 'REHEARSAL' | 'SUBMIT'; status: RehearsalRecordStatus;
@@ -30,7 +32,11 @@ export class PrefillError extends Error {
 }
 
 /** Everything a run needs, loaded at run time so it reflects the latest confirmed facts and approvals. */
-export interface RehearsalInputs { facts: PlanFact[]; materials: PlanMaterials; answers?: SavedAnswer[]; cleanup?: () => Promise<void> }
+export interface RehearsalInputs {
+  facts: PlanFact[]; materials: PlanMaterials; answers?: SavedAnswer[]; cleanup?: () => Promise<void>;
+  /** Per job, because drafting needs that job's generation consent. Absent: open questions are left for the user. */
+  draftAnswers?: AnswerDrafter;
+}
 export interface PrefillServiceDependencies {
   loadInputs: (task: { sessionId: string; userId: string; tenantId: string }) => Promise<RehearsalInputs>;
   openSession: () => Promise<BrowserSession>;
@@ -216,13 +222,13 @@ export class PrefillRehearsalService {
         facts: inputs.facts, materials: inputs.materials, enabledAdapters: this.deps.enabledAdapters(), aiLookupLimit: this.deps.aiLookupLimit ?? 0,
         flags: this.flags(), answers: inputs.answers ?? [], mode: task.mode,
         humanChallengeWaitMs: this.deps.humanChallengeWaitMs ?? 0,
-        isPublicUrl: this.deps.isPublicUrl, mapFields: this.deps.mapFields ?? undefined,
+        isPublicUrl: this.deps.isPublicUrl, mapFields: this.deps.mapFields ?? undefined, draftAnswers: inputs.draftAnswers,
         submitConsent: submitAllowed && task.submitConsentedAt
           ? { userId: task.userId, sessionId: task.sessionId, scope: SUBMIT_CONSENT_SCOPE, consentedAt: task.submitConsentedAt } : null,
       }, this.deps.openSession);
       status = run.status; reason = run.reason; submitted = run.submitted;
       fields = run.fields.map((field) => ({ label: field.label, kind: field.kind, required: field.required, status: field.status, filled: field.filled,
-        verified: field.verified, locatedByAi: field.locatedByAi, source: field.source ?? null, reason: field.reason }));
+        verified: field.verified, locatedByAi: field.locatedByAi, draftedByAi: field.draftedByAi, source: field.source ?? null, reason: field.reason }));
       if (run.screenshot && run.screenshot.length <= MAX_SCREENSHOT_BYTES) shot = Buffer.from(run.screenshot).toString('base64');
     } catch {
       // loadInputs can fail when the profile was unpinned or a CV was deleted; report it without detail.

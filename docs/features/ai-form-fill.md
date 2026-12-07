@@ -9,6 +9,7 @@ This page covers what PR D added:
 | **Ashby** | `jobs.ashbyhq.com/<org>/<id>` opens its `/application` form. | Add `ashby-rehearsal` to `JOBPILOT_PREFILL_ADAPTERS`. |
 | **Any public form** | Company career pages and other ATS forms that no named handler covers. | Add `generic-rehearsal` to `JOBPILOT_PREFILL_ADAPTERS`. |
 | **AI field mapping** | One model call per form for the fields the label rules could not place. | `JOBPILOT_PREFILL_AI_MAPPING=true` and a configured model ([LLM strategy](../llm-strategy.md)). |
+| **Open-question drafts** | One model call per form for open-ended questions nothing else answered. Marked for your review; never auto-submitted. | `JOBPILOT_PREFILL_AI_DRAFTS=true`, a configured model, and generation consent for screening answers on that job. |
 | **Approved screening answers** | Fill the matching open-ended question, as the extension already did. | Always on. Only answers you approved for that job and profile are used. |
 
 The pipeline's auto-fill ([pipeline](pipeline.md)) uses whichever of these are on.
@@ -46,6 +47,21 @@ The label rules are exact and fill only when every word of a fact's name appears
 If the model fails, times out, or the daily budget (`JOBPILOT_LLM_DAILY_CALL_LIMIT`) is used up, the rules-only plan stands; nothing fails.
 
 **Cost:** one call per form, about 1–2k tokens. It's free with a local model; on Fedora, run `ollama serve` and then `JOBPILOT_LLM_PROVIDER=ollama`.
+
+## Open-question drafts
+
+Questions like *"Why do you want to work here?"* or *"Describe a system you designed"* used to stop a fill: no fact matches them, so a required one became *Your answer needed*. With drafting on:
+
+1. After facts, saved answers, approved materials and AI mapping have had their turn, JobPilot collects the **free-text fields still empty** that read as questions (a textarea, or a text field ending in `?` or starting with *why / what / how / describe / tell us…*). Up to 10 per form.
+2. **Sensitive questions are never sent** (salary, visa, sponsorship, right to work, EEO, health, criminal record…). They stay yours, as everywhere else.
+3. One call drafts all of them with the same grounded generator as the *Screening answers* button. Every answer must cite the confirmed facts or resume lines it rests on; an answer that cites nothing is dropped. A question your facts cannot support is **left empty, never guessed**.
+4. The batch is saved as a *Screening answers* material (*needs your review*) with provenance, and counts against the job's generation limit. If the limit is reached or consent was revoked, nothing is filled.
+5. Drafts are typed in and read back like any value. The report marks them *"AI draft: read and edit it"* and names the facts used.
+6. **Autopilot submit refuses any form that holds an AI draft**, whatever the flags say. You read it, then you submit.
+
+**Privacy:** unlike AI mapping, drafting sends fact **values** and the job posting to the model. That is why it needs the same per-job consent as drafting screening answers by hand. With a local model (`ollama serve` on Fedora) nothing leaves your machine.
+
+**Cost:** one call per form that has open questions, about 2–4k tokens. If the model fails or the daily budget is used up, the questions stay *Your answer needed*; the fill still finishes.
 
 ## Open source considered
 

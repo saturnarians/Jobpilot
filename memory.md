@@ -863,3 +863,11 @@ This work is being continued in `/mnt/data/jobpilot-git-work`, cloned from the e
 - Decisions (user approved defaults 2026-12-07): history 30 days (JOBPILOT_SEARCH_CHAT_RETENTION_DAYS), memory only on explicit Yes, sensitive details never remembered, saved search only on Save. Model suggestions must be grounded in the user's words; pay numbers must appear in user text.
 - Worker purges expired chats hourly. Account export/deletion cover the new tables automatically (user_id columns).
 - UI /jobs/chat; script has no backslashes (test guards it).
+
+## 2026-12-07 — PR J: draft open questions during a fill
+
+- Gap closed: open-ended form questions ("Why do you want to join us?") no fact/saved answer/material covered stopped a fill as NEEDS_USER_INPUT; drafting needed the user to paste questions into the session page.
+- `prefill-rehearsal.ts`: optional `draftAnswers` port, `isOpenQuestion()` (textarea, or text ending `?`/starting why/what/how/describe…; never SENSITIVE_QUESTION), `draftOpenQuestions()` runs last (one call, ≤10 questions). Drafts fill + read back, `source: AI_DRAFT {factKeys}`, `draftedByAi: true`. Drafts with no cited facts are dropped. Drafter failure = rules-only plan.
+- Autopilot `maybeSubmit` refuses any form holding a filled AI draft, regardless of flags.
+- `composition/open-question-drafter.ts`: gated by `JOBPILOT_PREFILL_AI_DRAFTS=true` + model + `assertCanGenerate(..., 'SCREENING_ANSWERS')`; evidence = confirmed session facts + resume; each batch saved as SCREENING_ANSWERS material (NEEDS_USER_REVIEW) with provenance before filling, so the per-job generation limit applies.
+- Evidence: tests/draft-open-questions.test.ts (9 tests); full suite 299 pass / 1 skipped; tsc clean. Not yet: extension (fill-form.js) click-to-fill does not draft; live-model eval on real forms (`scripts/eval-forms.ts`) not run.

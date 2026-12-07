@@ -17,6 +17,8 @@ import { resumeFillFields } from '../../resume/src/resume.ts';
 import { SecretBox } from '../../security/src/secret-box.ts';
 import { createAiFieldMapper } from '../../browser-prefill/src/ai-field-map.ts';
 import { generatorFromEnv } from '../../generation/src/text-generation.ts';
+import { InstantApplyService } from '../../instant-apply/src/instant-apply-service.ts';
+import { createOpenQuestionDrafter } from './open-question-drafter.ts';
 import { validateJobUrl } from '../../extraction/src/public-job-fetch.ts';
 import { parseScreeningContent } from '../../application-answers/src/answers.ts';
 
@@ -37,6 +39,10 @@ export function createPrefillRuntime(store: DatabasePort, env: Record<string, st
   const applicationAnswers = new ApplicationAnswersService(store, SecretBox.fromEnv(env));
   const resumes = new ResumeService(store);
   const useFixture = env.NODE_ENV === 'test' && env.JOBPILOT_TEST_PREFILL_FIXTURE === '1';
+  // Drafting open questions during a fill sends confirmed fact values to the model, so it needs its own switch
+  // (JOBPILOT_PREFILL_AI_DRAFTS=true), a configured model, and the job's generation consent for screening answers.
+  const draftModel = env.JOBPILOT_PREFILL_AI_DRAFTS === 'true' ? generatorFromEnv(env) : null;
+  const sessions = new InstantApplyService(store);
   const service = new PrefillRehearsalService(store, {
     enabledAdapters: () => enabledPrefillAdapters(env),
     // Autopilot (saved answers, sensitive defaults, submit): every flag is off unless set; see docs/features/autopilot.md.
@@ -71,7 +77,9 @@ export function createPrefillRuntime(store: DatabasePort, env: Record<string, st
       // The profile's own CV file is uploaded, never generated highlights; it must have passed the malware scan.
       const cv = profile.cvDocuments[0] ? await cvStorage.copyForUpload(userId, tenantId, profile.cvDocuments[0].id) : null;
       const answers = await applicationAnswers.forPlanning(userId, tenantId);
-      return { facts, materials: { coverLetter, resumePath: cv?.path }, answers, cleanup: cv?.cleanup };
+      const draftAnswers = draftModel ? await createOpenQuestionDrafter({ config: draftModel, candidateProfiles, sessions, resumes, persistence },
+        { sessionId, userId, tenantId, profile: { profileId: profile.profileId, version: profile.version } }) : undefined;
+      return { facts, materials: { coverLetter, resumePath: cv?.path }, answers, cleanup: cv?.cleanup, draftAnswers };
     },
   });
   return { service, resumes, applicationAnswers, candidateProfiles };

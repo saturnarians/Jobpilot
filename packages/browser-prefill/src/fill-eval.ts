@@ -68,7 +68,7 @@ export async function runEval(urls: string[], deps: EvalDeps): Promise<EvalRepor
     cases.push({
       url, formUrl: run.formUrl, adapter: portalOf(run.adapterId ?? target?.adapterId ?? 'unsupported'), site, status: run.status, reason: run.reason,
       fields: run.fields.map((field) => ({ label: field.label, kind: field.kind, required: field.required, status: field.status, filled: field.filled,
-        verified: field.verified, locatedByAi: field.locatedByAi, reason: field.reason, source: field.source ? ('key' in field.source ? field.source.key : 'name' in field.source ? field.source.name : 'saved answer') : null,
+        verified: field.verified, locatedByAi: field.locatedByAi, reason: field.reason, source: field.source ? ('key' in field.source ? field.source.key : 'name' in field.source ? field.source.name : field.source.type === 'AI_DRAFT' ? 'AI draft' : 'saved answer') : null,
         // Persona values are fake, so they are shown to make checking easy. File paths are shortened.
         value: field.action === 'UPLOAD' ? '(CV file)' : field.value })),
       screenshot, wrong: null, durationMs: Date.now() - started, ...(run.status === 'BLOCKED' && evidence ? { evidence } : {}),
