@@ -94,7 +94,7 @@ sh deploy/monitoring/init.sh
 docker compose -f deploy/monitoring/compose.yml --env-file deploy/monitoring/.env up -d
 ```
 
-**Fedora with Podman:** use `podman compose` with the same arguments. The volumes carry `:Z` so SELinux allows the containers to read them. node-exporter needs the host's `/`: under rootless Podman, run it with `sudo podman` or leave it out (host alerts then stay silent).
+**Fedora with Docker:** install Docker CE as in [run-locally.md](run-locally.md#3-production-rehearsal-on-your-laptop) (`docker compose` is the plugin, not the old `docker-compose`). SELinux stays enforcing: the volumes carry `:Z`, which relabels them so the containers can read them. Without it, Prometheus fails with `permission denied` on its config. Check with `getenforce` (should say `Enforcing`; don't switch it off to "fix" a mount).
 
 Open the UIs through an SSH tunnel. They listen on 127.0.0.1 only, never on the internet:
 

@@ -10,7 +10,7 @@
 #   cp deploy/monitoring/.env.example deploy/monitoring/.env   # then fill it in
 #   sh deploy/monitoring/init.sh                               # writes secrets/ and alertmanager.yml
 #   docker compose -f deploy/monitoring/compose.yml --env-file deploy/monitoring/.env up -d
-# Fedora with Podman: the same with `podman compose`; the :Z volume labels below are for SELinux.
+# Fedora: Docker CE runs with SELinux enforcing; the :Z volume labels below let the containers read the mounted files.
 #
 # Every UI listens on 127.0.0.1 only. From your laptop: ssh -L 3300:127.0.0.1:3300 you@server, then
 # open http://localhost:3300 (Grafana). Never publish these ports.

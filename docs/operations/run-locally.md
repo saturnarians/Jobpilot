@@ -70,7 +70,7 @@ Optional extras:
 This runs the real production image in production mode with **real emails**, just without Caddy/HTTPS. It is the
 cheapest way to find email problems before paying for, or setting up, a server.
 
-**Install Docker CE.** Fedora ships Podman by default:
+**Install Docker CE.** Fedora ships Podman by default; JobPilot's docs and scripts use Docker. Remove the `podman-docker` shim first if it is installed (`sudo dnf remove -y podman-docker`), or `docker` would still run Podman:
 
 ```bash
 sudo dnf install -y dnf-plugins-core
@@ -78,6 +78,8 @@ sudo dnf config-manager addrepo --from-repofile=https://download.docker.com/linu
 sudo dnf install -y docker-ce docker-ce-cli containerd.io docker-buildx-plugin docker-compose-plugin
 sudo systemctl enable --now docker && sudo usermod -aG docker "$USER"   # then log out and back in
 ```
+
+Trade-off: membership of the `docker` group is equivalent to root on that machine (any container can mount `/`). Fine on your own laptop; on a shared server, keep using `sudo docker`.
 
 **Create a Gmail App Password.** Use a Gmail account for JobPilot (a separate one is best), turn on 2-Step
 Verification, then create a password at https://myaccount.google.com/apppasswords.
