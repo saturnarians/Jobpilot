@@ -16,7 +16,17 @@ export async function jobRoutes(ctx: AuthedContext): Promise<unknown> {
     }
     const limit = boundedInteger(url.searchParams.get('limit'), 20, 1, 50);
     const offset = boundedInteger(url.searchParams.get('offset'), 0, 0, 10_000);
-    const { rows, total } = await persistence.listJobs({ query, location, workMode, limit, offset });
+    // Pay floor (yearly, in one currency) and words to avoid, the same filters a saved search uses.
+    const minPayRaw = url.searchParams.get('minPay');
+    const minPay = minPayRaw ? Number(minPayRaw) : undefined;
+    const payCurrency = (url.searchParams.get('payCurrency') ?? '').trim().toUpperCase();
+    if (minPay !== undefined && (!Number.isFinite(minPay) || minPay < 1 || minPay > 100_000_000 || !/^[A-Z]{3}$/.test(payCurrency))) {
+      return send(response, 400, { error: { code: 'VALIDATION', message: 'minPay needs a positive yearly amount and a 3-letter payCurrency.' } });
+    }
+    const exclude = url.searchParams.getAll('exclude').map((word) => word.trim().slice(0, 60)).filter((word) => word.length >= 2).slice(0, 20);
+    const includeUnstatedPay = url.searchParams.get('includeUnstatedPay') !== 'false';
+    const { rows, total } = await persistence.listJobs({ query, location, workMode, limit, offset,
+      ...(minPay !== undefined ? { minPayYearly: minPay, payCurrency, includeUnstatedPay } : {}), ...(exclude.length ? { exclude } : {}) });
     // Signed in: each card gets a fit score: the stored AI score when still valid, otherwise a free word-match
     // estimate (method RULES). fitStatus says why there is none (no resume yet / signed out).
     let fitStatus: 'OK' | 'NO_PROFILE' | 'SIGNED_OUT' = 'SIGNED_OUT';

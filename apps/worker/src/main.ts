@@ -7,6 +7,7 @@ import { createPrefillRuntime } from '../../../packages/composition/src/prefill-
 import { createPipelineService, createScoringService } from '../../../packages/composition/src/scoring-runtime.ts';
 import { createAccountRuntime } from '../../../packages/composition/src/account-runtime.ts';
 import { CvStorageService } from '../../../packages/storage/src/cv-storage.ts';
+import { readRetentionDays, SearchChatService } from '../../../packages/search-chat/src/search-chat-service.ts';
 
 const pollMs = readBoundedInteger(process.env.JOBPILOT_WORKER_POLL_MS, 1_000, 100, 30_000);
 const workerId = 'instant-apply:' + randomUUID();
@@ -62,6 +63,9 @@ const scoring = createScoringService(store, prefillRuntime.resumes);
 const { billing } = createAccountRuntime(store, { applicationAnswers: prefillRuntime.applicationAnswers, cvStorage: new CvStorageService(store) });
 // The pipeline only acts for saved searches whose owner turned it on.
 const pipeline = createPipelineService(store, { scoring, instantApply: service, prefill, candidateProfiles: prefillRuntime.candidateProfiles, billing });
+// Search chat history is deleted after its retention period (docs/features/search-chat.md). Purge needs no model.
+const searchChats = new SearchChatService(store, { scoring, generation: null, retentionDays: readRetentionDays() });
+let lastChatPurge = 0;
 
 let stopping = false;
 process.once('SIGINT', () => { stopping = true; });
@@ -109,6 +113,11 @@ async function schedulerTick(dueBefore?: number): Promise<boolean> {
       log('info', 'recommendations_pass', { candidates: result.candidates, reused: result.reused, ai: result.aiScored, rules: result.rulesScored,
         queued: result.queued, aiStopped: result.aiStoppedBecause ?? 'none' });
     }
+  }
+  if (Date.now() - lastChatPurge > 60 * 60_000) {
+    lastChatPurge = Date.now();
+    const purged = await searchChats.purgeExpired();
+    if (purged) log('info', 'search_chats_purged', { chats: purged });
   }
   for (const user of await pipeline.usersWithWork(10)) {
     const result = await pipeline.advance(user.userId, user.tenantId);

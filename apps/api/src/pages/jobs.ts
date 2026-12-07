@@ -7,6 +7,7 @@ import { page } from './layout.ts';
 export function renderJobsPage(): { html: string; nonce: string } {
   const body = `<div class="eyebrow">JobPilot · Jobs</div><h1>Find jobs</h1>
 <p>Open roles collected from company career pages and public job APIs. Each job links to where it was published.</p>
+<p><a href="/jobs/chat">Describe the job you want in a chat instead</a></p>
 <div class="views" role="group" aria-label="Which jobs to show"><button id="view-all" type="button" aria-pressed="true">All jobs</button><button id="view-recs" type="button" aria-pressed="false">Recommended for you</button></div>
 <section id="all">
 <form id="search" class="filters" role="search">
@@ -172,7 +173,7 @@ try{const {data}=await api('/api/v1/saved-searches');if(!data.length){list.appen
 const context=await pipelineContext().catch(()=>null);
 for(const search of data){const item=el('li');const text=el('span');
 const flags=[search.active?'':'paused',search.autoPrepare?'auto-prepare':'',search.autoFill?'auto-fill':''].filter(Boolean).join(', ');
-text.append(el('strong',search.name),document.createTextNode(' · '+[search.query,search.location,MODE[search.workMode]].filter(Boolean).join(', ')+' · '+search.minScore+'+'+(flags?' · '+flags:'')));
+text.append(el('strong',search.name),document.createTextNode(' · '+[search.query,search.location,MODE[search.workMode],search.minPay&&search.payCurrency?search.payCurrency+' '+Math.round(search.minPay/1000)+'K+/yr':'',(search.exclude||[]).length?'not '+search.exclude.join(', '):''].filter(Boolean).join(', ')+' · '+search.minScore+'+'+(flags?' · '+flags:'')));
 const toggle=el('button',search.active?'Pause':'Resume',{type:'button',class:'secondary'});const remove=el('button','Delete',{type:'button',class:'secondary'});
 toggle.addEventListener('click',async()=>{toggle.disabled=true;try{await api('/api/v1/saved-searches/'+search.id,{method:'PATCH',headers:{'content-type':'application/json'},body:JSON.stringify({active:!search.active})});loadSearches();}catch(error){toggle.disabled=false;recsStatus.textContent=error.message;}});
 remove.addEventListener('click',async()=>{if(remove.dataset.confirm!=='1'){remove.dataset.confirm='1';remove.textContent='Confirm delete';return;}remove.disabled=true;try{await api('/api/v1/saved-searches/'+search.id,{method:'DELETE'});loadSearches();}catch(error){remove.disabled=false;recsStatus.textContent=error.message;}});

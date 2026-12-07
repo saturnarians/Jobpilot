@@ -52,7 +52,7 @@ All routes need a signed-in session. Write routes also need a same-origin `Origi
 
 | Method | Path | Notes |
 |---|---|---|
-| GET/POST | `/api/v1/saved-searches` | `{name, query?, location?, workMode?: REMOTE\|HYBRID\|ONSITE\|'', minScore?: 1–10}`. Needs at least one filter. Max 10. |
+| GET/POST | `/api/v1/saved-searches` | `{name, query?, location?, workMode?: REMOTE\|HYBRID\|ONSITE\|'', minScore?: 1–10, minPay?, payCurrency?, includeUnstatedPay?, exclude?: string[]}`. Needs at least one filter. Max 10. A `minPay` (yearly) needs a 3-letter `payCurrency`; see [search-chat.md](search-chat.md) for how pay and avoid words filter. |
 | PATCH/DELETE | `/api/v1/saved-searches/:id` | Partial update, including `active`. |
 | GET | `/api/v1/recommendations?minScore=7&limit=20&offset=0` | Best first. Includes `method` (`AI`/`RULES`), `reasons`, `missing` and `queueStatus`. |
 | POST | `/api/v1/recommendations/refresh` | Runs a pass now (3 per 10 min; up to 15 AI scores per call). `{minScore?}` overrides the searches' minimums. |
