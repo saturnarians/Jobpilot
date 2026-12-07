@@ -846,3 +846,11 @@ This work is being continued in `/mnt/data/jobpilot-git-work`, cloned from the e
 - jobs.pay_min/max/currency/period/source: ensured by both writers; 024 records the version. Fixed latent 019 ordering bug (collector-first → duplicate column): API records 19 when dedupe_key already exists.
 - ScoringService: extracted `scoreAndStore` (shared by runPass and `scoreJobs`), `profileFor`, read-only `cardScores` (valid stored score or unstored rules estimate). GET /api/v1/jobs adds `fit` + `fitStatus`; POST /api/v1/recommendations/score {jobIds ≤50}.
 - Jobs page: fit badge in the title, pay line ("read from the description" for TEXT), "Score these with AI".
+
+## 2026-12-07 — PR H: warm intro
+
+- packages/outreach: `contacts.ts` (rules finder: "report to"/"hiring manager"/"contact" + Name, Title-then-Name, published emails minus privacy/noreply etc.; names need 2+ capitalised words; model reading via CONTACT_FIND verified verbatim; drafts via OUTREACH with template fallback, "[name]" placeholder, strict parse: greeting, 25-180 words, no links/addresses), `search.ts` (searxng|tavily|brave, titles/snippets only, never opens result pages), `outreach-service.ts`.
+- Sources: POSTING, PAGE (public https via fetchPublicJobPage; LinkedIn/social/job boards blocked, paste text instead), SEARCH (result must mention the company; names/titles only, no emails), USER (manual).
+- Migration 025: outreach_contacts / outreach_drafts tied to instant_apply_sessions (cascade) — no cross-application person profiles. Routes registered before instantApplyRoutes. Never sends: copy or mailto.
+- Branch stacked on PR G (#44) — merge #44 first.
+- User agreed (2026-12-07) that looking up the hiring manager via web search is legitimate with these guardrails.

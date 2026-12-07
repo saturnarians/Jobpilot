@@ -26,6 +26,7 @@ import { materialRoutes } from './routes/materials.ts';
 import { adminRoutes } from './routes/admin.ts';
 import { outcomeRoutes } from './routes/outcomes.ts';
 import { recommendationRoutes } from './routes/recommendations.ts';
+import { outreachRoutes } from './routes/outreach.ts';
 import { applicationRoutes } from './routes/applications.ts';
 import { NEXT, type AuthedContext, type PublicContext } from './routes/context.ts';
 import { sendError } from './http/errors.ts';
@@ -110,6 +111,8 @@ const server = createServer(async (request, response) => {
     }
 
     const authed: AuthedContext = { ...publicContext, session, userId, tenantId, usingExtensionToken, extensionPrincipal, role: session?.role ?? 'USER' };
+    // Before instantApplyRoutes, which owns the rest of /api/v1/instant-apply/sessions/:id/…
+    if ((await outreachRoutes(authed)) !== NEXT) return;
     if ((await instantApplyRoutes(authed)) !== NEXT) return;
     if ((await executionRoutes(authed)) !== NEXT) return;
     if ((await profileRoutes(authed)) !== NEXT) return;

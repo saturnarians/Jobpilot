@@ -23,6 +23,9 @@ import { createAccountRuntime } from '../../../packages/composition/src/account-
 import { createPrefillRuntime, mergeResumeFacts, type FillFact } from '../../../packages/composition/src/prefill-runtime.ts';
 import { createPipelineService, createScoringService, readPipelineCaps } from '../../../packages/composition/src/scoring-runtime.ts';
 import { FillAccuracyService } from '../../../packages/browser-prefill/src/fill-accuracy.ts';
+import { OutreachService } from '../../../packages/outreach/src/outreach-service.ts';
+import { searchFromEnv } from '../../../packages/outreach/src/search.ts';
+import { fetchPublicJobPage } from '../../../packages/extraction/src/public-job-fetch.ts';
 import { SecretBox } from '../../../packages/security/src/secret-box.ts';
 
 export const store = new SqliteStore();
@@ -90,6 +93,24 @@ export const pipeline = createPipelineService(store, { scoring, instantApply, pr
 export const pipelineCaps = readPipelineCaps();
 // Form-fill accuracy from users' reviews (docs/features/fill-accuracy.md).
 export const fillAccuracy = new FillAccuracyService(store);
+// Warm intro (docs/features/warm-intro.md): contacts from the posting, a page the user chose, or web search; drafts
+// written with the drafting model. Never sends anything.
+export const outreach = new OutreachService(store, {
+  sessionJob: async (userId, tenantId, sessionId) => {
+    const session = await instantApply.getSession(sessionId, userId, tenantId);
+    if (!session?.job) return null;
+    return { title: session.job.title, company: session.job.company, description: session.job.description, url: session.job.finalUrl || session.sourceUrl };
+  },
+  profile: (userId, tenantId) => scoring.profileFor(userId, tenantId),
+  fetchPageText: async (url) => {
+    const page = await fetchPublicJobPage(url);
+    const text = page.html.replace(/<(script|style|noscript)[\s\S]*?<\/\1>/gi, ' ').replace(/<br\s*\/?>|<\/(p|div|li|h[1-6])>/gi, '\n')
+      .replace(/<[^>]+>/g, ' ').replace(/&nbsp;/g, ' ').replace(/&amp;/g, '&').replace(/&#39;|&apos;/g, "'").replace(/&quot;/g, '"').replace(/[ \t]+/g, ' ');
+    return { finalUrl: page.finalUrl, text: text.slice(0, 60_000) };
+  },
+  generation: textGeneration,
+  search: searchFromEnv(),
+});
 export const fillFacts = (userId: string, tenantId: string, facts: FillFact[]) => mergeResumeFacts(resumes, userId, tenantId, facts);
 export const runPrefillWorker = () => { void prefill.processPending().catch(() => console.error('Prefill worker failed to claim work.')); };
 export const port = Number(process.env.PORT ?? 3000);
