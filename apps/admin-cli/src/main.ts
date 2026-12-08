@@ -44,6 +44,7 @@ import { RetentionService } from '../../../packages/observability/src/retention.
 import { generatorFromEnv } from '../../../packages/generation/src/text-generation.ts';
 import { emailSenderFromEnv } from '../../../packages/email/src/email-sender.ts';
 import { searchFromEnv } from '../../../packages/outreach/src/search.ts';
+import { scannerFromEnv } from '../../../packages/storage/src/virus-scanner.ts';
 
 const USAGE = `Usage: pnpm admin <command>
   users list [--search TEXT] [--limit N] [--json]
@@ -225,6 +226,7 @@ export async function run(argv: string[], out: (line: string) => void = (line) =
         ai: generator ? { configured: true, used: null, limit: generator.budget.limit } : null,
         email: Boolean(emailSenderFromEnv(process.env, false)),
         search: Boolean(searchFromEnv()),
+        scanner: scannerFromEnv(),
       }), readThresholds()).report();
       print(report, () => `Overall: ${report.level}\n\n${table(report.components.map((component) => ({ module: component.name, level: component.level, detail: component.detail })))}`);
       return report.level === 'DOWN' ? 1 : 0;

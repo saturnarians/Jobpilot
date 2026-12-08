@@ -44,6 +44,8 @@ export interface ModuleConfig {
   ai: { configured: boolean; used: number | null; limit: number } | null;
   email: boolean;
   search: boolean;
+  /** CV virus scanner; null = none (development only: production refuses uploads without one). */
+  scanner?: { kind: string; ping: () => Promise<boolean> } | null;
 }
 
 const RANK: Record<Level, number> = { OK: 0, OFF: 0, DEGRADED: 1, DOWN: 2 };
@@ -119,6 +121,14 @@ export class SystemStatus {
       components.push(used === null
         ? { name: 'ai', level: 'OK', detail: `Configured; up to ${limit} calls a day per process (usage is in /metrics).`, facts: { used: null, limit } }
         : { name: 'ai', level: limit && used >= limit ? 'DEGRADED' : 'OK', detail: `${used} of ${limit} calls used today (this API process).`, facts: { used, limit } });
+    }
+    if (config.scanner === null || config.scanner === undefined) {
+      components.push({ name: 'scanner', level: 'OFF', detail: 'No virus scanner; CVs are stored unscanned (development only).', facts: {} });
+    } else {
+      const ready = await config.scanner.ping();
+      components.push({ name: 'scanner', level: ready ? 'OK' : 'DOWN',
+        detail: ready ? `${config.scanner.kind} is answering.` : `${config.scanner.kind} is not answering: CV uploads are refused until it is back (it can take a few minutes to load after a restart).`,
+        facts: { ready: ready ? 1 : 0 } });
     }
     components.push({ name: 'email', level: config.email ? 'OK' : 'OFF', detail: config.email ? 'Configured.' : 'Not configured; emails are skipped (development only).', facts: {} });
     components.push({ name: 'search', level: config.search ? 'OK' : 'OFF', detail: config.search ? 'Configured.' : 'No web search provider; warm intro uses the posting and your pages.', facts: {} });
