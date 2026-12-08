@@ -70,7 +70,7 @@ test('prompt fences untrusted job text and sends only linked facts', () => {
 test('budget, timeout and empty output all raise GenerationUnavailableError for template fallback', async () => {
   await assert.rejects(generateGroundedMaterial(config(fakeGenerator('{}'), 0), 'TAILORED_CV', job, evidence), (error: GenerationUnavailableError) => error.reason === 'BUDGET_EXHAUSTED');
   const hanging = fakeGenerator(() => new Promise<never>(() => undefined));
-  const slow: TextGenerationPort = { model: 'slow', generate: (request, signal) => new Promise((_, reject) => { signal.addEventListener('abort', () => reject(new Error('aborted'))); void hanging; }) };
+  const slow: TextGenerationPort = { model: 'slow', generate: (_request, signal) => new Promise((_, reject) => { signal.addEventListener('abort', () => reject(new Error('aborted'))); void hanging; }) };
   await assert.rejects(generateGroundedMaterial({ generator: slow, budget: new DailyCallBudget(5), timeoutMs: 20 }, 'TAILORED_CV', job, evidence), (error: GenerationUnavailableError) => error.reason === 'TIMEOUT');
   const nothing = JSON.stringify({ paragraphs: [{ text: 'I have a PhD.', factIds: [] }] });
   await assert.rejects(generateGroundedMaterial(config(fakeGenerator(nothing)), 'COVER_LETTER', job, evidence), (error: GenerationUnavailableError) => error.reason === 'NO_GROUNDED_CONTENT');

@@ -1,7 +1,7 @@
 /** Routes: resume. Each function returns NEXT when the request is not one of its routes. */
 import { ResumeConflictError } from '../../../../packages/resume/src/resume-service.ts';
 import { ResumeValidationError } from '../../../../packages/resume/src/resume.ts';
-import { store, resumes } from '../composition.ts';
+import { resumes } from '../composition.ts';
 import { rateLimit, send, readJson } from '../http/http.ts';
 import { NEXT, type AuthedContext } from './context.ts';
 

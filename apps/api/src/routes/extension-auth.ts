@@ -1,5 +1,5 @@
 /** Routes: extension-auth. Each function returns NEXT when the request is not one of its routes. */
-import { auth, extensionAuth } from '../composition.ts';
+import { extensionAuth } from '../composition.ts';
 import { readBearerToken, rateLimit, send, readJson } from '../http/http.ts';
 import { NEXT, type PublicContext } from './context.ts';
 

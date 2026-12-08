@@ -889,6 +889,14 @@ This work is being continued in `/mnt/data/jobpilot-git-work`, cloned from the e
 - New: apps/api/src/application/quick-fill.ts (buildFillFields shared with GET fill-data; auto-selects the only profile; drafting gated by JOBPILOT_PREFILL_AI_DRAFTS + generation preference + switch; grants SCREENING_ANSWERS consent ≤2/24h; sensitive questions dropped; material saved NEEDS_USER_REVIEW), scope instant_apply:quick_fill, apply-flow.js (pure helpers), settings.js (non-secret local switch; check-project guards it).
 - Evidence: tests/extension-one-click.test.ts (incl. real-Chrome draft fill), tests/extension-quick-fill.integration.test.ts. Not tested: the full panel in a loaded unpacked extension (identity flow needs a real profile).
 
+## 2026-12-07 — Audit: errors, unused code and packages
+
+- Ran: tsc (app + scripts), noUnusedLocals/Parameters, full node suite, collector unittest, pyflakes, vulture, own import-graph audit from all entry points (knip could not be run here), markdown link check, dependency usage.
+- Found and fixed: scripts/*.ts were outside tsconfig (doctor.ts had 7 type errors, now included); doctor's Chrome check imported chrome-launcher, which is not installed, so it always said "no Chrome" → PATH lookup mirroring Stagehand; 17 unused imports/locals (4 from PR #49); dead `isOutcomeProvider`, stale StoredUser/StoredSession in sqlite-store.ts; 2 pyflakes warnings.
+- tsconfig now has noUnusedLocals + noUnusedParameters and includes scripts, so CI catches these.
+- Kept on purpose: packages/automation (safety-policy registry, only tests use it; required by check-project), `requireRole` (documented shared guard, no caller yet), exports used only in their own file.
+- No unreachable files, no unused npm or Python packages, no broken doc links.
+
 ## 2026-12-08 — PR K: CV virus scanning (clamd) and encrypted off-server backups
 
 - Found: production fails closed on CV uploads but the image had no ClamAV → every production upload would fail. Also the old scan used execFileSync (blocked the API up to 15 s) and wrote the file before scanning.

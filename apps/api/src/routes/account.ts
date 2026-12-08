@@ -1,5 +1,5 @@
 /** Routes: account. Each function returns NEXT when the request is not one of its routes. */
-import { store, auth, accountData } from '../composition.ts';
+import { auth, accountData } from '../composition.ts';
 import { rateLimit, send, clearSessionCookie, readJson } from '../http/http.ts';
 import { NEXT, type AuthedContext } from './context.ts';
 

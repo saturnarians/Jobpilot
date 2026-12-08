@@ -6,21 +6,6 @@ import type { DatabasePort, QueryExecutor, ExecuteResult } from './database-port
 // better-sqlite3 is the supported production driver. node:sqlite is an explicit dev/test fallback.
 const betterSqliteModule: any = await import('better-sqlite3').catch(() => null);
 
-export interface StoredUser {
-  id: string;
-  email: string;
-  passwordHash: string;
-  tenantId: string;
-  createdAt: string;
-  emailVerifiedAt?: string | null;
-}
-
-export interface StoredSession {
-  userId: string;
-  tenantId: string;
-  expiresAt: string;
-}
-
 /** SQLite adapter for the accepted initial single-instance deployment. Never share its file across API replicas. */
 export class SqliteStore implements DatabasePort {
   private operationTail: Promise<void> = Promise.resolve();
