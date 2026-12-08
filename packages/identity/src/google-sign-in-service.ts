@@ -9,6 +9,7 @@
  *     it later ("pre-account takeover"), so its password is cleared and its sessions are revoked on link.
  *  3. Otherwise a new account is created, already email-verified, with no password.
  */
+import { LEGAL_VERSION } from '../../legal/src/legal.ts';
 import { createHash, randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
 import type { DatabasePort } from '../../persistence/src/database-port.ts';
 import { IdentityError, UNUSABLE_PASSWORD_HASH, createSession, type LoginResult } from './auth-service.ts';
@@ -110,8 +111,9 @@ export class GoogleSignInService {
       const userId = randomUUID();
       const tenantId = randomUUID();
       await tx.execute('INSERT INTO tenants (id, name, created_at) VALUES ($1, $2, $3)', [tenantId, `${email} workspace`, now]);
-      await tx.execute('INSERT INTO users (id, email, password_hash, tenant_id, created_at, email_verified_at) VALUES ($1, $2, $3, $4, $5, $6)',
-        [userId, email, UNUSABLE_PASSWORD_HASH, tenantId, now, now]);
+      // Continuing with Google creates the account and accepts the current terms (shown next to the button).
+      await tx.execute(`INSERT INTO users (id, email, password_hash, tenant_id, created_at, email_verified_at, terms_version, terms_accepted_at)
+        VALUES ($1, $2, $3, $4, $5, $5, $6, $5)`, [userId, email, UNUSABLE_PASSWORD_HASH, tenantId, now, LEGAL_VERSION]);
       await insertIdentity(tx, this.provider.name, claims.subject, userId, email, now);
       return { userId, tenantId, created: true, linked: false };
     });

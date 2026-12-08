@@ -37,7 +37,7 @@ It is **not production-ready**. What remains is mostly operational proof and leg
 | Matching, recommendations, search chat | **Implemented** | Quality evaluation with real users. |
 | Applications: pipeline and form filling | **Implemented** | Auto-submit stays off by default. Fill accuracy is measured (`pnpm eval:forms`, private dashboards); Greenhouse coverage needs work (unlabelled dropdowns, phone formats, file upload). |
 | AI | **Implemented** | Multiple providers including local (Ollama, llama.cpp); daily budget; deterministic fallbacks. |
-| CV virus scanning | **Implemented; CI-verified** | clamd container (PR on `feat/clamav-backups`); needs a 4 GB+ server (docs/operations/virus-scanning.md). |
+| CV virus scanning | **Implemented; CI-verified** | clamd container (#51); needs a 4 GB+ server (docs/operations/virus-scanning.md). |
 | Backups | **Implemented; CI-verified** | Encrypted off-server restic backups of database + CVs, drill and restore (docs/operations/backups.md). Owner must configure storage and run the first drill. |
 | Monitoring | **Implemented** | Owner must set up outside pings and alerts (docs/operations/monitoring.md). |
 | Production infrastructure | **Implemented, unverified** | One server, Docker Compose, Caddy, SQLite (WAL, 5 s busy timeout), separate worker. PostgreSQL deferred (ADR-0002, docs/operations/scaling.md). |
@@ -48,11 +48,12 @@ It is **not production-ready**. What remains is mostly operational proof and leg
 Tick an item only when its evidence is recorded in `memory.md`. Tags: **[done]**, **[in progress]**, **[owner]** (needs your accounts or decisions), **[unverified]** (built, manual check outstanding), **[not started]**.
 
 **1. Before the first real user**
-- [ ] **[in progress]** CV virus scanning in production: clamd container, fails closed (`feat/clamav-backups`).
-- [ ] **[in progress]** Encrypted off-server backups of database + CVs, tested restore (`feat/clamav-backups`).
+- [x] **[done]** CV virus scanning in production: clamd container, fails closed (#51).
+- [x] **[done]** Encrypted off-server backups of database + CVs, tested restore (#51).
 - [ ] **[owner]** Configure backup storage (Cloudflare R2 free tier) and run `backup drill` once.
 - [ ] **[owner]** Real email from your domain (SMTP works without one: docs/operations/email.md).
-- [ ] **[not started]** Privacy policy and terms pages (Nigeria Data Protection Act 2023; GDPR if EU users; payment providers ask for them).
+- [ ] **[in progress]** Privacy policy and terms pages (`feat/legal-pages`): /privacy and /terms built from config; operator must set JOBPILOT_OPERATOR_NAME / JOBPILOT_PRIVACY_EMAIL and have the text reviewed by a lawyer (docs/operations/legal.md).
+- [ ] **[owner]** NDPC registration and a DPO once more than 200 people's data is processed in six months (docs/operations/legal.md).
 - [ ] **[unverified]** Production rehearsal on a real server: HTTPS, Secure cookies, CSRF, sign-up email, CV upload with scanning, restore.
 - [ ] **[owner]** Outside pings and alerts (healthchecks.io + Telegram).
 
@@ -174,8 +175,8 @@ The detailed feature design and acceptance matrix live in `docs/instant-apply.md
 
 The checklist in section 2A is the list. In short, in order:
 
-1. Merge the virus-scanning and backups PR; configure backup storage; run the drill.
-2. Privacy policy and terms pages.
+1. Configure backup storage and run the drill (#51 merged).
+2. Privacy policy and terms: merge, fill in operator details, lawyer review.
 3. Production rehearsal on a real server (docs/operations/run-locally.md section 3, then go live).
 4. Monitoring: outside pings and Telegram alerts.
 5. Security, accessibility and load checks in CI (OWASP ZAP baseline, axe-core, k6), then an external review before a public launch.

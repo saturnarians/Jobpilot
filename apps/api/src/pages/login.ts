@@ -19,7 +19,7 @@ export function renderLoginPage(returnTo = '/launch', options: LoginPageOptions 
   const safeReturnTo = safeReturnToPath(returnTo);
   const errorMessage = options.error ? GOOGLE_ERRORS[options.error] ?? GOOGLE_ERRORS.google : '';
   const google = options.googleEnabled
-    ? `<p><a class="button" id="google" href="/api/v1/auth/google/start?returnTo=${encodeURIComponent(safeReturnTo)}">Continue with Google</a></p><p class="muted">or use your email and password</p>`
+    ? `<p><a class="button" id="google" href="/api/v1/auth/google/start?returnTo=${encodeURIComponent(safeReturnTo)}">Continue with Google</a></p><p class="muted">New to JobPilot? Continuing with Google creates an account, and means you agree to the <a href="/terms">terms</a> and <a href="/privacy">privacy policy</a>. Or use your email and password.</p>`
     : '';
   const body = `<div class="eyebrow">JobPilot · Account</div><h1>Welcome back.</h1>
 <p>Sign in with your verified JobPilot account to continue.</p>

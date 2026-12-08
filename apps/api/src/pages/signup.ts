@@ -20,6 +20,7 @@ ${google}
 <label for="password">Password</label><input id="password" name="password" type="password" autocomplete="new-password" minlength="12" maxlength="256" required aria-describedby="password-help">
 <p id="password-help" class="muted">At least 12 characters. A few random words is easier to remember than symbols.</p>
 <label for="confirm">Repeat password</label><input id="confirm" name="confirm" type="password" autocomplete="new-password" required>
+<p class="muted">By creating an account you agree to the <a href="/terms">terms of use</a> and the <a href="/privacy">privacy policy</a>.</p>
 <button id="submit" type="submit">Create account</button></form>
 <div id="status" role="status" aria-live="polite"></div>
 <section id="sent" hidden><h2>Check your email</h2><p>We sent a verification link to <strong id="sent-to"></strong>. Open it to finish, then sign in.</p>
