@@ -3,6 +3,8 @@ import { EXTENSION_SCOPES } from '../../../../packages/identity/src/extension-au
 import { renderAccountPage } from '../pages/account.ts';
 import { renderExtensionAuthorizePage } from '../pages/extension-authorize.ts';
 import { renderLauncherPage } from '../pages/launcher.ts';
+import { renderLegalPage } from '../pages/legal.ts';
+import { renderLegal } from '../../../../packages/legal/src/legal.ts';
 import { renderLoginPage } from '../pages/login.ts';
 import { renderResetPasswordPage, renderSignupPage, renderVerifyEmailPage } from '../pages/signup.ts';
 import { renderDashboardPage } from '../pages/dashboard.ts';
@@ -21,6 +23,12 @@ export async function pageRoutes(ctx: PublicContext): Promise<unknown> {
   if ((method === 'GET' || method === 'HEAD') && url.pathname === '/assets/jobpilot.css') {
     const header = request.headers['if-none-match'];
     return sendThemeStylesheet(response, url.searchParams.get('v'), typeof header === 'string' ? header : undefined);
+  }
+  // Privacy policy and terms: public, no sign-in, no personal data (docs/operations/legal.md).
+  if ((method === 'GET' || method === 'HEAD') && (url.pathname === '/privacy' || url.pathname === '/terms')) {
+    const name = url.pathname === '/privacy' ? 'privacy' : 'terms';
+    const legalPage = renderLegalPage(name, renderLegal(name));
+    return sendHtml(response, legalPage.html, legalPage.nonce);
   }
   // The launcher pages contain no private data; all session data is loaded through authenticated APIs.
   if (method === 'GET' && (url.pathname === '/signup' || url.pathname === '/verify-email' || url.pathname === '/reset-password')) {

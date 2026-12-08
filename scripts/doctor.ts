@@ -176,6 +176,18 @@ await check('Job collector', () => {
   add('ok', 'Job collector', `${python.stdout.trim()} sources ready (pnpm collect)`);
 });
 
+await check('Privacy and terms', async () => {
+  // /privacy and /terms name the operator and a contact address (docs/operations/legal.md).
+  const { readOperator, renderLegal } = await import('../packages/legal/src/legal.ts');
+  const operator = readOperator(env);
+  renderLegal('privacy', env); renderLegal('terms', env); // throws on a broken template
+  if (!operator.complete) {
+    return add(production ? 'fail' : 'warn', 'Privacy and terms', 'operator name or privacy contact not set',
+      'Set JOBPILOT_OPERATOR_NAME and JOBPILOT_PRIVACY_EMAIL; the policy must say who is responsible and how to reach them.');
+  }
+  add('ok', 'Privacy and terms', `${operator.name}, ${operator.email}`);
+});
+
 await check('Virus scanner', async () => {
   // Production refuses CV uploads without a verdict (docs/operations/virus-scanning.md).
   const { scannerFromEnv } = await import('../packages/storage/src/virus-scanner.ts');

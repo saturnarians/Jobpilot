@@ -1,4 +1,5 @@
 import { createHash, randomBytes, randomUUID, scryptSync, timingSafeEqual } from 'node:crypto';
+import { LEGAL_VERSION } from '../../legal/src/legal.ts';
 import type { DatabasePort, QueryExecutor } from '../../persistence/src/database-port.ts';
 
 const SESSION_TTL_MS = 1000 * 60 * 60 * 24 * 7;
@@ -47,8 +48,9 @@ export class AuthService {
     try {
       await this.database.transaction(async (tx) => {
         await tx.execute('INSERT INTO tenants (id, name, created_at) VALUES ($1, $2, $3)', [tenantId, `${email} workspace`, now]);
-        await tx.execute('INSERT INTO users (id, email, password_hash, tenant_id, created_at, email_verified_at) VALUES ($1, $2, $3, $4, $5, NULL)',
-          [userId, email, passwordHash, tenantId, now]);
+        // Signing up accepts the current terms and privacy policy (shown on the sign-up page); record which version.
+        await tx.execute(`INSERT INTO users (id, email, password_hash, tenant_id, created_at, email_verified_at, terms_version, terms_accepted_at)
+          VALUES ($1, $2, $3, $4, $5, NULL, $6, $5)`, [userId, email, passwordHash, tenantId, now, LEGAL_VERSION]);
         await insertAccountToken(tx, verification, 'EMAIL_VERIFY', now);
       });
     } catch (error) {

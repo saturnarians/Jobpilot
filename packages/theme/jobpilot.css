@@ -123,3 +123,9 @@ ul.memory li button { margin: 0; padding: 4px 10px; font-size: 12px; }
 .inline-form input, .inline-form select { width: auto; }
 button.link { background: none; border: 0; padding: 0; margin: 0; color: var(--jp-color-accent-soft); text-decoration: underline; cursor: pointer; }
 button.link.current { font-weight: 600; }
+/* Footer and legal pages (/privacy, /terms) */
+.site-footer { text-align: center; margin: -4vh auto 6vh; font-size: 14px; color: var(--jp-color-text-muted); }
+.site-footer a { color: inherit; }
+article.legal h2 { margin-top: 1.8em; }
+article.legal li { margin: 0.35em 0; }
+article.legal .notice, .notice { padding: 10px 12px; border: 1px solid var(--jp-color-border); border-radius: var(--jp-radius); background: var(--jp-color-surface); }
