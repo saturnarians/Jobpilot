@@ -70,7 +70,7 @@ services:
     depends_on:
       api: { condition: service_healthy }
 
-  # Virus scanner for CV uploads (docs/operations/virus-scanning.md). Needs ~1.5 GB RAM once signatures are
+  # Virus scanner for CV uploads (docs/operations/virus-scanning.md). Uses ~1 GB RAM (955 MiB measured) once signatures are
   # loaded, which takes 1-2 minutes after a start; uploads are refused (never stored unscanned) until then.
   clamav:
     image: jobpilot-clamav:production

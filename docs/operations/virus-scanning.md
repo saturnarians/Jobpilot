@@ -21,7 +21,7 @@ upload ──► API checks type and size (PDF/DOCX, ≤ 5 MB)
 
 ## Memory: the real cost
 
-ClamAV's own guidance is at least **3 GiB of RAM** for the server running it. JobPilot sets `ConcurrentDatabaseReload no`, so clamd keeps one copy of the signatures during the daily reload instead of two. That brings it to about 1.5 GB (container cap `CLAMAV_MEMORY_LIMIT`, default 2g). Trade-off: scans wait during the reload, usually under a minute.
+ClamAV's own guidance is at least **3 GiB of RAM** for the server running it. JobPilot sets `ConcurrentDatabaseReload no`, so clamd keeps one copy of the signatures during the daily reload instead of two. Measured in CI: **about 955 MiB** once signatures are loaded. The container cap `CLAMAV_MEMORY_LIMIT` (default 2g) leaves headroom for the daily reload and signature growth. Trade-off: scans wait during the reload, usually under a minute.
 
 | Server | Fits? |
 |---|---|
