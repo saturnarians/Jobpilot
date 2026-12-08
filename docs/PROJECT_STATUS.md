@@ -1,9 +1,9 @@
 # JobPilot — Authoritative Project Status
 
-**Last reconciled:** 2026-11-27  
+**Last reconciled:** 2026-12-08 (sections 2, 2A, 5, 6 and 9; sections 3–4 and the dated entries below them are history)  
 **Status owner:** Engineering  
 **Release posture:** Not approved for public production  
-**Main head:** see `git log`; PRs #8–#26 merged, PR #18 (M4.3 worker process) rebased and merged 2026-12-04  
+**Main head:** see `git log`; PRs up to #49 merged; #50 (audit fixes) open  
 **Merged IA-1 PR:** [#5 — Instant Apply URL Launcher](https://github.com/saturnarians/Jobpilot/pull/5) (merge commit `5f51b6304fc5541ae1f08614262af90bf5649b01`)  
 **Merged IA-2 PR:** [#6 — Chrome extension](https://github.com/saturnarians/Jobpilot/pull/6) (merged 2026-11-26; merge commit `e196c15c72ded649cf1caf3de578a2120fd6dbfe`)
 
@@ -26,70 +26,57 @@ A feature or phase may be marked complete only when its own exit criteria are sa
 
 ## 2. Executive status
 
-JobPilot has a working foundation for identity and tenancy, profile/CV data, job APIs and collection infrastructure, explainable matching, draft materials, application tracking, and user-guided application preparation. Instant Apply IA-1 and IA-2 are merged to `main`. IA-2 passed a manual Chrome smoke test once the fixes in PR #7 were applied (post-Disconnect storage check still to confirm); production distribution and platform readiness are separate release gates.
+JobPilot's product is largely built: accounts (email + Google), CV and profile, 325 verified job sources through official public APIs, fit scores and recommendations, saved searches and a search chat, the application queue and a hands-off pipeline (prepare and fill, never submit by default), AI form filling (Greenhouse, Lever, Ashby, any public form; Workday and hCaptcha-protected forms through the extension), warm intro drafts, billing (Paystack, off until configured), data export and deletion, monitoring, and one-command deployment on a single server.
 
-The project is **not production-ready**. The largest remaining gates are an approved live job source, real email and malware-scanner verification, complete Instant Apply acceptance, durable single-host SQLite operations with a separate worker, private file backup/recovery, and release security/performance testing. PostgreSQL and multi-host deployment are deferred under ADR-0002.
+It is **not production-ready**. What remains is mostly operational proof and legal/release work, not features: verifying the production setup on a real server, privacy and terms pages, a security/accessibility/load review, and the Chrome Web Store listing.
 
-| Workstream | Current status | What remains |
+| Area | Status | What remains |
 |---|---|---|
-| Foundation and CI | **Verified on latest main head** | CI run #536 (`45970057934`) passed on main commit `b397cc9`. |
-| Identity and tenancy | **Implemented; production verification partial** | Real email delivery, real ClamAV, production-mode auth/cookie/CSRF verification. |
-| Job discovery | **Implemented; source activation blocked** | Obtain approval for a source and verify the live feed end-to-end. |
-| Matching and materials | **Baseline implemented** | Quality evaluation and Instant Apply workflow integration. |
-| Application preparation | **User-guided workflow implemented** | Execution policy/orchestration, pause/cancel and assisted prefill remain incomplete. |
-| Instant Apply IA-1 | **Merged; pre-merge acceptance evidence passed** | PR #5 merged to `main` at `5f51b6304fc5541ae1f08614262af90bf5649b01`. CI #320 passed the acceptance suite before merge; post-merge CI #332 exposed the Chromium page-target harness issue described above. |
-| Instant Apply IA-2 | **Merged; automated verification passed** | PR #6 merged at `e196c15c72ded649cf1caf3de578a2120fd6dbfe`. Main CI run #433 passed. Manual Chrome smoke test passed with PR #7 fixes; post-Disconnect storage check still to confirm. Remaining: production origin, extension ID, privacy and store review before distribution. |
-| M4.3 separate worker | **In progress — core verified** | CI run #609 passed on Node 24/26 (90 passed, 0 failed, 1 skipped per matrix), Python collector tests, browser acceptance, PostgreSQL baseline integration, TypeScript and project checks. Remaining: production supervision, queue-age/worker alerts, durable backup/restore drill, representative contention/load evidence and tenant-fair scheduling review. |
-| Production infrastructure | **Not production-ready** | Verify single-host SQLite + API/worker process configuration, durable storage, coordinated database/file backups, monitoring, recovery and deployment. PostgreSQL and horizontal API scaling are deferred. |
-| Release certification | **Not started / incomplete** | Security, privacy, accessibility, load/soak, failure-recovery and rollback evidence. |
+| Accounts and security | **Implemented** | Production-mode verification on a real server (HTTPS cookies, CSRF, `APP_ORIGIN`, real email from your domain). |
+| Job discovery | **Implemented; live** | 325 sources via official public APIs (about 308 healthy at last check); weekly source-health workflow. LinkedIn, Indeed and Glassdoor are never scraped. |
+| Matching, recommendations, search chat | **Implemented** | Quality evaluation with real users. |
+| Applications: pipeline and form filling | **Implemented** | Auto-submit stays off by default. Fill accuracy is measured (`pnpm eval:forms`, private dashboards); Greenhouse coverage needs work (unlabelled dropdowns, phone formats, file upload). |
+| AI | **Implemented** | Multiple providers including local (Ollama, llama.cpp); daily budget; deterministic fallbacks. |
+| CV virus scanning | **Implemented; CI-verified** | clamd container (PR on `feat/clamav-backups`); needs a 4 GB+ server (docs/operations/virus-scanning.md). |
+| Backups | **Implemented; CI-verified** | Encrypted off-server restic backups of database + CVs, drill and restore (docs/operations/backups.md). Owner must configure storage and run the first drill. |
+| Monitoring | **Implemented** | Owner must set up outside pings and alerts (docs/operations/monitoring.md). |
+| Production infrastructure | **Implemented, unverified** | One server, Docker Compose, Caddy, SQLite (WAL, 5 s busy timeout), separate worker. PostgreSQL deferred (ADR-0002, docs/operations/scaling.md). |
+| Release certification | **Not started** | Security, privacy, accessibility, load and recovery evidence. |
 
 ## 2A. Pre-production checklist
 
-Tick an item only when its evidence is recorded in `memory.md`. Tags: **[done]**, **[in progress]**, **[blocked]** (outside party), **[unverified]** (built, manual check outstanding), **[not started]**.
+Tick an item only when its evidence is recorded in `memory.md`. Tags: **[done]**, **[in progress]**, **[owner]** (needs your accounts or decisions), **[unverified]** (built, manual check outstanding), **[not started]**.
 
-**Done (merged to `main`)**
-- [x] **[done]** IA-1 URL launcher, IA-2 Chrome extension, IA-3a–IA-3d preparation and approval gate.
-- [x] **[done]** Job Preparation M0–M3.
-- [x] **[done]** M4.2a async persistence port; M4.2b slices for applications, execution settings, auth, extension auth, CV metadata, outcomes, candidate profiles, rate limits, Instant Apply/outbox.
+**1. Before the first real user**
+- [ ] **[in progress]** CV virus scanning in production: clamd container, fails closed (`feat/clamav-backups`).
+- [ ] **[in progress]** Encrypted off-server backups of database + CVs, tested restore (`feat/clamav-backups`).
+- [ ] **[owner]** Configure backup storage (Cloudflare R2 free tier) and run `backup drill` once.
+- [ ] **[owner]** Real email from your domain (SMTP works without one: docs/operations/email.md).
+- [ ] **[not started]** Privacy policy and terms pages (Nigeria Data Protection Act 2023; GDPR if EU users; payment providers ask for them).
+- [ ] **[unverified]** Production rehearsal on a real server: HTTPS, Secure cookies, CSRF, sign-up email, CV upload with scanning, restore.
+- [ ] **[owner]** Outside pings and alerts (healthchecks.io + Telegram).
 
-**1. Manual checks**
+**2. Before a public launch**
+- [ ] **[not started]** Security review: dependency audits and an OWASP ZAP baseline scan in CI; tenant-isolation and SSRF review.
+- [ ] **[not started]** Accessibility: axe-core checks in CI; keyboard and screen-reader pass.
+- [ ] **[not started]** Load test with k6 on the production setup (10,000 requests/minute is a goal, not a measurement).
+- [ ] **[not started]** Practise `JOBPILOT_DATA_ENCRYPTION_KEY` rotation on a staging copy; key backed up.
+- [ ] **[not started]** Chrome Web Store listing for the extension (privacy disclosure, one-time developer fee).
+- [ ] **[unverified]** Live Paystack test-mode payment.
+
+**3. Manual checks left from earlier milestones**
 - [ ] **[unverified]** M3 Chrome side-panel smoke test.
 - [ ] **[unverified]** IA-2: extension storage is empty after Disconnect.
-- [ ] **[unverified]** Owner run-through of the IA-3d flow (approve drafts → `POST /instant-apply/sessions/:id/prepare`).
 
-**2. M4 leftovers**
-- [x] **[done]** Move remaining direct SQL in `apps/api/src/server.ts` behind `DatabasePort` (PR #17, `api-persistence.ts`; CI run #565; `tests/architecture-boundaries.test.ts` blocks regressions).
-- [ ] **[not started]** Background worker runs inside the API process (`setInterval` poll in `server.ts`); verify persisted-job recovery after restart. A separate worker process is deferred under ADR-0002.
+**4. Deliberately deferred**
+- PostgreSQL, a second API instance, a load balancer and Redis: only when monitoring shows the need (docs/operations/scaling.md).
+- Gmail/Outlook interview-outcome detection: planned only.
+- Auto-submit: built, off by default, needs a confirmation page per application.
 
-**3. IA-4 guided and assisted execution**
-- [ ] **[not started]** Server-side policy check before each action.
-- [ ] **[not started]** Orchestrator for those actions.
-- [ ] **[not started]** Append-only audit trail of every step (extend `application_events`).
-- [ ] **[not started]** Pause, cancel and revoke.
-- [ ] **[in progress]** Prefill only on supported, tested workflows: user-clicked fill with confirmed facts and approved drafts in PR #21; manual Chrome checks outstanding.
-- [ ] **[in progress]** Server-side prefill rehearsal (Stagehand, Greenhouse/Lever, never submits) and optional grounded AI drafting merged in PR #23; HTTP API, durable worker and session-page UI on `feat/prefill-rehearsal-api-ui`. See `docs/features/prefill-rehearsal.md`. Live-portal fixtures and adapter enablement outstanding; both adapters registered `DISABLED`.
-- [ ] **[not started]** Practice rotation of `JOBPILOT_DATA_ENCRYPTION_KEY` on a staging copy and key backups in place (`docs/operations/encryption-keys.md`).
-- [ ] **[in progress]** Billing (Paystack, off until configured), resume editor, data export and account deletion implemented on `feat/resume-editor-billing-account-data`; live Paystack test-mode run and privacy policy outstanding.
-- [ ] **[in progress]** Safe handling of `SUBMISSION_UNKNOWN`: implemented for autopilot submit runs (never retried, crashed runs recorded as unknown, duplicates refused) on `feat/autopilot-features-disabled`; autopilot is off by default. See `docs/features/autopilot.md`.
-
-**4. IA-5**
-- [ ] **[not started]** One authorized ATS integration.
-
-**5. LLM**
-- [ ] **[not started]** No provider yet; all generation is deterministic. Plan: `docs/llm-strategy.md`.
-
-**6. Blocked on outside parties**
-- [ ] **[blocked]** Job source with written permission to use its listings.
-- [ ] **[blocked]** Real email provider.
-- [ ] **[blocked]** Real ClamAV scanner.
-- [ ] **[blocked]** Gmail/Outlook interview-outcome detection (planned only).
-
-**7. Production**
-- [ ] **[not started]** Verified production SQLite config: WAL and bounded busy timeout.
-- [ ] **[not started]** Coordinated database + CV backups and a tested restore.
-- [ ] **[not started]** Monitoring and alerts.
-- [ ] **[not started]** Security, privacy and accessibility review.
-- [ ] **[not started]** Load testing. 10,000 requests/minute is a goal, not a measurement.
+**Done since the previous reconciliation (2026-11-27)**
+- [x] **[done]** LLM providers (#38), fit scores and recommendations (#39), hands-off pipeline and parallel worker (#40), AI form filling (#41), Workday via the extension (#42), fill accuracy (#43), pay and score on job cards (#44), warm intro (#45), search chat (#46), open-ended answer drafts (#47), monitoring and alerts (#48), one-click Apply in the extension (#49).
+- [x] **[done]** Separate worker process (#27); production deploy without a domain (#32); 325 job sources (#35); Google sign-in, roles and audit log (#29); resume editor, billing, export and deletion (#26).
+- [x] **[done]** SQLite WAL and bounded busy timeout (`packages/persistence/src/sqlite-store.ts`).
 
 ## 3. Verified progress and evidence
 
@@ -185,64 +172,18 @@ The detailed feature design and acceptance matrix live in `docs/instant-apply.md
 
 ## 5. Remaining work — platform-wide
 
-### A. Job discovery and source authorization
+The checklist in section 2A is the list. In short, in order:
 
-**Why open:** The collector is implemented, but no real source is activated because the intended use, listing display, attribution, storage, retention, quotas and commercial terms have not all been approved.
-
-**Required work:**
-1. Review source terms and obtain written permission where required for JobPilot's exact listing model.
-2. Record permission basis, terms URL/review date, attribution, permitted storage/retention, rate limits and commercial-use scope.
-3. Enable one approved source in a controlled environment.
-4. Verify live schema mapping, normalization, deduplication, freshness, attribution, cooldowns, failures and alert delivery.
-5. Add Scrapling/Crawl4AI only if an approved source requires them. Keep CloakBrowser disabled; do not use tools to evade access controls.
-
-### B. Identity, email and file security
-
-- Configure a real email provider; verify domain authentication, delivery, retry behavior, bounces and monitoring.
-- Deploy real ClamAV and test known clean/infected files plus scanner-unavailable fail-closed behavior.
-- Verify production startup, HTTPS, Secure cookies, `APP_ORIGIN`, CSRF, session expiry/revocation and rate limits in a deployment-like environment.
-- Verify private file access, tenant/user authorization, deletion and retention.
-
-### C. Database, storage and background processing
-
-- Complete and verify the selected single-instance SQLite runtime: native production driver, persistent private volume, WAL, bounded busy timeout, short transactions and one API instance only.
-- Remove remaining direct synchronous SQLite queries from API handlers and finish the async persistence boundary where it improves correctness; this is an engineering-quality task, not a reason to switch databases.
-- Implement coordinated private backups for the SQLite database and CV files; encrypt off-instance copies and prove restore against agreed RPO/RTO.
-- Verify persisted background-job recovery after API restart. Independent workers, distributed queues and private shared object storage are deferred until measured workload/availability needs justify them.
-- Continue tenant-aware quotas, concurrency fairness, idempotency and provider cost controls.
-
-### D. Application workflow and automation
-
-- Complete the execution policy evaluator and orchestrator using the existing application/execution model.
-- Enforce separate consent for draft, autofill and submit; check authorization, adapter capability, verified candidate facts, platform confirmation, budgets and challenges server-side.
-- Add append-only execution events, pause/cancel/revoke and safe handling of `SUBMISSION_UNKNOWN`.
-- Keep guided mode as the default. Never bypass CAPTCHA/MFA, access controls, platform restrictions or use private undocumented ATS endpoints.
-- Add one ATS integration only after provider authorization, supported interface and trusted end-to-end confirmation are proven.
-
-### E. Security, quality and production release
-
-- External security and dependency review; auth, authorization, tenant isolation, upload, secrets, abuse and SSRF review.
-- Privacy controls: retention, deletion/export, log redaction and cache isolation.
-- Accessibility and usability review: keyboard, screen reader, contrast, validation and mobile layouts.
-- Representative load/soak/failure-injection tests on production-like infrastructure.
-- Production deployment, smoke tests, monitoring/alerts, incident procedures, backup restore and rollback rehearsal.
-- Define and measure p95/p99 latency, error rate, worker throughput, queue age, provider limits and cost per completed workflow.
-
-**Capacity target:** 10,000 requests/minute is a design and validation target, not a demonstrated current capacity. It can be claimed only after a representative traffic mix, burst profile and failure scenarios meet agreed SLOs.
+1. Merge the virus-scanning and backups PR; configure backup storage; run the drill.
+2. Privacy policy and terms pages.
+3. Production rehearsal on a real server (docs/operations/run-locally.md section 3, then go live).
+4. Monitoring: outside pings and Telegram alerts.
+5. Security, accessibility and load checks in CI (OWASP ZAP baseline, axe-core, k6), then an external review before a public launch.
+6. Chrome Web Store listing.
 
 ## 6. Recommended dependency order
 
-IA-1, IA-2, IA-3 and Job Preparation M0–M3 are merged. Remaining order:
-
-1. **Finish manual acceptance:** M3 Chrome side-panel smoke test and the IA-2 post-Disconnect storage check.
-2. **Finish M4.2b:** move the remaining direct synchronous SQL in `apps/api/src/server.ts` (requirement answers, profile facts, material persistence/review, jobs, saved jobs, source health) behind the async `DatabasePort`.
-3. **Deliver IA-4:** execution policy evaluation, orchestrator, append-only execution events, pause/cancel/revoke and `SUBMISSION_UNKNOWN` handling on the existing application/execution model.
-4. **Authorize one live job source:** prove live discovery end-to-end before adding more sources or collectors.
-5. **Verify real external services:** email provider and ClamAV.
-6. **Verify the initial production foundation:** one API plus same-host worker using durable single-instance SQLite, backup/restore, job recovery, private CV storage, real email/ClamAV and observability. Revisit PostgreSQL, shared object storage and multi-host workers only when ADR-0002 triggers are met.
-7. **Certify release:** security, privacy, accessibility, load/soak, recovery, deployment and rollback.
-
-This order is a recommended dependency path, not a claim that all tasks are independent. Revisit it if a documented dependency or risk changes.
+Items 1–4 of section 5 come before any real user's data is stored. Item 5 comes before a public launch. Scaling work waits for measurements (docs/operations/scaling.md).
 
 ## 7. Architecture and product guardrails
 
@@ -287,14 +228,7 @@ This order is a recommended dependency path, not a claim that all tasks are inde
 
 ## 9. Next engineering handoff
 
-**Next action:** Work through items 1–3 of section 6. IA-4 must extend the existing application, execution-preference/consent and `application_events` records; it must not create a parallel lifecycle, and the `manual-web` adapter stays `USER_GUIDED_ONLY`.
-
-The next contributor/agent must:
-1. Read `docs/index.md`, this file, `memory.md`, `PHASES.md`, the Instant Apply phase plan, API contract, ADR-0001/0002 and security documents.
-2. Branch from current `main` and check the latest main CI run; do not reuse historical run numbers as evidence for later commits.
-3. Run the repository's required scripts on Node 24 and 26.
-4. Update this snapshot and append to `memory.md` only after verification.
-
+**Next action:** section 5, items 1 and 2. Keep the guardrails in section 7: no scraping of LinkedIn, Indeed or Glassdoor; no external logins or session cookies stored; sensitive and EEO questions left to the user; auto-submit off by default; never bypass CAPTCHA or MFA.
 
 ## 2026-11-26 — Staging probe source review
 

@@ -137,6 +137,7 @@ export const systemStatus = new SystemStatus(store, () => ({
   ai: textGeneration ? { configured: true, used: textGeneration.budget.used, limit: textGeneration.budget.limit } : null,
   email: Boolean(emailSender),
   search: outreach.searchAvailable,
+  scanner: cvStorage.scanner,
 }), readThresholds());
 export const retention = new RetentionService(store);
 /** One row per user per active day, for retention. */

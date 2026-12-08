@@ -1,0 +1,82 @@
+name: scanner-and-backups
+
+# Proves, with the real images, that CV virus scanning and backups work (docs/operations/virus-scanning.md,
+# docs/operations/backups.md): clamd detects the EICAR test file over INSTREAM, and a restic backup of the
+# database + CV files restores byte-for-byte.
+on:
+  pull_request:
+    paths: ["deploy/clamav/**", "deploy/backup/**", "packages/storage/src/virus-scanner.ts", "scripts/ci/clamd-live-check.ts", ".github/workflows/scanner-and-backups.yml"]
+  push:
+    branches: [main]
+    paths: ["deploy/clamav/**", "deploy/backup/**", "packages/storage/src/virus-scanner.ts"]
+  schedule:
+    - cron: "17 4 * * 1" # weekly: catches upstream image changes
+
+permissions:
+  contents: read
+
+jobs:
+  clamav:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 24 }
+      - name: Build the scanner image
+        run: docker build -t jobpilot-clamav:ci deploy/clamav
+      - name: Start clamd and wait until it is healthy
+        run: |
+          docker run -d --name clamav -p 127.0.0.1:3310:3310 -e CLAMAV_NO_MILTERD=true jobpilot-clamav:ci
+          for i in $(seq 1 90); do
+            status=$(docker inspect -f '{{.State.Health.Status}}' clamav)
+            [ "$status" = healthy ] && break
+            sleep 5
+          done
+          docker inspect -f '{{.State.Health.Status}}' clamav | grep -qx healthy || { docker logs clamav | tail -50; exit 1; }
+          docker exec clamav sh -c "grep -E '^(ConcurrentDatabaseReload|StreamMaxLength)' /etc/clamav/clamd.conf"
+          docker stats --no-stream clamav
+      - name: Scan EICAR and a clean file through the JobPilot client
+        run: node --experimental-strip-types scripts/ci/clamd-live-check.ts
+
+  backup:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build the backup image
+        run: docker build -t jobpilot-backup:ci deploy/backup
+      - name: A database and CV files like production's
+        run: |
+          mkdir -p t/data t/cvs t/staging t/repo t/cache
+          python3 - <<'PY'
+          import sqlite3
+          db = sqlite3.connect('t/data/jobpilot.sqlite')
+          db.execute('PRAGMA journal_mode=WAL')
+          db.executescript('''
+            CREATE TABLE users(id TEXT PRIMARY KEY);
+            CREATE TABLE cv_documents(id TEXT PRIMARY KEY, storage_key TEXT);
+            CREATE TABLE service_heartbeats(service TEXT PRIMARY KEY, instance TEXT, started_at TEXT, last_seen_at TEXT, details_json TEXT);
+            INSERT INTO users VALUES ('u1'), ('u2');
+            INSERT INTO cv_documents VALUES ('d1', 'a.pdf'), ('d2', 'b.docx');
+          ''')
+          db.commit()
+          PY
+          head -c 200000 /dev/urandom > t/cvs/a.pdf; head -c 50000 /dev/urandom > t/cvs/b.docx; chmod 600 t/cvs/*
+          sudo chown -R 1000:1000 t
+      - name: Back up, check the schedule, run the drill, restore and compare
+        run: |
+          run() { docker run --rm --user 1000:1000 -e RESTIC_REPOSITORY=/repo -e RESTIC_PASSWORD=ci-only -e JOBPILOT_DB_PATH=/data/jobpilot.sqlite \
+            -e CV_DIR=/cvs -e BACKUP_STAGING_DIR=/staging -e RESTIC_CACHE_DIR=/cache -e BACKUP_TIME=03:00 \
+            -v "$PWD/t/data:/data" -v "$PWD/t/cvs:/cvs:ro" -v "$PWD/t/staging:/staging" -v "$PWD/t/repo:/repo" -v "$PWD/t/cache:/cache" \
+            --read-only --tmpfs /tmp --cap-drop ALL jobpilot-backup:ci "$@"; }
+          run now
+          run now   # second run: deduplicated, retention applied
+          [ "$(run snapshots | grep -c jobpilot)" -ge 2 ]
+          next=$(run next-run); echo "next run in $next s"; [ "$next" -gt 0 ] && [ "$next" -le 86400 ]
+          run drill
+          run restore
+          sudo cmp t/cvs/a.pdf t/staging/restore/cvs/a.pdf && sudo cmp t/cvs/b.docx t/staging/restore/cvs/b.docx
+          sudo python3 -c "import sqlite3; r=sqlite3.connect('t/data/jobpilot.sqlite').execute(\"select service from service_heartbeats\").fetchall(); assert r==[('backup',)], r"
+          # A CV missing from the backup must fail the drill.
+          sudo rm t/cvs/b.docx && run now && ! run drill

@@ -177,6 +177,16 @@ await check('Job collector', () => {
   add('ok', 'Job collector', `${python.stdout.trim()} sources ready (pnpm collect)`);
 });
 
+await check('Virus scanner', async () => {
+  // Production refuses CV uploads without a verdict (docs/operations/virus-scanning.md).
+  const { scannerFromEnv } = await import('../packages/storage/src/virus-scanner.ts');
+  const scanner = scannerFromEnv({ ...env, JOBPILOT_CLAMAV_TIMEOUT_MS: '3000' }, production);
+  if (!scanner) return add('ok', 'Virus scanner', 'off in development; CVs are stored as UNSCANNED_DEV');
+  if (await scanner.ping()) return add('ok', 'Virus scanner', `${scanner.kind} is answering`);
+  return add(production ? 'fail' : 'warn', 'Virus scanner', `${scanner.kind} is not answering; CV uploads ${production ? 'are refused' : 'will fail'}`,
+    scanner.kind === 'clamd' ? 'docker compose ... ps clamav (it needs 1-2 minutes to load signatures after a start)' : 'run the clamav service and set JOBPILOT_CLAMAV_HOST');
+});
+
 await check('Monitoring', async () => {
   // Validates the values the API and worker would refuse at startup, and says what is missing (docs/operations/monitoring.md).
   const { readMetricsToken } = await import('../packages/observability/src/metrics.ts');

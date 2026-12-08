@@ -113,7 +113,7 @@ Set `SENTRY_DSN` to a Sentry project (free tier) or a self-hosted [GlitchTip](ht
 
 ### 4. Backups count too
 
-Schedule `node scripts/backup-restore-check.mjs <db> <backup-file>` daily (systemd timer or cron). Each success records a heartbeat (`JobPilotBackupMissing` fires after 26 hours without one) and pings `JOBPILOT_HEARTBEAT_URL_BACKUP`.
+The `backup` service ([backups.md](backups.md)) records a heartbeat after every successful run and pings `JOBPILOT_HEARTBEAT_URL_BACKUP`; `JobPilotBackupMissing` fires after 26 hours without one.
 
 ## Alerts
 

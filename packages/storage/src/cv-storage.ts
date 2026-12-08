@@ -1,9 +1,9 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { chmodSync, copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, unlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { execFileSync } from 'node:child_process';
 import { basename, extname, isAbsolute, join, resolve, sep } from 'node:path';
 import type { DatabasePort } from '../../persistence/src/database-port.ts';
+import { scannerFromEnv, type VirusScanner } from './virus-scanner.ts';
 
 const MAX_CV_BYTES = 5 * 1024 * 1024;
 const ALLOWED: Record<string, { extension: string; signature: (bytes: Buffer) => boolean }> = {
@@ -24,9 +24,14 @@ export class CvStorageService {
   private readonly database: DatabasePort;
   private readonly production: boolean;
 
-  constructor(database: DatabasePort, root = process.env.CV_STORAGE_DIR || './.private/cvs', production = process.env.NODE_ENV === 'production') {
+  /** null in development without JOBPILOT_CLAMAV_HOST: uploads are stored as UNSCANNED_DEV. */
+  readonly scanner: VirusScanner | null;
+
+  constructor(database: DatabasePort, root = process.env.CV_STORAGE_DIR || './.private/cvs', production = process.env.NODE_ENV === 'production',
+    scanner: VirusScanner | null = scannerFromEnv(process.env, production)) {
     this.database = database;
     this.production = production;
+    this.scanner = scanner;
     this.root = resolve(root);
     if (this.production && (this.root.split(sep).includes('public') || !isAbsolute(this.root))) {
       throw new Error('CV_STORAGE_DIR must be an absolute private directory in production.');
@@ -42,20 +47,18 @@ export class CvStorageService {
     const id = randomUUID();
     const storageKey = `${randomUUID()}${spec.extension}`;
     const path = this.pathFor(storageKey);
-    writeFileSync(path, bytes, { flag: 'wx', mode: 0o600 });
-
+    // Scan before anything touches the CV folder, and without blocking the API (docs/operations/virus-scanning.md).
+    // Production fails closed: no scanner verdict, no stored file.
     let scanStatus = 'UNSCANNED_DEV';
+    if (this.production || this.scanner) {
+      if (!this.scanner) throw new CvStorageError('SCANNER_UNAVAILABLE');
+      let verdict;
+      try { verdict = await this.scanner.scan(bytes); } catch { throw new CvStorageError('SCANNER_UNAVAILABLE'); }
+      if (!verdict.clean) throw new CvStorageError('INFECTED');
+      scanStatus = 'CLEAN';
+    }
+    writeFileSync(path, bytes, { flag: 'wx', mode: 0o600 });
     try {
-      if (this.production) {
-        try {
-          // Production fails closed: deploy ClamAV and keep the scanner executable available to the API process.
-          execFileSync('clamscan', ['--no-summary', '--infected', path], { stdio: 'ignore', timeout: 15_000 });
-          scanStatus = 'CLEAN';
-        } catch (error) {
-          if (isInfected(error)) throw new CvStorageError('INFECTED');
-          throw new CvStorageError('SCANNER_UNAVAILABLE');
-        }
-      }
       const now = new Date().toISOString();
       await this.database.execute(`INSERT INTO cv_documents(id, user_id, tenant_id, original_name, storage_key, mime_type, size_bytes, sha256, scan_status, created_at)
         VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)`,
@@ -124,10 +127,6 @@ export class CvStorageService {
   }
 }
 
-function isInfected(error: unknown): boolean {
-  // clamscan exits with status 1 when malware is detected; status 2 is an operational failure.
-  return typeof error === 'object' && error !== null && 'status' in error && (error as { status?: number }).status === 1;
-}
 
 function isDocxBuffer(bytes: Buffer): boolean {
   if (bytes.length < 22 || bytes[0] !== 0x50 || bytes[1] !== 0x4b) return false;

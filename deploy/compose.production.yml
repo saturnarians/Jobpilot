@@ -15,6 +15,8 @@ x-app: &app
     NODE_ENV: production
     JOBPILOT_DB_PATH: /app/.data/jobpilot.sqlite
     CV_STORAGE_DIR: /app/.private/cvs
+    # CV uploads are scanned by the clamav service below; without a verdict the upload is refused.
+    JOBPILOT_CLAMAV_HOST: clamav
   volumes:
     - jobpilot_data:/app/.data
     - jobpilot_cvs:/app/.private/cvs
@@ -68,6 +70,59 @@ services:
     depends_on:
       api: { condition: service_healthy }
 
+  # Virus scanner for CV uploads (docs/operations/virus-scanning.md). Uses ~1 GB RAM (955 MiB measured) once signatures are
+  # loaded, which takes 1-2 minutes after a start; uploads are refused (never stored unscanned) until then.
+  clamav:
+    image: jobpilot-clamav:production
+    build: { context: ./clamav }
+    pull_policy: build
+    restart: unless-stopped
+    environment:
+      CLAMAV_NO_MILTERD: "true"
+    volumes:
+      - clamav_signatures:/var/lib/clamav # keeps downloaded signatures across restarts
+    expose: ["3310"]
+    mem_limit: ${CLAMAV_MEMORY_LIMIT:-2g}
+    security_opt: [no-new-privileges:true]
+    logging:
+      driver: json-file
+      options: { max-size: 10m, max-file: "3" }
+
+  # Daily encrypted backup of the database and CVs to off-server storage (docs/operations/backups.md).
+  # Runs as the app's user so it can read the 0600 CV files without root's override capability.
+  backup:
+    image: jobpilot-backup:production
+    build: { context: ./backup }
+    pull_policy: build
+    init: true
+    restart: unless-stopped
+    user: "1000:1000"
+    # Its own file (deploy/backup/.env.backup.example): the storage keys never reach the API or worker, so a
+    # compromised app can't delete the backups, and this container gets none of the app's secrets.
+    # Optional so the stack still starts before backups are set up; the status report and alerts say "no backup".
+    env_file:
+      - path: .env.backup
+        required: false
+    environment:
+      JOBPILOT_DB_PATH: /data/jobpilot.sqlite
+      CV_DIR: /cvs
+      RESTIC_CACHE_DIR: /cache
+      BACKUP_STAGING_DIR: /staging
+    volumes:
+      - jobpilot_data:/data
+      - jobpilot_cvs:/cvs:ro
+      - backup_cache:/cache
+      - backup_staging:/staging
+    read_only: true
+    tmpfs: [/tmp:size=64m]
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    logging:
+      driver: json-file
+      options: { max-size: 10m, max-file: "3" }
+    depends_on:
+      api: { condition: service_healthy } # migrations (heartbeat table) first
+
   collector:
     image: jobpilot-collector:production
     build: { context: .., target: collector }
@@ -93,5 +148,8 @@ services:
 volumes:
   jobpilot_data:
   jobpilot_cvs:
+  clamav_signatures:
+  backup_cache:
+  backup_staging:
   caddy_data:
   caddy_config:
