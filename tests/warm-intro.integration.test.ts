@@ -44,7 +44,7 @@ test('warm intro API: posting contacts, placeholder draft, edits, ownership; sea
 
   const other = await signUp(api.base, 'other@example.com');
   const theirs = await call('GET', base, undefined, { ...headers, cookie: other });
-  assert.deepEqual(theirs.body.data.contacts, [], 'another user sees nothing');
+  assert.equal(theirs.status, 404, 'another user gets not found, which does not even confirm the application exists');
   assert.equal((await call('POST', `${base}/contacts`, { from: 'posting' }, { ...headers, cookie: other })).status, 404);
   assert.equal((await call('DELETE', `${base}/contacts/${added.body.data.added[0].id}`)).status, 200);
   assert.match(await (await fetch(`${api.base}/instant-apply/sessions/${sessionId}`, { headers: { cookie } })).text(), /Warm intro/);

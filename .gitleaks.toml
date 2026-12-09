@@ -1,0 +1,13 @@
+# Secret scanning (docs/operations/security-checks.md): gitleaks' default rules, plus the few places that hold
+# deliberately fake values. Each allowlist entry says why; never allowlist a real credential, rotate it.
+[extend]
+useDefault = true
+
+[allowlist]
+description = "Test fixtures and documented examples with fake values"
+paths = [
+  '''^tests/''',                      # fake tokens, keys and passwords used by tests
+  '''^\.env\.example$''',             # placeholders only
+  '''^deploy/.*\.example$''',         # placeholders only
+  '''^pnpm-lock\.yaml$''',            # integrity hashes
+]

@@ -8,6 +8,7 @@
  *   pnpm admin users role <email|id> USER|ADMIN
  *   pnpm admin users suspend <email|id> --reason "..."
  *   pnpm admin users unsuspend <email|id>
+ *   pnpm admin users verify <email|id> --reason "..."   mark the email verified (support; audit-logged)
  *   pnpm admin users set-plan <email|id> FREE|PRO --reason "..."
  *   pnpm admin users export <email|id> --out ./ada.json
  *   pnpm admin users delete <email|id> --confirm <the user's email>
@@ -52,6 +53,7 @@ const USAGE = `Usage: pnpm admin <command>
   users role <email|id> USER|ADMIN
   users suspend <email|id> --reason TEXT
   users unsuspend <email|id>
+  users verify <email|id> --reason TEXT
   users set-plan <email|id> FREE|PRO --reason TEXT
   users export <email|id> --out FILE
   users delete <email|id> --confirm EMAIL
@@ -106,6 +108,9 @@ export async function run(argv: string[], out: (line: string) => void = (line) =
         case 'unsuspend':
           await admin.unsuspend(actor, user.id);
           out(`${user.email} can sign in again.`); return 0;
+        case 'verify':
+          await admin.verifyEmail(actor, user.id, requireOption(values.reason, '--reason'));
+          out(`${user.email} is verified.`); return 0;
         case 'set-plan': {
           const plan = argument?.toUpperCase();
           if (plan !== 'FREE' && plan !== 'PRO') throw new UsageError('Plan must be FREE or PRO.');

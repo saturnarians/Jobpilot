@@ -1,0 +1,94 @@
+name: live-checks
+
+# Runs the real production image (as deploy/compose.production.yml does) with 5,000 seeded jobs, then:
+#   1. OWASP ZAP baseline scan: security headers, cookies, information leaks (.zap/rules.tsv decides what fails)
+#   2. Accessibility: axe-core (WCAG 2.2 AA) on public and signed-in pages; serious/critical violations fail
+#   3. Load: k6, 30 signed-in users browsing for a minute; fails if >1% errors or p95 over 500 ms (API) / 300 ms (pages)
+# docs/operations/security-checks.md explains each result and how to run them against your own server.
+on:
+  pull_request:
+  push:
+    branches: [main]
+  schedule:
+    - cron: "11 4 * * 3"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  live:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      BASE: http://localhost:3000
+      CHECK_EMAIL: ci-checks@example.com
+      CHECK_PASSWORD: correct horse battery staple
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 24 }
+      - uses: pnpm/action-setup@v4
+        with: { version: 10.18.3 }
+      - run: pnpm install --frozen-lockfile
+      - name: Chromium for the accessibility check
+        run: pnpm exec playwright install --with-deps chromium
+
+      - name: Build and start the production image
+        run: |
+          docker build --target production -t jobpilot:production .
+          docker run -d --name api --read-only --tmpfs /tmp --cap-drop ALL --security-opt no-new-privileges:true \
+            -e APP_ORIGIN=$BASE \
+            -e SMTP_HOST=smtp.invalid -e SMTP_USER=ci -e SMTP_PASSWORD=ci -e EMAIL_FROM='JobPilot <ci@example.com>' \
+            -e JOBPILOT_DATA_ENCRYPTION_KEY="$(head -c 32 /dev/urandom | base64)" \
+            -e JOBPILOT_DB_PATH=/app/.data/jobpilot.sqlite -e CV_STORAGE_DIR=/app/.private/cvs \
+            -e JOBPILOT_OPERATOR_NAME='JobPilot CI' -e JOBPILOT_PRIVACY_EMAIL=privacy@example.com \
+            -v jp_data:/app/.data -v jp_cvs:/app/.private/cvs -p 127.0.0.1:3000:3000 jobpilot:production
+          for i in $(seq 1 30); do curl -fsS $BASE/ready >/dev/null && break; sleep 1; done
+          curl -fsS $BASE/ready
+
+      - name: Seed jobs and a verified account
+        run: |
+          docker run --rm -v jp_data:/app/.data -v "$PWD/scripts/ci:/app/scripts/ci:ro" -e JOBPILOT_DB_PATH=/app/.data/jobpilot.sqlite \
+            jobpilot:production node --experimental-strip-types scripts/ci/seed-jobs.ts 5000
+          curl -fsS -H 'content-type: application/json' -H "origin: $BASE" \
+            -d "{\"email\":\"$CHECK_EMAIL\",\"password\":\"$CHECK_PASSWORD\"}" $BASE/api/v1/auth/register
+          docker exec api node --experimental-strip-types apps/admin-cli/src/main.ts users verify "$CHECK_EMAIL" --reason "CI live checks"
+
+      - name: OWASP ZAP baseline scan
+        run: |
+          mkdir -p zap && cp .zap/rules.tsv zap/ && chmod -R 777 zap
+          docker run --rm --network host -v "$PWD/zap:/zap/wrk:rw" ghcr.io/zaproxy/zaproxy:stable \
+            zap-baseline.py -t $BASE -c rules.tsv -I -r zap-report.html -J zap-report.json -s
+
+      - name: Accessibility (axe-core, WCAG 2.2 AA)
+        if: always()
+        env:
+          JOBPILOT_CHECK_BASE_URL: ${{ env.BASE }}
+          JOBPILOT_CHECK_EMAIL: ${{ env.CHECK_EMAIL }}
+          JOBPILOT_CHECK_PASSWORD: ${{ env.CHECK_PASSWORD }}
+        run: node --experimental-strip-types scripts/ci/a11y-check.ts
+
+      - name: Load test (k6)
+        if: always()
+        run: |
+          mkdir -p k6 && chmod 777 k6
+          docker run --rm --network host -v "$PWD/scripts/load:/s:ro" -v "$PWD/k6:/out:rw" \
+            -e BASE_URL=$BASE -e EMAIL="$CHECK_EMAIL" -e PASSWORD="$CHECK_PASSWORD" -e VUS=30 -e DURATION=1m \
+            grafana/k6:1.7.0 run --summary-export /out/summary.json /s/k6-browse.js
+          echo "API container after the load test:"; docker stats --no-stream api
+
+      - name: Reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: live-check-reports
+          path: |
+            zap/zap-report.html
+            zap/zap-report.json
+            a11y-report.json
+            k6/summary.json
+          if-no-files-found: ignore
+      - name: API logs on failure
+        if: failure()
+        run: docker logs api 2>&1 | tail -100

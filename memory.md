@@ -913,3 +913,12 @@ This work is being continued in `/mnt/data/jobpilot-git-work`, cloned from the e
 - Migration 028: users.terms_version, terms_accepted_at set at sign-up (email and Google). Not yet in the frozen PostgreSQL baseline (001–012) — add when porting.
 - Claims checked against code: one strictly necessary cookie (jobpilot_session, 7 d, HttpOnly, SameSite=Strict); export JSON; delete removes files; cancel = non-renewing until period end; scrypt salted hashes; extension activeTab only (no content scripts); rate limits by IP 24 h; screenshots 7 d; chat 30 d; backups up to BACKUP_KEEP_MONTHLY.
 - Research (DLA Piper summary of NDPA/GAID 2025): >200 data subjects in 6 months = controller of major importance → NDPC registration (₦10k/₦100k/₦250k tiers) + DPO; breach notice to NDPC within 72 h. Doctor "Privacy and terms" fails in production without operator name/contact. Not legal advice: lawyer review required.
+
+## 2026-12-09 — PR M: security, accessibility and load checks
+
+- Workflows: `security` (pnpm audit --prod high, pip-audit, gitleaks v8.30.1 full history with .gitleaks.toml test/example allowlist), `codeql` (js-ts, python, actions; security-extended; repo is public so free), Dependabot (npm, pip, docker, docker-compose, actions), `live-checks` (production image + 5,000 seeded jobs + verified account → ZAP baseline with .zap/rules.tsv, axe-core via @axe-core/playwright 4.14.1 + playwright 1.65.2, k6 1.7.0 30 VUs 1 min; thresholds <1% errors, p95 API 500 ms / pages 300 ms).
+- `tests/tenant-isolation.integration.test.ts`: Ada creates everything, Ben hits every id-bearing route (ROUTES list — add new routes there); no 2xx, no Ada data, Ada's export unchanged. Mutation-checked. Found: GET warm-intro view answered another user's session with 200 [] → now 404 (OutreachService.view checks ownership; not via sessionJob, which also 404s before extraction).
+- Admin CLI `users verify <email|id> --reason` (audit user.email.verify) — support + CI signed-in checks in production mode.
+- axe findings fixed: search-chat log used <ol>/<li> under role=log (serious) → divs; resume skills textarea unlabeled (critical) → aria-labelledby/describedby.
+- SSRF review: public-job-fetch.ts (https only, DNS pinned, all special IPv4 ranges, redirects re-checked) used by Instant Apply and warm-intro page reading; IPv4-only by design.
+- Audits clean at time of PR (pnpm prod+dev, pip-audit).

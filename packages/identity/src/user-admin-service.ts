@@ -78,6 +78,22 @@ export class UserAdminService {
     });
   }
 
+  /**
+   * Marks an email as verified for a user who can't receive the verification email (support), and for CI
+   * checks of signed-in pages in production mode. Needs a reason, kept in the audit log.
+   */
+  async verifyEmail(actor: string, userId: string, reason: string): Promise<void> {
+    const cleanReason = reason.trim().slice(0, 500);
+    if (!cleanReason) throw new UserAdminError('VALIDATION', 'Give a reason (for example how you confirmed the address); it is kept in the audit log.');
+    await this.database.transaction(async (tx) => {
+      await requireUser(tx, userId);
+      const row = await tx.queryOne<{ verifiedAt: string | null }>('SELECT email_verified_at AS "verifiedAt" FROM users WHERE id = $1', [userId]);
+      if (row?.verifiedAt) return;
+      await tx.execute('UPDATE users SET email_verified_at = $1 WHERE id = $2', [new Date().toISOString(), userId]);
+      await audit(tx, actor, 'user.email.verify', userId, { reason: cleanReason });
+    });
+  }
+
   async unsuspend(actor: string, userId: string): Promise<void> {
     await this.database.transaction(async (tx) => {
       const user = await requireUser(tx, userId);

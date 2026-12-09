@@ -52,6 +52,17 @@ export class OutreachService {
     return job;
   }
 
+  /**
+   * Everything the warm-intro panel shows. Someone else's application is NOT_FOUND, like every other
+   * application route: an empty 200 would still confirm the application exists.
+   */
+  async view(userId: string, tenantId: string, sessionId: string): Promise<{ contacts: StoredContact[]; draft: Awaited<ReturnType<OutreachService['draft']>> }> {
+    const owned = await this.database.queryOne('SELECT 1 AS ok FROM instant_apply_sessions WHERE id = $1 AND user_id = $2 AND tenant_id = $3', [sessionId, userId, tenantId]);
+    if (!owned) throw new OutreachError('NOT_FOUND', 'Application not found.');
+    const [contacts, draft] = await Promise.all([this.contacts(userId, tenantId, sessionId), this.draft(userId, tenantId, sessionId)]);
+    return { contacts, draft };
+  }
+
   async contacts(userId: string, tenantId: string, sessionId: string): Promise<StoredContact[]> {
     return this.database.query<StoredContact>(`SELECT id, name, title, email, source, source_url AS "sourceUrl", evidence, created_at AS "createdAt"
       FROM outreach_contacts WHERE session_id = $1 AND user_id = $2 AND tenant_id = $3 ORDER BY created_at ASC`, [sessionId, userId, tenantId]);

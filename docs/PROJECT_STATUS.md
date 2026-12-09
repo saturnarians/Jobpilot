@@ -58,9 +58,9 @@ Tick an item only when its evidence is recorded in `memory.md`. Tags: **[done]**
 - [ ] **[owner]** Outside pings and alerts (healthchecks.io + Telegram).
 
 **2. Before a public launch**
-- [ ] **[not started]** Security review: dependency audits and an OWASP ZAP baseline scan in CI; tenant-isolation and SSRF review.
-- [ ] **[not started]** Accessibility: axe-core checks in CI; keyboard and screen-reader pass.
-- [ ] **[not started]** Load test with k6 on the production setup (10,000 requests/minute is a goal, not a measurement).
+- [ ] **[in progress]** Security checks in CI (`feat/quality-gates`): dependency audits, gitleaks, CodeQL, Dependabot, ZAP baseline on the production image, cross-account sweep of every id-bearing route, SSRF review. An external review before a public launch is still recommended.
+- [ ] **[in progress]** Accessibility: axe-core (WCAG 2.2 AA) in CI on public and signed-in pages (`feat/quality-gates`); manual keyboard and screen-reader pass still to do.
+- [ ] **[in progress]** Load test: k6 regression gate in CI (`feat/quality-gates`); a measurement on the real server is still to do (docs/operations/security-checks.md#load-test).
 - [ ] **[not started]** Practise `JOBPILOT_DATA_ENCRYPTION_KEY` rotation on a staging copy; key backed up.
 - [ ] **[not started]** Chrome Web Store listing for the extension (privacy disclosure, one-time developer fee).
 - [ ] **[unverified]** Live Paystack test-mode payment.

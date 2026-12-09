@@ -20,7 +20,7 @@ export function renderResumePage(): { html: string; nonce: string } {
 <label for="b-summary">Summary</label><textarea id="b-summary" rows="4" maxlength="4000"></textarea>
 <h2>Work history</h2><div id="work"></div><button id="add-work" type="button">Add a job</button>
 <h2>Education</h2><div id="education"></div><button id="add-education" type="button">Add education</button>
-<h2>Skills</h2><p class="muted">One per line, e.g. <code>Backend: TypeScript, Postgres</code></p><textarea id="skills" rows="5" maxlength="8000"></textarea>
+<h2 id="skills-heading">Skills</h2><p class="muted" id="skills-hint">One per line, e.g. <code>Backend: TypeScript, Postgres</code></p><textarea id="skills" rows="5" maxlength="8000" aria-labelledby="skills-heading" aria-describedby="skills-hint"></textarea>
 <p><button id="save" type="submit">Save resume</button> <a id="download" class="button" href="/api/v1/resume/export" download>Download JSON</a></p>
 </form>
 <details><summary>Import JSON Resume</summary><p class="muted">Paste a JSON Resume document (jsonresume.org). It replaces the form above; save to keep it.</p>

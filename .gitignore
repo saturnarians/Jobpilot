@@ -22,3 +22,8 @@ __pycache__/
 # Built by pnpm theme:build (Tailwind utilities for the pages)
 packages/theme/dist/
 eval-out/
+
+# Local outputs of the live checks (docs/operations/security-checks.md)
+a11y-report.json
+/zap/
+/k6/

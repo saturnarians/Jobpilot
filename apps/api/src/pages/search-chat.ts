@@ -11,7 +11,7 @@ export function renderSearchChatPage(): { html: string; nonce: string } {
 <div class="chat-layout">
 <section aria-labelledby="chat-heading">
 <h2 id="chat-heading" class="visually-hidden">Chat</h2>
-<ol id="messages" class="chat" role="log" aria-live="polite"></ol>
+<div id="messages" class="chat" role="log" aria-live="polite"></div>
 <div id="suggest" class="suggest" hidden></div>
 <form id="composer" class="composer">
 <label for="message">Message</label>
@@ -64,7 +64,7 @@ const messages=document.getElementById('messages');const chatStatus=document.get
 function signIn(target){target.replaceChildren(el('a','Sign in to use the search chat',{href:'/login?returnTo=%2Fjobs%2Fchat'}));}
 function describe(p){const pay=p.minPay&&p.payCurrency?p.payCurrency+' '+Math.round(p.minPay/1000)+'K+ a year'+(p.includeUnstatedPay?'':' (hide jobs without pay)'):'';
 return [p.query||'any role',p.location,MODE[p.workMode],pay,'fit '+p.minScore+'+',p.exclude.length?'not '+p.exclude.join(', '):''].filter(Boolean).join(' · ');}
-function addMessage(role,content){const item=el('li','',{class:'msg '+(role==='USER'?'mine':'theirs')});item.append(el('span',role==='USER'?'You':'JobPilot',{class:'who'}),el('p',content));messages.append(item);item.scrollIntoView({block:'nearest'});}
+function addMessage(role,content){const item=el('div','',{class:'msg '+(role==='USER'?'mine':'theirs')});item.append(el('span',role==='USER'?'You':'JobPilot',{class:'who'}),el('p',content));messages.append(item);item.scrollIntoView({block:'nearest'});}
 function showProposal(p){proposal=p;document.getElementById('summary').textContent=describe(p);
 document.getElementById('p-query').value=p.query;document.getElementById('p-location').value=p.location;document.getElementById('p-mode').value=p.workMode;
 document.getElementById('p-pay').value=p.minPay==null?'':String(p.minPay);document.getElementById('p-currency').value=p.payCurrency||'';
