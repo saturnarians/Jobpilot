@@ -27,7 +27,7 @@ services:
   prometheus:
     <<: *hardening
     # 3.13 is the long-term-support line (security fixes until July 2027).
-    image: prom/prometheus:v3.13.5
+    image: prom/prometheus:v3.16.0
     command:
       - --config.file=/etc/prometheus/prometheus.yml
       - --storage.tsdb.path=/prometheus
