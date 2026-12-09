@@ -2,4 +2,4 @@
 # Crawl4AI may download browser assets during its own install/setup.
 crawl4ai>=0.7,<1
 scrapling>=0.2.9,<1
-playwright>=1.45,<2  # required only for the CloakBrowser CDP adapter
+playwright>=1.65.3,<2  # required only for the CloakBrowser CDP adapter
