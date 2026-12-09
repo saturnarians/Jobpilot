@@ -24,7 +24,7 @@ RUN pnpm theme:build
 
 # ---- Job collector (deploy/compose.production.yml service "collector"): polls the sources in
 # services/collector/sources/registry.json and writes jobs into the shared SQLite volume.
-FROM python:3.12-slim AS collector
+FROM python:3.13-slim AS collector
 ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 JOBPILOT_DB_PATH=/app/.data/jobpilot.sqlite
 WORKDIR /app/services/collector
 COPY services/collector/requirements.txt ./
