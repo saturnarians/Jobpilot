@@ -1,0 +1,19 @@
+# OWASP ZAP baseline rules (docs/operations/security-checks.md#zap). Format: rule-id<TAB>IGNORE|INFO|WARN|FAIL<TAB>(name).
+# FAIL = the build fails. IGNORE needs a reason in the comment. Rules not listed are WARN (reported, not failing).
+10010	FAIL	(Cookie No HttpOnly Flag)
+10011	FAIL	(Cookie Without Secure Flag)
+10054	FAIL	(Cookie without SameSite Attribute)
+10020	FAIL	(Missing Anti-clickjacking Header)
+10021	FAIL	(X-Content-Type-Options Header Missing)
+10038	FAIL	(Content Security Policy (CSP) Header Not Set)
+10036	FAIL	(Server Leaks Version Information via Server HTTP Response Header Field)
+10037	FAIL	(Server Leaks Information via X-Powered-By HTTP Response Header Field(s))
+10098	FAIL	(Cross-Domain Misconfiguration)
+90022	FAIL	(Application Error Disclosure)
+10023	FAIL	(Information Disclosure - Debug Error Messages)
+10062	FAIL	(PII Disclosure)
+10202	IGNORE	(Absence of Anti-CSRF Tokens) JobPilot defends against CSRF with an Origin check on every state-changing request plus SameSite=Strict cookies, not form tokens (apps/api/src/http/http.ts, tested in api.integration.test.ts)
+10035	IGNORE	(Strict-Transport-Security Header Not Set) The scan uses plain http inside CI; in production Caddy serves HTTPS and sets HSTS
+10096	IGNORE	(Timestamp Disclosure) Dates in JSON responses, by design
+10049	INFO	(Storable and Cacheable Content)
+10109	INFO	(Modern Web Application)

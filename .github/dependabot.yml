@@ -1,0 +1,26 @@
+# Weekly update PRs for dependencies (docs/operations/security-checks.md). Minor and patch updates are grouped
+# into one PR per ecosystem; security fixes arrive as soon as an advisory is published.
+version: 2
+updates:
+  - package-ecosystem: npm
+    directory: /
+    schedule: { interval: weekly, day: monday }
+    open-pull-requests-limit: 5
+    groups:
+      minor-and-patch: { update-types: [minor, patch] }
+  - package-ecosystem: pip
+    directory: /services/collector
+    schedule: { interval: weekly, day: monday }
+    groups:
+      minor-and-patch: { update-types: [minor, patch] }
+  - package-ecosystem: docker
+    directories: [/, /deploy/clamav, /deploy/backup]
+    schedule: { interval: weekly, day: monday }
+  - package-ecosystem: docker-compose
+    directories: [/deploy, /deploy/monitoring]
+    schedule: { interval: weekly, day: monday }
+  - package-ecosystem: github-actions
+    directory: /
+    schedule: { interval: weekly, day: monday }
+    groups:
+      actions: { patterns: ["*"] }

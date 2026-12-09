@@ -17,8 +17,7 @@ export async function outreachRoutes(ctx: AuthedContext): Promise<unknown> {
   const [, sessionId, part, contactId] = match;
   try {
     if (!part && method === 'GET') {
-      const [contacts, draft] = await Promise.all([outreach.contacts(userId, tenantId, sessionId), outreach.draft(userId, tenantId, sessionId)]);
-      return send(response, 200, { data: { contacts, draft, searchAvailable: outreach.searchAvailable } });
+      return send(response, 200, { data: { ...await outreach.view(userId, tenantId, sessionId), searchAvailable: outreach.searchAvailable } });
     }
     if (part === 'contacts' && !contactId && method === 'POST') {
       const body = await readJson(request);

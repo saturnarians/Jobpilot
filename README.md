@@ -9,6 +9,7 @@ One server, Docker, a Gmail App Password: `./deploy/init.sh`, then
 HTTPS is set up automatically for an `<your-ip>.sslip.io` hostname. Full guide: docs/operations/deploy-without-domain.md.
 
 ## Docker demo (recommended first run)
+- [Running JobPilot: users, admins, adding an admin, multi-tenancy](docs/operations/admin-guide.md)
 
 The repository includes a local Docker Compose stack, a contract-only email webhook mock, and clearly labeled synthetic job fixtures. It requires no real job-board credentials, email provider, or LLM. It never submits applications.
 
