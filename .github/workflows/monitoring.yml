@@ -23,8 +23,9 @@ jobs:
       - name: Generate configuration from the example values
         run: |
           cd deploy/monitoring
-          cat > ci.env <<'ENV'
-          JOBPILOT_METRICS_TOKEN=0123456789abcdef0123456789abcdef
+          token=$(openssl rand -hex 16)
+          cat > ci.env <<ENV
+          JOBPILOT_METRICS_TOKEN=$token
           GRAFANA_ADMIN_PASSWORD=ci-only-password
           ALERT_TELEGRAM_BOT_TOKEN=123456:ci-token
           ALERT_TELEGRAM_CHAT_ID=-100123
@@ -37,7 +38,7 @@ jobs:
           sh init.sh ./ci.env
           # The bare example (no alert channel) must also produce a valid config.
           cp alertmanager/alertmanager.yml /tmp/full.yml
-          printf 'JOBPILOT_METRICS_TOKEN=0123456789abcdef0123456789abcdef\nGRAFANA_ADMIN_PASSWORD=ci-only-password\n' > min.env
+          printf 'JOBPILOT_METRICS_TOKEN=%s\nGRAFANA_ADMIN_PASSWORD=ci-only-password\n' "$token" > min.env
           sh init.sh ./min.env && cp alertmanager/alertmanager.yml /tmp/minimal.yml
 
       - name: Prometheus config and rules (promtool)

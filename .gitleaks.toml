@@ -11,3 +11,7 @@ paths = [
   '''^deploy/.*\.example$''',         # placeholders only
   '''^pnpm-lock\.yaml$''',            # integrity hashes
 ]
+# Exact fake values, so the same file would still be scanned for real ones.
+regexes = [
+  '''^0123456789abcdef0123456789abcdef$''',  # CI-only metrics token in monitoring.yml history (#48); now generated at run time
+]
