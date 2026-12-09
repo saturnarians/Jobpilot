@@ -13,6 +13,8 @@ Automated checks that run in CI on every pull request, on `main`, and weekly (ne
 | Accessibility | axe-core (WCAG 2.2 A/AA) | `live-checks` | any serious or critical violation on a checked page |
 | Speed under load | k6 | `live-checks` | over 1% errors, or the 95th percentile is over 500 ms (API) or 300 ms (pages) |
 
+Third-party GitHub Actions are pinned to a commit (`uses: owner/action@<sha> # vX.Y.Z`), so a moved tag can't change what runs in CI; Dependabot updates the pin. (CodeQL flagged the unpinned ones when these checks were added.)
+
 `live-checks` runs the **real production image** started the way production starts it (production mode, read-only filesystem, no capabilities), with 5,000 seeded jobs and a verified account. Reports are attached to each run as the `live-check-reports` artifact.
 
 ## Cross-account isolation
