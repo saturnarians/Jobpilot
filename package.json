@@ -44,6 +44,7 @@
     "eval:forms": "node --env-file-if-exists=.env --experimental-strip-types scripts/eval-forms.ts",
     "doctor": "node --env-file-if-exists=.env --experimental-strip-types scripts/doctor.ts",
     "admin": "node --env-file-if-exists=.env --experimental-strip-types apps/admin-cli/src/main.ts",
+    "sim:users": "node --experimental-strip-types --no-warnings scripts/sim/simulate-users.ts",
     "dev:worker": "node --env-file-if-exists=.env --experimental-strip-types apps/worker/src/main.ts"
   },
   "dependencies": {

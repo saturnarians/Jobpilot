@@ -143,3 +143,12 @@ test('applications: mark a collected job applied by URL, an outside job with --t
   const audit = JSON.parse((await cli('audit', '--limit', '1', '--json')).output);
   assert.equal(audit[0].action, 'application.mark');
 });
+
+test('matches: totals per user as text or JSON, and the window is checked', async () => {
+  const text = (await cli('matches')).output;
+  assert.match(text, /Last 7 days · \d+ users/);
+  const report = JSON.parse((await cli('matches', '--days', '30', '--json')).output);
+  assert.equal(report.days, 30);
+  assert.equal(report.distribution.length, 5);
+  await assert.rejects(cli('matches', '--days', '91'), /1 to 90/);
+});

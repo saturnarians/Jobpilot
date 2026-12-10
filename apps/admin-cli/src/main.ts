@@ -22,6 +22,7 @@
  *   pnpm admin audit [--limit 50] [--json]
  *   pnpm admin status [--json]                  every module, queue and heartbeat (exit 1 when anything is DOWN)
  *   pnpm admin retention [--weeks 8] [--json]   active users and signup cohorts
+ *   pnpm admin matches [--days 7] [--json]      matches per user: median, spread, users with none
  *
  * Every change is written to admin_audit_log with actor `cli:<os user>`.
  */
@@ -42,6 +43,7 @@ import { FillAccuracyService } from '../../../packages/browser-prefill/src/fill-
 import { CvStorageService } from '../../../packages/storage/src/cv-storage.ts';
 import { readThresholds, SystemStatus } from '../../../packages/observability/src/status.ts';
 import { RetentionService } from '../../../packages/observability/src/retention.ts';
+import { MatchStatsService } from '../../../packages/observability/src/matches.ts';
 import { generatorFromEnv } from '../../../packages/generation/src/text-generation.ts';
 import { emailSenderFromEnv } from '../../../packages/email/src/email-sender.ts';
 import { searchFromEnv } from '../../../packages/outreach/src/search.ts';
@@ -66,7 +68,8 @@ const USAGE = `Usage: pnpm admin <command>
   sources health [--json]
   audit [--limit N] [--json]
   status [--json]
-  retention [--weeks N] [--json]`;
+  retention [--weeks N] [--json]
+  matches [--days N] [--json]`;
 
 class UsageError extends Error {}
 
@@ -235,6 +238,20 @@ export async function run(argv: string[], out: (line: string) => void = (line) =
       }), readThresholds()).report();
       print(report, () => `Overall: ${report.level}\n\n${table(report.components.map((component) => ({ module: component.name, level: component.level, detail: component.detail })))}`);
       return report.level === 'DOWN' ? 1 : 0;
+    }
+    if (area === 'matches') {
+      const days = values.days === undefined ? 7 : Number(values.days);
+      if (!Number.isInteger(days) || days < 1 || days > 90) throw new UsageError('--days must be a whole number from 1 to 90.');
+      const report = await new MatchStatsService(store).report(days);
+      const pct = (value: number | null) => (value === null ? '-' : `${Math.round(value * 100)}%`);
+      print(report, () => [
+        `Last ${days} days · ${report.users} users: ${report.searching} searching, ${report.notSearching} with no active saved search (they cannot get matches)`,
+        report.searching ? `Matches per searching user: median ${report.median}, average ${report.average}, 90% get ${report.p90} or fewer · total ${report.total}` : 'Nobody has an active saved search yet.',
+        report.searching ? `Zero matches: ${report.zero} users (${pct(report.zeroShare)})` : '',
+        '',
+        table(report.distribution.map((bucket) => ({ matches: bucket.range, users: String(bucket.users) }))),
+      ].filter((line, index) => line || index === 3).join('\n'));
+      return 0;
     }
     if (area === 'retention') {
       const weeks = values.weeks === undefined ? 8 : Number(values.weeks);

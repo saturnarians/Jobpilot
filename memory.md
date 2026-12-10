@@ -937,3 +937,9 @@ This work is being continued in `/mnt/data/jobpilot-git-work`, cloned from the e
 - Dashboard admin link now points to `/admin`. live-checks makes the check account an admin so axe scans `/admin` with data.
 - Backup status hint now points to the backup container docs instead of the old script.
 - Tests: `tests/admin-page.test.ts`.
+
+## 2026-12-10: Matches per user + user simulation
+- `packages/observability/src/matches.ts` (MatchStatsService): match = application_queue row created by a scoring pass (`saved_search_id IS NOT NULL OR status <> 'DISMISSED'`). Users = non-admin, not suspended; split searching / not searching. Median (headline), average, p90, zero count, ranges 0/1–4/5–19/20–49/50+.
+- Exposed: `GET /api/v1/admin/matches?days`, `pnpm admin matches`, admin page section, Prometheus gauges.
+- `scripts/sim/simulate-users.ts` (`pnpm sim:users`): temp DB, seeded RNG, synthetic jobs and users, real ScoringService.runPass with rules only. Docs: docs/operations/simulated-users.md.
+- First-run findings (seed 42): median 0, 54% zero. Causes: empty/career-switch CVs; literal search words (finance ≠ financial); rules scoring is title-heavy, so same skills with a different title score 2–4/10, below the default 7. Not fixed yet; candidate fixes listed in the doc.

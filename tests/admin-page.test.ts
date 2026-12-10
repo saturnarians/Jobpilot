@@ -24,10 +24,10 @@ test('/admin: the page is a shell; only admins get its data, and it shows each r
   const page = await fetch(`${api.base}/admin`, { headers: { cookie: user } });
   assert.equal(page.status, 200);
   const html = await page.text();
-  for (const heading of ['Health', 'Queues', 'Users and retention', 'Form filling', 'Job sources', 'Audit log']) assert.ok(html.includes(heading), heading);
+  for (const heading of ['Health', 'Queues', 'Users and retention', 'Matches per user', 'Form filling', 'Job sources', 'Audit log']) assert.ok(html.includes(heading), heading);
   assert.ok(!html.includes('user@example.com'), 'the page itself carries no data');
 
-  const reports = ['/api/v1/admin/status', '/api/v1/admin/retention?weeks=8', '/api/v1/admin/accuracy?days=30', '/api/v1/admin/job-sources/health', '/api/v1/admin/audit-log?limit=50'];
+  const reports = ['/api/v1/admin/status', '/api/v1/admin/retention?weeks=8', '/api/v1/admin/matches?days=7', '/api/v1/admin/accuracy?days=30', '/api/v1/admin/job-sources/health', '/api/v1/admin/audit-log?limit=50'];
   for (const path of reports) {
     assert.equal((await fetch(`${api.base}${path}`, { headers: { cookie: user } })).status, 403, `user: ${path}`);
     const response = await fetch(`${api.base}${path}`, { headers: { cookie: admin } });
