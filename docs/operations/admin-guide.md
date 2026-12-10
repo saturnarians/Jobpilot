@@ -55,7 +55,7 @@ $C exec api node --experimental-strip-types apps/admin-cli/src/main.ts <command>
 
 Sign in as normal. Your own job search works like any user's. Admin work:
 
-**Reports** (read-only). The quickest way is the **Admin page**: open `/admin`, or click *Admin* on your dashboard (the link shows only for admins). It shows all five reports below on one page and refreshes the health section every minute. Anyone else who opens `/admin` sees "This page is for admins" and no data, because the page loads everything from the admin API, which checks your role on every request.
+**Reports** (read-only). The quickest way is the **Admin page**: open `/admin`, or click *Admin* on your dashboard (the link shows only for admins). It shows all six reports below on one page and refreshes the health section every minute. Anyone else who opens `/admin` sees "This page is for admins" and no data, because the page loads everything from the admin API, which checks your role on every request.
 
 The same reports from the server's command line, or as JSON:
 
@@ -63,6 +63,7 @@ The same reports from the server's command line, or as JSON:
 |---|---|---|
 | Is everything working? | `pnpm admin status` | `GET /api/v1/admin/status` |
 | Do users come back? | `pnpm admin retention --weeks 8` | `GET /api/v1/admin/retention` |
+| How many matches do users get? | `pnpm admin matches --days 7` | `GET /api/v1/admin/matches` |
 | How well does form filling work? | `pnpm admin accuracy --days 30` | `GET /api/v1/admin/accuracy` |
 | Are job sources healthy? | `pnpm admin sources health` | `GET /api/v1/admin/job-sources/health` |
 | Who changed what? | `pnpm admin audit --limit 50` | `GET /api/v1/admin/audit-log` |

@@ -49,6 +49,24 @@ Thresholds: `JOBPILOT_ALERT_*` in `.env.example`.
 - `/ready`: can it serve requests (database reachable)? Used by Docker before sending traffic.
 - `/api/v1/admin/status`: is *everything* working? For people and alerts, never for restarts. A worker outage must not make Docker restart the API.
 
+## Matches
+
+How many jobs JobPilot queued for each user (they cleared the user's saved-search minimum score). Admin page section *Matches per user*, `GET /api/v1/admin/matches?days=7`, or:
+
+```
+$ pnpm admin matches --days 7
+Last 7 days · 300 users: 253 searching, 47 with no active saved search (they cannot get matches)
+Matches per searching user: median 0, average 31.5, 90% get 114 or fewer
+Zero matches: 136 users (54%)
+```
+
+- **Median, not average.** A few users with broad searches get hundreds of matches and pull the average up; the median is what a typical user sees.
+- **Zero matches** is the number to act on: those users quietly leave. **Not searching** means they never set up a search, so it is an onboarding problem, not a matching one.
+- Admins and suspended accounts are left out. Jobs a user dismissed from the job list without ever being queued are not matches.
+- Prometheus: `jobpilot_matches_per_user_7d{stat="median|p90"}`, `jobpilot_users_zero_matches_7d`, `jobpilot_users_not_searching`.
+
+To see what these figures would look like before you have users, run the [user simulation](simulated-users.md).
+
 ## Retention
 
 "Active" on a day = the user signed in or did something: started an application, filled a form, saved a job or search, used the search chat, wrote a warm intro. The API records one row per user per day (`user_activity_days`: day only, no time, page, IP or device). Work the pipeline did on its own does not count, and neither do admins.

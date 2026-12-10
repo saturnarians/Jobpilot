@@ -6,6 +6,7 @@
 import { timingSafeEqual } from 'node:crypto';
 import client from 'prom-client';
 import type { RetentionReport, RetentionService } from './retention.ts';
+import type { MatchReport, MatchStatsService } from './matches.ts';
 import type { StatusReport, SystemStatus } from './status.ts';
 
 /** Which module a request belongs to, from its path. Anything unknown is "other". */
@@ -40,8 +41,9 @@ export class Metrics {
   private readonly errors: client.Counter<'module'>;
   private statusCache: { at: number; value: Promise<StatusReport> } | null = null;
   private retentionCache: { at: number; value: Promise<RetentionReport> } | null = null;
+  private matchCache: { at: number; value: Promise<MatchReport> } | null = null;
 
-  constructor(sources: { status: SystemStatus; retention: RetentionService; service: string }) {
+  constructor(sources: { status: SystemStatus; retention: RetentionService; matches?: MatchStatsService; service: string }) {
     this.registry.setDefaultLabels({ service: sources.service });
     client.collectDefaultMetrics({ register: this.registry, prefix: 'jobpilot_' });
     this.requests = new client.Counter({ name: 'jobpilot_http_requests_total', help: 'HTTP requests by module, method and status class.', labelNames: ['module', 'method', 'status'], registers: [this.registry] });
@@ -57,6 +59,11 @@ export class Metrics {
     const retention = () => {
       if (!this.retentionCache || Date.now() - this.retentionCache.at > 300_000) this.retentionCache = { at: Date.now(), value: sources.retention.report(8) };
       return this.retentionCache.value;
+    };
+    const matches = sources.matches;
+    const matchReport = () => {
+      if (!this.matchCache || Date.now() - this.matchCache.at > 300_000) this.matchCache = { at: Date.now(), value: matches!.report(7) };
+      return this.matchCache.value;
     };
     const gauge = (name: string, help: string, labelNames: string[], collect: (g: client.Gauge<string>) => Promise<void>) =>
       new client.Gauge({ name, help, labelNames, registers: [this.registry], async collect() { this.reset(); await collect(this); } });
@@ -96,6 +103,15 @@ export class Metrics {
       const report = await retention();
       g.set({ window: '1d' }, report.active.day); g.set({ window: '7d' }, report.active.week); g.set({ window: '30d' }, report.active.month);
     });
+    if (matches) {
+      gauge('jobpilot_matches_per_user_7d', 'Jobs queued per searching user in the last 7 days.', ['stat'], async (g) => {
+        const report = await matchReport();
+        if (report.median !== null) g.set({ stat: 'median' }, report.median);
+        if (report.p90 !== null) g.set({ stat: 'p90' }, report.p90);
+      });
+      gauge('jobpilot_users_zero_matches_7d', 'Users with an active saved search and no matches in the last 7 days.', [], async (g) => { g.set((await matchReport()).zero); });
+      gauge('jobpilot_users_not_searching', 'Users with no active saved search (they cannot get matches).', [], async (g) => { g.set((await matchReport()).notSearching); });
+    }
     gauge('jobpilot_users_total', 'Accounts (admins excluded).', [], async (g) => { g.set((await retention()).totalUsers); });
     gauge('jobpilot_signups', 'New accounts in the last 7 and 30 days.', ['window'], async (g) => {
       const report = await retention();

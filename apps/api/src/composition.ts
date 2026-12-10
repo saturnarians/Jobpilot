@@ -28,6 +28,7 @@ import { searchFromEnv } from '../../../packages/outreach/src/search.ts';
 import { readRetentionDays, SearchChatService } from '../../../packages/search-chat/src/search-chat-service.ts';
 import { readThresholds, SystemStatus } from '../../../packages/observability/src/status.ts';
 import { ActivityRecorder, RetentionService } from '../../../packages/observability/src/retention.ts';
+import { MatchStatsService } from '../../../packages/observability/src/matches.ts';
 import { Metrics, readMetricsToken } from '../../../packages/observability/src/metrics.ts';
 import { errorReporterFromEnv } from '../../../packages/observability/src/errors.ts';
 import { fetchPublicJobPage } from '../../../packages/extraction/src/public-job-fetch.ts';
@@ -140,9 +141,11 @@ export const systemStatus = new SystemStatus(store, () => ({
   scanner: cvStorage.scanner,
 }), readThresholds());
 export const retention = new RetentionService(store);
+/** Matches per user (median, zero-match users). */
+export const matchStats = new MatchStatsService(store);
 /** One row per user per active day, for retention. */
 export const activity = new ActivityRecorder(store);
-export const metrics = new Metrics({ status: systemStatus, retention, service: 'api' });
+export const metrics = new Metrics({ status: systemStatus, retention, matches: matchStats, service: 'api' });
 /** /metrics is off unless this is set (at least 32 characters). */
 export const metricsToken = readMetricsToken();
 export const errorReporter = await errorReporterFromEnv('api');

@@ -10,7 +10,7 @@ export function renderAdminPage(): { html: string; nonce: string } {
   const body = `<div class="eyebrow">JobPilot · Admin</div><h1>Admin</h1>
 <p class="muted">Read-only. Totals only: no one's CV, answers or applications. To change an account, use <code>pnpm admin</code> on the server (see <code>docs/operations/admin-guide.md</code>).</p>
 <p id="state" role="status" class="muted">Loading…</p>
-<nav aria-label="Sections" class="section-nav"><a href="#health">Health</a> · <a href="#queues">Queues</a> · <a href="#users">Users</a> · <a href="#forms">Form filling</a> · <a href="#sources">Job sources</a> · <a href="#audit">Audit log</a></nav>
+<nav aria-label="Sections" class="section-nav"><a href="#health">Health</a> · <a href="#queues">Queues</a> · <a href="#users">Users</a> · <a href="#matches">Matches</a> · <a href="#forms">Form filling</a> · <a href="#sources">Job sources</a> · <a href="#audit">Audit log</a></nav>
 
 <section id="health" aria-labelledby="health-heading"><h2 id="health-heading">Health <span id="overall" class="badge"></span></h2>
 <p class="muted">Checked <span id="checked">—</span>. Refreshes every minute.</p>
@@ -24,6 +24,11 @@ export function renderAdminPage(): { html: string; nonce: string } {
 <section id="users" aria-labelledby="users-heading"><h2 id="users-heading">Users and retention</h2>
 <dl id="user-summary" class="stats"></dl>
 <table id="cohorts"><caption>Share of each signup week still active N weeks later (— = not reached yet)</caption><thead></thead><tbody></tbody></table></section>
+
+<section id="matches" aria-labelledby="matches-heading"><h2 id="matches-heading">Matches per user, last 7 days</h2>
+<p id="matches-summary"></p>
+<dl id="match-stats" class="stats"></dl>
+<table id="match-table"><caption>Users with an active saved search, by how many jobs were queued for them</caption><thead><tr><th scope="col">Matches</th><th scope="col">Users</th></tr></thead><tbody></tbody></table></section>
 
 <section id="forms" aria-labelledby="forms-heading"><h2 id="forms-heading">Form filling, last 30 days</h2>
 <p id="forms-summary"></p>
@@ -66,6 +71,12 @@ document.querySelector('#cohorts thead').replaceChildren(head);
 const average=row(['Average','',...report.average.map(pct)]);average.className='total';
 fill('cohorts',[...report.cohorts.map((cohort)=>row([cohort.week,cohort.users,...cohort.retained.map(pct)])),average]);}
 
+async function loadMatches(){const report=await get('/api/v1/admin/matches?days=7');
+document.getElementById('matches-summary').textContent=report.searching?report.searching+' of '+report.users+' users have an active saved search. '+(report.notSearching?report.notSearching+' have none, so JobPilot is not looking for them.':''):'Nobody has an active saved search yet, so there are no matches to count.';
+const list=document.getElementById('match-stats');list.replaceChildren();
+if(report.searching){for(const [label,value] of [['Median (typical user)',report.median],['Average',report.average],['90% get at most',report.p90],['Zero matches',report.zero+' ('+pct(report.zeroShare)+')'],['Total queued',report.total]]){list.append(el('dt',label),el('dd',value));}}
+fill('match-table',report.distribution.map((bucket)=>row([bucket.range,bucket.users])));}
+
 async function loadAccuracy(){const report=await get('/api/v1/admin/accuracy?days=30');const total=report.total;
 document.getElementById('forms-summary').textContent=total.runs?report.users+' people filled '+total.runs+' forms. JobPilot filled '+pct(total.coverage)+' of the fields that needed an answer; '+pct(total.accuracy)+' of reviewed fills were correct.':'No forms filled in the last 30 days.';
 fill('portal-table',report.byPortal.map((portal)=>row([portal.name,portal.runs,pct(portal.coverage),pct(portal.accuracy),portal.blocked])));}
@@ -78,7 +89,7 @@ fill('source-table',failing.length?failing.slice(0,50).map((source)=>row([source
 async function loadAudit(){const entries=await get('/api/v1/admin/audit-log?limit=50');
 fill('audit-table',entries.length?entries.map((entry)=>row([when(entry.createdAt),entry.actor,entry.action,entry.targetUserId?entry.targetUserId.slice(0,8):'—',Object.entries(entry.details||{}).map(([key,value])=>key+': '+value).join(', ')])):[row(['No admin actions yet','','','',''])]);}
 
-async function loadAll(){const results=await Promise.allSettled([loadStatus(),loadRetention(),loadAccuracy(),loadSources(),loadAudit()]);
+async function loadAll(){const results=await Promise.allSettled([loadStatus(),loadRetention(),loadMatches(),loadAccuracy(),loadSources(),loadAudit()]);
 const forbidden=results.find((result)=>result.status==='rejected'&&result.reason&&result.reason.forbidden);
 if(forbidden){state.textContent=forbidden.reason.message;document.querySelectorAll('section,nav.section-nav').forEach((node)=>{node.hidden=true;});return;}
 const failed=results.filter((result)=>result.status==='rejected'&&result.reason.message!=='signin');
