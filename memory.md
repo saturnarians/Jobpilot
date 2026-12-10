@@ -922,3 +922,11 @@ This work is being continued in `/mnt/data/jobpilot-git-work`, cloned from the e
 - axe findings fixed: search-chat log used <ol>/<li> under role=log (serious) → divs; resume skills textarea unlabeled (critical) → aria-labelledby/describedby.
 - SSRF review: public-job-fetch.ts (https only, DNS pinned, all special IPv4 ranges, redirects re-checked) used by Instant Apply and warm-intro page reading; IPv4-only by design.
 - Audits clean at time of PR (pnpm prod+dev, pip-audit).
+
+## 2026-12-10 — PR N: owner setup wizard
+
+- `deploy/setup.sh [all|legal|backups|pings|alerts|check]` (bash, like init.sh; every answer can be an env var; JOBPILOT_SETUP_NO_APPLY=1 writes only). Writes .env.production (operator details, worker/collector pings, metrics token, BACKUP_KEEP_MONTHLY), deploy/.env.backup (R2 repo s3:https://<acct>.r2.cloudflarestorage.com/<bucket>, keys, generated RESTIC_PASSWORD shown once + "type saved", BACKUP_TIME, backup ping), deploy/monitoring/.env (same metrics token, generated Grafana password, Telegram token validated via getMe, chat id auto-found via getUpdates, optional email reusing app SMTP) then runs monitoring/init.sh.
+- Apply: compose up -d --build → wait /ready (node fetch inside api) → backup now → drill → monitoring up → test alert POSTed to Alertmanager /api/v2/alerts (JobPilotSetupTest, 5 min) → summary.
+- set_env: replaces KEY= or "# KEY=" line, single-quotes values with spaces/#, refuses ' (names get ’), mode 600. get_env understands quotes (bug found: "#" inside quoted value was cut; test mutation-checked).
+- Never rotates RESTIC_PASSWORD or the metrics token on re-runs; typed secrets never echoed.
+- tests/setup-wizard.test.ts with docker/curl stand-ins: files/perms/quoting/idempotence, validation, apply order.

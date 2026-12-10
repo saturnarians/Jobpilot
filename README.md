@@ -10,6 +10,7 @@ HTTPS is set up automatically for an `<your-ip>.sslip.io` hostname. Full guide: 
 
 ## Docker demo (recommended first run)
 - [Running JobPilot: users, admins, adding an admin, multi-tenancy](docs/operations/admin-guide.md)
+- [Owner setup wizard: legal details, backups, alive-checks, alerts](docs/operations/setup-wizard.md)
 
 The repository includes a local Docker Compose stack, a contract-only email webhook mock, and clearly labeled synthetic job fixtures. It requires no real job-board credentials, email provider, or LLM. It never submits applications.
 

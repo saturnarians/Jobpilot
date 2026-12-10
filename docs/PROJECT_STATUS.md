@@ -47,7 +47,7 @@ It is **not production-ready**. What remains is mostly operational proof and leg
 
 Tick an item only when its evidence is recorded in `memory.md`. Tags: **[done]**, **[in progress]**, **[owner]** (needs your accounts or decisions), **[unverified]** (built, manual check outstanding), **[not started]**.
 
-**1. Before the first real user**
+**1. Before the first real user** (the owner steps below are done by `./deploy/setup.sh`)
 - [x] **[done]** CV virus scanning in production: clamd container, fails closed (#51).
 - [x] **[done]** Encrypted off-server backups of database + CVs, tested restore (#51).
 - [ ] **[owner]** Configure backup storage (Cloudflare R2 free tier) and run `backup drill` once.

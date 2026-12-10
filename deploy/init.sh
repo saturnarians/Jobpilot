@@ -111,9 +111,8 @@ Next:
   3. Open https://$JOBPILOT_HOSTNAME/signup and create your account.
   4. docker compose -f deploy/compose.production.yml --env-file deploy/.env.production exec api \\
        node --experimental-strip-types apps/admin-cli/src/main.ts users role <your email> ADMIN
-  5. Backups (do this before real users): cp deploy/backup/.env.backup.example deploy/.env.backup,
-     fill it in (docs/operations/backups.md), chmod 600 deploy/.env.backup, then up -d again.
-     Save RESTIC_PASSWORD and JOBPILOT_DATA_ENCRYPTION_KEY in your password manager.
-  6. Monitoring and alerts: docs/operations/monitoring.md (deploy/monitoring).
+  5. Owner setup, before real users: ./deploy/setup.sh
+     (your name for the legal pages, encrypted backups, alive-checks and Telegram alerts; it tests each one).
+     Save deploy/.env.production and deploy/.env.backup in your password manager.
   The clamav service needs 1-2 minutes after the first start to load virus signatures; CV uploads wait for it.
 NEXT
