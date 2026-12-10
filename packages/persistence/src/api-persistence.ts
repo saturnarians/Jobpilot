@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { titleSearchTerms } from '../../matching/src/roles.ts';
 import type { DatabasePort } from './database-port.ts';
 
 export interface ProfileFactRow {
@@ -117,6 +118,9 @@ export class ApiPersistence {
     const add = (value: unknown) => { params.push(value); return `$${params.length}`; };
     const likePattern = (value: string) => `%${value.toLowerCase().replace(/[!%_]/g, '!$&')}%`;
     const query = search.query ? add(likePattern(search.query)) : null;
+    // Word stems and other names for the same job, matched in titles only (docs/features/recommendations.md#words-and-titles):
+    // "finance" also finds "Financial Analyst", "backend" also finds "Node.js Developer".
+    const titleTerms = search.query ? titleSearchTerms(search.query).map((term) => add(likePattern(term))) : [];
     const location = search.location ? add(likePattern(search.location)) : null;
     const workMode = search.workMode ? add(search.workMode) : null;
     const minPay = typeof search.minPayYearly === 'number' && search.minPayYearly > 0 ? add(search.minPayYearly) : null;
@@ -125,7 +129,7 @@ export class ApiPersistence {
     // The same filters, for any table alias (the listing and its duplicate check must agree).
     const filters = (alias: string): string[] => [
       `${alias}.active = 1`,
-      ...(query ? [`(lower(${alias}.title) LIKE ${query} ESCAPE '!' OR lower(${alias}.company) LIKE ${query} ESCAPE '!' OR lower(COALESCE(${alias}.description, '')) LIKE ${query} ESCAPE '!')`] : []),
+      ...(query ? [`(lower(${alias}.title) LIKE ${query} ESCAPE '!' OR lower(${alias}.company) LIKE ${query} ESCAPE '!' OR lower(COALESCE(${alias}.description, '')) LIKE ${query} ESCAPE '!'${titleTerms.map((term) => ` OR lower(${alias}.title) LIKE ${term} ESCAPE '!'`).join('')})`] : []),
       ...(location ? [`lower(COALESCE(${alias}.location, '')) LIKE ${location} ESCAPE '!'`] : []),
       ...(workMode ? [`${alias}.work_mode = ${workMode}`] : []),
       ...(minPay !== null && currency ? [`((${alias}.pay_currency = ${currency} AND ${alias}.pay_max * ${YEARLY_SQL(alias)} >= ${minPay})${

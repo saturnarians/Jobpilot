@@ -29,7 +29,31 @@ The same `--seed` always builds the same world, so if a number changes between t
 
 Treat it as a wind tunnel, not the weather: it is good for comparing changes, but its absolute numbers aren't a forecast.
 
-## First run (seed 42, 300 users, 3,000 jobs)
+## Results (seed 42, 300 users, 3,000 jobs)
+
+| | Before (#69) | After word stems, title groups, search as target |
+|---|---|---|
+| Median matches per searching user | 0 | **48** |
+| Users with zero matches | 136 (54%) | **62 (25%)** |
+| Precision (matches in the user's own field) | 99.1% | **99.6%** |
+| Zero-match users told why on the dashboard | — | **all 62**: 34 below minimum, 26 empty CV, 2 too few results |
+
+By group (median, then share with zero):
+
+| | Before | After |
+|---|---|---|
+| Detailed CV | 21 · 36% | 131.5 · 1% |
+| Thin CV (title + 2 skills) | 0 · 53% | 34 · 15% |
+| Empty CV | 0 · 100% | 0 · 100% (told to add a CV) |
+| Career switcher | 0 · 96% | 0 · 96% (told to add skills for the new role) |
+| Finance | 0 · 100% | 67.5 · 21% |
+| Backend | 0 · 63% | 80 · 28% |
+
+Read it with care: the title groups and the simulated roles come from the same everyday job names, so the simulation flatters them a little. Real data decides; watch *Zero matches* on the admin page after launch. The new risk is the other way, users with 100+ matches a week; the queue is ordered best first and the pipeline prepares the top 50, but the dashboard could group them if that turns out noisy.
+
+Empty CVs and career switchers stay at zero on purpose: they have no evidence for the skills half of the score. The fix there is the user's (add a CV, add skills), so the dashboard asks for it.
+
+### First run, before the fixes
 
 Median **0** matches; **54%** of searching users got none; the average (31.5) was pulled up by users with 100+. What drives it:
 

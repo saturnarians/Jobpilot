@@ -18,6 +18,26 @@ JobPilot scores collected jobs from 1 to 10 against your resume. It shows the be
    - The queue item turns **Ready** once the page has been read. You draft and check your materials there, then fill the form.
    - *Mark approved* records that you reviewed it. You submit on the employer's site, then mark it applied (`pnpm admin applications mark …` or the extension).
 
+## Words and titles
+
+People and employers name the same job differently. Search and the rules score both use `packages/matching/src/roles.ts`:
+
+- **Word stems.** "finance" also finds "Financial Analyst"; "design" also finds "Designer". A light suffix stripper, not a full stemmer, and stems shorter than 4 letters are not used, so "pm" or "ux" never match inside other words.
+- **Other names for the same job.** Small groups of titles that mean the same kind of work: "backend" also finds "Node.js Developer" and "Software Engineer". In search they're matched against **job titles only** (a description that mentions React is not a frontend job). In the rules score, a CV or search title in the same group as the job title counts as 80% of a title match.
+- **Your search counts as a target title.** A career switcher's CV names their old job; the search names the one they want. Both count for the title half of the score. The skills half still has to come from the CV, so a switcher with none of the new job's skills stays below the bar until they add them.
+
+To add a group: edit `ROLE_GROUPS`, add a case to `tests/roles.test.ts`, and re-run `pnpm sim:users` to check precision does not drop. Searches already saved are re-scored on their next pass (the search words are part of the profile hash).
+
+## No matches
+
+When a user has active searches that have all run, and nothing was queued for them in 7 days, the dashboard says why, first match wins:
+
+| Reason | What the user sees | Why this order |
+|---|---|---|
+| CV is empty | *Add your CV to get matches* | Fit is judged from the CV. Ranking jobs on the search words alone would score every result the same, so JobPilot doesn't pretend. |
+| Searches find fewer than 5 jobs | *Broaden your search* (with the count) | Nothing to score. |
+| Best fit is below the minimum | *No matches this week: best fit was X/10, your minimum is Y* | Add skills for the role (projects and courses count) or lower the minimum. |
+
 ## Fit on every job card
 
 When you're signed in, each card on **Jobs** shows a fit badge.

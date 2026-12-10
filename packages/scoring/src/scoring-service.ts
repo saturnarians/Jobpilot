@@ -37,6 +37,11 @@ export const PIPELINE_CONSENT = {
 export interface SavedSearchInput { name?: unknown; query?: unknown; location?: unknown; workMode?: unknown; minScore?: unknown; active?: unknown;
   minPay?: unknown; payCurrency?: unknown; includeUnstatedPay?: unknown; exclude?: unknown }
 export type QueueStatus = 'QUEUED' | 'PREPARING' | 'READY' | 'APPROVED' | 'DISMISSED' | 'FAILED';
+/** Why a searching user got no matches recently, so the dashboard can say what to change (docs/features/recommendations.md#no-matches). */
+export type NoMatchReason =
+  | { reason: 'NO_CV' }
+  | { reason: 'FEW_RESULTS'; found: number }
+  | { reason: 'BELOW_MINIMUM'; best: number; minimum: number };
 export interface PassOptions { minScore?: number; candidateLimit?: number; aiPerPass?: number; searchIds?: string[] }
 export interface PassResult { searches: number; candidates: number; reused: number; rulesScored: number; aiScored: number; queued: number; aiStoppedBecause: string | null }
 
@@ -175,14 +180,16 @@ export class ScoringService {
   // ---- Scoring pass -----------------------------------------------------------------------------------------
 
   async runPass(userId: string, tenantId: string, options: PassOptions = {}): Promise<PassResult> {
-    const searches = (await this.listSearches(userId, tenantId))
-      .filter((search) => search.active && (!options.searchIds || options.searchIds.includes(search.id)));
+    const active = (await this.listSearches(userId, tenantId)).filter((search) => search.active);
+    const searches = active.filter((search) => !options.searchIds || options.searchIds.includes(search.id));
     const result: PassResult = { searches: searches.length, candidates: 0, reused: 0, rulesScored: 0, aiScored: 0, queued: 0, aiStoppedBecause: null };
     if (!searches.length) return result;
 
     const resume = (await this.deps.resumes.get(userId, tenantId))?.resume;
     const facts = await this.deps.persistence.listProfileFacts(userId, tenantId) as Array<{ key: string; value: string }>;
-    const profile = buildScoringProfile(resume, facts);
+    const profile = buildScoringProfile(resume, facts, active.map((search) => search.query)); // all active searches, as profileFor
+    // An empty CV gives nothing to judge fit on: the search alone would rank every result the same. The dashboard
+    // explains this and asks for a CV (docs/features/recommendations.md#no-matches).
     if (!profile.titles.length && !profile.skills.length) {
       result.aiStoppedBecause = 'PROFILE_EMPTY';
       // Nothing to judge fit against yet; the dashboard asks for a resume. Still counts as a run, so the worker
@@ -287,7 +294,8 @@ export class ScoringService {
   async profileFor(userId: string, tenantId: string): Promise<ScoringProfile> {
     const resume = (await this.deps.resumes.get(userId, tenantId))?.resume;
     const facts = await this.deps.persistence.listProfileFacts(userId, tenantId) as Array<{ key: string; value: string }>;
-    return buildScoringProfile(resume, facts);
+    const searches = (await this.listSearches(userId, tenantId)).filter((search) => search.active);
+    return buildScoringProfile(resume, facts, searches.map((search) => search.query));
   }
 
   /**
@@ -372,6 +380,30 @@ export class ScoringService {
         ss.name AS "searchName"
       FROM application_queue q JOIN jobs j ON j.id = q.job_id JOIN job_sources s ON s.id = j.source_id LEFT JOIN saved_searches ss ON ss.id = q.saved_search_id
       WHERE q.user_id = $1 AND q.tenant_id = $2 AND q.status IN (${marks}) ORDER BY q.score DESC, q.created_at ASC LIMIT 200`, [userId, tenantId, ...statuses]);
+  }
+
+  /**
+   * Null unless the user has active searches that have all run at least once and nothing was queued for them in
+   * the last `days` days. Then the most useful thing to change, in order: add a CV (nothing to judge fit on),
+   * broaden the search (it finds almost nothing), or the best fit is below their minimum score.
+   */
+  async whyNoMatches(userId: string, tenantId: string, days = 7): Promise<NoMatchReason | null> {
+    const searches = (await this.listSearches(userId, tenantId)).filter((search) => search.active);
+    if (!searches.length || searches.some((search) => !search.lastRunAt)) return null;
+    const since = new Date(this.now().getTime() - days * 86_400_000).toISOString();
+    const recent = await this.database.queryOne<{ count: number }>(`SELECT COUNT(*) AS count FROM application_queue
+      WHERE user_id = $1 AND tenant_id = $2 AND created_at >= $3 AND (saved_search_id IS NOT NULL OR status <> 'DISMISSED')`, [userId, tenantId, since]);
+    if (Number(recent?.count ?? 0) > 0) return null;
+    const profile = await this.profileFor(userId, tenantId);
+    if (!profile.titles.length && !profile.skills.length) return { reason: 'NO_CV' };
+    let found = 0;
+    for (const search of searches) {
+      found += (await this.deps.persistence.listJobs({ query: search.query, location: search.location, workMode: search.workMode,
+        minPayYearly: search.minPay, payCurrency: search.payCurrency, includeUnstatedPay: search.includeUnstatedPay, exclude: search.exclude, limit: 1, offset: 0 })).total;
+    }
+    if (found < 5) return { reason: 'FEW_RESULTS', found };
+    const best = await this.database.queryOne<{ best: number | null }>('SELECT MAX(score) AS best FROM job_scores WHERE user_id = $1 AND tenant_id = $2', [userId, tenantId]);
+    return { reason: 'BELOW_MINIMUM', best: Number(best?.best ?? 1), minimum: Math.min(...searches.map((search) => search.minScore)) };
   }
 
   async counts(userId: string, tenantId: string): Promise<Record<QueueStatus, number>> {

@@ -86,7 +86,7 @@ await store.transaction(async (tx) => {
     const posted = new Date(Date.now() - Math.floor(random() * 30) * 86_400_000).toISOString();
     await tx.execute(`INSERT INTO jobs (id,source_id,external_id,title,company,location,work_mode,description,apply_url,source_url,posted_at,first_seen_at,last_seen_at,content_hash,dedupe_key,dedupe_rank,active)
       VALUES ($1,'sim',$1,$2,$3,$4,$5,$6,$7,$8,$9,$9,$9,$1,$1,0,1)`,
-      [`sim-${i}`, title, company, location, mode, `${title} at ${company}. You will use ${skills.join(', ')}. ${FILLER}`,
+      [`sim-${i}-${family.name}`, title, company, location, mode, `${title} at ${company}. You will use ${skills.join(', ')}. ${FILLER}`,
         `https://jobs.example/apply/${i}`, `https://jobs.example/${i}`, posted]);
   }
 });
@@ -133,7 +133,22 @@ for (const person of people) if (person.search !== 'none') await scoring.runPass
 
 // ---- Report -------------------------------------------------------------------------------------------------------
 const report = await new MatchStatsService(store).report(7);
-const counts = new Map((await store.query<{ userId: string; n: number }>(`SELECT user_id AS "userId", COUNT(*) AS n FROM application_queue GROUP BY user_id`)).map((row) => [row.userId, Number(row.n)]));
+const queued = await store.query<{ userId: string; jobId: string }>(`SELECT user_id AS "userId", job_id AS "jobId" FROM application_queue`);
+const counts = new Map<string, number>();
+for (const row of queued) counts.set(row.userId, (counts.get(row.userId) ?? 0) + 1);
+// Precision: share of matches in the field the user is searching for (job ids end in their family). A change that
+// adds matches by loosening scoring shows up here as a drop.
+const familyOf = new Map(people.map((person) => [person.userId, person.family]));
+const onTarget = queued.filter((row) => row.jobId.endsWith(`-${familyOf.get(row.userId)}`)).length;
+// What the dashboard would tell each searching user who got nothing (docs/features/recommendations.md#no-matches).
+const reasons: Record<string, number> = {};
+for (const person of people) {
+  if (person.search === 'none' || (counts.get(person.userId) ?? 0) > 0) continue;
+  const why = await scoring.whyNoMatches(person.userId, person.tenantId);
+  const key = why?.reason ?? 'NOT_EXPLAINED';
+  reasons[key] = (reasons[key] ?? 0) + 1;
+}
+const precision = queued.length ? Math.round((onTarget / queued.length) * 1000) / 1000 : null;
 const breakdown = (key: 'profile' | 'family' | 'search' | 'minScore') => {
   const groups = new Map<string, number[]>();
   for (const person of people) {
@@ -147,7 +162,7 @@ const breakdown = (key: 'profile' | 'family' | 'search' | 'minScore') => {
     return { group, users: values.length, median: summary.median, zero: summary.zero, zeroShare: summary.zeroShare };
   });
 };
-const result = { seed: SEED, jobs: JOBS, users: USERS, seconds: Math.round((Date.now() - started) / 100) / 10, report,
+const result = { seed: SEED, jobs: JOBS, users: USERS, seconds: Math.round((Date.now() - started) / 100) / 10, report, precision, zeroReasons: reasons,
   byProfile: breakdown('profile'), bySearch: breakdown('search'), byMinScore: breakdown('minScore'), byRole: breakdown('family') };
 store.close();
 if (!values.keep) rmSync(dir, { recursive: true, force: true });
@@ -163,6 +178,8 @@ else {
     `${report.searching} searching, ${report.notSearching} with no saved search (they get nothing).`,
     `Matches per searching user: median ${report.median}, average ${report.average}, 90% get ${report.p90} or fewer.`,
     `Zero matches: ${report.zero} users (${pct(report.zeroShare)}).`,
+    `Precision: ${pct(precision)} of matches are in the field the user searched for.`,
+    `Told why on their dashboard: ${Object.entries(reasons).map(([reason, n]) => `${reason} ${n}`).join(' · ') || 'nobody had zero'}`,
     `Spread: ${report.distribution.map((bucket) => `${bucket.range}: ${bucket.users}`).join(' · ')}`,
     '',
     table('By CV detail', result.byProfile), '', table('By search', result.bySearch), '', table('By minimum score (out of 10)', result.byMinScore), '', table('By role', result.byRole),

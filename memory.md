@@ -943,3 +943,10 @@ This work is being continued in `/mnt/data/jobpilot-git-work`, cloned from the e
 - Exposed: `GET /api/v1/admin/matches?days`, `pnpm admin matches`, admin page section, Prometheus gauges.
 - `scripts/sim/simulate-users.ts` (`pnpm sim:users`): temp DB, seeded RNG, synthetic jobs and users, real ScoringService.runPass with rules only. Docs: docs/operations/simulated-users.md.
 - First-run findings (seed 42): median 0, 54% zero. Causes: empty/career-switch CVs; literal search words (finance ≠ financial); rules scoring is title-heavy, so same skills with a different title score 2–4/10, below the default 7. Not fixed yet; candidate fixes listed in the doc.
+
+## 2026-12-10: Better matching (from the simulation)
+- `packages/matching/src/roles.ts`: `stem` (light suffix stripper, min 4 letters), `ROLE_GROUPS` (titles meaning the same job), `roleGroups`, `titleSearchTerms` (stems + group titles, ≥4 letters, max 24, titles only), `titleSimilarity` (word-stem overlap; 0.8 when same group). Note: "accounting" deliberately not in finance (it stems to "account", matching Account Executive).
+- Search (`ApiPersistence.listJobs`): query still matches title/company/description; expansions match titles only.
+- Scoring profile gets `targets` (active saved-search queries) for the title half; hash includes targets only when present. PROFILE_EMPTY still means an empty CV (no AI spent on it). `profileFor` and `runPass` both use all active searches so hashes agree.
+- `ScoringService.whyNoMatches` → NO_CV / FEW_RESULTS (<5 found) / BELOW_MINIMUM; dashboard next action `no-matches` (high).
+- Simulation seed 42: median 0→48, zero 54%→25%, precision 99.1→99.6%, all zero-match users get a reason. Sim now reports precision (job ids end in their family) and zero reasons.
