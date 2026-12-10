@@ -32,6 +32,8 @@ C="docker compose -f deploy/compose.production.yml --env-file deploy/.env.produc
 $C up -d --build
 ```
 
+Then run the owner setup once: `./deploy/setup.sh` ([setup-wizard.md](setup-wizard.md)).
+
 On the server, every `pnpm admin …` below is run as:
 
 ```bash
