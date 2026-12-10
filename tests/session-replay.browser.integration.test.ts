@@ -39,8 +39,8 @@ async function fakePostHog() {
     try { return JSON.stringify(unpack(JSON.parse(text))); } catch { return text; }
   };
   const server = createServer(async (request, response) => {
-    response.setHeader('access-control-allow-origin', request.headers.origin ?? '*');
-    response.setHeader('access-control-allow-credentials', 'true');
+    // Any origin, no credentials: PostHog's requests carry no cookies (it uses localStorage after consent).
+    response.setHeader('access-control-allow-origin', '*');
     response.setHeader('access-control-allow-headers', request.headers['access-control-request-headers'] ?? '*');
     response.setHeader('access-control-allow-methods', 'GET, POST, OPTIONS');
     if (request.method === 'OPTIONS') { response.statusCode = 204; response.end(); return; }
@@ -73,7 +73,7 @@ test('replay: off by default; with a key, consent first, then a recording with a
   const api = await startApi({ JOBPILOT_POSTHOG_KEY: KEY, JOBPILOT_POSTHOG_HOST: posthog.host, JOBPILOT_OPERATOR_NAME: OPERATOR, JOBPILOT_PRIVACY_EMAIL: 'privacy@quokka.example' });
   t.after(() => api.stop());
   const csp = (await fetch(`${api.base}/login`)).headers.get('content-security-policy')!;
-  assert.match(csp, new RegExp(`connect-src 'self' ${posthog.host.replace(/\./g, '\\.')};`));
+  assert.ok(csp.includes(`connect-src 'self' ${posthog.host};`), csp);
   assert.match(csp, /script-src 'nonce-[0-9a-f]+';/, 'no outside script source');
   const privacy = await (await fetch(`${api.base}/privacy`)).text();
   assert.ok(privacy.includes('id="screen-recordings"') && privacy.includes('Screen recordings:'), 'the policy describes it and lists PostHog');
