@@ -22,7 +22,7 @@ JobPilot is run by {{operator}}, the data controller for the personal data descr
 
 ## What we don't do
 
-- We don't sell your data or use it for advertising, and there are no advertising or analytics trackers.
+- {{trackers}}
 - We never ask for or store your passwords for LinkedIn, Workday, Indeed or any other site. You sign in to those sites yourself, in your own browser.
 - {{submitRule}}
 - We don't collect jobs by scraping LinkedIn, Indeed or Glassdoor; jobs come from companies' public job APIs.
@@ -77,7 +77,9 @@ We answer within 30 days. We may need to confirm it's you before acting on a req
 
 ## Cookies
 
-JobPilot uses one cookie, `jobpilot_session`, to keep you signed in. It is strictly necessary, lasts up to 7 days, and can't be read by scripts or sent from other sites. There are no analytics or advertising cookies, so there is nothing to opt out of.
+JobPilot uses one cookie, `jobpilot_session`, to keep you signed in. It is strictly necessary, lasts up to 7 days, and can't be read by scripts or sent from other sites. {{cookies}}
+
+{{replaySection}}
 
 ## Children
 

@@ -16,6 +16,7 @@ import { renderSessionPage } from '../pages/session.ts';
 import { auth, googleSignIn } from '../composition.ts';
 import { sendHtml, send } from '../http/http.ts';
 import { sendThemeStylesheet } from '../http/theme-assets.ts';
+import { sendReplayScript } from '../http/replay.ts';
 import { NEXT, type PublicContext } from './context.ts';
 
 export async function pageRoutes(ctx: PublicContext): Promise<unknown> {
@@ -25,6 +26,8 @@ export async function pageRoutes(ctx: PublicContext): Promise<unknown> {
     const header = request.headers['if-none-match'];
     return sendThemeStylesheet(response, url.searchParams.get('v'), typeof header === 'string' ? header : undefined);
   }
+  // PostHog's script, served from here so the CSP never allows outside code (docs/operations/session-replay.md).
+  if ((method === 'GET' || method === 'HEAD') && url.pathname === '/assets/replay.js') return sendReplayScript(response);
   // Privacy policy and terms: public, no sign-in, no personal data (docs/operations/legal.md).
   if ((method === 'GET' || method === 'HEAD') && (url.pathname === '/privacy' || url.pathname === '/terms')) {
     const name = url.pathname === '/privacy' ? 'privacy' : 'terms';

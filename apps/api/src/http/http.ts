@@ -1,4 +1,5 @@
 /** HTTP primitives shared by every route: responses, cookies, body parsing, rate limiting, origin checks. */
+import { replayConnectSource } from './replay.ts';
 import { type IncomingMessage, type ServerResponse } from 'node:http';
 import { randomUUID } from 'node:crypto';
 import { ApplicationError } from '../../../../packages/applications/src/application-service.ts';
@@ -56,7 +57,7 @@ export function sendHtml(response: ServerResponse, html: string, nonce: string):
   response.setHeader('x-content-type-options', 'nosniff');
   response.setHeader('referrer-policy', 'no-referrer');
   response.setHeader('x-frame-options', 'DENY');
-  response.setHeader('content-security-policy', `default-src 'none'; style-src 'self'; script-src 'nonce-${nonce}'; connect-src 'self'; img-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'`);
+  response.setHeader('content-security-policy', `default-src 'none'; style-src 'self'; script-src 'nonce-${nonce}'; connect-src 'self'${replayConnectSource()}; img-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'`);
   response.end(html);
 }
 
