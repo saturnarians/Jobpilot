@@ -111,7 +111,7 @@ export class SystemStatus {
     const backup = beat('backup');
     const backupAge = seconds(backup?.lastSeenAt, now);
     components.push(backupAge === null
-      ? { name: 'backup', level: 'DEGRADED', detail: 'No backup has been recorded. Run scripts/backup-restore-check.mjs on a schedule.', facts: { ageSeconds: null } }
+      ? { name: 'backup', level: 'DEGRADED', detail: 'No backup has been recorded. Turn on the backup container (docs/operations/backups.md).', facts: { ageSeconds: null } }
       : { name: 'backup', level: backupAge > this.thresholds.backupStaleSeconds ? 'DEGRADED' : 'OK', detail: `Last backup ${Math.round(backupAge / 3600)} h ago.`, facts: { ageSeconds: backupAge } });
 
     const config = this.config();

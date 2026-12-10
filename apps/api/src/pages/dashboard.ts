@@ -24,7 +24,7 @@ export function renderDashboardPage(): { html: string; nonce: string } {
 <section id="applications" hidden><h2>Applications</h2><p id="no-applications" class="muted" hidden>No applications yet. <a href="/launch">Analyse a job</a> to start.</p>
 <table id="application-table" hidden><thead><tr><th scope="col">Role</th><th scope="col">Company</th><th scope="col">Status</th><th scope="col">Updated</th></tr></thead><tbody></tbody></table></section>
 <section id="fills" hidden><h2>Recent form fills</h2><table id="fill-table"><thead><tr><th scope="col">Site</th><th scope="col">Result</th><th scope="col">Updated</th><th scope="col"><span class="visually-hidden">Open</span></th></tr></thead><tbody></tbody></table></section>
-<p><a href="/jobs">Find jobs</a> · <a href="/launch">Analyse a job</a> · <a href="/resume">Resume</a> · <a href="/account">Account</a> <span id="admin-link" hidden>· <a href="/api/v1/admin/audit-log">Admin audit log (JSON)</a></span></p>`;
+<p><a href="/jobs">Find jobs</a> · <a href="/launch">Analyse a job</a> · <a href="/resume">Resume</a> · <a href="/account">Account</a> <span id="admin-link" hidden>· <a href="/admin">Admin</a></span></p>`;
   const script = `const statusNode=document.getElementById('status');const LABEL=${JSON.stringify(STATUS_LABEL)};
 function el(tag,text,attributes){const node=document.createElement(tag);if(text)node.textContent=text;for(const name in (attributes||{}))node.setAttribute(name,attributes[name]);return node;}
 const when=(value)=>value?new Date(value).toLocaleDateString():'—';

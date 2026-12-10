@@ -930,3 +930,10 @@ This work is being continued in `/mnt/data/jobpilot-git-work`, cloned from the e
 - set_env: replaces KEY= or "# KEY=" line, single-quotes values with spaces/#, refuses ' (names get ’), mode 600. get_env understands quotes (bug found: "#" inside quoted value was cut; test mutation-checked).
 - Never rotates RESTIC_PASSWORD or the metrics token on re-runs; typed secrets never echoed.
 - tests/setup-wizard.test.ts with docker/curl stand-ins: files/perms/quoting/idempotence, validation, apply order.
+
+## 2026-12-10: Admin page (/admin)
+- `apps/api/src/pages/admin.ts` + `/admin` in `routes/pages.ts`: read-only page with health, queues, heartbeats, users/retention cohorts, form-filling accuracy by portal, failing job sources, audit log. The page is a shell; data comes from `/api/v1/admin/*` (role checked per request). 403 hides the sections and says how an admin is made. Health refreshes every 60 s.
+- Writes (role, suspend, plan, export, delete) stay CLI-only on purpose.
+- Dashboard admin link now points to `/admin`. live-checks makes the check account an admin so axe scans `/admin` with data.
+- Backup status hint now points to the backup container docs instead of the old script.
+- Tests: `tests/admin-page.test.ts`.

@@ -54,6 +54,8 @@ jobs:
           curl -fsS -H 'content-type: application/json' -H "origin: $BASE" \
             -d "{\"email\":\"$CHECK_EMAIL\",\"password\":\"$CHECK_PASSWORD\"}" $BASE/api/v1/auth/register
           docker exec api node --experimental-strip-types apps/admin-cli/src/main.ts users verify "$CHECK_EMAIL" --reason "CI live checks"
+          # An admin, so the accessibility check sees /admin with its reports.
+          docker exec api node --experimental-strip-types apps/admin-cli/src/main.ts users role "$CHECK_EMAIL" ADMIN
 
       - name: OWASP ZAP baseline scan
         run: |
