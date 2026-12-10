@@ -44,6 +44,7 @@ import { CvStorageService } from '../../../packages/storage/src/cv-storage.ts';
 import { readThresholds, SystemStatus } from '../../../packages/observability/src/status.ts';
 import { RetentionService } from '../../../packages/observability/src/retention.ts';
 import { MatchStatsService } from '../../../packages/observability/src/matches.ts';
+import { MatchCoach } from '../../../packages/scoring/src/match-coach.ts';
 import { generatorFromEnv } from '../../../packages/generation/src/text-generation.ts';
 import { emailSenderFromEnv } from '../../../packages/email/src/email-sender.ts';
 import { searchFromEnv } from '../../../packages/outreach/src/search.ts';
@@ -243,11 +244,13 @@ export async function run(argv: string[], out: (line: string) => void = (line) =
       const days = values.days === undefined ? 7 : Number(values.days);
       if (!Number.isInteger(days) || days < 1 || days > 90) throw new UsageError('--days must be a whole number from 1 to 90.');
       const report = await new MatchStatsService(store).report(days);
+      const coach = await new MatchCoach(store, createScoringService(store, createPrefillRuntime(store).resumes, null), new ApiPersistence(store)).stats(days);
       const pct = (value: number | null) => (value === null ? '-' : `${Math.round(value * 100)}%`);
-      print(report, () => [
+      print({ ...report, coach }, () => [
         `Last ${days} days · ${report.users} users: ${report.searching} searching, ${report.notSearching} with no active saved search (they cannot get matches)`,
         report.searching ? `Matches per searching user: median ${report.median}, average ${report.average}, 90% get ${report.p90} or fewer · total ${report.total}` : 'Nobody has an active saved search yet.',
         report.searching ? `Zero matches: ${report.zero} users (${pct(report.zeroShare)})` : '',
+        `Match coach: ${coach.offered} suggestions offered, ${coach.accepted} applied, ${coach.dismissed} declined, ${coach.pending} waiting, ${coach.expired} expired`,
         '',
         table(report.distribution.map((bucket) => ({ matches: bucket.range, users: String(bucket.users) }))),
       ].filter((line, index) => line || index === 3).join('\n'));

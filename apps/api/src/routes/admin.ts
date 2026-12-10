@@ -1,5 +1,5 @@
 /** Routes: admin. Each function returns NEXT when the request is not one of its routes. */
-import { fillAccuracy, matchStats, persistence, retention, systemStatus, userAdmin } from '../composition.ts';
+import { fillAccuracy, matchCoach, matchStats, persistence, retention, systemStatus, userAdmin } from '../composition.ts';
 import { boundedInteger, send } from '../http/http.ts';
 import { NEXT, type AuthedContext } from './context.ts';
 import { requireAdmin } from './guards.ts';
@@ -35,7 +35,8 @@ export async function adminRoutes(ctx: AuthedContext): Promise<unknown> {
   // Matches per user: median, spread and users with none (docs/operations/monitoring.md#matches). Totals only.
   if (url.pathname === '/api/v1/admin/matches' && method === 'GET') {
     if (!requireAdmin(ctx)) return;
-    return send(response, 200, { data: await matchStats.report(boundedInteger(url.searchParams.get('days'), 7, 1, 90)) });
+    const days = boundedInteger(url.searchParams.get('days'), 7, 1, 90);
+    return send(response, 200, { data: { ...await matchStats.report(days), coach: await matchCoach.stats(days) } });
   }
 
   if (url.pathname === '/api/v1/admin/audit-log' && method === 'GET') {

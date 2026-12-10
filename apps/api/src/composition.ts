@@ -2,6 +2,7 @@
  * Composition root for the API process: every service is constructed here once, and route modules import
  * what they need. Startup checks for production configuration also live here.
  */
+import { MatchCoach } from '../../../packages/scoring/src/match-coach.ts';
 import { isAbsolute } from 'node:path';
 import { ApplicationService } from '../../../packages/applications/src/application-service.ts';
 import { AuthService } from '../../../packages/identity/src/auth-service.ts';
@@ -94,6 +95,8 @@ export const { service: prefill, resumes, applicationAnswers } = createPrefillRu
 export const { billing, accountData } = createAccountRuntime(store, { applicationAnswers, cvStorage });
 // Fit scores, saved searches, recommendations and the queue (docs/features/recommendations.md). Shares the drafting model and its budget.
 export const scoring = createScoringService(store, resumes, textGeneration);
+/** Suggests one search change to users with no matches; never changes anything itself (docs/features/match-coach.md). */
+export const matchCoach = new MatchCoach(store, scoring, persistence);
 // Hands-off pipeline (docs/features/pipeline.md). The worker runs it; the API uses it for bulk "Prepare" and status.
 export const pipeline = createPipelineService(store, { scoring, instantApply, prefill, candidateProfiles, billing });
 export const pipelineCaps = readPipelineCaps();

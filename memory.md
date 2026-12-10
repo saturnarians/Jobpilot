@@ -955,3 +955,9 @@ This work is being continued in `/mnt/data/jobpilot-git-work`, cloned from the e
 - Loader in layout (nonce): banner first; localStorage `jobpilot_replay` yes/no; skips /admin; maskAllInputs + maskTextSelector '*'; no autocapture/pageview/heatmaps/console; before_send allows only `$snapshot`/`$session_*` and re-checks consent (drops buffered data after No thanks).
 - Legal: LEGAL_VERSION 2026-12-10; privacy placeholders {{trackers}} {{cookies}} {{replaySection}}; processor line when key set.
 - Tests: replay-config (unit) and session-replay.browser.integration (Chrome + fake PostHog; unpacks gzipped snapshot fields; mutation-checked). Headless Chrome needs a desktop UA and navigator.webdriver=false or PostHog drops events as bot traffic.
+
+## 2026-12-10: Match coach + usage guide
+- `packages/scoring/src/match-coach.ts` (MatchCoach): worker sweep hourly (`match_coach_sweep` log). Suggest-only (user chose this over auto-adjust). LOWER_MINIMUM (smallest step with ≥1 unqueued scored job, floor 5), DROP_LOCATION / DROP_WORK_MODE (≥5 jobs, most gained). No suggestion for NO_CV. One open per user, one new per week, expires after 14 days. Accept → updateSearch + last_run_at NULL.
+- Migration 029 `match_suggestions`. API: GET /api/v1/match-suggestions, POST …/{id}/accept|dismiss (in tenant sweep). Dashboard `suggestion` replaces the generic no-matches action. Admin matches report gains `coach` stats (page, CLI, API).
+- Sim: coach offered 31 (29 lower minimum, 2 drop location); if all applied, zero 25% → 13%, precision unchanged.
+- `docs/operations/admin-guide.md` rewritten as the usage guide: Developer (setup on Fedora, observe/performance, reliability, scale incl. coach), Admin, Customer, Agents (scorer, coach, pipeline, form filler, AI) + multi-tenancy.

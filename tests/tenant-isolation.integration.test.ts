@@ -44,6 +44,8 @@ const ROUTES: Array<[method: string, path: string, body?: unknown]> = [
   ['GET', '/api/v1/applications/{application}'],
   ['PATCH', '/api/v1/applications/{application}/status', { status: 'WITHDRAWN' }],
   ['PATCH', '/api/v1/saved-searches/{search}', { name: 'Taken over' }],
+  ['POST', '/api/v1/match-suggestions/{suggestion}/accept', {}],
+  ['POST', '/api/v1/match-suggestions/{suggestion}/dismiss', {}],
   ['DELETE', '/api/v1/saved-searches/{search}'],
   ['PATCH', '/api/v1/saved-searches/{search}/automation', { autoPrepare: true, consent: true }],
   ['GET', '/api/v1/search-chats/{chat}'],
@@ -95,6 +97,13 @@ test('another account can never read or change your data through any id-bearing 
   ok(await a('POST', `/api/v1/search-chats/${ids.chat}/messages`, { message: 'Backend roles in Lagos' }), 'chat message');
   ids.memory = ok(await a('POST', '/api/v1/search-memory', { kind: 'LOCATION', value: 'Lagos' }), 'memory').json.data.id;
   ids.answer = ok(await a('PUT', '/api/v1/application-answers', { question: 'Why do you want to work here?', answer: 'Ada private answer' }), 'answer').json.data.id;
+  // A match-coach suggestion for Ada's search (the coach creates these in the worker).
+  const coachDb = new DatabaseSync(api.dbPath);
+  const owner = coachDb.prepare('SELECT user_id AS userId, tenant_id AS tenantId FROM saved_searches WHERE id = ?').get(ids.search) as { userId: string; tenantId: string };
+  ids.suggestion = '0e4f5a6b-7c8d-4e9f-a0b1-c2d3e4f5a6b7';
+  coachDb.prepare(`INSERT INTO match_suggestions (id, user_id, tenant_id, saved_search_id, kind, change_json, expected_matches, created_at) VALUES (?, ?, ?, ?, 'LOWER_MINIMUM', '{"minScore":6}', 3, ?)`)
+    .run(ids.suggestion, owner.userId, owner.tenantId, ids.search, new Date().toISOString());
+  coachDb.close();
   for (const [name, value] of Object.entries(ids)) assert.ok(value, `${name} id`);
 
   // Everything except the export's own timestamp.

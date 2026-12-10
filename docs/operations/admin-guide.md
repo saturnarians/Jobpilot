@@ -1,76 +1,136 @@
-# Running JobPilot: users, admins, and adding an admin
+# Using JobPilot: developer, admin, customer and agent
 
-## Who can do what
+One page for the four ways JobPilot is used. Each section starts with the shortest path and links to the detail.
+
+| Who | In one line | Section |
+|---|---|---|
+| **Developer** | Runs, changes and operates the code and the server | [Developer](#developer) |
+| **Admin** | A signed-in user with the `ADMIN` role; reads the reports, does support from the server | [Admin](#admin) |
+| **Customer** | Anyone who signs up to find jobs and apply | [Customer](#customer) |
+| **Agent** | The parts of JobPilot that act on their own, within limits the customer or operator set | [Agents](#agents) |
+
+---
+
+## Developer
+
+### 1. Set up and start (Fedora)
+
+```bash
+node --version       # needs 24 or newer; if older: curl -fsSL https://fnm.vercel.app/install | bash && fnm install 24 && fnm use 24
+sudo dnf install -y git chromium python3          # Chromium is the browser the worker fills forms in
+corepack enable && corepack prepare pnpm@10.18.3 --activate
+git clone https://github.com/saturnarians/Jobpilot.git && cd Jobpilot
+pnpm install --frozen-lockfile && cp .env.example .env
+pnpm doctor          # what's missing, with the fix for each line
+
+pnpm dev             # terminal 1: API and pages on http://127.0.0.1:3000
+pnpm dev:worker      # terminal 2: reads job pages, fills forms, scores, runs the pipeline and the match coach
+pnpm collect         # one pass of the job collector (add --loop 900 to keep it running)
+```
+
+Without email settings, sign-up shows a **development link** to verify your email, so you don't need SMTP locally. Make yourself an admin with `pnpm admin users role you@example.com ADMIN`. Full detail, including a production rehearsal in Docker on your laptop: [run-locally.md](run-locally.md).
+
+**Before you push:**
+
+```bash
+pnpm test            # all unit and integration tests (Chrome tests skip if Chrome is missing)
+pnpm typecheck && pnpm check
+pnpm sim:users       # if you touched search or scoring: compare against the numbers in simulated-users.md
+```
+
+CI runs the same plus PostgreSQL, the production image, dependency and secret scans, CodeQL, and the live checks (security scan, accessibility, load): [security-checks.md](security-checks.md).
+
+**On a server (production):** [deploy-without-domain.md](deploy-without-domain.md). In short:
+
+```bash
+sh deploy/init.sh                                     # generates secrets into deploy/.env.production
+C="docker compose -f deploy/compose.production.yml --env-file deploy/.env.production"
+$C up -d --build
+./deploy/setup.sh                                     # once: legal details, backups, alive-checks, alerts
+```
+
+On the server, every `pnpm admin …` command in this guide is run as `$C exec api node --experimental-strip-types apps/admin-cli/src/main.ts <command>`.
+
+### 2. Observe: is it fast, and is it working?
+
+| Question | Where to look | Detail |
+|---|---|---|
+| Is every module working right now? | `/admin` (Health), or `pnpm admin status` | [monitoring.md](monitoring.md) |
+| How fast are requests? Is memory growing? | Grafana dashboard *JobPilot overview*: p95 latency per module, errors, queue depth, heartbeats, memory | [monitoring.md](monitoring.md#2-metrics-dashboards-and-alerts-on-the-server) |
+| Is a queue backing up? | `/admin` (Queues): waiting, oldest waiting, stuck, failed in 24 h | |
+| What broke, and where in the code? | Sentry or GlitchTip error reports (messages redacted) | [monitoring.md](monitoring.md#3-error-reports-optional) |
+| Where do people get stuck on a page? | PostHog session replays (opt-in per person, all text masked) | [session-replay.md](session-replay.md) |
+| Do people come back? Do they get matches? | `/admin` (Users, Matches), `pnpm admin retention`, `pnpm admin matches` | [monitoring.md](monitoring.md#matches) |
+
+Open Grafana, Prometheus and Alertmanager through an SSH tunnel; they never listen on the internet:
+
+```bash
+ssh -L 3300:127.0.0.1:3300 -L 9090:127.0.0.1:9090 -L 9093:127.0.0.1:9093 you@server
+# Grafana http://localhost:3300
+```
+
+**Measure performance yourself.** CI's load test is a regression alarm, not your capacity. To find what your server handles, run k6 from another machine, off-peak, with a test account, and raise `VUS` until a threshold fails:
+
+```bash
+docker run --rm -v "$PWD/scripts/load:/s:ro" -e BASE_URL=https://jobs.example.com \
+  -e EMAIL=loadtest@example.com -e PASSWORD='…' -e VUS=50 -e DURATION=3m grafana/k6:1.7.0 run /s/k6-browse.js
+```
+
+Targets: p95 under 500 ms for the API and 300 ms for pages, under 1% errors. In CI, with 5,000 jobs, it was 21 ms and 10 ms.
+
+### 3. Reliable: when something breaks, you hear first, and you can recover
+
+- **Alerts come to you.** Outside pings (healthchecks.io, free) catch "the whole server is down". Prometheus alerts go to Telegram: API or a module down, worker silent or a loop stuck, queue backlog or failures, error rate, slow requests, disk filling, no recent backup. Test them once: `$C stop worker`, and Telegram should tell you within about 5 minutes.
+- **Restarts are automatic.** Docker restarts a process that fails `/health`, and doesn't send traffic until `/ready` passes. Queues live in the database with leases, so a job that was mid-way when a process died is picked up again; nothing is lost on restart.
+- **Backups you have actually restored.** Encrypted nightly backups (restic to Cloudflare R2, free up to 10 GB). Practise monthly, it takes 2 minutes: `$C run --rm backup drill`. See [backups.md](backups.md).
+- **Uploads are scanned.** CVs go through ClamAV before they're written; in production a scanner outage refuses uploads rather than accepting unscanned files ([virus-scanning.md](virus-scanning.md)).
+- **Runbook** for the bad day: [production-runbook.md](production-runbook.md).
+
+### 4. Scale: grow on evidence, in order
+
+One server goes a long way: no load balancer, Redis or Kubernetes until monitoring shows the need. Each step and its signal is in [scaling.md](scaling.md):
+
+1. **A bigger server**, when memory or CPU alerts fire.
+2. **More worker lanes** (`JOBPILOT_PREFILL_CONCURRENCY`, `JOBPILOT_WORKER_CONCURRENCY`), when queues back up but RAM is free.
+3. **PostgreSQL**, when SQLite locks or database latency over 500 ms show up.
+4. **A second API instance behind Caddy**, after step 3, when API CPU stays above 70%.
+5. **Workers on other machines**, when one machine can't run enough browsers.
+6. **Redis**, only with measured evidence.
+
+**Scaling users, not just servers: the match coach.** More users means more people who quietly get nothing and leave. Nobody can check thousands of accounts by hand, so an agent does it: every hour the worker finds customers whose searches matched nothing for a week and **suggests** one change (*"Lower the minimum on 'Backend' to 6/10: that would have matched 4 jobs"*). The customer presses **Apply** or **No thanks**; nothing changes without them. Watch its effect on `/admin` → *Matches*: suggestions offered, applied, declined. How it decides: [match-coach.md](../features/match-coach.md).
+
+Before changing search or scoring, measure on simulated users (free, about 20 s): `pnpm sim:users`. With seed 42, the coach brings users with zero matches from 25% to 13% if everyone presses Apply, without lowering precision ([simulated-users.md](simulated-users.md)).
+
+---
+
+## Admin
+
+An admin is a customer account with the `ADMIN` role. Your own job search works like anyone's; on top of that:
 
 | Who | How they get in | What they can do |
 |---|---|---|
-| **User** | Signs up at `/signup` (email or Google) | Everything in their own account: CV, profile, job search, applications, extension, data export, account deletion. Sees nothing of anyone else's. |
-| **Admin** | A user whose role is `ADMIN` | Everything a user can, in their own account, **plus** the read-only admin reports in the API: status, retention, fill accuracy, job sources, audit log. An admin can't open other users' CVs or applications in the app. |
-| **Operator** | Shell access to the server | The `pnpm admin` command: change roles, verify, suspend, change plans, export or delete accounts, and all the reports. Every change is recorded in the audit log. |
-| **Script** | `JOBPILOT_ADMIN_TOKEN`, sent with a signed-in session | Same read-only admin reports, for automation. |
+| **Admin** | A user whose role is `ADMIN` | Everything a customer can, in their own account, **plus** the read-only reports: `/admin` and `/api/v1/admin/*`. An admin can't open other users' CVs or applications. |
+| **Operator** | Shell access to the server | `pnpm admin`: change roles, verify, suspend, change plans, export or delete accounts, and all the reports. Every change is recorded in the audit log. |
+| **Script** | `JOBPILOT_ADMIN_TOKEN`, sent with a signed-in session | The same read-only reports, for automation. |
 
-There's **no admin web panel**: support actions are done with `pnpm admin` on the server, on purpose (below). The dashboard shows admins a link to the audit log.
+### Reports (read-only)
 
-## Start it
-
-**On your Fedora laptop (development):**
-
-```bash
-pnpm install && cp .env.example .env
-pnpm dev            # API and pages on http://127.0.0.1:3000
-pnpm dev:worker     # second terminal: reads job pages, fills forms, scores, runs the pipeline
-pnpm collect        # one pass of the job collector (add --loop 900 to keep it running)
-pnpm doctor         # what's missing in your setup
-```
-
-Without email settings, sign-up shows a **development link** to verify your email, so you don't need SMTP locally. Full detail: [run-locally.md](run-locally.md).
-
-**On a server (production):** [deploy-without-domain.md](deploy-without-domain.md). In short: `sh deploy/init.sh`, then
-
-```bash
-C="docker compose -f deploy/compose.production.yml --env-file deploy/.env.production"
-$C up -d --build
-```
-
-Then run the owner setup once: `./deploy/setup.sh` ([setup-wizard.md](setup-wizard.md)).
-
-On the server, every `pnpm admin …` below is run as:
-
-```bash
-$C exec api node --experimental-strip-types apps/admin-cli/src/main.ts <command>
-# for example:  $C exec api node --experimental-strip-types apps/admin-cli/src/main.ts status
-```
-
-## As a user
-
-1. **Sign up** at `/signup` with email and password, or *Continue with Google*. Verify your email with the link sent to you.
-2. **Resume** (`/resume`): upload a CV (PDF or Word, scanned for viruses) or fill in the editor; check the facts JobPilot extracted.
-3. **Find jobs** (`/jobs`): search and filter, or *describe the job you want in a chat* (`/jobs/chat`) and save it as a search. Saved searches are scored every few hours; matches appear under **Recommended for you**.
-4. **Apply:** open a job, or paste any job link at `/launch`. JobPilot reads the page, checks your fit, drafts a tailored CV, cover letter and answers, and can fill the application form. **You review everything and press submit yourself.** For a hands-off flow, switch on preparation (and optionally filling) for a saved search, with consent.
-5. **Chrome extension:** connect it from the side panel. It fills forms on sites where you're signed in yourself (Workday, LinkedIn Easy Apply…). JobPilot never stores those sites' passwords.
-6. **Warm intro:** on an application, find the hiring contact named in the posting and draft a short note you send yourself.
-7. **Your data** (`/account`): download everything (JSON), delete your account (immediate), manage your plan.
-
-## As an admin
-
-Sign in as normal. Your own job search works like any user's. Admin work:
-
-**Reports** (read-only). The quickest way is the **Admin page**: open `/admin`, or click *Admin* on your dashboard (the link shows only for admins). It shows all six reports below on one page and refreshes the health section every minute. Anyone else who opens `/admin` sees "This page is for admins" and no data, because the page loads everything from the admin API, which checks your role on every request.
-
-The same reports from the server's command line, or as JSON:
+The quickest way is the **Admin page**: open `/admin`, or click *Admin* on your dashboard (the link shows only for admins). It shows all six reports and refreshes Health every minute. Anyone else who opens `/admin` sees "This page is for admins" and no data, because the page loads everything from the admin API, which checks the role on every request.
 
 | Question | Command | API (signed in as an admin) |
 |---|---|---|
 | Is everything working? | `pnpm admin status` | `GET /api/v1/admin/status` |
 | Do users come back? | `pnpm admin retention --weeks 8` | `GET /api/v1/admin/retention` |
-| How many matches do users get? | `pnpm admin matches --days 7` | `GET /api/v1/admin/matches` |
+| How many matches do users get, and is the coach helping? | `pnpm admin matches --days 7` | `GET /api/v1/admin/matches` |
 | How well does form filling work? | `pnpm admin accuracy --days 30` | `GET /api/v1/admin/accuracy` |
 | Are job sources healthy? | `pnpm admin sources health` | `GET /api/v1/admin/job-sources/health` |
 | Who changed what? | `pnpm admin audit --limit 50` | `GET /api/v1/admin/audit-log` |
 
 All reports show totals only; none show another user's CV, answers or applications.
 
-**Support** (on the server, each recorded in the audit log). These stay off the Admin page on purpose: a change that can lock someone out or delete their data should need access to the server, not just a stolen admin session in a browser.
+### Support (on the server, each recorded in the audit log)
+
+These stay off the Admin page on purpose: a change that can lock someone out or delete their data should need access to the server, not just a stolen admin session in a browser.
 
 | Task | Command |
 |---|---|
@@ -81,39 +141,61 @@ All reports show totals only; none show another user's CV, answers or applicatio
 | A data request by email | `pnpm admin users export ada@example.com --out ./ada.json` |
 | Delete on request | `pnpm admin users delete ada@example.com --confirm ada@example.com` |
 
-Monitoring and alerts: [monitoring.md](monitoring.md).
-
-## Add an admin
+### Add an admin
 
 Admins are made **only from the server's command line**, never from the web app. A web "make admin" button is exactly what an attacker who took over one admin session would use first; keeping it on the server means promoting someone needs server access.
 
-**The first admin** (right after deployment):
+1. They sign up on the site and verify their email.
+2. On the server: `pnpm admin users role them@example.com ADMIN`
+3. They reload the dashboard: the role is read on every request, so it takes effect at once.
 
-1. Sign up on the site with your own email, and verify it.
-2. On the server:
-   ```bash
-   $C exec api node --experimental-strip-types apps/admin-cli/src/main.ts users role you@example.com ADMIN
-   ```
-3. Reload the dashboard: the role is read on every request, so it takes effect at once and the admin link appears. Removing a role or suspending someone is just as immediate.
+**Remove an admin:** `users role them@example.com USER`. JobPilot refuses to demote or suspend the **last** admin, so you can't lock yourself out. Every role change is in `pnpm admin audit`, with who made it (`cli:<server user>`) and when.
 
-**Another admin:** they sign up and verify first, then you run the same command with their email.
+**The admin token** (`JOBPILOT_ADMIN_TOKEN`, generated by `deploy/init.sh`) is for scripts calling the read-only reports. It doesn't make anyone an admin, works only alongside a signed-in session, and should never be shared. Prometheus uses its own, narrower `JOBPILOT_METRICS_TOKEN`.
 
-**Remove an admin:** `users role them@example.com USER`. JobPilot refuses to demote or suspend the **last** admin, so you can't lock yourself out.
+---
 
-Every role change is in `pnpm admin audit`, with who made it (`cli:<server user>`) and when.
+## Customer
 
-**The admin token** (`JOBPILOT_ADMIN_TOKEN`, generated by `deploy/init.sh`) is for scripts calling the read-only admin reports. It doesn't make anyone an admin, works only alongside a signed-in session, and should never be shared. Prometheus uses its own, narrower `JOBPILOT_METRICS_TOKEN`.
+1. **Sign up** at `/signup` with email and password, or *Continue with Google*. Verify your email with the link sent to you.
+2. **Add your CV** (`/resume`): upload a PDF or Word file (scanned for viruses), or fill in the editor; check the facts JobPilot extracted. **Matching needs this:** with an empty CV, JobPilot has nothing to judge fit on and your dashboard will ask for it.
+3. **Find jobs** (`/jobs`): search and filter, or describe the job you want in a chat (`/jobs/chat`), and save it as a search. Saved searches are scored every few hours; good matches appear under **Recommended for you** and in your queue. Everyday words work: "finance" also finds "Financial Analyst".
+4. **No matches?** Your dashboard says why: no CV, a search that finds almost nothing, or a best fit below your minimum. It may also suggest one change, such as a lower minimum or dropping a city filter. **Apply** makes it; **No thanks** leaves your search as it is.
+5. **Apply:** open a job, or paste any job link at `/launch`. JobPilot reads the page, checks your fit, drafts a tailored CV, cover letter and answers, and can fill the application form. **You review everything and press submit yourself.** For a hands-off flow, see [Agents](#agents).
+6. **Chrome extension:** connect it from the side panel. It fills forms on sites where you're signed in yourself (Workday, LinkedIn Easy Apply…). JobPilot never stores those sites' passwords.
+7. **Warm intro:** on an application, find the hiring contact named in the posting and draft a short note **you** send.
+8. **Your data** (`/account`): download everything (JSON), delete your account (immediate), manage your plan. Screen recordings are off unless you press *Allow recordings*; change it any time from *Screen recordings* in the page footer.
+
+---
+
+## Agents
+
+The parts of JobPilot that act without a click each time. Each one has an off switch, a daily limit, and a line it never crosses.
+
+| Agent | What it does | Turned on by | Limits | Never |
+|---|---|---|---|---|
+| **Scorer** | Scores new jobs against each saved search, queues the ones that clear the customer's minimum | The customer saving a search | Every 6 h per user (`JOBPILOT_RECOMMENDATIONS_INTERVAL_MINUTES`); AI scores capped per user per day (`JOBPILOT_AI_SCORES_PER_USER_PER_DAY`, default 50); rules scoring when no AI is configured | Spends AI calls on an empty CV |
+| **Match coach** | Finds customers with no matches for a week and suggests one search change | Always on in the worker; nothing changes until the customer presses Apply | One suggestion per user per week; never suggests a minimum below 5/10; open suggestions expire after 14 days | Changes a search on its own |
+| **Pipeline** | Prepares queued jobs (reads the page, drafts materials) and fills forms | The customer, per saved search, with consent | `JOBPILOT_AUTO_PREPARE_PER_USER_PER_DAY` (20), `JOBPILOT_AUTO_FILL_PER_USER_PER_DAY` (10), and the plan's monthly fills | Submits, unless the operator turned on automatic submission and every gate passes ([autopilot.md](../features/autopilot.md)) |
+| **Form filler** (server browser or Chrome extension) | Fills application forms from the customer's own facts | A fill request (customer, pipeline or extension) | Browsers at once: `JOBPILOT_PREFILL_CONCURRENCY` (1) | Answers sensitive or equal-opportunity questions, solves CAPTCHAs, or stores logins for job sites |
+| **AI model** | Drafts CVs, cover letters, answers, warm-intro notes; scores fit | The operator configuring a provider | Per-process daily budget; the privacy policy lists the provider | Sees contact details when scoring (only titles, skills and a short summary) |
+
+**Watching the agents** (developer or admin):
+
+- **Are they running?** `/admin` → Health and *Background processes*: every worker loop reports a heartbeat, and a loop stuck for 15 minutes raises an alert.
+- **Are they doing good work?** `/admin` → *Form filling* (how many fields were filled and correct), *Matches* (median, zero-match users, coach suggestions applied or declined).
+- **What did they do?** The worker logs one JSON line per pass (`recommendations_pass`, `pipeline_advanced`, `match_coach_sweep`), without job URLs, page content or personal data: `$C logs -f worker`.
+- **Stop one:** set `JOBPILOT_RECOMMENDATIONS_INTERVAL_MINUTES=0` (scoring), or the pipeline caps to `0`, and restart the worker. Customers can switch the pipeline off per search themselves.
+
+---
 
 ## Is JobPilot multi-tenant?
 
 **Yes, in the data layer; no, in the team sense.**
 
-- Every sign-up creates its own **tenant** (a private workspace) with exactly one user. Every row of personal data carries both `tenant_id` and `user_id`, and every query filters on both. One deployment and one database serve all users. This is the common *pooled* SaaS model: shared database, shared schema, a tenant column on every row.
-- **Shared on purpose:** the job catalogue (public jobs from official APIs) is the same for everyone. Each user's saved jobs, scores and applications are theirs alone.
-- **Enforced by tests,** not just by convention:
-  - each feature has its own isolation tests;
-  - `tests/tenant-isolation.integration.test.ts` tries every route that takes an id with another account's ids;
-  - the account export must stay byte-for-byte unchanged.
-- **Not built (yet): teams.** There are no invitations, shared workspaces, per-workspace admins, or company billing. `ADMIN` is a platform role for whoever runs JobPilot, not a "workspace owner".
+- Every sign-up creates its own **tenant** (a private workspace) with exactly one user. Every row of personal data carries both `tenant_id` and `user_id`, and every query filters on both. One deployment and one database serve everyone: the common *pooled* SaaS model.
+- **Shared on purpose:** the job catalogue (public jobs from official APIs). Each customer's saved jobs, scores, suggestions and applications are theirs alone.
+- **Enforced by tests:** each feature has its own isolation tests, and `tests/tenant-isolation.integration.test.ts` tries every route that takes an id with another account's ids.
+- **Not built (yet): teams.** No invitations, shared workspaces, per-workspace admins or company billing. `ADMIN` is a platform role for whoever runs JobPilot.
 
-**Trade-off:** pooled tenancy is cheap and simple (one database, one backup, one migration), but isolation depends on the application code being right. That's why the cross-account sweep runs on every change. If you later serve organisations (a careers service, a bootcamp, recruiters), the groundwork is there: `tenant_id` is already on every row. You'd add a membership table with per-workspace roles. After moving to PostgreSQL, you'd also add row-level security, so the database itself refuses cross-tenant reads even if a query forgets its filter.
+**Trade-off:** pooled tenancy is cheap and simple (one database, one backup, one migration), but isolation depends on the application code being right, which is why the cross-account sweep runs on every change. If you later serve organisations, add a membership table with per-workspace roles and, after moving to PostgreSQL, row-level security.

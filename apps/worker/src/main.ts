@@ -1,4 +1,6 @@
 import { randomUUID } from 'node:crypto';
+import { ApiPersistence } from '../../../packages/persistence/src/api-persistence.ts';
+import { MatchCoach } from '../../../packages/scoring/src/match-coach.ts';
 import { setTimeout as delay } from 'node:timers/promises';
 import { SqliteStore } from '../../../packages/persistence/src/sqlite-store.ts';
 import { InstantApplyService } from '../../../packages/instant-apply/src/instant-apply-service.ts';
@@ -68,6 +70,9 @@ const pipeline = createPipelineService(store, { scoring, instantApply: service, 
 // Search chat history is deleted after its retention period (docs/features/search-chat.md). Purge needs no model.
 const searchChats = new SearchChatService(store, { scoring, generation: null, retentionDays: readRetentionDays() });
 let lastChatPurge = 0;
+// Match coach (docs/features/match-coach.md): hourly, suggests one search change to users with no matches for a week.
+const matchCoach = new MatchCoach(store, scoring, new ApiPersistence(store));
+let lastCoachSweep = 0;
 
 // Monitoring (docs/operations/monitoring.md): a heartbeat every 30 s with each loop's last progress. The outside
 // dead-man's-switch URL is pinged only while every loop is making progress, so a stuck loop also raises an alert.
@@ -150,6 +155,11 @@ async function schedulerTick(dueBefore?: number): Promise<boolean> {
     lastChatPurge = Date.now();
     const purged = await searchChats.purgeExpired();
     if (purged) log('info', 'search_chats_purged', { chats: purged });
+  }
+  if (Date.now() - lastCoachSweep > 60 * 60_000) {
+    lastCoachSweep = Date.now();
+    const sweep = await matchCoach.sweep();
+    if (sweep.offered || sweep.expired) log('info', 'match_coach_sweep', sweep);
   }
   for (const user of await pipeline.usersWithWork(10)) {
     const result = await pipeline.advance(user.userId, user.tenantId);

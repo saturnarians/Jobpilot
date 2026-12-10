@@ -24,6 +24,7 @@ import { AuthService } from '../../packages/identity/src/auth-service.ts';
 import { ResumeService } from '../../packages/resume/src/resume-service.ts';
 import { ScoringService } from '../../packages/scoring/src/scoring-service.ts';
 import { MatchStatsService, summarize } from '../../packages/observability/src/matches.ts';
+import { MatchCoach } from '../../packages/scoring/src/match-coach.ts';
 
 const { values } = parseArgs({ options: {
   users: { type: 'string', default: '300' }, jobs: { type: 'string', default: '3000' }, seed: { type: 'string', default: '42' },
@@ -162,7 +163,25 @@ const breakdown = (key: 'profile' | 'family' | 'search' | 'minScore') => {
     return { group, users: values.length, median: summary.median, zero: summary.zero, zeroShare: summary.zeroShare };
   });
 };
-const result = { seed: SEED, jobs: JOBS, users: USERS, seconds: Math.round((Date.now() - started) / 100) / 10, report, precision, zeroReasons: reasons,
+// Match coach (docs/features/match-coach.md): offer suggestions, then the best case: every user presses Apply.
+const coach = new MatchCoach(store, scoring, new ApiPersistence(store));
+const sweep = await coach.sweep(USERS);
+const suggestionKinds: Record<string, number> = {};
+for (const person of people) {
+  const suggestion = await coach.pending(person.userId, person.tenantId);
+  if (!suggestion) continue;
+  suggestionKinds[suggestion.kind] = (suggestionKinds[suggestion.kind] ?? 0) + 1;
+  await coach.accept(person.userId, person.tenantId, suggestion.id);
+  await scoring.runPass(person.userId, person.tenantId);
+}
+const queuedAfter = await store.query<{ userId: string; jobId: string }>(`SELECT user_id AS "userId", job_id AS "jobId" FROM application_queue`);
+const countsAfter = new Map<string, number>();
+for (const row of queuedAfter) countsAfter.set(row.userId, (countsAfter.get(row.userId) ?? 0) + 1);
+const afterSummary = summarize(people.filter((person) => person.search !== 'none').map((person) => countsAfter.get(person.userId) ?? 0));
+const coachResult = { offered: sweep.offered, kinds: suggestionKinds, ifAllAccepted: { median: afterSummary.median, zero: afterSummary.zero, zeroShare: afterSummary.zeroShare,
+  precision: queuedAfter.length ? Math.round((queuedAfter.filter((row) => row.jobId.endsWith(`-${familyOf.get(row.userId)}`)).length / queuedAfter.length) * 1000) / 1000 : null } };
+
+const result = { seed: SEED, jobs: JOBS, users: USERS, seconds: Math.round((Date.now() - started) / 100) / 10, report, precision, zeroReasons: reasons, coach: coachResult,
   byProfile: breakdown('profile'), bySearch: breakdown('search'), byMinScore: breakdown('minScore'), byRole: breakdown('family') };
 store.close();
 if (!values.keep) rmSync(dir, { recursive: true, force: true });
@@ -180,6 +199,7 @@ else {
     `Zero matches: ${report.zero} users (${pct(report.zeroShare)}).`,
     `Precision: ${pct(precision)} of matches are in the field the user searched for.`,
     `Told why on their dashboard: ${Object.entries(reasons).map(([reason, n]) => `${reason} ${n}`).join(' · ') || 'nobody had zero'}`,
+    `Match coach offered ${coachResult.offered} suggestions (${Object.entries(coachResult.kinds).map(([kind, n]) => `${kind} ${n}`).join(', ') || 'none'}). If every user pressed Apply: zero matches ${coachResult.ifAllAccepted.zero} (${pct(coachResult.ifAllAccepted.zeroShare)}), precision ${pct(coachResult.ifAllAccepted.precision)}.`,
     `Spread: ${report.distribution.map((bucket) => `${bucket.range}: ${bucket.users}`).join(' · ')}`,
     '',
     table('By CV detail', result.byProfile), '', table('By search', result.bySearch), '', table('By minimum score (out of 10)', result.byMinScore), '', table('By role', result.byRole),
