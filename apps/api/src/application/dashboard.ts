@@ -24,6 +24,7 @@ export async function buildDashboard(userId: string, tenantId: string, role: Rol
   ]);
   // counts() first: it moves PREPARING items whose page has been read to READY, so the list below is current.
   const queueCounts = await scoring.counts(userId, tenantId);
+  const noMatches = await scoring.whyNoMatches(userId, tenantId);
   const queue = (await scoring.queue(userId, tenantId, ['READY', 'QUEUED', 'PREPARING', 'FAILED'])).slice(0, 15);
 
   const resume = stored?.resume;
@@ -46,10 +47,17 @@ export async function buildDashboard(userId: string, tenantId: string, role: Rol
     detail: 'The job page has been read. Draft and check your materials, then apply.', href: '/dashboard#queue', priority: 'high' });
   if (queueCounts.QUEUED) nextActions.push({ id: 'queue-new', title: `${queueCounts.QUEUED} recommended job${queueCounts.QUEUED === 1 ? '' : 's'} waiting`,
     detail: 'They scored at or above your minimum. Prepare the ones you want, dismiss the rest.', href: '/jobs?view=recommended', priority: 'normal' });
+  // No matches this week: say why and what to change (docs/features/recommendations.md#no-matches).
+  if (noMatches?.reason === 'NO_CV') nextActions.push({ id: 'no-matches', title: 'Add your CV to get matches',
+    detail: 'Your searches are running, but JobPilot judges fit from your CV, and it is empty. Paste or upload it; matching starts on the next pass.', href: '/resume', priority: 'high' });
+  if (noMatches?.reason === 'FEW_RESULTS') nextActions.push({ id: 'no-matches', title: 'Broaden your search',
+    detail: `Your searches find ${noMatches.found} job${noMatches.found === 1 ? '' : 's'} right now. Try a more general job title, or remove the city, remote or pay filter.`, href: '/jobs', priority: 'high' });
+  if (noMatches?.reason === 'BELOW_MINIMUM') nextActions.push({ id: 'no-matches', title: 'No matches this week',
+    detail: `Your best fit was ${noMatches.best}/10 and your minimum is ${noMatches.minimum}. Add the skills you have for this role to your CV (projects and courses count), or lower the minimum.`, href: '/resume', priority: 'high' });
   if (stored && searches.length === 0) nextActions.push({ id: 'saved-search', title: 'Save a job search',
     detail: 'JobPilot will score new matches against your resume and queue the best ones for you.', href: '/jobs', priority: 'normal' });
   const missing = Object.entries(resumeChecks).filter(([, done]) => !done).map(([section]) => section);
-  if (missing.length) nextActions.push({ id: 'resume', title: stored ? 'Complete your resume' : 'Build your resume',
+  if (missing.length && noMatches?.reason !== 'NO_CV') nextActions.push({ id: 'resume', title: stored ? 'Complete your resume' : 'Build your resume',
     detail: `Missing: ${missing.join(', ')}. Forms and tailored answers are filled from it.`, href: '/resume', priority: stored ? 'normal' : 'high' });
   if (answers.length === 0) nextActions.push({ id: 'answers', title: 'Save answers to common questions',
     detail: 'Notice period, work authorisation and similar answers are reused across applications.', href: '/resume', priority: 'normal' });

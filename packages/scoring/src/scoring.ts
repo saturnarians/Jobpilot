@@ -9,10 +9,15 @@
  */
 import { createHash } from 'node:crypto';
 import type { Resume } from '../../resume/src/resume.ts';
+import { titleSimilarity } from '../../matching/src/roles.ts';
 import { GenerationUnavailableError, type GenerationRequest, type TextGenerationPort } from '../../generation/src/text-generation.ts';
 
 export interface ScoringProfile {
+  /** From the CV: headline and past positions. */
   titles: string[];
+  /** What the user is searching for (their active saved searches). A career switcher's CV names their old job;
+   *  this names the new one, so it counts for the title part of the score too. */
+  targets: string[];
   skills: string[];
   summary: string;
   /** Changes whenever anything above changes, so stored scores know they are stale. */
@@ -27,10 +32,10 @@ const STOPWORDS = new Set(['and', 'or', 'the', 'a', 'an', 'of', 'for', 'to', 'in
   'principal', 'ii', 'iii', 'iv', 'i', 'mid', 'level', 'remote', 'hybrid', 'contract', 'full', 'time', 'part', 'intern', 'm', 'f', 'd', 'x']);
 
 const words = (value: string): string[] => value.toLowerCase().replace(/[^a-z0-9+#.]+/g, ' ').split(' ').map((word) => word.replace(/^\.+|\.+$/g, '')).filter(Boolean);
-const meaningful = (value: string): string[] => words(value).filter((word) => !STOPWORDS.has(word) && word.length > 1);
 const uniq = <T,>(items: T[]): T[] => [...new Set(items)];
+const IGNORED_TITLE_WORDS = STOPWORDS;
 
-export function buildScoringProfile(resume: Resume | null | undefined, facts: Array<{ key: string; value: string }> = []): ScoringProfile {
+export function buildScoringProfile(resume: Resume | null | undefined, facts: Array<{ key: string; value: string }> = [], searches: string[] = []): ScoringProfile {
   const titles = uniq([resume?.basics?.label, ...(resume?.work ?? []).map((item) => item.position)]
     .filter((title): title is string => Boolean(title?.trim())).map((title) => title.trim())).slice(0, 12);
   const skills = uniq([
@@ -40,8 +45,10 @@ export function buildScoringProfile(resume: Resume | null | undefined, facts: Ar
   ].filter((skill): skill is string => Boolean(skill?.trim())).map((skill) => skill.trim().toLowerCase()).filter((skill) => skill.length <= 40)).slice(0, 60);
   const summary = [resume?.basics?.summary, ...(resume?.work ?? []).slice(0, 3).map((item) => [item.position, item.summary].filter(Boolean).join(': '))]
     .filter(Boolean).join('\n').slice(0, 1500);
-  const hash = createHash('sha256').update(JSON.stringify({ titles, skills, summary })).digest('hex').slice(0, 32);
-  return { titles, skills, summary, hash };
+  const targets = uniq(searches.map((query) => query.trim()).filter((query) => query.length >= 2)).slice(0, 10);
+  // targets join the hash only when present, so profiles without searches keep their stored scores.
+  const hash = createHash('sha256').update(JSON.stringify(targets.length ? { titles, skills, summary, targets } : { titles, skills, summary })).digest('hex').slice(0, 32);
+  return { titles, targets, skills, summary, hash };
 }
 
 export function jobHash(job: ScorableJob): string {
@@ -50,14 +57,10 @@ export function jobHash(job: ScorableJob): string {
 
 /** 0-100. Title similarity (up to 50) plus skill coverage (up to 50). */
 export function rulesScore(profile: ScoringProfile, job: ScorableJob): RulesResult {
-  const jobTitle = new Set(meaningful(job.title));
+  // Best match over CV titles and search targets: shared words (word stems, so developer = development) or the
+  // same kind of job under another name (Node.js Developer ~ Backend Engineer), see packages/matching/src/roles.ts.
   let titleMatch = 0;
-  for (const title of profile.titles) {
-    const target = meaningful(title);
-    if (!target.length || !jobTitle.size) continue;
-    const overlap = target.filter((word) => jobTitle.has(word)).length;
-    titleMatch = Math.max(titleMatch, overlap / Math.max(target.length, Math.min(jobTitle.size, target.length + 1)));
-  }
+  for (const title of [...profile.titles, ...(profile.targets ?? [])]) titleMatch = Math.max(titleMatch, titleSimilarity(title, job.title, IGNORED_TITLE_WORDS));
   const text = ` ${words(`${job.title} ${job.description ?? ''}`).join(' ')} `;
   const matchedSkills = profile.skills.filter((skill) => {
     const phrase = words(skill).join(' ');
@@ -86,7 +89,7 @@ export function buildFitRequest(profile: ScoringProfile, job: ScorableJob): Gene
       'Return up to 3 short reasons and up to 5 important requirements the candidate data does not show.',
     ].join('\n'),
     userContent: [
-      `<candidate>\nTarget titles: ${fence(profile.titles.join('; ') || 'not stated')}\nSkills: ${fence(profile.skills.join(', ') || 'not stated')}\nBackground:\n${fence(profile.summary || 'not stated')}\n</candidate>`,
+      `<candidate>\nTarget titles: ${fence(profile.titles.join('; ') || 'not stated')}${profile.targets?.length ? `\nSearching for: ${fence(profile.targets.join('; '))}` : ''}\nSkills: ${fence(profile.skills.join(', ') || 'not stated')}\nBackground:\n${fence(profile.summary || 'not stated')}\n</candidate>`,
       `<job_posting>\n${fence(`${job.title} at ${job.company}${job.location ? ` (${job.location})` : ''}\n\n${(job.description ?? '').slice(0, MAX_JOB_TEXT)}`)}\n</job_posting>`,
     ].join('\n\n'),
     responseSchema: {

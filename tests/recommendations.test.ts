@@ -232,3 +232,30 @@ test('due users are those whose active searches have not run within the interval
   assert.deepEqual(await service.usersDue(60_000), []);
   store.close();
 });
+
+test('no matches: says why, in order of what to fix first', async () => {
+  const { store, service, userId, tenantId, resumes } = await setup({ ai: false });
+  assert.equal(await service.whyNoMatches(userId, tenantId), null, 'no searches yet: nothing to explain');
+  const narrow = await service.createSearch(userId, tenantId, { name: 'Narrow', query: 'astronaut', minScore: 7 });
+  assert.equal(await service.whyNoMatches(userId, tenantId), null, 'not run yet');
+  await service.runPass(userId, tenantId);
+  assert.deepEqual(await service.whyNoMatches(userId, tenantId), { reason: 'FEW_RESULTS', found: 0 });
+
+  await service.updateSearch(userId, tenantId, narrow.id, { query: 'engineer', minScore: 10 });
+  for (let index = 0; index < 5; index++) await store.execute(`INSERT INTO jobs (id,source_id,external_id,title,company,location,work_mode,description,apply_url,source_url,posted_at,first_seen_at,last_seen_at,content_hash,dedupe_key,dedupe_rank)
+    VALUES ($1,'greenhouse-acme',$1,'Sales Engineer','Acme','Remote','REMOTE','Demos.','https://example.com/a','https://example.com/s',$2,$2,$2,$1,$1,0)`, [`extra-${index}`, new Date().toISOString()]);
+  await service.runPass(userId, tenantId);
+  const below = await service.whyNoMatches(userId, tenantId);
+  assert.equal(below?.reason, 'BELOW_MINIMUM');
+  assert.ok(below?.reason === 'BELOW_MINIMUM' && below.minimum === 10 && below.best < 10);
+
+  await service.updateSearch(userId, tenantId, narrow.id, { minScore: 5 });
+  await service.runPass(userId, tenantId);
+  assert.equal(await service.whyNoMatches(userId, tenantId), null, 'something was queued');
+
+  await store.execute('DELETE FROM application_queue');
+  await resumes.put(userId, tenantId, { basics: {} }, (await resumes.get(userId, tenantId))!.version);
+  await service.runPass(userId, tenantId);
+  assert.deepEqual(await service.whyNoMatches(userId, tenantId), { reason: 'NO_CV' });
+  store.close();
+});
