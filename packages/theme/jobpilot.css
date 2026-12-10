@@ -129,3 +129,15 @@ button.link.current { font-weight: 600; }
 article.legal h2 { margin-top: 1.8em; }
 article.legal li { margin: 0.35em 0; }
 article.legal .notice, .notice { padding: 10px 12px; border: 1px solid var(--jp-color-border); border-radius: var(--jp-radius); background: var(--jp-color-surface); }
+/* Admin page (/admin) */
+.section-nav { margin: 0 0 16px; }
+.badge { display: inline-block; padding: 2px 10px; border-radius: 999px; font-size: 13px; font-weight: 600; border: 1px solid var(--jp-color-border); vertical-align: middle; white-space: nowrap; }
+.badge.level-ok { color: var(--jp-color-success); }
+.badge.level-degraded { color: var(--jp-color-warning); }
+.badge.level-down { color: var(--jp-color-danger); font-weight: 700; }
+.badge.level-off { color: var(--jp-color-text-muted); }
+dl.stats { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 8px 16px; }
+dl.stats dt { font-size: 13px; color: var(--jp-color-text-muted); }
+dl.stats dd { margin: 0 0 6px; font-size: 22px; font-weight: 600; }
+tr.total th, tr.total td { font-weight: 600; border-top: 2px solid var(--jp-color-border); }
+table caption { text-align: left; font-size: 14px; color: var(--jp-color-text-muted); padding: 4px 0; }

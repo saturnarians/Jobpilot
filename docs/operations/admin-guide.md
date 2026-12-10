@@ -55,7 +55,9 @@ $C exec api node --experimental-strip-types apps/admin-cli/src/main.ts <command>
 
 Sign in as normal. Your own job search works like any user's. Admin work:
 
-**Reports** (read-only):
+**Reports** (read-only). The quickest way is the **Admin page**: open `/admin`, or click *Admin* on your dashboard (the link shows only for admins). It shows all five reports below on one page and refreshes the health section every minute. Anyone else who opens `/admin` sees "This page is for admins" and no data, because the page loads everything from the admin API, which checks your role on every request.
+
+The same reports from the server's command line, or as JSON:
 
 | Question | Command | API (signed in as an admin) |
 |---|---|---|
@@ -67,7 +69,7 @@ Sign in as normal. Your own job search works like any user's. Admin work:
 
 All reports show totals only; none show another user's CV, answers or applications.
 
-**Support** (on the server, each recorded in the audit log):
+**Support** (on the server, each recorded in the audit log). These stay off the Admin page on purpose: a change that can lock someone out or delete their data should need access to the server, not just a stolen admin session in a browser.
 
 | Task | Command |
 |---|---|

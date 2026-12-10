@@ -10,6 +10,7 @@ import { renderResetPasswordPage, renderSignupPage, renderVerifyEmailPage } from
 import { renderDashboardPage } from '../pages/dashboard.ts';
 import { renderJobsPage } from '../pages/jobs.ts';
 import { renderSearchChatPage } from '../pages/search-chat.ts';
+import { renderAdminPage } from '../pages/admin.ts';
 import { renderResumePage } from '../pages/resume.ts';
 import { renderSessionPage } from '../pages/session.ts';
 import { auth, googleSignIn } from '../composition.ts';
@@ -41,9 +42,9 @@ export async function pageRoutes(ctx: PublicContext): Promise<unknown> {
     const page = renderLoginPage(requestedReturnTo, { googleEnabled: googleSignIn !== null, error: url.searchParams.get('error') });
     return sendHtml(response, page.html, page.nonce);
   }
-  if (method === 'GET' && (url.pathname === '/resume' || url.pathname === '/account' || url.pathname === '/dashboard' || url.pathname === '/jobs' || url.pathname === '/jobs/chat')) {
+  if (method === 'GET' && (url.pathname === '/resume' || url.pathname === '/account' || url.pathname === '/dashboard' || url.pathname === '/jobs' || url.pathname === '/jobs/chat' || url.pathname === '/admin')) {
     const page = url.pathname === '/resume' ? renderResumePage() : url.pathname === '/account' ? renderAccountPage()
-      : url.pathname === '/jobs' ? renderJobsPage() : url.pathname === '/jobs/chat' ? renderSearchChatPage() : renderDashboardPage();
+      : url.pathname === '/jobs' ? renderJobsPage() : url.pathname === '/jobs/chat' ? renderSearchChatPage() : url.pathname === '/admin' ? renderAdminPage() : renderDashboardPage();
     return sendHtml(response, page.html, page.nonce);
   }
   if (method === 'GET' && url.pathname === '/extension/authorize') {
