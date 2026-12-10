@@ -9,8 +9,8 @@ import { readFileSync } from 'node:fs';
 import { renderMarkdown } from './markdown.ts';
 
 /** Bump when the meaning of either document changes; recorded on each account at sign-up. */
-export const LEGAL_VERSION = '2026-12-09';
-const EFFECTIVE = '9 December 2026';
+export const LEGAL_VERSION = '2026-12-10';
+const EFFECTIVE = '10 December 2026';
 
 export interface Operator {
   name: string;
@@ -67,6 +67,11 @@ export function processorsFromEnv(env: Record<string, string | undefined> = proc
     try { host = new URL(env.SENTRY_DSN).host.replace(/^[^.]*@/, ''); } catch { /* generic */ }
     list.push(`**Error reports:** ${host}. When something breaks, receives the type of error and where in the code it happened. No request data, account details or error messages${env.JOBPILOT_ERROR_REPORTS_INCLUDE_MESSAGES === 'true' ? ' (messages are included on this server, which may contain personal data)' : ''}.`);
   }
+  if (env.JOBPILOT_POSTHOG_KEY?.trim()) {
+    let host = 'PostHog';
+    try { host = `PostHog (${new URL(env.JOBPILOT_POSTHOG_HOST?.trim() || 'https://eu.i.posthog.com').host})`; } catch { /* generic */ }
+    list.push(`**Screen recordings:** ${host}. Only if you allow them on the banner: a recording of page layout, clicks, scrolling and page addresses, with all text and everything you type hidden in your browser before it is sent, and your browser's approximate location derived from its IP address. Not linked to your account or email. See [Screen recordings](#screen-recordings).`);
+  }
   list.push('**Encrypted backups:** the storage service the operator chose (for example Cloudflare R2). Receives encrypted copies of the database and CV files; it cannot read them without a key that only the operator holds.');
   list.push('**Employers and job sites:** only when you fill or submit an application. The details you choose to put in the form go to that employer\'s application system, under their privacy policy.');
   return list;
@@ -99,6 +104,16 @@ export function renderLegal(name: 'privacy' | 'terms', env: Record<string, strin
     chatDays,
     backupMonths: months,
     processors: processorsFromEnv(env).map((line) => `- ${line}`).join('\n'),
+    // Session replay (docs/operations/session-replay.md): the documents describe it only when it is switched on.
+    trackers: env.JOBPILOT_POSTHOG_KEY?.trim()
+      ? "We don't sell your data or use it for advertising, and there are no advertising trackers. Anonymous screen recordings are made only if you allow them (see Screen recordings)."
+      : "We don't sell your data or use it for advertising, and there are no advertising or analytics trackers.",
+    cookies: env.JOBPILOT_POSTHOG_KEY?.trim()
+      ? "There are no analytics or advertising cookies. If you allow screen recordings, PostHog keeps a random recording identifier in your browser's local storage (not a cookie); choosing *No thanks* in the footer's *Screen recordings* control stops recording and clears it."
+      : 'There are no analytics or advertising cookies, so there is nothing to opt out of.',
+    replaySection: env.JOBPILOT_POSTHOG_KEY?.trim()
+      ? '## Screen recordings\n\nIf you choose *Allow recordings*, PostHog records how you use JobPilot\'s pages so we can find confusing screens and bugs. In your browser, before anything is sent, every piece of text and everything you type is replaced with asterisks, so your CV, answers, email address and job details are never recorded. What is recorded: the layout of each page, where you click and scroll, and the page address. Recordings are not linked to your account or email, and administration pages are never recorded. Our lawful basis is your consent; you can withdraw it at any time from *Screen recordings* in the page footer, and nothing is recorded until you agree. Recordings are kept for the period set in our PostHog project and then deleted.\n'
+      : '',
     // These two follow the server's autopilot switches (packages/browser-prefill/src/autopilot.ts), so the
     // documents never promise less automation than the server actually does.
     sensitiveFill: env.JOBPILOT_AUTOPILOT_SENSITIVE_DEFAULTS === 'true' && env.JOBPILOT_DATA_ENCRYPTION_KEY

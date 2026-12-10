@@ -950,3 +950,8 @@ This work is being continued in `/mnt/data/jobpilot-git-work`, cloned from the e
 - Scoring profile gets `targets` (active saved-search queries) for the title half; hash includes targets only when present. PROFILE_EMPTY still means an empty CV (no AI spent on it). `profileFor` and `runPass` both use all active searches so hashes agree.
 - `ScoringService.whyNoMatches` → NO_CV / FEW_RESULTS (<5 found) / BELOW_MINIMUM; dashboard next action `no-matches` (high).
 - Simulation seed 42: median 0→48, zero 54%→25%, precision 99.1→99.6%, all zero-match users get a reason. Sim now reports precision (job ids end in their family) and zero reasons.
+## 2026-12-10: PostHog session replay (opt-in)
+- `apps/api/src/http/replay.ts`: `JOBPILOT_POSTHOG_KEY` (phc_…) + `JOBPILOT_POSTHOG_HOST` (default EU, https; http only for localhost). Serves `posthog-js/dist/array.full.no-external.js` (1.458.6) at `/assets/replay.js?v=hash`; CSP adds only connect-src host.
+- Loader in layout (nonce): banner first; localStorage `jobpilot_replay` yes/no; skips /admin; maskAllInputs + maskTextSelector '*'; no autocapture/pageview/heatmaps/console; before_send allows only `$snapshot`/`$session_*` and re-checks consent (drops buffered data after No thanks).
+- Legal: LEGAL_VERSION 2026-12-10; privacy placeholders {{trackers}} {{cookies}} {{replaySection}}; processor line when key set.
+- Tests: replay-config (unit) and session-replay.browser.integration (Chrome + fake PostHog; unpacks gzipped snapshot fields; mutation-checked). Headless Chrome needs a desktop UA and navigator.webdriver=false or PostHog drops events as bot traffic.
