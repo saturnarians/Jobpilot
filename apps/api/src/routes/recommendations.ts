@@ -4,7 +4,7 @@
  */
 import { PIPELINE_CONSENT, PIPELINE_CONSENT_VERSION, ScoringError, type QueueStatus } from '../../../../packages/scoring/src/scoring-service.ts';
 import { enabledPrefillAdapters } from '../../../../packages/browser-prefill/src/prefill-rehearsal.ts';
-import { candidateProfiles, enableInlineTestWorker, instantApply, pipeline, pipelineCaps, scoring } from '../composition.ts';
+import { candidateProfiles, enableInlineTestWorker, instantApply, matchCoach, pipeline, pipelineCaps, scoring } from '../composition.ts';
 import { boundedInteger, rateLimit, readJson, send } from '../http/http.ts';
 import { NEXT, type AuthedContext } from './context.ts';
 
@@ -14,7 +14,7 @@ export async function recommendationRoutes(ctx: AuthedContext): Promise<unknown>
   const { request, response, url, method, userId, tenantId } = ctx;
   const path = url.pathname;
   if (!path.startsWith('/api/v1/saved-searches') && !path.startsWith('/api/v1/recommendations') && !path.startsWith('/api/v1/queue')
-    && path !== '/api/v1/pipeline') return NEXT;
+    && path !== '/api/v1/pipeline' && !path.startsWith('/api/v1/match-suggestions')) return NEXT;
   if (!tenantId) return send(response, 403, { error: { code: 'AUTH_REQUIRED', message: 'Recommendations require an authenticated account.' } });
 
   try {
@@ -34,6 +34,15 @@ export async function recommendationRoutes(ctx: AuthedContext): Promise<unknown>
     if (searchMatch && method === 'DELETE') {
       await scoring.deleteSearch(userId, tenantId, searchMatch[1]);
       return send(response, 200, { data: { deleted: true } });
+    }
+
+    // Match coach (docs/features/match-coach.md): the user's open suggestion; Apply changes the search, No thanks doesn't.
+    if (path === '/api/v1/match-suggestions' && method === 'GET') return send(response, 200, { data: await matchCoach.pending(userId, tenantId) });
+    const suggestionMatch = path.match(/^\/api\/v1\/match-suggestions\/([0-9a-f-]{36})\/(accept|dismiss)$/i);
+    if (suggestionMatch && method === 'POST') {
+      if (suggestionMatch[2] === 'accept') return send(response, 200, { data: { search: await matchCoach.accept(userId, tenantId, suggestionMatch[1]) } });
+      await matchCoach.dismiss(userId, tenantId, suggestionMatch[1]);
+      return send(response, 200, { data: { dismissed: true } });
     }
 
     if (path === '/api/v1/recommendations' && method === 'GET') {

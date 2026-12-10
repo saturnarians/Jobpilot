@@ -2,7 +2,7 @@
  * The signed-in user's dashboard: one read that gathers account, resume, applications and prefill runs, and
  * works out what to do next. Composes existing services only and owns no tables.
  */
-import { applicationAnswers, auth, billing, prefill, resumes, scoring, service } from '../composition.ts';
+import { applicationAnswers, auth, billing, matchCoach, prefill, resumes, scoring, service } from '../composition.ts';
 import type { Role } from '../../../../packages/identity/src/auth-service.ts';
 import type { RehearsalRecord } from '../../../../packages/browser-prefill/src/prefill-service.ts';
 
@@ -25,6 +25,8 @@ export async function buildDashboard(userId: string, tenantId: string, role: Rol
   // counts() first: it moves PREPARING items whose page has been read to READY, so the list below is current.
   const queueCounts = await scoring.counts(userId, tenantId);
   const noMatches = await scoring.whyNoMatches(userId, tenantId);
+  // A coach suggestion is the concrete version of the no-matches advice, so it replaces it on the dashboard.
+  const suggestion = noMatches && noMatches.reason !== 'NO_CV' ? await matchCoach.pending(userId, tenantId) : null;
   const queue = (await scoring.queue(userId, tenantId, ['READY', 'QUEUED', 'PREPARING', 'FAILED'])).slice(0, 15);
 
   const resume = stored?.resume;
@@ -50,9 +52,9 @@ export async function buildDashboard(userId: string, tenantId: string, role: Rol
   // No matches this week: say why and what to change (docs/features/recommendations.md#no-matches).
   if (noMatches?.reason === 'NO_CV') nextActions.push({ id: 'no-matches', title: 'Add your CV to get matches',
     detail: 'Your searches are running, but JobPilot judges fit from your CV, and it is empty. Paste or upload it; matching starts on the next pass.', href: '/resume', priority: 'high' });
-  if (noMatches?.reason === 'FEW_RESULTS') nextActions.push({ id: 'no-matches', title: 'Broaden your search',
+  if (noMatches?.reason === 'FEW_RESULTS' && !suggestion) nextActions.push({ id: 'no-matches', title: 'Broaden your search',
     detail: `Your searches find ${noMatches.found} job${noMatches.found === 1 ? '' : 's'} right now. Try a more general job title, or remove the city, remote or pay filter.`, href: '/jobs', priority: 'high' });
-  if (noMatches?.reason === 'BELOW_MINIMUM') nextActions.push({ id: 'no-matches', title: 'No matches this week',
+  if (noMatches?.reason === 'BELOW_MINIMUM' && !suggestion) nextActions.push({ id: 'no-matches', title: 'No matches this week',
     detail: `Your best fit was ${noMatches.best}/10 and your minimum is ${noMatches.minimum}. Add the skills you have for this role to your CV (projects and courses count), or lower the minimum.`, href: '/resume', priority: 'high' });
   if (stored && searches.length === 0) nextActions.push({ id: 'saved-search', title: 'Save a job search',
     detail: 'JobPilot will score new matches against your resume and queue the best ones for you.', href: '/jobs', priority: 'normal' });
@@ -76,6 +78,7 @@ export async function buildDashboard(userId: string, tenantId: string, role: Rol
       site: hostOf(run.formUrl), updatedAt: run.updatedAt })),
     queue: { counts: queueCounts, items: queue, savedSearches: searches.length },
     nextActions,
+    suggestion,
   };
 }
 

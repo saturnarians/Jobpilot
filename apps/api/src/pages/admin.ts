@@ -28,6 +28,7 @@ export function renderAdminPage(): { html: string; nonce: string } {
 <section id="matches" aria-labelledby="matches-heading"><h2 id="matches-heading">Matches per user, last 7 days</h2>
 <p id="matches-summary"></p>
 <dl id="match-stats" class="stats"></dl>
+<p id="coach-summary" class="muted"></p>
 <table id="match-table"><caption>Users with an active saved search, by how many jobs were queued for them</caption><thead><tr><th scope="col">Matches</th><th scope="col">Users</th></tr></thead><tbody></tbody></table></section>
 
 <section id="forms" aria-labelledby="forms-heading"><h2 id="forms-heading">Form filling, last 30 days</h2>
@@ -75,6 +76,7 @@ async function loadMatches(){const report=await get('/api/v1/admin/matches?days=
 document.getElementById('matches-summary').textContent=report.searching?report.searching+' of '+report.users+' users have an active saved search. '+(report.notSearching?report.notSearching+' have none, so JobPilot is not looking for them.':''):'Nobody has an active saved search yet, so there are no matches to count.';
 const list=document.getElementById('match-stats');list.replaceChildren();
 if(report.searching){for(const [label,value] of [['Median (typical user)',report.median],['Average',report.average],['90% get at most',report.p90],['Zero matches',report.zero+' ('+pct(report.zeroShare)+')'],['Total queued',report.total]]){list.append(el('dt',label),el('dd',value));}}
+const coach=report.coach;document.getElementById('coach-summary').textContent=coach?'Match coach, last 7 days: '+coach.offered+' suggestions offered, '+coach.accepted+' applied, '+coach.dismissed+' declined, '+coach.pending+' waiting'+(coach.expired?', '+coach.expired+' expired':'')+'.':'';
 fill('match-table',report.distribution.map((bucket)=>row([bucket.range,bucket.users])));}
 
 async function loadAccuracy(){const report=await get('/api/v1/admin/accuracy?days=30');const total=report.total;

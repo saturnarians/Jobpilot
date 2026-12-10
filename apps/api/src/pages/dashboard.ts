@@ -9,6 +9,8 @@ const STATUS_LABEL: Record<string, string> = {
 export function renderDashboardPage(): { html: string; nonce: string } {
   const body = `<div class="eyebrow">JobPilot · Dashboard</div><h1>Your applications</h1>
 <div id="status" role="status" aria-live="polite">Loading…</div>
+<section id="coach" class="notice" hidden aria-labelledby="coach-title"><h2 id="coach-title">No matches this week</h2><p id="coach-message"></p>
+<p class="muted">Nothing changes unless you press Apply. You can change it back on the jobs page.</p><p class="actions"><button id="coach-accept" type="button">Apply</button> <button id="coach-dismiss" type="button" class="secondary">No thanks</button> <span id="coach-note" role="status" class="muted"></span></p></section>
 <section id="actions" hidden><h2>Needs you</h2><ol id="action-list" class="cards"></ol><p id="no-actions" class="muted" hidden>Nothing needs you right now.</p></section>
 <section id="queue" hidden><h2>Your queue</h2><p class="muted">Jobs that scored at or above your minimum. Nothing is submitted for you. <a href="/jobs?view=recommended">All recommendations</a></p>
 <p id="no-queue" class="muted" hidden>Your queue is empty. <a href="/jobs">Save a job search</a> and JobPilot will fill it with good matches.</p>
@@ -34,6 +36,7 @@ if(response.status===401){statusNode.replaceChildren(el('a','Sign in to see your
 if(!response.ok)throw new Error(result.error?.message||'Could not load the dashboard.');const data=result.data;
 const list=document.getElementById('action-list');list.replaceChildren();for(const action of data.nextActions){const item=el('li','',{class:action.priority==='high'?'high':''});const link=el('a',action.title,{href:action.href});item.append(el('strong','',{}),el('p',action.detail,{class:'muted'}));item.firstChild.append(link);list.append(item);}
 document.getElementById('no-actions').hidden=data.nextActions.length>0;
+const coach=document.getElementById('coach');coach.hidden=!data.suggestion;if(data.suggestion){coach.dataset.id=data.suggestion.id;document.getElementById('coach-message').textContent=data.suggestion.message;}
 const limit=(value)=>value===null?'unlimited':String(value);const summary=document.getElementById('summary');summary.replaceChildren();
 for(const [label,value] of [['Signed in as',data.account.email||'—'],['Plan',data.account.plan==='SELF_HOSTED'?'Self-hosted (no limits)':data.account.plan],['Form fills this month',data.account.usage.rehearsals+' of '+limit(data.account.limits.rehearsalsPerMonth)],['Drafts this month',data.account.usage.drafts+' of '+limit(data.account.limits.draftsPerMonth)],['Resume',data.resume.exists?'Version '+data.resume.version+', updated '+when(data.resume.updatedAt):'Not started'],['Saved answers',String(data.savedAnswers)],['Applications',String(data.applications.total)]])summary.append(el('dt',label),el('dd',value));
 const appBody=document.querySelector('#application-table tbody');appBody.replaceChildren();for(const app of data.applications.recent)appBody.append(row([app.jobTitle,app.companyName,app.status.replaceAll('_',' ').toLowerCase(),when(app.updatedAt)]));
@@ -72,6 +75,14 @@ document.getElementById('queue-result').textContent=body.data.succeeded+' done.'
 note.textContent='';load();}
 for(const action of ['prepare','approve','dismiss'])document.getElementById('bulk-'+action).addEventListener('click',()=>bulk(action));
 const pct=(value)=>value===null||value===undefined?'—':Math.round(value*100)+'%';
+async function decideSuggestion(action){const note=document.getElementById('coach-note');const id=document.getElementById('coach').dataset.id;
+for(const button of document.querySelectorAll('#coach button'))button.disabled=true;
+try{const response=await fetch('/api/v1/match-suggestions/'+id+'/'+action,{method:'POST',headers:{'content-type':'application/json'},body:'{}'});const result=await response.json().catch(()=>({}));
+if(!response.ok)throw new Error(result.error?.message||'Could not save that.');
+note.textContent=action==='accept'?'Done. Your search is re-scored on the next pass, usually within the hour.':'OK, no change.';setTimeout(()=>{document.getElementById('coach').hidden=true;},2500);}
+catch(error){note.textContent=error.message;for(const button of document.querySelectorAll('#coach button'))button.disabled=false;}}
+document.getElementById('coach-accept').addEventListener('click',()=>decideSuggestion('accept'));
+document.getElementById('coach-dismiss').addEventListener('click',()=>decideSuggestion('dismiss'));
 async function loadAccuracy(){try{const response=await fetch('/api/v1/accuracy?days=30');if(!response.ok)return;const {data}=await response.json();if(!data.total.runs)return;
 const total=data.total;document.getElementById('accuracy-summary').textContent=total.runs+' form fill(s): JobPilot filled '+pct(total.coverage)+' of the fields needing an answer. '
 +(total.reviewedRuns?pct(total.accuracy)+' of filled fields were correct across '+total.reviewedRuns+' reviewed form(s)'+(total.aiReviewed?' (AI-matched fields: '+pct(total.aiAccuracy)+')':'')+'.':'Review a filled form to measure how many fields were right.')
