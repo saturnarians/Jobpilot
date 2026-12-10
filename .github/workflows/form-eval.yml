@@ -35,14 +35,14 @@ jobs:
       FORMS: ${{ inputs.forms || '24' }}
       SOURCES: ${{ inputs.sources || 'greenhouse-stripe,greenhouse-airbnb,greenhouse-cloudflare,greenhouse-datadog,lever-anchorage,lever-articulate,lever-jumpcloud,lever-palantir,ashby-1password,ashby-airbyte,ashby-ramp,ashby-linear' }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
         with:
           python-version: "3.12"
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: 24
-      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4.3.0
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
         with:
           version: 10.18.3
       - run: pnpm install --frozen-lockfile
@@ -57,7 +57,7 @@ jobs:
         if: always()
         run: |
           if [ -f "$RUNNER_TEMP/eval/report.md" ]; then cat "$RUNNER_TEMP/eval/report.md" >> "$GITHUB_STEP_SUMMARY"; else echo "No report was produced." >> "$GITHUB_STEP_SUMMARY"; fi
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: always()
         with:
           name: form-eval-report
