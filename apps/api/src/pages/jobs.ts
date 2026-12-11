@@ -82,7 +82,7 @@ const params=new URLSearchParams({limit:String(PAGE),offset:String(offset)});con
 if(query)params.set('query',query);if(where)params.set('location',where);if(document.getElementById('remote').checked)params.set('workMode','REMOTE');
 history.replaceState(null,'','/jobs'+(params.toString()?'?'+[...params].filter(([key])=>key!=='limit'&&key!=='offset').map(([k,v])=>k+'='+encodeURIComponent(v)).join('&'):''));
 try{const result=await api('/api/v1/jobs?'+params);total=result.pagination.total;for(const job of result.data)list.append(card(job));offset+=result.data.length;
-status.textContent=total===0?'No jobs match yet. Try fewer words, or check back after the next collection run.':'Showing '+offset+' of '+total.toLocaleString()+' jobs'
+status.textContent=total===0?'No jobs match yet. Try fewer words, or check back after the next collection run.':'Showing '+offset+' of '+total.toLocaleString()+(result.pagination.totalIsLowerBound?'+':'')+' jobs'
 +(result.fitStatus==='NO_PROFILE'?'. Add your resume to see how well each job fits you.':'');more.hidden=!result.pagination.hasMore;
 document.getElementById('score-ai').hidden=result.fitStatus!=='OK'||!list.querySelector('.score.estimate');}
 catch(error){if(error.signin){status.replaceChildren(el('a','Sign in to browse jobs',{href:'/login?returnTo=%2Fjobs'}));}else status.textContent=error.message;}}

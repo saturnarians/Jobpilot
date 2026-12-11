@@ -2,8 +2,18 @@
 import { draftApplicationMaterials, scoreJob } from '../../../../packages/matching/src/matching.ts';
 import { scoring, persistence, service } from '../composition.ts';
 import { boundedInteger, send, readJson } from '../http/http.ts';
+import { TtlCache } from '../http/ttl-cache.ts';
+import type { JobSearch, JobSearchResult } from '../../../../packages/persistence/src/api-persistence.ts';
 import { readMatchPreferences, withinPlan, saveMaterial } from '../application/drafting.ts';
 import { NEXT, type AuthedContext } from './context.ts';
+
+/** The jobs page counts up to this many matches and then shows "1,000+" (docs/operations/load-testing.md#search). */
+export const LISTING_COUNT_LIMIT = 1000;
+/**
+ * The job listing for a search is the same for everyone, so it is shared for 30 s (fit scores are added per user
+ * after). New jobs from a collection run appear within 30 s. Size-limited: about 500 different searches.
+ */
+const listings = new TtlCache<JobSearchResult>({ ttlMs: 30_000, maxEntries: 500 });
 
 export async function jobRoutes(ctx: AuthedContext): Promise<unknown> {
   const { request, response, url, method, userId, tenantId } = ctx;
@@ -25,8 +35,11 @@ export async function jobRoutes(ctx: AuthedContext): Promise<unknown> {
     }
     const exclude = url.searchParams.getAll('exclude').map((word) => word.trim().slice(0, 60)).filter((word) => word.length >= 2).slice(0, 20);
     const includeUnstatedPay = url.searchParams.get('includeUnstatedPay') !== 'false';
-    const { rows, total } = await persistence.listJobs({ query, location, workMode, limit, offset,
-      ...(minPay !== undefined ? { minPayYearly: minPay, payCurrency, includeUnstatedPay } : {}), ...(exclude.length ? { exclude } : {}) });
+    const search: JobSearch = { query, location, workMode, limit, offset, countLimit: LISTING_COUNT_LIMIT,
+      ...(minPay !== undefined ? { minPayYearly: minPay, payCurrency, includeUnstatedPay } : {}), ...(exclude.length ? { exclude } : {}) };
+    const key = JSON.stringify([query.toLowerCase(), location.toLowerCase(), workMode, limit, offset, search.minPayYearly ?? null,
+      search.payCurrency ?? null, search.includeUnstatedPay ?? null, exclude.map((word) => word.toLowerCase())]);
+    const { rows, total, totalIsLowerBound = false } = await listings.getOrLoad(key, () => persistence.listJobs(search));
     // Signed in: each card gets a fit score: the stored AI score when still valid, otherwise a free word-match
     // estimate (method RULES). fitStatus says why there is none (no resume yet / signed out).
     let fitStatus: 'OK' | 'NO_PROFILE' | 'SIGNED_OUT' = 'SIGNED_OUT';
@@ -36,7 +49,9 @@ export async function jobRoutes(ctx: AuthedContext): Promise<unknown> {
       fitStatus = fits ? 'OK' : 'NO_PROFILE';
       if (fits) data = rows.map((row) => ({ ...row, fit: fits.get(String(row.id)) ?? null }));
     }
-    return send(response, 200, { data, fitStatus, pagination: { limit, offset, total, hasMore: offset + rows.length < total } });
+    // totalIsLowerBound: there are at least `total` matches ("1,000+"); more pages may follow past it.
+    const hasMore = totalIsLowerBound ? rows.length === limit : offset + rows.length < total;
+    return send(response, 200, { data, fitStatus, pagination: { limit, offset, total, totalIsLowerBound, hasMore } });
   }
 
   if (url.pathname === '/api/v1/jobs/saved' && method === 'GET') {

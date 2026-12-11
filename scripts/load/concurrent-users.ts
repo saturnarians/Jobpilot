@@ -42,6 +42,8 @@ const dbPath = resolve(values.db);
 
 // 1. Sign the simulated users in: one session each, stored the way AuthService stores them (sha-256 of the token).
 const db = new Database(dbPath);
+// The API writes to the same file; wait for its lock instead of failing (it may still be busy when the test ends).
+db.pragma('busy_timeout = 15000');
 const people = db.prepare('SELECT id, tenant_id AS tenantId, email FROM users ORDER BY email').all() as Array<{ id: string; tenantId: string; email: string }>;
 try { assertSimulatorDatabase(people.map((person) => person.email), users); } catch (error) { console.error((error as Error).message); process.exit(2); }
 const now = new Date(), expires = new Date(now.getTime() + 2 * 60 * 60_000);
@@ -63,8 +65,14 @@ const removeSessions = () => {
 // 2. Start the API on this database, unless --base points at one you started.
 let api: ChildProcess | undefined;
 const base = values.base ?? `http://127.0.0.1:${values.port}`;
-const stop = () => { if (api && api.exitCode === null) api.kill('SIGTERM'); };
-process.once('SIGINT', () => { stop(); removeSessions(); process.exit(130); });
+const stop = async () => {
+  if (!api || api.exitCode !== null) return;
+  const exited = new Promise((done) => api?.once('exit', done));
+  api.kill('SIGTERM');
+  // An overloaded API can take a moment to finish what it is doing; then stop it hard.
+  if (await Promise.race([exited.then(() => true), delay(10_000).then(() => false)]) === false) { api.kill('SIGKILL'); await exited; }
+};
+process.once('SIGINT', () => { void stop().finally(() => { removeSessions(); process.exit(130); }); });
 try {
   if (!values.base) {
     const pin = process.platform === 'linux' && availableParallelism() >= 2 && spawnSync('taskset', ['-V']).status === 0;
@@ -110,7 +118,7 @@ try {
   const limit = values['max-error-rate'] === undefined ? null : Number(values['max-error-rate']);
   if (limit !== null && summary.overall.errorRate > limit) process.exitCode = 1;
 } finally {
-  stop();
+  await stop();
   removeSessions();
   db.close();
 }
