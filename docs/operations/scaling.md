@@ -32,3 +32,5 @@ Estimates to check against your own Grafana numbers, not promises:
 - **4 vCPU / 8 GB:** 4–6 browsers. Low thousands of active users.
 
 Past that, follow the table above.
+
+To measure where the current setup breaks, run [`pnpm load:users`](load-testing.md) on a simulator database.
