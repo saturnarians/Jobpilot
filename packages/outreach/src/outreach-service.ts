@@ -69,10 +69,10 @@ export class OutreachService {
   }
 
   /** Reads text with rules, then (if a model is configured) with the model, keeping only verified people. */
-  private async read(text: string, job: OutreachJob, source: ContactSource, sourceUrl: string | null): Promise<ContactCandidate[]> {
+  private async read(text: string, job: OutreachJob, source: ContactSource, sourceUrl: string | null, forUser: string): Promise<ContactCandidate[]> {
     const rules = findContactsInText(text, source, sourceUrl);
     const ai = this.deps.generation;
-    if (!ai || !ai.budget.tryConsume()) return rules;
+    if (!ai || await ai.budget.consume({ purpose: 'CONTACTS', userId: forUser }) !== 'OK') return rules;
     const model = await findContactsWithModel(ai.generator, ai.timeoutMs, text, job, source, sourceUrl).catch(() => []);
     return mergeContacts(rules, model);
   }
@@ -98,7 +98,7 @@ export class OutreachService {
   async fromPosting(userId: string, tenantId: string, sessionId: string): Promise<StoredContact[]> {
     const job = await this.job(userId, tenantId, sessionId);
     const text = [job.title, job.company, job.description].filter(Boolean).join('\n');
-    return this.save(userId, tenantId, sessionId, await this.read(text, job, 'POSTING', job.url));
+    return this.save(userId, tenantId, sessionId, await this.read(text, job, 'POSTING', job.url, userId));
   }
 
   /** 2. A page the user chose (public HTTPS URL), or text they pasted. */
@@ -106,7 +106,7 @@ export class OutreachService {
     const job = await this.job(userId, tenantId, sessionId);
     if (typeof input.text === 'string' && input.text.trim()) {
       if (input.text.length > 20_000) throw new OutreachError('VALIDATION', 'Paste at most 20,000 characters.');
-      return this.save(userId, tenantId, sessionId, await this.read(input.text, job, 'PAGE', null));
+      return this.save(userId, tenantId, sessionId, await this.read(input.text, job, 'PAGE', null, userId));
     }
     if (typeof input.url !== 'string') throw new OutreachError('VALIDATION', 'Give a page link or paste some text.');
     let host: string;
@@ -119,7 +119,7 @@ export class OutreachService {
     try { page = await this.deps.fetchPageText(input.url); }
     catch { throw new OutreachError('UNAVAILABLE', 'That page could not be read. It must be public and reachable over HTTPS.'); }
     if (BLOCKED_PAGE_HOSTS.test(new URL(page.finalUrl).hostname)) throw new OutreachError('BLOCKED', 'That link redirected to a site JobPilot does not read.');
-    return this.save(userId, tenantId, sessionId, await this.read(page.text, job, 'PAGE', page.finalUrl));
+    return this.save(userId, tenantId, sessionId, await this.read(page.text, job, 'PAGE', page.finalUrl, userId));
   }
 
   /**
@@ -143,7 +143,7 @@ export class OutreachService {
       for (const result of results) {
         const text = `${result.title}. ${result.snippet}`;
         if (!text.toLowerCase().includes(company)) continue; // same name at another company: not this person
-        const people = (await this.read(text, job, 'SEARCH', result.url)).filter((person) => person.name).map((person) => ({ ...person, email: null }));
+        const people = (await this.read(text, job, 'SEARCH', result.url, userId)).filter((person) => person.name).map((person) => ({ ...person, email: null }));
         found.push(...people, ...fromResultTitle(result.title, result.url, company));
       }
     }
@@ -183,7 +183,7 @@ export class OutreachService {
     let body = templateDraft(profile, job, contact);
     let method: OutreachDraft['method'] = 'TEMPLATE';
     const ai = this.deps.generation;
-    if (ai && ai.budget.tryConsume()) {
+    if (ai && await ai.budget.consume({ purpose: 'OUTREACH', userId }) === 'OK') {
       const controller = new AbortController();
       const timer = setTimeout(() => controller.abort(), ai.timeoutMs);
       try { body = parseOutreach((await ai.generator.generate(buildOutreachRequest(profile, job, contact), controller.signal)).text, contact); method = 'AI'; }

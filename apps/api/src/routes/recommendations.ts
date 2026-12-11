@@ -4,7 +4,7 @@
  */
 import { PIPELINE_CONSENT, PIPELINE_CONSENT_VERSION, ScoringError, type QueueStatus } from '../../../../packages/scoring/src/scoring-service.ts';
 import { enabledPrefillAdapters } from '../../../../packages/browser-prefill/src/prefill-rehearsal.ts';
-import { candidateProfiles, enableInlineTestWorker, instantApply, matchCoach, pipeline, pipelineCaps, scoring } from '../composition.ts';
+import { aiToday, candidateProfiles, enableInlineTestWorker, instantApply, matchCoach, pipeline, pipelineCaps, scoring } from '../composition.ts';
 import { boundedInteger, rateLimit, readJson, send } from '../http/http.ts';
 import { NEXT, type AuthedContext } from './context.ts';
 
@@ -50,7 +50,7 @@ export async function recommendationRoutes(ctx: AuthedContext): Promise<unknown>
       const limit = boundedInteger(url.searchParams.get('limit'), 20, 1, 50);
       const offset = boundedInteger(url.searchParams.get('offset'), 0, 0, 10_000);
       const { rows, total } = await scoring.recommendations(userId, tenantId, { minScore, limit, offset });
-      return send(response, 200, { data: rows, pagination: { limit, offset, total, hasMore: offset + rows.length < total } });
+      return send(response, 200, { data: rows, aiToday: await aiToday(userId), pagination: { limit, offset, total, hasMore: offset + rows.length < total } });
     }
     // Runs a pass now instead of waiting for the worker. AI calls inside it still count toward the daily cap.
     if (path === '/api/v1/recommendations/refresh' && method === 'POST') {

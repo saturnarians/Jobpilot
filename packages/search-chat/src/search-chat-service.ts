@@ -144,7 +144,7 @@ export class SearchChatService {
     const memory = await this.memory(userId, tenantId);
     let result: TurnResult = { ...rulesTurn(message, chat.proposal), method: 'RULES' };
     const ai = this.deps.generation;
-    if (ai && ai.budget.tryConsume()) {
+    if (ai && await ai.budget.consume({ purpose: 'SEARCH_CHAT', userId }) === 'OK') {
       const controller = new AbortController();
       const timer = setTimeout(() => controller.abort(), ai.timeoutMs);
       try {

@@ -59,9 +59,10 @@ export function parseFieldMap(text: string, fieldIndexes: Set<number>, factKeys:
 /** A FieldMapper backed by the configured model and its daily call budget. Null when no model is configured. */
 export function createAiFieldMapper(config: GeneratorConfig | null): FieldMapper | null {
   if (!config) return null;
-  return async (fields, factKeys) => {
+  return async (fields, factKeys, forUser) => {
     if (!fields.length || !factKeys.length) return [];
-    if (!config.budget.tryConsume()) return []; // Out of today's budget: the rules-only plan stands.
+    // Out of today's budget (the user's share or everyone's): the rules-only plan stands.
+    if (await config.budget.consume({ purpose: 'FORM_MAPPING', userId: forUser ?? null }) !== 'OK') return [];
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), config.timeoutMs);
     try {

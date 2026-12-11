@@ -261,7 +261,9 @@ export class ScoringService {
     for (const item of toScore) {
       let saved: { score: number; method: 'AI' | 'RULES'; model: string | null; reasons: string[]; missing: string[] } | null = null;
       if (ai && aiLeft > 0 && item.rules >= RULES_FLOOR_FOR_AI && !result.aiStoppedBecause) {
-        if (!ai.budget.tryConsume()) result.aiStoppedBecause = 'GLOBAL_BUDGET';
+        const decision = await ai.budget.consume({ purpose: 'SCORING', userId });
+        // USER_SHARE: this user's share of today's AI calls is used (drafting counts too); GLOBAL_BUDGET: everyone's is.
+        if (decision !== 'OK') result.aiStoppedBecause = decision === 'USER_LIMIT' ? 'USER_SHARE' : 'GLOBAL_BUDGET';
         else {
           try {
             const fit = await aiFitScore(ai.generator, profile, item.job, ai.timeoutMs);

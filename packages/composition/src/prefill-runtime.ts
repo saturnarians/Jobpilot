@@ -16,7 +16,7 @@ import { ResumeService } from '../../resume/src/resume-service.ts';
 import { resumeFillFields } from '../../resume/src/resume.ts';
 import { SecretBox } from '../../security/src/secret-box.ts';
 import { createAiFieldMapper } from '../../browser-prefill/src/ai-field-map.ts';
-import { generatorFromEnv } from '../../generation/src/text-generation.ts';
+import { aiFromEnv } from './ai-runtime.ts';
 import { InstantApplyService } from '../../instant-apply/src/instant-apply-service.ts';
 import { createOpenQuestionDrafter } from './open-question-drafter.ts';
 import { validateJobUrl } from '../../extraction/src/public-job-fetch.ts';
@@ -41,7 +41,7 @@ export function createPrefillRuntime(store: DatabasePort, env: Record<string, st
   const useFixture = env.NODE_ENV === 'test' && env.JOBPILOT_TEST_PREFILL_FIXTURE === '1';
   // Drafting open questions during a fill sends confirmed fact values to the model, so it needs its own switch
   // (JOBPILOT_PREFILL_AI_DRAFTS=true), a configured model, and the job's generation consent for screening answers.
-  const draftModel = env.JOBPILOT_PREFILL_AI_DRAFTS === 'true' ? generatorFromEnv(env) : null;
+  const draftModel = env.JOBPILOT_PREFILL_AI_DRAFTS === 'true' ? aiFromEnv(store, env) : null;
   const sessions = new InstantApplyService(store);
   const service = new PrefillRehearsalService(store, {
     enabledAdapters: () => enabledPrefillAdapters(env),
@@ -57,7 +57,7 @@ export function createPrefillRuntime(store: DatabasePort, env: Record<string, st
     // Any-site filling: the same public-address check as job-page extraction (HTTPS, public IPv4 only).
     isPublicUrl: async (url) => { try { await validateJobUrl(url); return true; } catch { return false; } },
     // AI field mapping (labels and fact names only); needs a configured model and JOBPILOT_PREFILL_AI_MAPPING=true.
-    mapFields: env.JOBPILOT_PREFILL_AI_MAPPING === 'true' ? createAiFieldMapper(generatorFromEnv(env)) : null,
+    mapFields: env.JOBPILOT_PREFILL_AI_MAPPING === 'true' ? createAiFieldMapper(aiFromEnv(store, env)) : null,
     // Same inputs as the extension's fill-data: confirmed facts, resume fields and drafts approved for the pinned profile version.
     loadInputs: async ({ sessionId, userId, tenantId }) => {
       const profile = await candidateProfiles.getSessionProfile(userId, tenantId, sessionId);

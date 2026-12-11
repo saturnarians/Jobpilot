@@ -18,6 +18,7 @@ export function renderJobsPage(): { html: string; nonce: string } {
 <div id="status" role="status" aria-live="polite">Loading…</div>
 <ol id="results" class="cards jobs"></ol>
 <p><button id="more" type="button" hidden>Show more</button></p>
+<p id="ai-today" class="muted" role="status" hidden></p>
 <p><button id="score-ai" type="button" class="secondary" hidden>Score these with AI</button> <span id="score-ai-status" class="muted" role="status"></span></p>
 <p><button id="save-open" type="button" class="secondary">Save this search</button></p>
 <div id="save-panel" class="save-search" hidden>
@@ -84,7 +85,7 @@ history.replaceState(null,'','/jobs'+(params.toString()?'?'+[...params].filter((
 try{const result=await api('/api/v1/jobs?'+params);total=result.pagination.total;for(const job of result.data)list.append(card(job));offset+=result.data.length;
 status.textContent=total===0?'No jobs match yet. Try fewer words, or check back after the next collection run.':'Showing '+offset+' of '+total.toLocaleString()+(result.pagination.totalIsLowerBound?'+':'')+' jobs'
 +(result.fitStatus==='NO_PROFILE'?'. Add your resume to see how well each job fits you.':'');more.hidden=!result.pagination.hasMore;
-document.getElementById('score-ai').hidden=result.fitStatus!=='OK'||!list.querySelector('.score.estimate');}
+document.getElementById('score-ai').hidden=result.fitStatus!=='OK'||!list.querySelector('.score.estimate')||(result.aiToday&&result.aiToday!=='OK');showAiToday(result.aiToday);}
 catch(error){if(error.signin){status.replaceChildren(el('a','Sign in to browse jobs',{href:'/login?returnTo=%2Fjobs'}));}else status.textContent=error.message;}}
 const initial=new URLSearchParams(location.search);document.getElementById('query').value=initial.get('query')||'';document.getElementById('location').value=initial.get('location')||'';document.getElementById('remote').checked=initial.get('workMode')==='REMOTE';
 // Replace word-match estimates on the listed jobs with AI scores (counts toward the daily AI scoring limit).
@@ -131,12 +132,17 @@ dismiss.addEventListener('click',async()=>{dismiss.disabled=true;try{await api('
 actions.append(dismiss,note);if(job.queueStatus)actions.prepend(el('span',QUEUE[job.queueStatus]+' · ',{class:'muted'}));}
 item.append(actions,result);return item;}
 async function loadRecs(){recsList.replaceChildren();recsStatus.textContent='Loading…';
-try{const result=await api('/api/v1/recommendations?limit=50&minScore='+document.getElementById('min').value);for(const job of result.data)recsList.append(recCard(job));
+try{const result=await api('/api/v1/recommendations?limit=50&minScore='+document.getElementById('min').value);for(const job of result.data)recsList.append(recCard(job));showAiToday(result.aiToday);
 recsStatus.textContent=result.pagination.total===0?'No scored jobs at this level yet. Save a search under All jobs, then score new jobs.':'Showing '+result.data.length+' of '+result.pagination.total+' recommended jobs, best first.';}
 catch(error){if(error.signin)recsStatus.replaceChildren(el('a','Sign in to see recommendations',{href:'/login?returnTo=%2Fjobs%3Fview%3Drecommended'}));else recsStatus.textContent=error.message;}}
 document.getElementById('min').addEventListener('change',loadRecs);
-const STOPPED={PROFILE_EMPTY:'Add your resume first, so there is something to compare jobs against.',DAILY_CAP:'Today’s AI scoring limit is reached; the rest are estimates.',
-GLOBAL_BUDGET:'The server’s AI budget for today is used up; the rest are estimates.',TIMEOUT:'The AI model was too slow; the rest are estimates.',PROVIDER_ERROR:'The AI model is unavailable; the rest are estimates.'};
+// Why AI is paused for this user today (docs/operations/ai-budget.md). Both reset at midnight UTC.
+const AI_TODAY={USER_LIMIT:'You have used your AI allowance for today, so scores marked est. are word-match estimates and drafts use templates. It resets at midnight UTC.',
+DAILY_LIMIT:'JobPilot’s AI is at its daily limit, so scores marked est. are word-match estimates and drafts use templates. It resets at midnight UTC.'};
+function showAiToday(value){const note=document.getElementById('ai-today');note.textContent=AI_TODAY[value]||'';note.hidden=!AI_TODAY[value];}
+const STOPPED={PROFILE_EMPTY:'Add your resume first, so there is something to compare jobs against.',DAILY_CAP:'Today’s AI scoring limit is reached; the rest are estimates until midnight UTC.',
+USER_SHARE:'You have used your AI allowance for today; the rest are estimates until midnight UTC.',
+GLOBAL_BUDGET:'JobPilot’s AI is at its daily limit; the rest are estimates until midnight UTC.',TIMEOUT:'The AI model was too slow; the rest are estimates.',PROVIDER_ERROR:'The AI model is unavailable; the rest are estimates.'};
 document.getElementById('refresh').addEventListener('click',async()=>{const button=document.getElementById('refresh');button.disabled=true;recsStatus.textContent='Scoring jobs against your resume… this can take a minute.';
 try{const {data}=await api('/api/v1/recommendations/refresh',{method:'POST',headers:{'content-type':'application/json'},body:'{}'});
 if(!data.searches){recsStatus.textContent='Save a search first: switch to All jobs, search, then choose Save this search.';return;}
