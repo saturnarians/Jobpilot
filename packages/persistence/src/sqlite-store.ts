@@ -62,6 +62,7 @@ export class SqliteStore implements DatabasePort {
     // lacks it, the migration is skipped and search keeps scanning: slower, same results.
     this.jobSearchIndex = this.supportsTrigramSearch();
     if (this.jobSearchIndex) this.applyOnce(30, '030_job_search_index.sql');
+    this.applyOnce(31, '031_ai_call_usage.sql');
     // Lightweight forward migration for databases created by earlier JobPilot phase builds.
     this.ensureColumn('users', 'email_verified_at', 'TEXT');
     this.ensureColumn('cv_documents', 'scan_status', "TEXT NOT NULL DEFAULT 'PENDING'");

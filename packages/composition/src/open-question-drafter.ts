@@ -46,7 +46,7 @@ export async function createOpenQuestionDrafter(deps: OpenQuestionDrafterDeps, t
   const generate = deps.generate ?? generateScreeningAnswers;
 
   return async (questions) => {
-    const screening = await generate(deps.config, job, questions, evidence, (question) => SENSITIVE_QUESTION.test(question));
+    const screening = await generate(deps.config, job, questions, evidence, (question) => SENSITIVE_QUESTION.test(question), userId);
     const drafted = screening.answers.flatMap((answer, index) => answer.status === 'DRAFTED' && answer.answer && answer.factIds.length
       ? [{ index, text: answer.answer, factKeys: answer.factIds.map((id) => keyOf.get(id) ?? id) }] : []);
     if (!drafted.length) return [];

@@ -70,7 +70,7 @@ export async function instantApplyRoutes(ctx: AuthedContext): Promise<unknown> {
       sourceFactIds: assessments.filter((item) => item.status === 'HAVE' && item.factId).map((item) => item.factId!) ,
       sourceCvDocumentId: null }; // CV bytes are not parsed by this feature; do not claim they were used.
     if (instantSessionPrep[2] === 'tailored-cv') {
-      const cv = await draftWithModelOrTemplate('TAILORED_CV', job, assessments, facts, () => draftTailoredCv(job, assessments, facts));
+      const cv = await draftWithModelOrTemplate('TAILORED_CV', job, assessments, facts, () => draftTailoredCv(job, assessments, facts), userId);
       return send(response, 201, { data: await saveMaterial(userId, tenantId, link, 'TAILORED_CV', cv.content, cv, provenance) });
     }
     if (instantSessionPrep[2] === 'screening-answers') {
@@ -86,7 +86,7 @@ export async function instantApplyRoutes(ctx: AuthedContext): Promise<unknown> {
     const letter = await draftWithModelOrTemplate('COVER_LETTER', job, assessments, facts, () => {
       const draft = draftApplicationMaterials(job, facts.filter((fact) => linked.has(fact.id)));
       return { ...draft, content: draft.coverLetter };
-    });
+    }, userId);
     return send(response, 201, { data: await saveMaterial(userId, tenantId, link, 'COVER_LETTER', letter.content, letter, provenance) });
   }
 

@@ -8,7 +8,7 @@ JobPilot scores collected jobs from 1 to 10 against your resume. It shows the be
 2. **Scoring pass.** The worker runs this for each user every `JOBPILOT_RECOMMENDATIONS_INTERVAL_MINUTES` (default 6 h). You can also start it from *Score new jobs now*, or run `pnpm admin recommendations run <user>`.
    - Candidates are up to 1,500 recent jobs matching each search. The same opening from several sources counts once ([duplicates](job-sources.md#duplicates)).
    - **Stage 1: rules (free).** A 0–100 score from title similarity (up to 50) plus skills from your resume found in the posting (up to 50). Skills only count as whole words, so "Go" does not match "Google".
-   - **Stage 2: AI (1–10).** The highest-scoring jobs go to the configured model, best first, within two limits: `JOBPILOT_AI_SCORES_PER_USER_PER_DAY` (default 50) and the server-wide `JOBPILOT_LLM_DAILY_CALL_LIMIT`. Jobs with a rules score under 25 share almost nothing with your profile, so no call is spent on them.
+   - **Stage 2: AI (1–10).** The highest-scoring jobs go to the configured model, best first, within three limits: `JOBPILOT_AI_SCORES_PER_USER_PER_DAY` (default 50), the user's share of all AI calls (`JOBPILOT_LLM_DAILY_CALLS_PER_USER`) and the shared daily total (`JOBPILOT_LLM_DAILY_CALL_LIMIT`, [AI budget](../operations/ai-budget.md)). Jobs with a rules score under 25 share almost nothing with your profile, so no call is spent on them.
    - A stored score is reused until your resume or the posting changes, so repeat passes cost nothing.
 3. **Queue.** Jobs at or above the search's minimum are added once. A job you dismiss never comes back.
    - When a model is configured, only AI-scored jobs are queued. A word-matching estimate never pushes a job in front of you.

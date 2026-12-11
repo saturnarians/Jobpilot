@@ -44,6 +44,7 @@ test('job cards: pay as published, fit for signed-in users, "score these with AI
   const anonymous = await (await fetch(`${api.base}/api/v1/jobs?limit=10`)).json();
   if (anonymous.data) {
     assert.equal(anonymous.fitStatus, 'SIGNED_OUT');
+    assert.equal(anonymous.aiToday, undefined, 'no AI standing for signed-out visitors');
     assert.equal(anonymous.data.find((row: { id: string }) => row.id === 'backend').payMax, 150000);
   }
 
@@ -55,6 +56,7 @@ test('job cards: pay as published, fit for signed-in users, "score these with AI
   await fetch(`${api.base}/api/v1/resume`, { method: 'PUT', headers, body: JSON.stringify({ expectedVersion: 0, resume: { basics: { name: 'C', label: 'Backend Engineer' }, skills: [{ name: 'TypeScript', keywords: ['PostgreSQL'] }] } }) });
   const listed = await (await fetch(`${api.base}/api/v1/jobs?limit=10`, { headers: { cookie } })).json();
   assert.equal(listed.fitStatus, 'OK');
+  assert.equal(listed.aiToday, 'OFF', 'no model configured');
   const by = (id: string) => listed.data.find((row: { id: string }) => row.id === id);
   assert.deepEqual([by('backend').payMin, by('backend').payCurrency, by('backend').payPeriod, by('backend').paySource], [120000, 'USD', 'YEAR', 'STRUCTURED']);
   assert.equal(by('sales').paySource, 'TEXT');
@@ -69,4 +71,15 @@ test('job cards: pay as published, fit for signed-in users, "score these with AI
   assert.equal(scored.aiScored, 0);
   assert.deepEqual(Object.keys(scored.scores).sort(), ['backend', 'sales'], 'unknown ids are ignored');
   assert.match(await (await fetch(`${api.base}/jobs`)).text(), /Score these with AI/);
+});
+
+test('lists tell signed-in users when AI is paused for the day', async (t) => {
+  // A local model with a daily limit of 0: the budget answers before any model is called.
+  const api = await startApi({ JOBPILOT_LLM_PROVIDER: 'ollama', JOBPILOT_LLM_MODEL: 'test-model', JOBPILOT_LLM_DAILY_CALL_LIMIT: '0' });
+  t.after(() => api.stop());
+  const cookie = await signUp(api.base, 'paused@example.com');
+  const jobs = await (await fetch(`${api.base}/api/v1/jobs?limit=5`, { headers: { cookie } })).json();
+  assert.equal(jobs.aiToday, 'DAILY_LIMIT');
+  const recommendations = await (await fetch(`${api.base}/api/v1/recommendations`, { headers: { cookie } })).json();
+  assert.equal(recommendations.aiToday, 'DAILY_LIMIT');
 });

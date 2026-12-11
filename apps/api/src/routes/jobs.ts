@@ -1,6 +1,6 @@
 /** Routes: jobs. Each function returns NEXT when the request is not one of its routes. */
 import { draftApplicationMaterials, scoreJob } from '../../../../packages/matching/src/matching.ts';
-import { scoring, persistence, service } from '../composition.ts';
+import { scoring, persistence, service, aiToday } from '../composition.ts';
 import { boundedInteger, send, readJson } from '../http/http.ts';
 import { TtlCache } from '../http/ttl-cache.ts';
 import type { JobSearch, JobSearchResult } from '../../../../packages/persistence/src/api-persistence.ts';
@@ -51,7 +51,8 @@ export async function jobRoutes(ctx: AuthedContext): Promise<unknown> {
     }
     // totalIsLowerBound: there are at least `total` matches ("1,000+"); more pages may follow past it.
     const hasMore = totalIsLowerBound ? rows.length === limit : offset + rows.length < total;
-    return send(response, 200, { data, fitStatus, pagination: { limit, offset, total, totalIsLowerBound, hasMore } });
+    return send(response, 200, { data, fitStatus, ...(tenantId ? { aiToday: await aiToday(userId) } : {}),
+      pagination: { limit, offset, total, totalIsLowerBound, hasMore } });
   }
 
   if (url.pathname === '/api/v1/jobs/saved' && method === 'GET') {

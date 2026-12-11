@@ -27,16 +27,18 @@ export function readMatchPreferences(body: Record<string, unknown>) {
  */
 export async function draftWithModelOrTemplate<T extends { content: string; claims: unknown[]; warnings: string[] }>(purpose: GenerationPurpose,
   job: { title: string; company: string; description?: string | null }, assessments: ReturnType<typeof assessRequirements>,
-  facts: Parameters<typeof linkedEvidence>[1], template: () => T) {
+  facts: Parameters<typeof linkedEvidence>[1], template: () => T, forUser: string | null = null) {
   if (!textGeneration) return { ...template(), generator: { kind: 'TEMPLATE' as const } };
   const evidence = linkedEvidence(assessments, facts)
     .map(({ requirement, fact }) => ({ requirement, fact: { id: fact.id, key: fact.key, value: fact.value, verified: Boolean(fact.verified) } }));
   try {
-    return await generateGroundedMaterial(textGeneration, purpose, job, evidence);
+    return await generateGroundedMaterial(textGeneration, purpose, job, evidence, forUser);
   } catch (error) {
     const fallbackReason = error instanceof GenerationUnavailableError ? error.reason : 'PROVIDER_ERROR';
     const fallback = template();
-    return { ...fallback, warnings: [...fallback.warnings, 'AI drafting was unavailable, so this uses the standard template.'], generator: { kind: 'TEMPLATE' as const, fallbackReason } };
+    // Out of budget: say whose limit and when it resets, instead of a vague "unavailable".
+    const why = fallbackReason === 'BUDGET_EXHAUSTED' ? (error as Error).message : 'AI drafting was unavailable, so this uses the standard template.';
+    return { ...fallback, warnings: [...fallback.warnings, why], generator: { kind: 'TEMPLATE' as const, fallbackReason } };
   }
 }
 
@@ -61,11 +63,12 @@ export async function draftScreeningWithModelOrTemplate(userId: string, tenantId
   const resume = (await resumes.get(userId, tenantId))?.resume;
   const evidence = [...linked, ...(resume ? resumeEvidence(resume).map((item) => ({ ...item, verified: true })) : [])];
   try {
-    return await generateScreeningAnswers(textGeneration, job, questions, evidence, (question) => SENSITIVE_QUESTION.test(question));
+    return await generateScreeningAnswers(textGeneration, job, questions, evidence, (question) => SENSITIVE_QUESTION.test(question), userId);
   } catch (error) {
     const fallbackReason = error instanceof GenerationUnavailableError ? error.reason : 'PROVIDER_ERROR';
     const fallback = template();
-    return { ...fallback, warnings: [...fallback.warnings, 'AI drafting was unavailable, so this uses the standard drafter.'], generator: { kind: 'TEMPLATE' as const, fallbackReason } };
+    const why = fallbackReason === 'BUDGET_EXHAUSTED' ? (error as Error).message : 'AI drafting was unavailable, so this uses the standard drafter.';
+    return { ...fallback, warnings: [...fallback.warnings, why], generator: { kind: 'TEMPLATE' as const, fallbackReason } };
   }
 }
 

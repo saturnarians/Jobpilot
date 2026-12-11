@@ -206,7 +206,9 @@ export interface RehearsalInput {
 export type AnswerDrafter = (questions: string[]) => Promise<Array<{ index: number; text: string; factKeys: string[] }>>;
 
 /** Given form fields (page data) and the names of the user's facts, suggest which fact belongs in which field. */
-export type FieldMapper = (fields: Array<{ index: number; label: string; kind: string; options?: string[] }>, factKeys: string[]) => Promise<Array<{ index: number; key: string }>>;
+/** `forUser` lets the shared AI budget count the call against that user's daily share. */
+export type FieldMapper = (fields: Array<{ index: number; label: string; kind: string; options?: string[] }>, factKeys: string[],
+  forUser?: string) => Promise<Array<{ index: number; key: string }>>;
 
 /** Waits for a person to clear a visible check in a headful browser. Nothing here interacts with the check. */
 async function waitForHuman(session: BrowserSession, waitMs: number): Promise<ChallengeState> {
@@ -377,7 +379,7 @@ async function mapWithAi(fields: FormField[], plan: PlannedField[], input: Rehea
   let suggestions: Array<{ index: number; key: string }>;
   try {
     suggestions = await input.mapFields(open.map(({ index, field }) => ({ index, label: field.label.slice(0, 200), kind: field.kind,
-      options: field.options?.slice(0, 40).map((option) => option.text.slice(0, 80)) })), facts.map((fact) => fact.key).slice(0, 80));
+      options: field.options?.slice(0, 40).map((option) => option.text.slice(0, 80)) })), facts.map((fact) => fact.key).slice(0, 80), input.userId);
   } catch { return located; }
   const allowed = new Set(open.map(({ index }) => index));
   const usedNow = new Set<string>();

@@ -171,27 +171,91 @@ export function isLocalOrPrivateHost(hostname: string): boolean {
 }
 
 // ---------------------------------------------------------------------------------------------------
-// Budget: a simple per-process daily cap. ADR-0002 runs one API instance, so in-memory is enough;
-// replace with a persisted counter if the API is ever scaled out.
+// Budget (docs/operations/ai-budget.md): every model call first asks the budget. Production uses the shared,
+// database-backed one (packages/persistence/src/ai-call-budget.ts): one count for every process, kept across restarts,
+// with a fair share per user. DailyCallBudget below is the in-memory version for tests and one-off tools.
 
-export class DailyCallBudget {
-  #day = '';
-  #used = 0;
+/** What a model call is for, so usage can be broken down and explained. */
+export const AI_PURPOSES = ['SCORING', 'DRAFTING', 'SCREENING', 'FORM_MAPPING', 'CONTACTS', 'OUTREACH', 'SEARCH_CHAT'] as const;
+export type AiPurpose = typeof AI_PURPOSES[number];
+/** Who a call is for. Calls without a user (background tools) count toward the daily total only. */
+export interface AiCallScope { purpose: AiPurpose; userId?: string | null }
+/** OK: go ahead (the call is counted). USER_LIMIT: this user's share for today is used. DAILY_LIMIT: everyone's is. */
+export type BudgetDecision = 'OK' | 'USER_LIMIT' | 'DAILY_LIMIT';
+export interface AiUsage { day: string; used: number; limit: number; perUserLimit: number | null; byPurpose: Partial<Record<AiPurpose, number>>; usersAtLimit: number }
+
+export interface CallBudget {
+  /** Calls a day for everyone together. 0 turns the model off. */
   readonly limit: number;
-  readonly #now: () => Date;
-  constructor(limit: number, now: () => Date = () => new Date()) { this.limit = limit; this.#now = now; }
-  tryConsume(): boolean {
-    const day = this.#now().toISOString().slice(0, 10);
-    if (day !== this.#day) { this.#day = day; this.#used = 0; }
-    if (this.#used >= this.limit) return false;
-    this.#used += 1;
-    return true;
-  }
-  /** Calls used so far today (for monitoring; read-only). */
-  get used(): number { return this.#now().toISOString().slice(0, 10) === this.#day ? this.#used : 0; }
+  /** Calls a day for one user, all purposes together; null for no per-user share. */
+  readonly perUserLimit: number | null;
+  consume(scope: AiCallScope): Promise<BudgetDecision>;
+  /** What consume would answer for this user right now, without counting a call (for "AI is busy today" notices). */
+  standing(userId: string): Promise<BudgetDecision>;
+  /** Today's usage (UTC day) for the status page. */
+  usage(): Promise<AiUsage>;
 }
 
-export interface GeneratorConfig { generator: TextGenerationPort; budget: DailyCallBudget; timeoutMs: number }
+/** Days are UTC, so every process and the database agree on when "today" ends. */
+export const utcDay = (date: Date): string => date.toISOString().slice(0, 10);
+
+/** The two kinds of "no", worded for the person who asked. */
+export function budgetRefusal(decision: Exclude<BudgetDecision, 'OK'>): GenerationUnavailableError {
+  return new GenerationUnavailableError('BUDGET_EXHAUSTED', decision === 'USER_LIMIT'
+    ? 'You have used your AI allowance for today. It resets at midnight UTC; until then JobPilot uses its non-AI fallback.'
+    : 'JobPilot has reached its AI limit for today. It resets at midnight UTC; until then it uses its non-AI fallback.');
+}
+
+/** In-memory budget for tests and one-off tools: one process, forgotten on restart. */
+export class DailyCallBudget implements CallBudget {
+  #day = '';
+  #used = 0;
+  #byUser = new Map<string, number>();
+  #byPurpose: Partial<Record<AiPurpose, number>> = {};
+  readonly limit: number;
+  readonly perUserLimit: number | null;
+  readonly #now: () => Date;
+  constructor(limit: number, now: () => Date = () => new Date(), perUserLimit: number | null = null) {
+    this.limit = limit; this.#now = now; this.perUserLimit = perUserLimit;
+  }
+  #roll(): void {
+    const day = utcDay(this.#now());
+    if (day !== this.#day) { this.#day = day; this.#used = 0; this.#byUser.clear(); this.#byPurpose = {}; }
+  }
+  async consume(scope: AiCallScope): Promise<BudgetDecision> {
+    this.#roll();
+    const mine = scope.userId ? this.#byUser.get(scope.userId) ?? 0 : 0;
+    if (scope.userId && this.perUserLimit !== null && mine >= this.perUserLimit) return 'USER_LIMIT';
+    if (this.#used >= this.limit) return 'DAILY_LIMIT';
+    this.#used += 1;
+    if (scope.userId) this.#byUser.set(scope.userId, mine + 1);
+    this.#byPurpose[scope.purpose] = (this.#byPurpose[scope.purpose] ?? 0) + 1;
+    return 'OK';
+  }
+  async standing(userId: string): Promise<BudgetDecision> {
+    this.#roll();
+    if (this.perUserLimit !== null && (this.#byUser.get(userId) ?? 0) >= this.perUserLimit) return 'USER_LIMIT';
+    return this.#used >= this.limit ? 'DAILY_LIMIT' : 'OK';
+  }
+  async usage(): Promise<AiUsage> {
+    this.#roll();
+    const usersAtLimit = this.perUserLimit === null ? 0 : [...this.#byUser.values()].filter((count) => count >= (this.perUserLimit as number)).length;
+    return { day: this.#day, used: this.#used, limit: this.limit, perUserLimit: this.perUserLimit, byPurpose: { ...this.#byPurpose }, usersAtLimit };
+  }
+}
+
+/** Daily limits from the environment: JOBPILOT_LLM_DAILY_CALL_LIMIT (everyone) and JOBPILOT_LLM_DAILY_CALLS_PER_USER. */
+export function aiLimitsFromEnv(env: Record<string, string | undefined> = process.env): { limit: number; perUserLimit: number | null } {
+  const limit = Number(env.JOBPILOT_LLM_DAILY_CALL_LIMIT ?? 200);
+  const perUser = env.JOBPILOT_LLM_DAILY_CALLS_PER_USER?.trim();
+  const perUserLimit = perUser === undefined || perUser === '' ? 100 : perUser === 'none' ? null : Number(perUser);
+  return {
+    limit: Number.isInteger(limit) && limit >= 0 ? limit : 200,
+    perUserLimit: perUserLimit === null ? null : Number.isInteger(perUserLimit) && perUserLimit >= 1 ? perUserLimit : 100,
+  };
+}
+
+export interface GeneratorConfig { generator: TextGenerationPort; budget: CallBudget; timeoutMs: number }
 
 export const LLM_PROVIDERS = ['gemini', 'openai', 'ollama', 'llamacpp', 'openai-compatible'] as const;
 export type LlmProvider = typeof LLM_PROVIDERS[number];
@@ -213,12 +277,11 @@ const DEFAULT_BASE_URL: Record<Exclude<LlmProvider, 'gemini' | 'openai-compatibl
  * data-use terms). A model server on this machine or a private network keeps the data there, so it does not.
  * Throws on a configuration that is set but wrong, so a typo cannot silently turn generation off.
  */
-export function generatorFromEnv(env: Record<string, string | undefined> = process.env): GeneratorConfig | null {
+export function generatorFromEnv(env: Record<string, string | undefined> = process.env, options: { budget?: CallBudget } = {}): GeneratorConfig | null {
   const provider = env.JOBPILOT_LLM_PROVIDER?.trim();
   if (!provider) return null;
   if (!(LLM_PROVIDERS as readonly string[]).includes(provider)) throw new Error(`JOBPILOT_LLM_PROVIDER must be one of ${LLM_PROVIDERS.join(', ')}.`);
   const isLocal = provider === 'ollama' || provider === 'llamacpp' || provider === 'openai-compatible';
-  const limit = Number(env.JOBPILOT_LLM_DAILY_CALL_LIMIT ?? 200);
   // Local models are slower; allow up to two minutes per call for them.
   const maxTimeout = isLocal ? 120_000 : 60_000;
   const timeoutMs = Number(env.JOBPILOT_LLM_TIMEOUT_MS ?? (isLocal ? 60_000 : 15_000));
@@ -240,7 +303,8 @@ export function generatorFromEnv(env: Record<string, string | undefined> = proce
   }
   return {
     generator,
-    budget: new DailyCallBudget(Number.isInteger(limit) && limit >= 0 ? limit : 200),
+    // Pass the shared database budget in production (composition's aiFromEnv); in-memory otherwise.
+    budget: options.budget ?? (() => { const { limit, perUserLimit } = aiLimitsFromEnv(env); return new DailyCallBudget(limit, undefined, perUserLimit); })(),
     timeoutMs: Number.isFinite(timeoutMs) && timeoutMs >= 1000 && timeoutMs <= maxTimeout ? timeoutMs : (isLocal ? 60_000 : 15_000),
   };
 }
@@ -345,9 +409,11 @@ export interface GeneratedMaterial {
   generator: { kind: 'MODEL'; model: string; promptVersion: string; inputTokens: number | null; outputTokens: number | null; rejectedItems: number };
 }
 
-export async function generateGroundedMaterial(config: GeneratorConfig, purpose: GenerationPurpose, job: GenerationJob, evidence: GenerationEvidence[]): Promise<GeneratedMaterial> {
+export async function generateGroundedMaterial(config: GeneratorConfig, purpose: GenerationPurpose, job: GenerationJob, evidence: GenerationEvidence[],
+  forUser: string | null = null): Promise<GeneratedMaterial> {
   if (!evidence.length) throw new GenerationUnavailableError('NO_GROUNDED_CONTENT', 'No linked facts to write from.');
-  if (!config.budget.tryConsume()) throw new GenerationUnavailableError('BUDGET_EXHAUSTED', 'Daily AI generation limit reached.');
+  const decision = await config.budget.consume({ purpose: 'DRAFTING', userId: forUser });
+  if (decision !== 'OK') throw budgetRefusal(decision);
   const request = buildRequest(purpose, job, evidence);
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), config.timeoutMs);
@@ -394,10 +460,11 @@ export interface ScreeningResult {
 }
 
 export async function generateScreeningAnswers(config: GeneratorConfig, job: GenerationJob, questions: string[], evidence: GenerationFact[],
-  isSensitive: (question: string) => boolean): Promise<ScreeningResult> {
+  isSensitive: (question: string) => boolean, forUser: string | null = null): Promise<ScreeningResult> {
   const askable = questions.map((question, index) => ({ question, index })).filter((item) => !isSensitive(item.question));
   if (!askable.length || !evidence.length) throw new GenerationUnavailableError('NO_GROUNDED_CONTENT', 'Nothing the model may answer from your facts.');
-  if (!config.budget.tryConsume()) throw new GenerationUnavailableError('BUDGET_EXHAUSTED', 'Daily AI generation limit reached.');
+  const decision = await config.budget.consume({ purpose: 'SCREENING', userId: forUser });
+  if (decision !== 'OK') throw budgetRefusal(decision);
   const allowed = new Map(evidence.map((fact) => [fact.id, fact]));
   const request: GenerationRequest = {
     purpose: 'SCREENING_ANSWERS', promptVersion: PROMPT_VERSION, systemInstruction: SYSTEM_INSTRUCTION, maxOutputTokens: 1800,

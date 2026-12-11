@@ -187,7 +187,7 @@ The parts of JobPilot that act without a click each time. Each one has an off sw
 | **Match coach** | Finds customers with no matches for a week and suggests one search change | Always on in the worker; nothing changes until the customer presses Apply | One suggestion per user per week; never suggests a minimum below 5/10; open suggestions expire after 14 days | Changes a search on its own |
 | **Pipeline** | Prepares queued jobs (reads the page, drafts materials) and fills forms | The customer, per saved search, with consent | `JOBPILOT_AUTO_PREPARE_PER_USER_PER_DAY` (20), `JOBPILOT_AUTO_FILL_PER_USER_PER_DAY` (10), and the plan's monthly fills | Submits, unless the operator turned on automatic submission and every gate passes ([autopilot.md](../features/autopilot.md)) |
 | **Form filler** (server browser or Chrome extension) | Fills application forms from the customer's own facts | A fill request (customer, pipeline or extension) | Browsers at once: `JOBPILOT_PREFILL_CONCURRENCY` (1) | Answers sensitive or equal-opportunity questions, solves CAPTCHAs, or stores logins for job sites |
-| **AI model** | Drafts CVs, cover letters, answers, warm-intro notes; scores fit | The operator configuring a provider | Per-process daily budget; the privacy policy lists the provider | Sees contact details when scoring (only titles, skills and a short summary) |
+| **AI model** | Drafts CVs, cover letters, answers, warm-intro notes; scores fit | The operator configuring a provider | A shared daily budget plus a per-user share, kept across restarts ([ai-budget.md](ai-budget.md)); the privacy policy lists the provider | Sees contact details when scoring (only titles, skills and a short summary) |
 
 **Watching the agents** (developer or admin):
 
