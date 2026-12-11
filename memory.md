@@ -961,3 +961,10 @@ This work is being continued in `/mnt/data/jobpilot-git-work`, cloned from the e
 - Migration 029 `match_suggestions`. API: GET /api/v1/match-suggestions, POST …/{id}/accept|dismiss (in tenant sweep). Dashboard `suggestion` replaces the generic no-matches action. Admin matches report gains `coach` stats (page, CLI, API).
 - Sim: coach offered 31 (29 lower minimum, 2 drop location); if all applied, zero 25% → 13%, precision unchanged.
 - `docs/operations/admin-guide.md` rewritten as the usage guide: Developer (setup on Fedora, observe/performance, reliability, scale incl. coach), Admin, Customer, Agents (scorer, coach, pipeline, form filler, AI) + multi-tenancy.
+
+## 2026-12-11 — Concurrent-users load test (`pnpm load:users`)
+
+- Question: what happens with 5,000 simultaneous users. Measured on 2 vCPU, SQLite, 10k jobs: ceiling ~65–75 req/s; 500 users 14% failed, 1,000 users 66%, 5,000 users 85%.
+- Cause: GET /api/v1/jobs does two full scans (LIKE on title/company/description + COUNT + dedupe NOT EXISTS) in synchronous better-sqlite3, blocking the event loop. FTS5 measured 16 ms → 1.7 ms.
+- Added scripts/load/concurrent-users.ts (+ concurrent-lib.ts, tests/load-concurrent.test.ts, docs/operations/load-testing.md). Writes sessions only into simulator DBs (all users sim-N@sim.example), refuses NODE_ENV=production, removes its sessions, pins API/generator to separate cores with taskset.
+- Not yet done: the search fixes (FTS5 index, short cache), per-user AI budget stored in the DB, moving form filling to the extension.

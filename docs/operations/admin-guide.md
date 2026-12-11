@@ -78,6 +78,15 @@ docker run --rm -v "$PWD/scripts/load:/s:ro" -e BASE_URL=https://jobs.example.co
 
 Targets: p95 under 500 ms for the API and 300 ms for pages, under 1% errors. In CI, with 5,000 jobs, it was 21 ms and 10 ms.
 
+**Many users at once, on your own machine (`pnpm load:users`).** k6 above uses one test account. To see what thousands of *different* signed-in users do, use a simulator database. It's free, runs on Fedora, and never touches real data:
+
+```bash
+pnpm sim:users --users 5000 --jobs 10000 --keep     # ~20 min; prints "Database kept: /tmp/jobpilot-sim-…/sim.sqlite"
+pnpm load:users --db /tmp/jobpilot-sim-…/sim.sqlite --users 100 --seconds 60
+```
+
+Raise `--users` (100 → 500 → 1,000 → 5,000) until the last line says **Overloaded**: that is your ceiling. Add `--think-min 5 --think-max 15` for a realistic reading pace, and `--out result.json` to keep the numbers for comparison after a fix. It refuses any database that has a non-simulator user, and removes the sessions it created. On 2 vCPU with 10,000 jobs the ceiling was about 70 requests a second: 1,000 users saw 66% failures, because job search scans the whole jobs table. Details, options and the baseline: [load-testing.md](load-testing.md).
+
 ### 3. Reliable: when something breaks, you hear first, and you can recover
 
 - **Alerts come to you.** Outside pings (healthchecks.io, free) catch "the whole server is down". Prometheus alerts go to Telegram: API or a module down, worker silent or a loop stuck, queue backlog or failures, error rate, slow requests, disk filling, no recent backup. Test them once: `$C stop worker`, and Telegram should tell you within about 5 minutes.
@@ -88,7 +97,7 @@ Targets: p95 under 500 ms for the API and 300 ms for pages, under 1% errors. In 
 
 ### 4. Scale: grow on evidence, in order
 
-One server goes a long way: no load balancer, Redis or Kubernetes until monitoring shows the need. Each step and its signal is in [scaling.md](scaling.md):
+One server goes a long way: no load balancer, Redis or Kubernetes until monitoring shows the need. Each step and its signal is in [scaling.md](scaling.md). Before and after each step, re-run `pnpm load:users` with the same settings and compare:
 
 1. **A bigger server**, when memory or CPU alerts fire.
 2. **More worker lanes** (`JOBPILOT_PREFILL_CONCURRENCY`, `JOBPILOT_WORKER_CONCURRENCY`), when queues back up but RAM is free.

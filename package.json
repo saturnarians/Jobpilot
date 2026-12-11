@@ -22,6 +22,7 @@
     "test:matching": "node --experimental-strip-types --test tests/matching.test.ts tests/automation.test.ts",
     "backup:check": "node scripts/backup-restore-check.mjs",
     "load:smoke": "node scripts/load-smoke.mjs",
+    "load:users": "node --experimental-strip-types --no-warnings scripts/load/concurrent-users.ts",
     "jobpilot": "node scripts/jobpilot-cli.mjs",
     "test:settings": "node --experimental-strip-types --test tests/application-settings.test.ts",
     "docker:up": "docker compose up --build -d",
