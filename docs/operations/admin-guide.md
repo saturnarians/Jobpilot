@@ -85,7 +85,7 @@ pnpm sim:users --users 5000 --jobs 10000 --keep     # ~20 min; prints "Database 
 pnpm load:users --db /tmp/jobpilot-sim-…/sim.sqlite --users 100 --seconds 60
 ```
 
-Raise `--users` (100 → 500 → 1,000 → 5,000) until the last line says **Overloaded**: that is your ceiling. Add `--think-min 5 --think-max 15` for a realistic reading pace, and `--out result.json` to keep the numbers for comparison after a fix. It refuses any database that has a non-simulator user, and removes the sessions it created. On 2 vCPU with 10,000 jobs the ceiling was about 70 requests a second: 1,000 users saw 66% failures, because job search scans the whole jobs table. Details, options and the baseline: [load-testing.md](load-testing.md).
+Raise `--users` (100 → 500 → 1,000 → 5,000) until the last line says **Overloaded**: that is your ceiling. Add `--think-min 5 --think-max 15` for a realistic reading pace, and `--out result.json` to keep the numbers for comparison after a fix. It refuses any database that has a non-simulator user, and removes the sessions it created. On 2 vCPU with 10,000 jobs, one API process answers about 1,000 requests a second (it was 65 before indexed search): 5,000 users at a realistic pace get answers in 3 ms with no failures. Details, options and the baseline: [load-testing.md](load-testing.md).
 
 ### 3. Reliable: when something breaks, you hear first, and you can recover
 

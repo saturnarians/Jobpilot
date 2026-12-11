@@ -968,3 +968,10 @@ This work is being continued in `/mnt/data/jobpilot-git-work`, cloned from the e
 - Cause: GET /api/v1/jobs does two full scans (LIKE on title/company/description + COUNT + dedupe NOT EXISTS) in synchronous better-sqlite3, blocking the event loop. FTS5 measured 16 ms → 1.7 ms.
 - Added scripts/load/concurrent-users.ts (+ concurrent-lib.ts, tests/load-concurrent.test.ts, docs/operations/load-testing.md). Writes sessions only into simulator DBs (all users sim-N@sim.example), refuses NODE_ENV=production, removes its sessions, pins API/generator to separate cores with taskset.
 - Not yet done: the search fixes (FTS5 index, short cache), per-user AI budget stored in the DB, moving form filling to the extension.
+
+## 2026-12-11 — Indexed job search (migration 030)
+
+- GET /api/v1/jobs: trigram FTS5 `job_search` (detail=none) narrows candidates, original LIKE still decides → identical results (300/300 on the 10k sim). Listing-order expression index, count capped at 1,000 for the page only (`countLimit`, "1,000+"), 30 s shared TtlCache of listings with in-flight sharing. Triggers keep the index current, re-indexing only on real text changes; FTS rows keyed by job_search_ids INTEGER PK (VACUUM-safe). Falls back to scanning when FTS5 trigram is missing (DatabasePort.jobSearchIndex).
+- Planner hazard found: without sqlite_stat1, the new listing index made the duplicate check scan every job per job (O(n²), minutes). Fixed with `+d.active` in listJobs and ScoringService.recommendations; a test pins the plan.
+- Load test, same machine: one API process ~65 → ~1,000 req/s. 5,000 users realistic pace: 99.9% failed → 0% (p50 3 ms, p95 54 ms). Fast pace limit ≈ 2,000 users.
+- load:users fix: wait for the API to exit and use busy_timeout before removing sessions (cleanup failed under overload).

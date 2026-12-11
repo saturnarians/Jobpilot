@@ -10,6 +10,7 @@ const betterSqliteModule: any = await import('better-sqlite3').catch(() => null)
 export class SqliteStore implements DatabasePort {
   private operationTail: Promise<void> = Promise.resolve();
   readonly db: any;
+  readonly jobSearchIndex: boolean;
 
   constructor(filePath = process.env.JOBPILOT_DB_PATH || './.data/jobpilot.sqlite') {
     const absolutePath = filePath === ':memory:' ? ':memory:' : resolve(filePath);
@@ -57,6 +58,10 @@ export class SqliteStore implements DatabasePort {
     this.applyOnce(27, '027_service_heartbeats.sql');
     this.applyOnce(28, '028_terms_acceptance.sql');
     this.applyOnce(29, '029_match_suggestions.sql');
+    // Indexed job search needs FTS5 with the trigram tokenizer (SQLite 3.34+, in every supported build). If a build
+    // lacks it, the migration is skipped and search keeps scanning: slower, same results.
+    this.jobSearchIndex = this.supportsTrigramSearch();
+    if (this.jobSearchIndex) this.applyOnce(30, '030_job_search_index.sql');
     // Lightweight forward migration for databases created by earlier JobPilot phase builds.
     this.ensureColumn('users', 'email_verified_at', 'TEXT');
     this.ensureColumn('cv_documents', 'scan_status', "TEXT NOT NULL DEFAULT 'PENDING'");
@@ -147,6 +152,13 @@ export class SqliteStore implements DatabasePort {
   }
 
   // Forward migrations with ALTER TABLE are applied once under a write lock.
+  private supportsTrigramSearch(): boolean {
+    try {
+      this.db.exec("CREATE VIRTUAL TABLE temp.trigram_probe USING fts5(x, tokenize = 'trigram', detail = none); DROP TABLE temp.trigram_probe");
+      return true;
+    } catch { return false; }
+  }
+
   private applyOnce(version: number, migration: string): void {
     if (this.db.prepare('SELECT 1 FROM schema_migrations WHERE version = ?').get(version)) return;
     this.db.exec('BEGIN IMMEDIATE');

@@ -26,11 +26,37 @@ export interface JobSearch {
   includeUnstatedPay?: boolean;
   /** Words that hide a job when they appear in its title or company (e.g. an agency, a sector). */
   exclude?: string[];
+  /**
+   * Count at most this many matches (the jobs page shows "1,000+"); counting every match costs a check per job.
+   * Leave unset for an exact total (match coach, scoring).
+   */
+  countLimit?: number;
 }
 
 /** Multipliers that turn a pay period into a yearly amount (2,080 working hours, 260 working days). */
 export const YEARLY_SQL = (alias: string) => `(CASE ${alias}.pay_period WHEN 'YEAR' THEN 1 WHEN 'MONTH' THEN 12 WHEN 'WEEK' THEN 52 WHEN 'DAY' THEN 260 WHEN 'HOUR' THEN 2080 END)`;
-export interface JobSearchResult { rows: Record<string, unknown>[]; total: number; }
+export interface JobSearchResult {
+  rows: Record<string, unknown>[]; total: number;
+  /** True when countLimit stopped the count: there are at least `total` matches. */
+  totalIsLowerBound?: boolean;
+}
+
+/**
+ * FTS5 query for the job_search trigram index (migration 030) that finds every job containing any of the phrases,
+ * or null when a phrase is too short to index (fewer than 3 characters): then search scans instead. With
+ * detail=none a phrase becomes "all of its 3-letter pieces", a superset that the LIKE filters then check exactly.
+ */
+export function trigramMatchQuery(phrases: string[]): string | null {
+  const groups: string[] = [];
+  for (const phrase of phrases) {
+    const characters = Array.from(phrase.toLowerCase());
+    if (characters.length < 3) return null;
+    const pieces = new Set<string>();
+    for (let index = 0; index + 3 <= characters.length; index++) pieces.add(characters.slice(index, index + 3).join(''));
+    groups.push(`(${[...pieces].map((piece) => `"${piece.replaceAll('"', '""')}"`).join(' AND ')})`);
+  }
+  return groups.length ? groups.join(' OR ') : null;
+}
 
 /**
  * HTTP-facing persistence operations. SQL stays here rather than in request handlers;
@@ -120,15 +146,22 @@ export class ApiPersistence {
     const query = search.query ? add(likePattern(search.query)) : null;
     // Word stems and other names for the same job, matched in titles only (docs/features/recommendations.md#words-and-titles):
     // "finance" also finds "Financial Analyst", "backend" also finds "Node.js Developer".
-    const titleTerms = search.query ? titleSearchTerms(search.query).map((term) => add(likePattern(term))) : [];
+    const titleTermText = search.query ? titleSearchTerms(search.query) : [];
+    const titleTerms = titleTermText.map((term) => add(likePattern(term)));
+    // Indexed candidates (job_search, migration 030) narrow the scan; the LIKE filters below still decide exactly.
+    const matchQuery = search.query && this.database.jobSearchIndex ? trigramMatchQuery([search.query, ...titleTermText]) : null;
+    const indexed = matchQuery ? add(matchQuery) : null;
     const location = search.location ? add(likePattern(search.location)) : null;
     const workMode = search.workMode ? add(search.workMode) : null;
     const minPay = typeof search.minPayYearly === 'number' && search.minPayYearly > 0 ? add(search.minPayYearly) : null;
     const currency = search.payCurrency && /^[A-Z]{3}$/.test(search.payCurrency) ? add(search.payCurrency) : null;
     const excluded = (search.exclude ?? []).map((word) => word.trim().toLowerCase()).filter((word) => word.length >= 2).slice(0, 20).map((word) => add(likePattern(word)));
     // The same filters, for any table alias (the listing and its duplicate check must agree).
+    // `+d.active` keeps SQLite on the dedupe_key index for the duplicate check: without table statistics it would
+    // otherwise pick the listing index ("all active jobs") and compare every job with every job.
     const filters = (alias: string): string[] => [
-      `${alias}.active = 1`,
+      alias === 'd' ? '+d.active = 1' : `${alias}.active = 1`,
+      ...(indexed && alias === 'j' ? [`j.id IN (SELECT m.job_id FROM job_search s JOIN job_search_ids m ON m.rowid = s.rowid WHERE job_search MATCH ${indexed})`] : []),
       ...(query ? [`(lower(${alias}.title) LIKE ${query} ESCAPE '!' OR lower(${alias}.company) LIKE ${query} ESCAPE '!' OR lower(COALESCE(${alias}.description, '')) LIKE ${query} ESCAPE '!'${titleTerms.map((term) => ` OR lower(${alias}.title) LIKE ${term} ESCAPE '!'`).join('')})`] : []),
       ...(location ? [`lower(COALESCE(${alias}.location, '')) LIKE ${location} ESCAPE '!'`] : []),
       ...(workMode ? [`${alias}.work_mode = ${workMode}`] : []),
@@ -143,7 +176,11 @@ export class ApiPersistence {
         AND (d.dedupe_rank < j.dedupe_rank OR (d.dedupe_rank = j.dedupe_rank AND d.source_id < j.source_id))
         AND ${filters('d').join(' AND ')})`].join(' AND ');
     return this.database.transaction(async (tx) => {
-      const count = await tx.queryOne<{total:number|string}>(`SELECT COUNT(*) AS total FROM jobs j WHERE ${whereSql}`, params);
+      const cap = search.countLimit && search.countLimit > 0 ? Math.floor(search.countLimit) : null;
+      const count = await tx.queryOne<{total:number|string}>(cap
+        ? `SELECT COUNT(*) AS total FROM (SELECT 1 FROM jobs j WHERE ${whereSql} LIMIT ${cap + 1})`
+        : `SELECT COUNT(*) AS total FROM jobs j WHERE ${whereSql}`, params);
+      const counted = Number(count?.total ?? 0);
       const limit = add(search.limit), offset = add(search.offset);
       const rows = await tx.query(`SELECT j.id,j.title,j.company,j.location,j.work_mode AS "workMode",j.description,
         j.apply_url AS "applyUrl",j.source_url AS "sourceUrl",j.posted_at AS "postedAt",j.first_seen_at AS "firstSeenAt",
@@ -152,7 +189,7 @@ export class ApiPersistence {
         FROM jobs j JOIN job_sources s ON s.id=j.source_id WHERE ${whereSql}
         ORDER BY COALESCE(j.posted_at,j.last_seen_at) DESC,j.id ASC LIMIT ${limit} OFFSET ${offset}`,
         [...params,search.limit,search.offset]);
-      return { rows, total: Number(count?.total ?? 0) };
+      return cap && counted > cap ? { rows, total: cap, totalIsLowerBound: true } : { rows, total: counted };
     });
   }
 

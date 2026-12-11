@@ -354,7 +354,7 @@ export class ScoringService {
     const offset = clampInt(options.offset ?? 0, 0, 100_000);
     const where = `sc.user_id = $1 AND sc.tenant_id = $2 AND sc.score >= $3 AND j.active = 1
       AND NOT EXISTS (SELECT 1 FROM application_queue q WHERE q.user_id = sc.user_id AND q.tenant_id = sc.tenant_id AND q.job_id = sc.job_id AND q.status = 'DISMISSED')
-      AND NOT EXISTS (SELECT 1 FROM jobs d WHERE d.active = 1 AND d.dedupe_key = j.dedupe_key AND d.source_id <> j.source_id
+      AND NOT EXISTS (SELECT 1 FROM jobs d WHERE +d.active = 1 AND d.dedupe_key = j.dedupe_key AND d.source_id <> j.source_id
         AND (d.dedupe_rank < j.dedupe_rank OR (d.dedupe_rank = j.dedupe_rank AND d.source_id < j.source_id)))`;
     const total = await this.database.queryOne<{ count: number }>(`SELECT COUNT(*) AS count FROM job_scores sc JOIN jobs j ON j.id = sc.job_id WHERE ${where}`, [userId, tenantId, minScore]);
     const rows = await this.database.query<Omit<Recommendation, 'reasons' | 'missing'> & { reasonsJson: string; missingJson: string }>(`SELECT j.id, j.title, j.company, j.location, j.work_mode AS "workMode",

@@ -34,15 +34,35 @@ Start small (`--users 100`), then raise it until the verdict says *Overloaded*. 
 - It refuses to run with `NODE_ENV=production`.
 - It only removes the sessions it created.
 
-## Baseline (2026-12-10, 2 vCPU, SQLite, 10,000 jobs)
+## Results (2 vCPU, API on one core, SQLite, 10,000 jobs)
 
-| Users | Answered/s | Failed | p50 |
+Same machine, same 5,000 simulated users, same request mix. *Fast clicking* is 0.5–2.5 s between requests (the default); *realistic* is `--think-min 5 --think-max 15`.
+
+| Users | Pace | Before (2026-12-10) | After indexed search (2026-12-11) |
 |---|---|---|---|
-| 500 | 70 | 14% | 0.7 s |
-| 1,000 | 77 | 66% | 10 s |
-| 5,000 | 66 | 85% | 10 s |
+| 500 | fast | 14% failed, p50 0.7 s | **0% failed, p50 2 ms**, p95 22 ms |
+| 1,000 | fast | 66% failed, p50 10 s | **0% failed, p50 4 ms**, p95 83 ms |
+| 2,000 | fast | — | 0.3% failed, p50 78 ms, p95 1.2 s (the limit) |
+| 5,000 | fast | 85% failed | 15% failed (over the limit) |
+| 5,000 | realistic | **99.9% failed** | **0% failed, p50 3 ms, p95 54 ms** |
 
-**The ceiling is about 65–75 requests a second.** Job search scans the whole jobs table twice per request (`LIKE '%…%'` on title, company and description, plus a count). The SQLite driver blocks Node's only thread while it runs, so every other request waits. An FTS5 index measured 16 ms → 1.7 ms for the same query. Re-run this test after each fix and compare.
+**One API process now answers about 1,000 requests a second, up from about 65.** 5,000 people browsing at a normal pace send about 500 a second, so they fit with room to spare.
+
+## Search
+
+Job search used to be the whole problem. Each request scanned every job twice, once to count and once to list a page, with `LIKE '%…%'` on title, company and full description, and checked every job for duplicates. better-sqlite3 runs queries on Node's only thread, so for those ~25 ms every other request waited, even `/health`.
+
+What changed (migration `030_job_search_index.sql`, `ApiPersistence.listJobs`, `routes/jobs.ts`):
+
+1. **Trigram index (SQLite FTS5).** It indexes every 3-letter piece of the text, so it answers the same "contains this anywhere" question as before. It only narrows the candidates: the original `LIKE` still checks each one, so results are identical. 300 random searches on the 10,000-job simulator gave the same rows, order and totals as the old scan. Queries under 3 characters ("qa", "ui") still scan.
+2. **Listing order as an index**, so a page of 20 reads about 20 rows instead of sorting every match (3 ms → 0.05 ms).
+3. **Count capped at 1,000 on the jobs page.** It shows "1,000+". The match coach and scoring still get exact counts.
+4. **30-second shared cache** of each search's job list (not of fit scores, which are per user). Simultaneous identical searches run once. New jobs appear within 30 s.
+5. **`+d.active` in the duplicate check**, here and in recommendations. Without table statistics, SQLite would otherwise use the new listing index there and compare every job with every job. A test checks the plan.
+
+Triggers keep the index current for every writer, including the Python collector. They re-index only when text actually changes, since the collector rewrites it on every sighting. Index rows use their own `INTEGER PRIMARY KEY`, so `VACUUM` and `VACUUM INTO` (backups) can't break them. On an existing database the first start builds the index: about 0.8 s for 10,000 jobs. Its size is roughly the size of the job text.
+
+**Trade-offs:** the index uses extra disk space, and every new job is written twice. The jobs page says "1,000+" instead of an exact total, and listings can be up to 30 s old.
 
 ## Limits
 
