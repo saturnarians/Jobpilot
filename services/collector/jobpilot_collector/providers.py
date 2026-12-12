@@ -16,12 +16,13 @@ from urllib.parse import quote
 
 MAX_DESCRIPTION = 30_000
 
-PROVIDERS = ("jobpilot", "greenhouse", "lever", "ashby", "himalayas", "jobicy", "arbeitnow")
+PROVIDERS = ("jobpilot", "greenhouse", "lever", "ashby", "smartrecruiters", "himalayas", "jobicy", "arbeitnow")
+COMPANY_BOARDS = {"greenhouse", "lever", "ashby", "smartrecruiters"}
 
 
 def feed_url(provider: str, board: str | None, *, page: int = 0) -> str:
     """The URL for one page of a source. Company-board providers need `board` (the company's slug)."""
-    if provider in {"greenhouse", "lever", "ashby"} and not (board and re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]{0,99}", board)):
+    if provider in COMPANY_BOARDS and not (board and re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]{0,99}", board)):
         raise ValueError(f"{provider} needs a board slug of letters, digits, '.', '_' or '-'.")
     slug = quote(board or "", safe="")
     if provider == "greenhouse":
@@ -30,6 +31,10 @@ def feed_url(provider: str, board: str | None, *, page: int = 0) -> str:
         return f"https://api.lever.co/v0/postings/{slug}?mode=json"
     if provider == "ashby":
         return f"https://api.ashbyhq.com/posting-api/job-board/{slug}?includeCompensation=true"
+    if provider == "smartrecruiters":
+        # Posting API (developers.smartrecruiters.com/docs/posting-api): newest 100 postings, the API's page maximum.
+        # Company identifiers are case-sensitive (BoschGroup, not boschgroup).
+        return f"https://api.smartrecruiters.com/v1/companies/{slug}/postings?limit=100"
     if provider == "himalayas":
         return f"https://himalayas.app/jobs/api?limit=20&offset={page * 20}"
     if provider == "jobicy":
@@ -44,6 +49,7 @@ def allowed_hosts(provider: str) -> tuple[str, ...]:
         "greenhouse": ("boards-api.greenhouse.io",),
         "lever": ("api.lever.co",),
         "ashby": ("api.ashbyhq.com",),
+        "smartrecruiters": ("api.smartrecruiters.com",),
         "himalayas": ("himalayas.app",),
         "jobicy": ("jobicy.com",),
         "arbeitnow": ("www.arbeitnow.com",),
@@ -66,7 +72,7 @@ def to_canonical(provider: str, payload: Any, *, company: str | None = None, boa
     if provider == "greenhouse":
         return _greenhouse(payload, company, board)
     parser: Callable[[Any, str | None], list[dict[str, Any]]] = {
-        "jobpilot": _jobpilot, "greenhouse": _greenhouse, "lever": _lever, "ashby": _ashby,
+        "jobpilot": _jobpilot, "greenhouse": _greenhouse, "lever": _lever, "ashby": _ashby, "smartrecruiters": _smartrecruiters,
         "himalayas": _himalayas, "jobicy": _jobicy, "arbeitnow": _arbeitnow,
     }[provider]
     return parser(payload, company)
@@ -172,6 +178,39 @@ def _ashby(payload: Any, company: str | None) -> list[dict[str, Any]]:
             "source_url": _text(job.get("jobUrl")),
             "posted_at": _iso(job.get("publishedAt")),
             "pay": _ashby_pay(job, payload),
+        })
+    return out
+
+
+def _smartrecruiters(payload: Any, company: str | None) -> list[dict[str, Any]]:
+    """Posting API list response: {offset, limit, totalFound, content: [...]}. The list carries no description (that is
+    one more request per posting); matching works from the title, function, department and location until a detail
+    fetch is added. Postings link to jobs.smartrecruiters.com/<company>/<id>, where JobPilot's adapter opens the form."""
+    out = []
+    for job in _list(payload, "content"):
+        owner = job.get("company") if isinstance(job.get("company"), dict) else {}
+        identifier = _text(owner.get("identifier"))
+        posting_id = _text(job.get("id"))
+        if not identifier or not posting_id or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]{0,99}", identifier) or not posting_id.isdigit():
+            continue
+        place = job.get("location") if isinstance(job.get("location"), dict) else {}
+        location = _text(place.get("fullLocation")) or ", ".join(
+            part for part in (_text(place.get("city")), _text(place.get("region")), (_text(place.get("country")) or "").upper() or None) if part) or None
+        mode = "REMOTE" if place.get("remote") is True else "HYBRID" if place.get("hybrid") is True else None
+        labels = [_text(item.get("label")) for key in ("function", "department", "typeOfEmployment", "experienceLevel")
+                  if isinstance(item := job.get(key), dict)]
+        url = f"https://jobs.smartrecruiters.com/{quote(identifier, safe='')}/{posting_id}"
+        out.append({
+            "id": posting_id,
+            "title": _text(job.get("name")),
+            "company": _text(owner.get("name")) or company,
+            "location": _clip(location),
+            "work_mode": mode or _mode_from_location(location),
+            "description": _clip(" · ".join(label for label in labels if label)) or None,
+            "apply_url": url,
+            "source_url": url,
+            "posted_at": _iso(job.get("releasedDate")),
+            "pay": None,
         })
     return out
 

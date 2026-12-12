@@ -1,3 +1,5 @@
+import { ATS_PORTALS } from '../../browser-prefill/src/ats-portals.ts';
+
 export type AdapterState = 'SUPPORTED' | 'DEGRADED' | 'USER_GUIDED_ONLY' | 'DISABLED';
 export interface ApplicationAdapter {
   id: string;
@@ -28,12 +30,15 @@ export const applicationAdapters: readonly ApplicationAdapter[] = Object.freeze(
   { id: 'lever-rehearsal', displayName: 'Lever prefill rehearsal', state: 'DISABLED', capabilities: ['PREFILL_REHEARSAL'], limitations: rehearsalLimits, successSignals: ['None: a rehearsal is never a submission.'], supportsSubmit: false },
   { id: 'ashby-rehearsal', displayName: 'Ashby prefill rehearsal', state: 'DISABLED', capabilities: ['PREFILL_REHEARSAL'],
     limitations: [...rehearsalLimits, 'Yes/no button questions and the resume-parsing upload are left for the user.'], successSignals: ['None: a rehearsal is never a submission.'], supportsSubmit: false },
-  { id: 'workable-rehearsal', displayName: 'Workable prefill rehearsal', state: 'DISABLED', capabilities: ['PREFILL_REHEARSAL'],
-    limitations: [...rehearsalLimits, 'Workable may show a verification check on the form; the run then hands over to the user.'],
-    successSignals: ['None: a rehearsal is never a submission.'], supportsSubmit: false },
+  // One DISABLED entry per portal in ats-portals.ts (Workable, SmartRecruiters, Recruitee, Teamtailor, BambooHR, Breezy, JazzHR, Personio, Jobvite).
+  ...ATS_PORTALS.filter((portal) => !['greenhouse-rehearsal', 'lever-rehearsal', 'ashby-rehearsal'].includes(portal.id)).map((portal): ApplicationAdapter => ({
+    id: portal.id, displayName: `${portal.name} prefill rehearsal`, state: 'DISABLED', capabilities: ['PREFILL_REHEARSAL'],
+    limitations: [...rehearsalLimits, `${portal.name} may show a verification check or a sign-in step; the run then hands over to the user.`,
+      portal.evidence === 'observed' ? 'Form URL shape taken from public postings; check it on a live posting before enabling submit.' : 'Form URL shape documented by the vendor.'],
+    successSignals: ['None: a rehearsal is never a submission.'], supportsSubmit: false })),
   { id: 'generic-rehearsal', displayName: 'Any public form (AI-assisted rehearsal)', state: 'DISABLED', capabilities: ['PREFILL_REHEARSAL'],
-    limitations: [...rehearsalLimits, 'Public HTTPS pages only, re-checked after redirects; LinkedIn, Indeed, Glassdoor and Workday are never filled.',
-      'Never submits, even with autopilot on: confirmation pages on unknown sites cannot be recognised reliably.'],
+    limitations: [...rehearsalLimits, 'Public HTTPS pages only, re-checked after redirects; LinkedIn, Indeed, Glassdoor, Workday, iCIMS, Taleo and SuccessFactors are never filled.',
+      'Never submits on its own. With generic-rehearsal in the submit list, a user may approve one reviewed single-page form (ADR-0003); an unrecognised confirmation is reported as not confirmed.'],
     successSignals: ['None: a rehearsal is never a submission.'], supportsSubmit: false },
 ]);
 

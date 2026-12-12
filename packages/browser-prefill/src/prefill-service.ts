@@ -122,7 +122,8 @@ export class PrefillRehearsalService {
     if (!enabled.has(target.adapterId)) throw new PrefillError('Prefill is not enabled for this portal on this server.', 'PREFILL_DISABLED');
     if (mode === 'SUBMIT') {
       const flags = this.flags();
-      if (target.adapterId === 'generic-rehearsal') throw new PrefillError('Automatic submission is never used on sites JobPilot does not recognise. Fill it here, then submit it yourself.', 'PREFILL_DISABLED');
+      // Sites without their own adapter: only an approved submit of a reviewed fill (ADR-0003), never autopilot.
+      if (target.adapterId === 'generic-rehearsal' && !approvedFrom) throw new PrefillError('Automatic submission is never used on sites JobPilot does not recognise. Fill it here, then submit it yourself.', 'PREFILL_DISABLED');
       if (!flags.submit || !flags.submitAdapters.has(target.adapterId)) throw new PrefillError('Automatic submission is turned off on this server.', 'PREFILL_DISABLED');
       if (input.submitConsent !== true) throw new PrefillError('Confirm that JobPilot may submit this application for you.', 'VALIDATION');
       if (approvedFrom) {

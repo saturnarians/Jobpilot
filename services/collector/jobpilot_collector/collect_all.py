@@ -173,14 +173,15 @@ def verify(sources: list[RegistrySource], *, log=print) -> list[dict[str, Any]]:
 
 
 def discover(names: list[str], *, log=print) -> list[dict[str, Any]]:
-    """For each candidate company slug, finds which public board (Greenhouse, Lever US/EU, Ashby) answers.
+    """For each candidate company slug, finds which public board (Greenhouse, Lever US/EU, Ashby, SmartRecruiters) answers.
 
     Uses only the providers' public read endpoints, at the verification pace. A hit is a board that exists;
     `jobs` says how many postings it has right now.
     """
     found: list[dict[str, Any]] = []
     last_request_at: dict[str, float] = {}
-    attempts = (("greenhouse", None), ("lever", None), ("lever", "eu"), ("ashby", None))
+    # SmartRecruiters last: its identifiers are case-sensitive, so a lower-case guess rarely matches there.
+    attempts = (("greenhouse", None), ("lever", None), ("lever", "eu"), ("ashby", None), ("smartrecruiters", None))
     with httpx.Client(timeout=20.0, follow_redirects=False, headers={"accept": "application/json",
             "user-agent": "JobPilot-Collector/0.1 (source discovery)"}) as client:
         for raw in names:

@@ -10,6 +10,7 @@ there are no logins, and every job keeps a link and credit to where it was publi
 | Company careers boards on Greenhouse | 163 | `boards-api.greenhouse.io/v1/boards/{board}/jobs` | Public GET endpoints, no key. Only the application endpoint needs auth, and JobPilot never uses it. |
 | Company careers boards on Ashby | 126 | `api.ashbyhq.com/posting-api/job-board/{board}` | Ashby's documented public posting API. |
 | Company careers boards on Lever | 33 | `api.lever.co/v0/postings/{board}` (and the EU host) | Public postings API, made for showing a company's jobs on other sites. |
+| Company careers boards on SmartRecruiters | 0 (provider ready; add boards with `--discover`) | `api.smartrecruiters.com/v1/companies/{company}/postings` | SmartRecruiters' documented public Posting API. Newest 100 postings per board; the list has no description. Identifiers are case-sensitive. |
 | Himalayas (remote jobs) | 1 | `himalayas.app/jobs/api` | Attribution; apply through the API's `applicationLink`; no resubmission to aggregators; data refreshes daily. |
 | Jobicy (remote jobs) | 1 | `jobicy.com/api/v2/remote-jobs` | Credit Jobicy with a link to each listing; never present listings as your own; a few requests a day. |
 | Arbeitnow (Europe, remote) | 1 | `www.arbeitnow.com/api/job-board-api` | Free; don't abuse it; link back. |

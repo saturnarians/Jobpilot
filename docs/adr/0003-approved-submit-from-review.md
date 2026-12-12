@@ -29,7 +29,12 @@ a restart). The second fill must be the same as the one the user looked at, or t
    not stick) stops before the click with "Not submitted: the form or your details changed since you reviewed it".
 4. Approved submit is allowed in **Approval-required** (the default) and **Autonomous** modes, never in **Manual**.
 5. The operator switches stay the kill switch: `JOBPILOT_AUTOPILOT_SUBMIT=true` and the portal in
-   `JOBPILOT_AUTOPILOT_SUBMIT_ADAPTERS`. The generic adapter never submits.
+   `JOBPILOT_AUTOPILOT_SUBMIT_ADAPTERS`.
+5a. **Sites without their own adapter** (`generic-rehearsal`, amended 2026-12-12): only an approved submit, never
+   autopilot, and only with `generic-rehearsal` in the submit list. Strict button rules apply: one visible
+   Submit/Apply/Send button in the form that holds the filled fields, no Next/Continue button, no "Step n of m", no
+   password field, and the page must still resolve to a public address right before the click. A confirmation counts
+   only when its wording was not on the page before the click, or the page moved to a confirmation path.
 6. Forms with AI-drafted answers are never approved from a chat or an assistant: the user must read those answers on the
    form itself. The review card says so and offers "Open the form" instead of Submit.
 7. Outcomes are unchanged: `SUBMITTED` only on a recognised confirmation page, `SUBMISSION_UNKNOWN` otherwise, never
@@ -60,4 +65,6 @@ CAPTCHAs are never solved.
 `tests/remote-apply.test.ts`: approve → exactly one click and `SUBMITTED`; form changed after review → no click;
 unconfirmed → `SUBMISSION_UNKNOWN`, never retried; Manual mode and operator switch off refuse approval; double tap
 refused; another user cannot approve; stale, incomplete, superseded or different-form approvals refused; fingerprint
-unit checks.
+unit checks. `tests/generic-submit.browser.integration.test.ts` (real Chrome): an approved single-page form on an unknown
+site is submitted once and confirmed; wording that was already on the page gives `SUBMISSION_UNKNOWN`; multi-step and
+sign-in forms are never clicked; no approval or a page that left the public internet sends nothing.

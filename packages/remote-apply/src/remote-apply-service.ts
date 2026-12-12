@@ -364,7 +364,8 @@ export class RemoteApplyService {
   private async approvalBlocker(userId: string, tenantId: string, reviewed: RehearsalRecord): Promise<string | null> {
     if (!reviewed.approvable) return 'Only a complete fill can be submitted for you. Open the form and finish it yourself.';
     if (reviewed.fields.some((field) => field.draftedByAi && field.filled)) return 'Some answers were written by AI. Read them on the form and submit it yourself.';
-    if (reviewed.adapterId === 'generic-rehearsal' || !this.deps.submitEnabledFor(reviewed.adapterId)) return 'Submitting for you is turned off for this site. Open the form to submit.';
+    // The operator switch covers sites without their own adapter too (generic-rehearsal in the submit list).
+    if (!this.deps.submitEnabledFor(reviewed.adapterId)) return 'Submitting for you is turned off for this site. Open the form to submit.';
     if (!await this.deps.userAllowsApprovedSubmit(userId, tenantId)) return 'Your execution mode is Manual, so JobPilot never submits for you. Open the form to submit.';
     if (!reviewed.completedAt || this.now().getTime() - Date.parse(reviewed.completedAt) > 24 * 60 * 60_000) return 'This review is more than a day old. Send the link again for a fresh fill.';
     return null;

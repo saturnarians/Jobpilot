@@ -34,6 +34,17 @@
       "max_records_per_response": 5000,
       "retention_days": 30
     },
+    "smartrecruiters": {
+      "name": "SmartRecruiters careers site",
+      "terms_url": "https://developers.smartrecruiters.com/docs/posting-api",
+      "terms_reviewed_at": "2026-12-12T00:00:00Z",
+      "permission_basis": "SmartRecruiters Posting API: documented, public read endpoints for a company's published postings, intended for showing them on other sites. Read-only; JobPilot never calls the application endpoints.",
+      "attribution": "Open role on {company}'s careers page (SmartRecruiters)",
+      "min_interval_seconds": 21600,
+      "max_response_bytes": 20000000,
+      "max_records_per_response": 100,
+      "retention_days": 30
+    },
     "himalayas": {
       "name": "Himalayas",
       "terms_url": "https://himalayas.app/api",

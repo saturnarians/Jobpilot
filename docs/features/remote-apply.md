@@ -41,14 +41,56 @@ A request that has not reached review after 2 hours is closed as `FAILED`. A sub
 
 ## 3. Which portals
 
-| Portal | Adapter | Fill | Submit after approval |
+Every public form can be filled, and every public form can be submitted **after you approve the review**. What
+differs is how much JobPilot knows about the site. Adapters live in one table: `packages/browser-prefill/src/ats-portals.ts`.
+
+| Portal | Adapter | Form link | URL shape from |
 |---|---|---|---|
-| Greenhouse | `greenhouse-rehearsal` | yes | when listed in `JOBPILOT_AUTOPILOT_SUBMIT_ADAPTERS` |
-| Lever | `lever-rehearsal` | yes | same |
-| Ashby | `ashby-rehearsal` | yes | same |
-| Workable (`apply.workable.com/[account/]j/<code>`) | `workable-rehearsal` (new) | yes | same, after capturing its confirmation page |
-| Any other public HTTPS form (SmartRecruiters, BambooHR, Recruitee, Teamtailor, company sites…) | `generic-rehearsal` | yes, AI-assisted | **never** (unknown confirmation pages) |
-| LinkedIn, Indeed, Glassdoor, Workday and other sign-in portals | none | no: "open it in your Chrome and use the extension" | no |
+| Greenhouse | `greenhouse-rehearsal` | posting page | vendor docs |
+| Lever (US and EU) | `lever-rehearsal` | `…/apply` | vendor docs |
+| Ashby | `ashby-rehearsal` | `…/application` | vendor docs |
+| Workable | `workable-rehearsal` | `…/j/<code>/apply/` | public postings |
+| SmartRecruiters | `smartrecruiters-rehearsal` | posting `?oga=true`, or the one-click form link | public postings |
+| Recruitee | `recruitee-rehearsal` | `<company>.recruitee.com/o/<offer>/c/new` | public postings |
+| Teamtailor | `teamtailor-rehearsal` | `<company>.teamtailor.com/jobs/<id-title>/applications/new` | vendor docs |
+| BambooHR | `bamboohr-rehearsal` | `<company>.bamboohr.com/careers/<id>` (form on the page) | public postings |
+| Breezy HR | `breezy-rehearsal` | `<company>.breezy.hr/p/<id-title>/apply` | public postings |
+| JazzHR | `jazzhr-rehearsal` | `<company>.applytojob.com/apply/<code>/<title>` (form on the page) | public postings |
+| Personio | `personio-rehearsal` | `<company>.jobs.personio.de/job/<id>` (form on the page) | vendor docs |
+| Jobvite | `jobvite-rehearsal` | `jobs.jobvite.com/<company>/job/<id>/apply` | public postings |
+| Any other public HTTPS form (company sites, Rippling, Pinpoint, …) | `generic-rehearsal` | the link you send | — |
+| LinkedIn, Indeed, Glassdoor, Workday, iCIMS, Taleo, SuccessFactors | none | the extension, in your own Chrome | — |
+
+### Submit after approval, per kind of site
+
+| | Known portal | Any other public form (`generic-rehearsal`) |
+|---|---|---|
+| Operator switch | `JOBPILOT_AUTOPILOT_SUBMIT=true` and the adapter in `JOBPILOT_AUTOPILOT_SUBMIT_ADAPTERS` | same, with `generic-rehearsal` listed |
+| Autopilot (no review) | allowed in Autonomous mode | **never** |
+| Approved submit | yes: fresh fill must match the review | yes: same, plus strict rules below |
+| Button rules | one visible Submit/Apply button in the filled form | also: no Next/Continue button, no "Step 1 of 3", no password field, the page must still be public |
+| Confirmation | new confirmation wording, a confirmation path, or the portal's own signal | new confirmation wording or a confirmation path |
+| Unsure outcome | "Not confirmed: check your email", never retried | same |
+
+"New" wording matters: many postings already say "thank you for your interest" before you apply. JobPilot reads the
+page text before the click and only counts confirmation wording that was not there before.
+
+### Before listing a portal for submit
+
+Run one fill and one submit against a posting you control (or an employer who agreed), check that the form link opens
+the real form and that the confirmation page is recognised, then add the adapter to
+`JOBPILOT_AUTOPILOT_SUBMIT_ADAPTERS`. Adapters whose URL shape comes from public postings (table above) need this most.
+Workday, iCIMS, Taleo and SuccessFactors are not on this path: they need the user's own sign-in, so the extension fills
+them in the user's Chrome and the user submits.
+
+### Finding jobs on these portals
+
+The collector reads Greenhouse, Lever, Ashby and **SmartRecruiters** company boards through their documented public
+APIs (`pnpm collect`; find a company's board with `python -m jobpilot_collector.collect_all --discover <names>`).
+SmartRecruiters' list API has no description, so those jobs match on title, function and location. Personio documents
+a public XML feed; reading it needs XML support in the collector and is the next source to add. Breezy, BambooHR and
+Recruitee boards have JSON behind their pages, but it is undocumented (or, for Recruitee, documented as needing a
+token), so they are not collected; their postings are still filled when a user sends the link.
 
 ## 4. Telegram
 

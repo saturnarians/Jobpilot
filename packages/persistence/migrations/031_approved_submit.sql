@@ -1,4 +1,4 @@
--- Approved submit (docs/adr/0003-approved-submit-from-review.md) and the Workable adapter.
+-- Approved submit (docs/adr/0003-approved-submit-from-review.md) and adapters defined in code (ats-portals.ts).
 -- A SUBMIT run can now come from a reviewed rehearsal (approved_from). The rehearsal stores a fingerprint of what it
 -- filled (plan_fingerprint: field labels, sources and value hashes, never values); the submit run copies it into
 -- approved_fingerprint and only clicks submit when its own fill produces the same fingerprint.
@@ -10,7 +10,8 @@ CREATE TABLE prefill_rehearsals_new (
   tenant_id TEXT NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
   idempotency_key TEXT NOT NULL,
   form_url TEXT NOT NULL,
-  adapter_id TEXT NOT NULL CHECK (adapter_id IN ('greenhouse-rehearsal','lever-rehearsal','ashby-rehearsal','workable-rehearsal','generic-rehearsal')),
+  -- Any adapter id of the form <name>-rehearsal; the list lives in code (ats-portals.ts), so a new portal needs no rebuild.
+  adapter_id TEXT NOT NULL CHECK (adapter_id GLOB '[a-z]*-rehearsal' AND length(adapter_id) <= 40),
   mode TEXT NOT NULL DEFAULT 'REHEARSAL' CHECK (mode IN ('REHEARSAL','SUBMIT')),
   consent_scope TEXT NOT NULL CHECK (consent_scope = 'PREFILL_REHEARSAL_NO_SUBMIT'),
   consented_at TEXT NOT NULL,

@@ -196,7 +196,7 @@ export async function openStagehandSession(options: StagehandSessionOptions = {}
           if (!e) { try { e = document.evaluate(s, document, null, 9, null).singleNodeValue; } catch {} }
           return e && e.getAttribute ? e.getAttribute('data-jobpilot-ref') : null; })()`) as string | null;
       } : undefined,
-      submit: options.allowSubmit ? () => submitForm(page as never) : undefined,
+      submit: options.allowSubmit ? (submitOptions?: { strict?: boolean }) => submitForm(page as never, { strict: submitOptions?.strict }) : undefined,
       async screenshot() { return await page.screenshot({ fullPage: true } as never); },
       async close() {
         await stagehand?.close().catch(() => undefined);

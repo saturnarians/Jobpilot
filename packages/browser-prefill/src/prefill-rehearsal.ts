@@ -10,63 +10,40 @@
 import { createHash } from 'node:crypto';
 import { planFields, type FormField, type PlanFact, type PlanMaterials, type PlannedField } from './field-plan.ts';
 import { SENSITIVE_QUESTION } from '../../matching/src/matching.ts';
+import { ATS_PORTALS, NAMED_PORTALS, portalForHost, type AtsAdapterId } from './ats-portals.ts';
 import { AUTOPILOT_OFF, type AutopilotFlags } from './autopilot.ts';
 import type { SavedAnswer } from '../../application-answers/src/answers.ts';
 
 // ---------------------------------------------------------------------------------------------------
-// Supported portals. Exact hosts only, matching the extension's opt-in ATS host permissions.
-// `generic-rehearsal` is any other public HTTPS form (docs/features/ai-form-fill.md); off unless the operator lists it.
+// Supported portals (ats-portals.ts). `generic-rehearsal` is any other public HTTPS form
+// (docs/features/ai-form-fill.md); off unless the operator lists it.
 
-export type PrefillAdapterId = 'greenhouse-rehearsal' | 'lever-rehearsal' | 'ashby-rehearsal' | 'workable-rehearsal' | 'generic-rehearsal';
-const ATS_HOSTS: Record<Exclude<PrefillAdapterId, 'generic-rehearsal'>, readonly string[]> = {
-  'greenhouse-rehearsal': ['boards.greenhouse.io', 'job-boards.greenhouse.io'],
-  'lever-rehearsal': ['jobs.lever.co'],
-  'ashby-rehearsal': ['jobs.ashbyhq.com'],
-  'workable-rehearsal': ['apply.workable.com'],
-};
-export const PREFILL_ADAPTERS: readonly PrefillAdapterId[] = ['greenhouse-rehearsal', 'lever-rehearsal', 'ashby-rehearsal', 'workable-rehearsal', 'generic-rehearsal'];
-/** Portals with their own adapter, for user-facing messages. */
-export const NAMED_PORTALS = 'Greenhouse, Lever, Ashby and Workable';
+export type PrefillAdapterId = AtsAdapterId | 'generic-rehearsal';
+export const PREFILL_ADAPTERS: readonly PrefillAdapterId[] = [...ATS_PORTALS.map((portal) => portal.id), 'generic-rehearsal'];
+export { NAMED_PORTALS };
 
 /**
  * Never filled by the generic adapter: sites whose terms forbid automation (LinkedIn, Indeed, Glassdoor) and
- * portals that need the user's own sign-in (Workday, handled by the extension in the user's Chrome).
+ * portals that need the user's own sign-in (Workday, iCIMS, Taleo, SuccessFactors: the extension fills those in the
+ * user's own Chrome).
  */
-const GENERIC_BLOCKED = /(^|\.)(linkedin\.com|indeed\.com|glassdoor\.[a-z.]+|myworkdayjobs\.com|myworkday\.com|workday\.com|ziprecruiter\.com|monster\.com|accounts\.google\.com|facebook\.com)$/i;
+const GENERIC_BLOCKED = /(^|\.)(linkedin\.com|indeed\.com|glassdoor\.[a-z.]+|myworkdayjobs\.com|myworkday\.com|workday\.com|icims\.com|taleo\.net|successfactors\.(com|eu)|ziprecruiter\.com|monster\.com|accounts\.google\.com|facebook\.com)$/i;
 
 export interface AtsTarget { adapterId: PrefillAdapterId; formUrl: string }
 
-/** Recognizes a public Greenhouse, Lever, Ashby or Workable posting and returns the URL of its application form. */
+/** Recognizes a public posting on a portal from ats-portals.ts and returns the URL of its application form. */
 export function resolveAtsTarget(rawUrl: string): AtsTarget | null {
   let url: URL;
   try { url = new URL(rawUrl); } catch { return null; }
   if (url.protocol !== 'https:' || url.username || url.password || url.port) return null;
-  const adapterId = (Object.keys(ATS_HOSTS) as Array<keyof typeof ATS_HOSTS>).find((id) => ATS_HOSTS[id].includes(url.hostname));
-  if (!adapterId) return null;
-  url.hash = '';
-  if (adapterId === 'lever-rehearsal') {
-    // jobs.lever.co/<company>/<posting-id>[/apply]: the form lives on /apply.
-    const match = url.pathname.match(/^\/([A-Za-z0-9_.-]+)\/([0-9a-f-]{36})(?:\/apply)?\/?$/i);
-    if (!match) return null;
-    url.pathname = `/${match[1]}/${match[2]}/apply`;
-    url.search = '';
-  } else if (adapterId === 'ashby-rehearsal') {
-    // jobs.ashbyhq.com/<org>/<posting-id>[/application]: the form lives on /application.
-    const match = url.pathname.match(/^\/([A-Za-z0-9_.%-]+)\/([0-9a-f-]{36})(?:\/application)?\/?$/i);
-    if (!match) return null;
-    url.pathname = `/${match[1]}/${match[2]}/application`;
-    url.search = '';
-  } else if (adapterId === 'workable-rehearsal') {
-    // apply.workable.com/[<account>/]j/<SHORTCODE>[/apply]: the form lives on /apply/. Shortcodes are 10 hex characters.
-    const match = url.pathname.match(/^\/(?:([A-Za-z0-9_-]+)\/)?j\/([0-9A-F]{6,16})(?:\/apply)?\/?$/i);
-    if (!match) return null;
-    url.pathname = `${match[1] ? `/${match[1]}` : ''}/j/${match[2]!.toUpperCase()}/apply/`;
-    url.search = '';
-  } else if (!/^\/[A-Za-z0-9_.-]+\/jobs\/\d+\/?$/.test(url.pathname)) {
-    // Greenhouse: <host>/<board>/jobs/<id>; the form is on the posting page itself.
-    return null;
-  }
-  return { adapterId, formUrl: url.toString() };
+  const portal = portalForHost(url.hostname);
+  if (!portal) return null;
+  const form = portal.form(url.pathname, url);
+  if (!form) return null;
+  const target = new URL(`https://${url.hostname.toLowerCase()}`);
+  target.pathname = form.path;
+  for (const [key, value] of Object.entries(form.query ?? {})) target.searchParams.set(key, value);
+  return { adapterId: portal.id, formUrl: target.toString() };
 }
 
 /**
@@ -80,7 +57,7 @@ export function resolvePrefillTarget(rawUrl: string, allowGeneric: boolean): Ats
   try { url = new URL(rawUrl); } catch { return null; }
   if (url.protocol !== 'https:' || url.username || url.password || url.port || GENERIC_BLOCKED.test(url.hostname)) return null;
   // A known portal host with an unrecognised path is not handed to the generic adapter.
-  if (Object.values(ATS_HOSTS).some((hosts) => hosts.includes(url.hostname))) return null;
+  if (portalForHost(url.hostname)) return null;
   url.hash = '';
   return { adapterId: 'generic-rehearsal', formUrl: url.toString() };
 }
@@ -133,7 +110,7 @@ export interface BrowserSession {
    * Optional and only provided when the operator enabled autopilot submit. Clicks the form's single
    * submit button and returns what the page showed afterwards. Never called in REHEARSAL mode.
    */
-  submit?(): Promise<SubmitEvidence>;
+  submit?(options?: { strict?: boolean }): Promise<SubmitEvidence>;
   /** Evaluation only: a short description of what looked like a verification check (never used to decide anything). */
   challengeEvidence?(): Promise<string>;
   /** The page's current URL; a script can navigate away after open(). Used to re-check the generic adapter. */
@@ -141,15 +118,30 @@ export interface BrowserSession {
   screenshot(): Promise<Uint8Array>;
   close(): Promise<void>;
 }
-export interface SubmitEvidence { finalUrl: string; pageText: string }
+export interface SubmitEvidence {
+  finalUrl: string; pageText: string;
+  /** The page's text just before the click, so wording that was already there does not count as a confirmation. */
+  pageTextBefore?: string;
+}
 
 // A confirmation page, not a button click, is the only proof of submission (docs/automation-safety.md §7).
 const CONFIRMATION_TEXT = /thank(s| you) for (applying|your application|your interest|submitting)|application (was |has been )?(successfully )?(submitted|received|sent)|we('ve| have) received your application/i;
+const CONFIRMATION_PATH = /\/(thanks|thank-you|thankyou|thank_you|confirmation|submitted|success)(\/|$)/i;
+/**
+ * CONFIRMED only on a confirmation signal that appeared because of the submit: confirmation wording that was not on
+ * the page before the click (many postings already say "thank you for your interest"), a confirmation path the page
+ * moved to, or the portal's own signal from ats-portals.ts. Anything else is UNKNOWN and is never retried.
+ */
 export function classifySubmission(evidence: SubmitEvidence, formUrl: string): 'CONFIRMED' | 'UNKNOWN' {
-  if (CONFIRMATION_TEXT.test(evidence.pageText.slice(0, 20_000))) return 'CONFIRMED';
+  const text = evidence.pageText.slice(0, 20_000);
+  const newWording = (pattern: RegExp) => pattern.test(text) && !(evidence.pageTextBefore !== undefined && pattern.test(evidence.pageTextBefore.slice(0, 20_000)));
+  let portal: ReturnType<typeof portalForHost> = null;
+  try { portal = portalForHost(new URL(formUrl).hostname); } catch { /* not a URL */ }
+  if (newWording(CONFIRMATION_TEXT) || (portal?.confirmation?.text && newWording(portal.confirmation.text))) return 'CONFIRMED';
   try {
     const after = new URL(evidence.finalUrl);
-    if (after.href !== new URL(formUrl).href && /\/(thanks|thank-you|confirmation|submitted)(\/|$)/i.test(after.pathname)) return 'CONFIRMED';
+    const moved = after.href !== new URL(formUrl).href;
+    if (moved && (CONFIRMATION_PATH.test(after.pathname) || portal?.confirmation?.path?.test(after.pathname))) return 'CONFIRMED';
   } catch { /* fall through */ }
   return 'UNKNOWN';
 }
@@ -342,7 +334,9 @@ async function maybeSubmit(session: BrowserSession, input: RehearsalInput, flags
   fingerprint: string): Promise<RehearsalResult | null> {
   const base = { adapterId: target.adapterId, formUrl: target.formUrl, fields: reports };
   const notSubmitted = (reason: string) => result('NEEDS_USER_INPUT', `Not submitted: ${reason}`, base);
-  if (target.adapterId === 'generic-rehearsal') return notSubmitted('automatic submission is never used on sites JobPilot does not recognise.');
+  const generic = target.adapterId === 'generic-rehearsal';
+  // Sites without their own adapter: only a submit the user approved after reviewing this exact fill, never autopilot.
+  if (generic && !input.approvedFingerprint) return notSubmitted('automatic submission is never used on sites JobPilot does not recognise.');
   if (!flags.submit || !flags.submitAdapters.has(target.adapterId) || !session.submit) return notSubmitted('automatic submission is turned off.');
   if (!validateSubmitConsent(input.submitConsent, input.userId, input.sessionId)) return notSubmitted('submission needs your consent for this job (valid for 30 minutes).');
   // AI-drafted answers are never sent without the candidate reading them, whatever the autopilot flags say.
@@ -358,9 +352,15 @@ async function maybeSubmit(session: BrowserSession, input: RehearsalInput, flags
   if (challenge === 'VISIBLE_CHALLENGE' && input.humanChallengeWaitMs) challenge = await waitForHuman(session, input.humanChallengeWaitMs);
   if (challenge !== 'NONE') return result('BLOCKED', 'Not submitted: the portal shows a verification check. Continue yourself.', { ...base, screenshot: await session.screenshot() });
 
+  // The page must still be the public form (a script could have moved it somewhere internal).
+  if (generic && !(session.currentUrl && input.isPublicUrl && await input.isPublicUrl(await session.currentUrl()).catch(() => false))) {
+    return notSubmitted('the page moved somewhere JobPilot will not submit.');
+  }
+
   let evidence: SubmitEvidence;
   try {
-    evidence = await session.submit();
+    // Unknown sites get the strict button rules: single-page form, one clearly labelled submit button, no sign-in.
+    evidence = await session.submit(generic ? { strict: true } : undefined);
   } catch (error) {
     // The adapter signals "never clicked" explicitly; anything else may have sent the form.
     if (error instanceof Error && error.name === 'SubmitNotAttemptedError') return notSubmitted(error.message);
