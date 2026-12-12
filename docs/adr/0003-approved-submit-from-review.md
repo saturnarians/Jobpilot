@@ -1,0 +1,63 @@
+# ADR-0003: Approved submit from a reviewed fill
+
+- **Status:** Accepted
+- **Date:** 2026-12-12
+- **Decision owners:** JobPilot product and engineering
+- **Builds on:** ADR-0001 (hybrid, human-supervised execution), ADR-0002 (single instance), `docs/features/autopilot.md`
+
+## Context
+
+Users want to apply from their phone: send a job link from Telegram (or ask an AI assistant over MCP), look at the
+filled form, and tap Submit. ADR-0001 defines the **Approval-required** mode for exactly this ("the candidate reviews and
+approves before submission"), but until now the only submit path was the autopilot one, which needs the **Autonomous**
+mode and has no review step.
+
+The hard part is *what* is approved. A server-side fill is a rehearsal in a throwaway browser; the submit needs a new
+browser later (keeping Chrome open while a user decides would cost 300-500 MB per pending review and would not survive
+a restart). The second fill must be the same as the one the user looked at, or the approval means nothing.
+
+## Decision
+
+1. A rehearsal records a **plan fingerprint**: a SHA-256 over every field's label, kind, action, status, source and a
+   hash of its value (`planFingerprint()` in `prefill-rehearsal.ts`). Values are not stored; for uploads the file name
+   is used, since the temporary path changes per run.
+2. The user can approve a rehearsal that is `READY_FOR_REVIEW` (every required field filled and read back, nothing left
+   for them), less than 24 hours old, the newest run for that job, on the same form URL. Approving queues a `SUBMIT` run
+   with `approved_from` and `approved_fingerprint` (migration 031; a CHECK keeps the pair consistent).
+3. The submit run re-fills the form and passes every existing autopilot gate. In addition, **it clicks only if its own
+   fingerprint equals the approved one.** Any difference (the employer edited the form, a fact or CV changed, a value did
+   not stick) stops before the click with "Not submitted: the form or your details changed since you reviewed it".
+4. Approved submit is allowed in **Approval-required** (the default) and **Autonomous** modes, never in **Manual**.
+5. The operator switches stay the kill switch: `JOBPILOT_AUTOPILOT_SUBMIT=true` and the portal in
+   `JOBPILOT_AUTOPILOT_SUBMIT_ADAPTERS`. The generic adapter never submits.
+6. Forms with AI-drafted answers are never approved from a chat or an assistant: the user must read those answers on the
+   form itself. The review card says so and offers "Open the form" instead of Submit.
+7. Outcomes are unchanged: `SUBMITTED` only on a recognised confirmation page, `SUBMISSION_UNKNOWN` otherwise, never
+   retried; a process that dies during a submit run records `SUBMISSION_UNKNOWN`.
+
+## Consent
+
+- **Fill:** sending a job link to the linked bot (or `apply_to_job` over MCP) is the user's request to fill that form
+  and never submit it. The bot explains this when the chat is linked; the request is recorded with the same
+  `PREFILL_REHEARSAL_NO_SUBMIT` scope and 30-minute window as the web flow.
+- **Submit:** tapping Submit on a specific review (or `approve_submission` after the user said yes) is the separate
+  `SUBMIT_APPLICATION` consent for that job, recorded at that moment.
+
+## Consequences
+
+**Positive.** The Approval-required mode now has a real submit path; users can apply from a phone without installing
+the extension; the approval is bound to what the user saw, not to a job id.
+
+**Negative / costs.** A form is filled twice (two browser runs per submitted application). A form that renders
+differently on every load (random field order with changing labels, per-load hidden fields) can never be approved and
+falls back to "open the form". The 24-hour window means stale reviews must be refilled.
+
+**Not changed.** No external logins are stored; sign-in portals and verification checks still hand over to the user;
+CAPTCHAs are never solved.
+
+## Verification
+
+`tests/remote-apply.test.ts`: approve → exactly one click and `SUBMITTED`; form changed after review → no click;
+unconfirmed → `SUBMISSION_UNKNOWN`, never retried; Manual mode and operator switch off refuse approval; double tap
+refused; another user cannot approve; stale, incomplete, superseded or different-form approvals refused; fingerprint
+unit checks.

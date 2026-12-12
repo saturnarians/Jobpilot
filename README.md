@@ -46,6 +46,13 @@ The API listens on `http://127.0.0.1:3000`. It binds to loopback by default in d
 
 The supported local setup uses the committed pnpm lockfile and native `better-sqlite3` driver. Run the same frozen install and checks used by CI before submitting changes.
 
+## Apply from Telegram or an AI assistant (remote apply)
+
+- **Telegram bot:** send a job link; JobPilot fills the form on its server and sends the review back with **Submit** and **Skip** buttons. Nothing is submitted until you tap Submit, and only if a fresh fill matches what you reviewed ([ADR-0003](docs/adr/0003-approved-submit-from-review.md)). Local development needs no public URL (the worker long-polls Telegram).
+- **MCP server** (`pnpm mcp`, runs on your computer): Claude Desktop, Claude Code or Cursor can search jobs, send links, show you the filled form and submit after you say yes. Authenticates with a personal access token from `/account`, limited to job search and the request API.
+- **Email postings** get a ready Gmail draft link; JobPilot never stores Gmail logins.
+- Portals: Greenhouse, Lever, Ashby, Workable, plus any public form through the AI-assisted generic adapter (fill only). Setup, security and limits: [docs/features/remote-apply.md](docs/features/remote-apply.md).
+
 ## Instant Apply URL launcher and Chrome extension (IA-1/IA-2)
 
 - Open `/login` to sign in with an existing verified JobPilot account.

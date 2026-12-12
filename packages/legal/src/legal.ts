@@ -9,7 +9,7 @@ import { readFileSync } from 'node:fs';
 import { renderMarkdown } from './markdown.ts';
 
 /** Bump when the meaning of either document changes; recorded on each account at sign-up. */
-export const LEGAL_VERSION = '2026-12-10';
+export const LEGAL_VERSION = '2026-12-12';
 const EFFECTIVE = '10 December 2026';
 
 export interface Operator {
@@ -59,6 +59,7 @@ export function processorsFromEnv(env: Record<string, string | undefined> = proc
   else if (env.EMAIL_DELIVERY_URL?.trim()) list.push('**Email:** the email delivery service configured by the operator. Receives your email address and the account emails we send you.');
   if (env.GOOGLE_OAUTH_CLIENT_ID?.trim()) list.push('**Sign in with Google:** Google. Only if you choose it: Google tells us your email address and that it is verified. We keep no Google tokens.');
   if (env.PAYSTACK_SECRET_KEY?.trim()) list.push('**Payments:** Paystack. Only if you subscribe: Paystack processes your card or bank payment. We keep the customer and subscription references it gives us, never card numbers.');
+  if (env.JOBPILOT_TELEGRAM_BOT_TOKEN?.trim()) list.push('**Telegram bot:** Telegram. Only if you link a Telegram chat: Telegram carries the job links you send and our replies, including the list of filled fields and, unless you turn screenshots off, a picture of the filled form with your details. We keep only the chat id; Telegram\'s own privacy policy covers what it stores.');
   const search = env.JOBPILOT_SEARCH_PROVIDER?.trim().toLowerCase();
   if (search === 'tavily' || search === 'brave') list.push(`**Web search for warm intros:** ${search === 'tavily' ? 'Tavily' : 'Brave Search'}. Only when you ask: receives a search for a company's hiring contact (the company name and role), not your details.`);
   else if (search === 'searxng') list.push('**Web search for warm intros:** a search service run by the operator. Only when you ask; receives the company name and role, not your details.');

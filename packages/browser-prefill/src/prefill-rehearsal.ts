@@ -7,6 +7,7 @@
  * submits. SUBMIT mode exists behind the autopilot flags (all off) and only uses the optional submit()
  * port operation after every gate in maybeSubmit() passes.
  */
+import { createHash } from 'node:crypto';
 import { planFields, type FormField, type PlanFact, type PlanMaterials, type PlannedField } from './field-plan.ts';
 import { SENSITIVE_QUESTION } from '../../matching/src/matching.ts';
 import { AUTOPILOT_OFF, type AutopilotFlags } from './autopilot.ts';
@@ -16,13 +17,16 @@ import type { SavedAnswer } from '../../application-answers/src/answers.ts';
 // Supported portals. Exact hosts only, matching the extension's opt-in ATS host permissions.
 // `generic-rehearsal` is any other public HTTPS form (docs/features/ai-form-fill.md); off unless the operator lists it.
 
-export type PrefillAdapterId = 'greenhouse-rehearsal' | 'lever-rehearsal' | 'ashby-rehearsal' | 'generic-rehearsal';
+export type PrefillAdapterId = 'greenhouse-rehearsal' | 'lever-rehearsal' | 'ashby-rehearsal' | 'workable-rehearsal' | 'generic-rehearsal';
 const ATS_HOSTS: Record<Exclude<PrefillAdapterId, 'generic-rehearsal'>, readonly string[]> = {
   'greenhouse-rehearsal': ['boards.greenhouse.io', 'job-boards.greenhouse.io'],
   'lever-rehearsal': ['jobs.lever.co'],
   'ashby-rehearsal': ['jobs.ashbyhq.com'],
+  'workable-rehearsal': ['apply.workable.com'],
 };
-export const PREFILL_ADAPTERS: readonly PrefillAdapterId[] = ['greenhouse-rehearsal', 'lever-rehearsal', 'ashby-rehearsal', 'generic-rehearsal'];
+export const PREFILL_ADAPTERS: readonly PrefillAdapterId[] = ['greenhouse-rehearsal', 'lever-rehearsal', 'ashby-rehearsal', 'workable-rehearsal', 'generic-rehearsal'];
+/** Portals with their own adapter, for user-facing messages. */
+export const NAMED_PORTALS = 'Greenhouse, Lever, Ashby and Workable';
 
 /**
  * Never filled by the generic adapter: sites whose terms forbid automation (LinkedIn, Indeed, Glassdoor) and
@@ -32,7 +36,7 @@ const GENERIC_BLOCKED = /(^|\.)(linkedin\.com|indeed\.com|glassdoor\.[a-z.]+|myw
 
 export interface AtsTarget { adapterId: PrefillAdapterId; formUrl: string }
 
-/** Recognizes a public Greenhouse, Lever or Ashby posting and returns the URL of its application form. */
+/** Recognizes a public Greenhouse, Lever, Ashby or Workable posting and returns the URL of its application form. */
 export function resolveAtsTarget(rawUrl: string): AtsTarget | null {
   let url: URL;
   try { url = new URL(rawUrl); } catch { return null; }
@@ -51,6 +55,12 @@ export function resolveAtsTarget(rawUrl: string): AtsTarget | null {
     const match = url.pathname.match(/^\/([A-Za-z0-9_.%-]+)\/([0-9a-f-]{36})(?:\/application)?\/?$/i);
     if (!match) return null;
     url.pathname = `/${match[1]}/${match[2]}/application`;
+    url.search = '';
+  } else if (adapterId === 'workable-rehearsal') {
+    // apply.workable.com/[<account>/]j/<SHORTCODE>[/apply]: the form lives on /apply/. Shortcodes are 10 hex characters.
+    const match = url.pathname.match(/^\/(?:([A-Za-z0-9_-]+)\/)?j\/([0-9A-F]{6,16})(?:\/apply)?\/?$/i);
+    if (!match) return null;
+    url.pathname = `${match[1] ? `/${match[1]}` : ''}/j/${match[2]!.toUpperCase()}/apply/`;
     url.search = '';
   } else if (!/^\/[A-Za-z0-9_.-]+\/jobs\/\d+\/?$/.test(url.pathname)) {
     // Greenhouse: <host>/<board>/jobs/<id>; the form is on the posting page itself.
@@ -162,6 +172,11 @@ export interface RehearsalResult {
   screenshot: Uint8Array | null;
   /** True only for SUBMITTED (a confirmation page was seen). SUBMISSION_UNKNOWN stays false but must never be retried. */
   submitted: boolean;
+  /**
+   * What this run filled, as a hash (planFingerprint). Null when no form was filled. A reviewed run's fingerprint is
+   * what the user approved; an approved submit run clicks only if its own fill has the same fingerprint.
+   */
+  planFingerprint: string | null;
 }
 
 export interface RehearsalInput {
@@ -179,6 +194,11 @@ export interface RehearsalInput {
   answers?: SavedAnswer[];
   mode?: 'REHEARSAL' | 'SUBMIT';
   submitConsent?: SubmitConsent | null;
+  /**
+   * Set when this SUBMIT run comes from a reviewed rehearsal (approved submit, ADR-0003): the fingerprint of the fill the
+   * user looked at. The run submits only if it fills exactly the same fields with exactly the same values.
+   */
+  approvedFingerprint?: string | null;
   /**
    * Dev only: with a visible browser, wait this long for the user to solve a verification check
    * themselves, then continue. 0 (default) hands over immediately. JobPilot never solves checks.
@@ -220,13 +240,27 @@ async function waitForHuman(session: BrowserSession, waitMs: number): Promise<Ch
 }
 
 const result = (status: RehearsalStatus, reason: string, extra: Partial<RehearsalResult> = {}): RehearsalResult =>
-  ({ status, reason, adapterId: null, formUrl: null, fields: [], screenshot: null, submitted: false, ...extra });
+  ({ status, reason, adapterId: null, formUrl: null, fields: [], screenshot: null, submitted: false, planFingerprint: null, ...extra });
+
+/**
+ * A hash of what a fill put in the form: every field's label, kind, action, status and source, plus a hash of its value.
+ * Values themselves are never part of the output. Two fills of the same form with the same facts give the same
+ * fingerprint; a changed form, a changed fact or an extra field gives a different one.
+ */
+export function planFingerprint(reports: ReadonlyArray<FieldReport>): string {
+  const valueHash = (value: string | undefined) => value === undefined ? '' : createHash('sha256').update(value.trim()).digest('base64url');
+  // An upload's value is a per-run temporary path; the file name (the user's CV document) is what stays the same.
+  const comparable = (field: FieldReport) => field.action === 'UPLOAD' ? field.value?.split(/[\\/]/).pop() : field.value;
+  const entries = reports.map((field) => [field.label.trim(), field.kind, field.required, field.action ?? '', field.status,
+    field.source ? JSON.stringify(field.source) : '', field.filled, field.verified, field.filled ? valueHash(comparable(field)) : '']);
+  return 'v1:' + createHash('sha256').update(JSON.stringify(entries)).digest('base64url');
+}
 
 export async function runPrefillRehearsal(input: RehearsalInput, openSession: () => Promise<BrowserSession>): Promise<RehearsalResult> {
   if (!validatePrefillConsent(input.consent, input.userId, input.sessionId)) return result('BLOCKED', 'Prefill needs your consent for this job (valid for 30 minutes).');
   const allowGeneric = input.enabledAdapters.has('generic-rehearsal');
   const target = resolvePrefillTarget(input.jobUrl, allowGeneric);
-  if (!target) return result('BLOCKED', allowGeneric ? 'This page cannot be filled automatically. Open it yourself.' : 'Prefill only supports public Greenhouse, Lever and Ashby application forms.');
+  if (!target) return result('BLOCKED', allowGeneric ? 'This page cannot be filled automatically. Open it yourself.' : `Prefill only supports public ${NAMED_PORTALS} application forms.`);
   if (!input.enabledAdapters.has(target.adapterId)) return result('BLOCKED', 'Prefill is not enabled for this portal.', { adapterId: target.adapterId, formUrl: target.formUrl });
   const generic = target.adapterId === 'generic-rehearsal';
   const isPublic = async (url: string) => Boolean(input.isPublicUrl && await input.isPublicUrl(url).catch(() => false));
@@ -279,9 +313,10 @@ export async function runPrefillRehearsal(input: RehearsalInput, openSession: ()
       }
       reports.push(report);
     }
+    const fingerprint = planFingerprint(reports);
     if (input.mode === 'SUBMIT') {
-      const submitted = await maybeSubmit(session, input, flags, target, reports);
-      if (submitted) return submitted;
+      const submitted = await maybeSubmit(session, input, flags, target, reports, fingerprint);
+      if (submitted) return { ...submitted, planFingerprint: fingerprint };
     }
     // A page that navigated somewhere internal after we filled it is not photographed.
     if (!await stillSafe()) return offSite();
@@ -291,7 +326,7 @@ export async function runPrefillRehearsal(input: RehearsalInput, openSession: ()
     const draftNote = draftedCount ? ` ${draftedCount} answer(s) were drafted by AI from your facts: read and edit them before you submit.` : '';
     return result(open ? 'NEEDS_USER_INPUT' : 'READY_FOR_REVIEW',
       (open ? `${open} required field(s) need your answer before you submit.` : 'Filled. Review every field, then submit on the employer site yourself.') + draftNote,
-      { adapterId: target.adapterId, formUrl: target.formUrl, fields: reports, screenshot });
+      { adapterId: target.adapterId, formUrl: target.formUrl, fields: reports, screenshot, planFingerprint: fingerprint });
   } catch {
     return result('FAILED', 'The rehearsal could not finish. Nothing was submitted.', { adapterId: target.adapterId, formUrl: target.formUrl });
   } finally {
@@ -303,7 +338,8 @@ export async function runPrefillRehearsal(input: RehearsalInput, openSession: ()
  * Autopilot submit. Returns null (leave the run as a rehearsal) unless every gate passes.
  * Once the click is attempted, any failure is SUBMISSION_UNKNOWN: the form may have been sent.
  */
-async function maybeSubmit(session: BrowserSession, input: RehearsalInput, flags: AutopilotFlags, target: AtsTarget, reports: FieldReport[]): Promise<RehearsalResult | null> {
+async function maybeSubmit(session: BrowserSession, input: RehearsalInput, flags: AutopilotFlags, target: AtsTarget, reports: FieldReport[],
+  fingerprint: string): Promise<RehearsalResult | null> {
   const base = { adapterId: target.adapterId, formUrl: target.formUrl, fields: reports };
   const notSubmitted = (reason: string) => result('NEEDS_USER_INPUT', `Not submitted: ${reason}`, base);
   if (target.adapterId === 'generic-rehearsal') return notSubmitted('automatic submission is never used on sites JobPilot does not recognise.');
@@ -313,6 +349,11 @@ async function maybeSubmit(session: BrowserSession, input: RehearsalInput, flags
   if (reports.some((item) => item.draftedByAi && item.filled)) return notSubmitted('some answers were drafted by AI and need your review.');
   const pending = reports.filter((item) => item.status === 'NEEDS_USER_INPUT' || (item.required && !item.verified && item.status !== 'ALREADY_FILLED'));
   if (pending.length) return notSubmitted(`${pending.length} field(s) still need your answer.`);
+  // Approved submit: only what the user looked at is sent. Any difference (the employer edited the form, a fact or
+  // file changed, a field filled differently) stops before the click and asks for a fresh review.
+  if (input.approvedFingerprint !== undefined && input.approvedFingerprint !== null && input.approvedFingerprint !== fingerprint) {
+    return notSubmitted('the form or your details changed since you reviewed it. Review the new fill, then approve again.');
+  }
   let challenge = await session.detectChallenge();
   if (challenge === 'VISIBLE_CHALLENGE' && input.humanChallengeWaitMs) challenge = await waitForHuman(session, input.humanChallengeWaitMs);
   if (challenge !== 'NONE') return result('BLOCKED', 'Not submitted: the portal shows a verification check. Continue yourself.', { ...base, screenshot: await session.screenshot() });

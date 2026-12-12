@@ -49,6 +49,8 @@ export function createPrefillRuntime(store: DatabasePort, env: Record<string, st
     autopilot: () => autopilotFlagsFromEnv(env),
     // Each user opts in to automatic submission by choosing the Autonomous execution mode.
     userAllowsSubmit: async (userId, tenantId) => (await executionSettings.getPreference(userId, tenantId)).mode === 'AUTONOMOUS',
+    // Approved submit (ADR-0003): the user reviewed the fill and approved it. Manual mode never submits.
+    userAllowsApprovedSubmit: async (userId, tenantId) => (await executionSettings.getPreference(userId, tenantId)).mode !== 'MANUAL',
     // Dev only: in a visible browser, wait for the developer to solve a verification check themselves.
     humanChallengeWaitMs: env.NODE_ENV !== 'production' && env.JOBPILOT_PREFILL_HEADFUL === 'true'
       ? Math.max(0, Math.min(600_000, Number(env.JOBPILOT_PREFILL_HUMAN_WAIT_MS ?? 180_000) || 0)) : 0,
@@ -82,7 +84,7 @@ export function createPrefillRuntime(store: DatabasePort, env: Record<string, st
       return { facts, materials: { coverLetter, resumePath: cv?.path }, answers, cleanup: cv?.cleanup, draftAnswers };
     },
   });
-  return { service, resumes, applicationAnswers, candidateProfiles };
+  return { service, resumes, applicationAnswers, candidateProfiles, executionSettings };
 }
 
 /** Test-only in-memory form, so integration tests never launch a browser. */

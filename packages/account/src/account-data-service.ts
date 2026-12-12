@@ -12,7 +12,8 @@
 import type { DatabasePort } from '../../persistence/src/database-port.ts';
 
 /** Tables that are credentials or infrastructure, never exported. They are still deleted. */
-const NOT_EXPORTED = new Set(['sessions', 'account_tokens', 'extension_access_tokens', 'extension_authorization_codes', 'billing_checkouts']);
+const NOT_EXPORTED = new Set(['sessions', 'account_tokens', 'extension_access_tokens', 'extension_authorization_codes', 'billing_checkouts',
+  'api_tokens', 'telegram_link_codes']);
 /** Columns never exported from any table. */
 const SECRET_COLUMN = /password|token|code_hash|pkce|nonce|screenshot_base64/i;
 /** Tables keyed only through a parent row the user owns. */

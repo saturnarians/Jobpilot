@@ -34,12 +34,16 @@ import { Metrics, readMetricsToken } from '../../../packages/observability/src/m
 import { errorReporterFromEnv } from '../../../packages/observability/src/errors.ts';
 import { fetchPublicJobPage } from '../../../packages/extraction/src/public-job-fetch.ts';
 import { SecretBox } from '../../../packages/security/src/secret-box.ts';
+import { ApiTokenService } from '../../../packages/identity/src/api-token-service.ts';
+import { createRemoteApplyRuntime } from '../../../packages/composition/src/remote-apply-runtime.ts';
 
 export const store = new SqliteStore();
 export const persistence = new ApiPersistence(store);
 export const service = new ApplicationService(store);
 export const auth = new AuthService(store);
 export const extensionAuth = new ExtensionAuthService(store);
+/** Personal access tokens for MCP clients and scripts (docs/features/remote-apply.md §MCP). */
+export const apiTokens = new ApiTokenService(store);
 export const userAdmin = new UserAdminService(store);
 /** Null when Google sign-in is not configured; the login page then shows email and password only. */
 export const googleSignIn = googleSignInFromEnv();
@@ -100,6 +104,9 @@ export const matchCoach = new MatchCoach(store, scoring, persistence);
 // Hands-off pipeline (docs/features/pipeline.md). The worker runs it; the API uses it for bulk "Prepare" and status.
 export const pipeline = createPipelineService(store, { scoring, instantApply, prefill, candidateProfiles, billing });
 export const pipelineCaps = readPipelineCaps();
+// Remote apply (docs/features/remote-apply.md): job links from Telegram or an MCP client. The API stores requests and
+// Telegram updates; the worker advances them, so a webhook answers fast and survives restarts.
+export const { remoteApply, links: telegramLinks, telegram } = createRemoteApplyRuntime(store, { instantApply, candidateProfiles, prefill, billing, executionSettings });
 // Form-fill accuracy from users' reviews (docs/features/fill-accuracy.md).
 export const fillAccuracy = new FillAccuracyService(store);
 // Warm intro (docs/features/warm-intro.md): contacts from the posting, a page the user chose, or web search; drafts

@@ -74,6 +74,9 @@ export class UserAdminService {
       // Lookups already refuse suspended users; removing credentials as well means unsuspending does not revive them.
       await tx.execute('DELETE FROM sessions WHERE user_id = $1', [userId]);
       await tx.execute('UPDATE extension_access_tokens SET revoked_at = $1 WHERE user_id = $2 AND revoked_at IS NULL', [now, userId]);
+      // Personal access tokens (MCP) and the Telegram chat link are credentials too.
+      await tx.execute('UPDATE api_tokens SET revoked_at = $1 WHERE user_id = $2 AND revoked_at IS NULL', [now, userId]);
+      await tx.execute('DELETE FROM telegram_links WHERE user_id = $1', [userId]);
       await audit(tx, actor, 'user.suspend', userId, { reason: cleanReason });
     });
   }

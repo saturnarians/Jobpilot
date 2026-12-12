@@ -4,7 +4,10 @@
  */
 import { createServer } from 'node:http';
 import { randomUUID } from 'node:crypto';
-import { store, auth, extensionAuth, instantApply, runPrefillWorker, port, isProduction, enableInlineTestWorker, host, metrics, errorReporter, activity } from './composition.ts';
+import { store, auth, extensionAuth, apiTokens, instantApply, runPrefillWorker, port, isProduction, enableInlineTestWorker, host, metrics, errorReporter, activity } from './composition.ts';
+import { looksLikeApiToken } from '../../../packages/identity/src/api-token-service.ts';
+import { apiTokenAllows } from './http/api-token-scopes.ts';
+import { remoteApplyRoutes, telegramWebhookRoute } from './routes/remote-apply.ts';
 import { moduleOf } from '../../../packages/observability/src/metrics.ts';
 import { readBearerToken, rateLimit, isValidOrigin, setJsonHeaders, send, readCookie, COOKIE_NAME } from './http/http.ts';
 import { pageRoutes } from './routes/pages.ts';
@@ -80,6 +83,7 @@ const server = createServer(async (request, response) => {
   }
 
     if ((await billingWebhookRoute(publicContext)) !== NEXT) return;
+    if ((await telegramWebhookRoute(publicContext)) !== NEXT) return;
     if ((await healthRoutes(publicContext)) !== NEXT) return;
     if ((await authRoutes(publicContext)) !== NEXT) return;
     if ((await googleAuthRoutes(publicContext)) !== NEXT) return;
@@ -88,15 +92,28 @@ const server = createServer(async (request, response) => {
     if ((await sessionRoutes({ ...publicContext, session })) !== NEXT) return;
 
     // Development-only identity shim; never available in production.
-    const extensionToken = readBearerToken(request.headers.authorization);
+    const bearerToken = readBearerToken(request.headers.authorization);
+    // Personal access tokens (jp_pat_…, MCP clients and scripts) and extension tokens are told apart by prefix.
+    const usingApiToken = looksLikeApiToken(bearerToken);
+    const apiTokenPrincipal = usingApiToken ? await apiTokens.resolve(bearerToken) : null;
+    if (usingApiToken && !apiTokenPrincipal) return send(response, 401, { error: { code: 'TOKEN_INVALID', message: 'The access token is invalid, expired or revoked.' } });
+    const extensionToken = usingApiToken ? undefined : bearerToken;
     const extensionPrincipal = await extensionAuth.resolveAccessToken(extensionToken);
     const devUserId = !isProduction && process.env.ENABLE_DEV_AUTH !== 'false' ? request.headers['x-dev-user-id'] : undefined;
-    const userId = session?.userId ?? extensionPrincipal?.userId
+    const userId = session?.userId ?? extensionPrincipal?.userId ?? apiTokenPrincipal?.userId
       ?? (typeof devUserId === 'string' && devUserId.trim() ? devUserId.trim() : undefined);
-    const tenantId = session?.tenantId ?? extensionPrincipal?.tenantId;
+    const tenantId = session?.tenantId ?? extensionPrincipal?.tenantId ?? apiTokenPrincipal?.tenantId;
     if (!userId) return send(response, 401, { error: { code: 'AUTH_REQUIRED', message: 'Sign in to continue.' } });
     // Retention: this user used JobPilot today (signed-in session or extension; not the development shim).
-    if (session || extensionPrincipal) void activity.touch(userId);
+    if (session || extensionPrincipal || apiTokenPrincipal) void activity.touch(userId);
+    if (apiTokenPrincipal) {
+      // Tokens are for programs (MCP servers, scripts), not web pages: a browser Origin means the token leaked into a page.
+      if (requestOrigin !== undefined) return send(response, 403, { error: { code: 'CORS_REJECTED', message: 'Access tokens cannot be used from a browser page.' } });
+      if (!apiTokenAllows(method, url.pathname, apiTokenPrincipal.scopes)) {
+        return send(response, 403, { error: { code: 'SCOPE_INVALID', message: 'The access token does not grant this operation.' } });
+      }
+      if (!await rateLimit(response, `api-token:${apiTokenPrincipal.tokenId}`, 120, 60_000)) return;
+    }
     const usingExtensionToken = !session && !!extensionPrincipal;
     if (usingExtensionToken) {
       // Chrome omits Origin on GETs from an extension with host permission; a web page's cross-origin GET still sends one.
@@ -120,7 +137,7 @@ const server = createServer(async (request, response) => {
       if ((canReadSession || canReadFill || canQuickFill) && !await rateLimit(response, `extension-session-read:${tenantId}:${userId}`, 60, 60_000)) return;
     }
 
-    const authed: AuthedContext = { ...publicContext, session, userId, tenantId, usingExtensionToken, extensionPrincipal, role: session?.role ?? 'USER' };
+    const authed: AuthedContext = { ...publicContext, session, userId, tenantId, usingExtensionToken, extensionPrincipal, apiTokenPrincipal, role: session?.role ?? 'USER' };
     // Before instantApplyRoutes, which owns the rest of /api/v1/instant-apply/sessions/:id/…
     if ((await outreachRoutes(authed)) !== NEXT) return;
     if ((await instantApplyRoutes(authed)) !== NEXT) return;
@@ -132,6 +149,7 @@ const server = createServer(async (request, response) => {
     if ((await resumeRoutes(authed)) !== NEXT) return;
     if ((await autopilotRoutes(authed)) !== NEXT) return;
     if ((await prefillRoutes(authed)) !== NEXT) return;
+    if ((await remoteApplyRoutes(authed)) !== NEXT) return;
     if ((await instantApplyHandoffRoutes(authed)) !== NEXT) return;
     if ((await profileEvidenceRoutes(authed)) !== NEXT) return;
     if ((await jobRoutes(authed)) !== NEXT) return;
