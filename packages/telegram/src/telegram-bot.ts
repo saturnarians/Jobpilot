@@ -167,8 +167,14 @@ export function renderCard(view: RemoteApplyView): { text: string; keyboard: Key
   switch (view.state) {
     case 'REVIEW': {
       const lines = [`📝 Ready for review: ${title}`, filledLine, view.message ?? ''];
+      if (view.aiAnswers.length) {
+        lines.push('', `✍️ JobPilot wrote ${view.aiAnswers.length === 1 ? 'this answer' : 'these answers'} from your facts. Read before you submit:`);
+        for (const item of view.aiAnswers.slice(0, 10)) lines.push(`Q: ${item.question.slice(0, 200)}`, `A: ${item.answer.slice(0, 1200)}`, '');
+      }
       if (view.canApprove) {
-        lines.push('', 'Check every field. Submit sends exactly this; to change anything, open the form and submit it there yourself.');
+        lines.push('', view.aiAnswers.length
+          ? 'Submit sends exactly this, including the answers above. To change anything, open the form and submit it there yourself.'
+          : 'Check every field. Submit sends exactly this; to change anything, open the form and submit it there yourself.');
         return { text: join(lines), keyboard: [[{ text: '✅ Submit', callbackData: `a:${view.id}` }, { text: '❌ Skip', callbackData: `x:${view.id}` }], ...openForm] };
       }
       lines.push('', view.approveBlockedReason ?? 'Open the form to submit it yourself.');

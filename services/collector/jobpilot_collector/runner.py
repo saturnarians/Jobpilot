@@ -9,7 +9,7 @@ from typing import Any
 import httpx
 
 from .models import CollectionError, SourcePolicy, normalize_job, utc_now
-from .providers import ProviderPayloadError, feed_url as provider_feed_url, has_more_pages, to_canonical
+from .providers import ProviderPayloadError, feed_url as provider_feed_url, has_more_pages, parse_payload, to_canonical
 from .store import JobStore
 
 
@@ -70,7 +70,7 @@ class Collector:
             response.raise_for_status()
             if len(response.content) > policy.max_response_bytes:
                 raise CollectionError("RESPONSE_TOO_LARGE", "Source response exceeded the configured size limit.")
-            payload = response.json()
+            payload = self._payload(policy, response)
             raw_jobs = self._canonical(policy, payload)
             # Paginated aggregators: further pages within this run's request budget, same host, same limits.
             page = 0
@@ -83,7 +83,7 @@ class Collector:
                 if next_response.status_code == 429:
                     break  # Keep what we have; the next run continues after the cooldown.
                 next_response.raise_for_status()
-                payload = next_response.json()
+                payload = self._payload(policy, next_response)
                 raw_jobs.extend(self._canonical(policy, payload))
 
             jobs = []
@@ -118,6 +118,14 @@ class Collector:
             self.store.update_source_state(policy.source_id, status="FAILED", error=exc.code)
             self.store.record_run(policy.source_id, started_at=started, status="FAILED", error_code=exc.code)
             raise
+
+    @staticmethod
+    def _payload(policy, response):
+        """JSON for most providers, XML for Personio (providers.parse_payload). A malformed body is FEED_INVALID."""
+        try:
+            return parse_payload(policy.provider, response.content)
+        except ValueError as exc:  # json.JSONDecodeError and ProviderPayloadError are both ValueErrors
+            raise CollectionError("FEED_INVALID", "Response does not match the provider's documented format.") from exc
 
     @staticmethod
     def _canonical(policy: SourcePolicy, payload: Any) -> list[Any]:

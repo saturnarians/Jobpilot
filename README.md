@@ -101,7 +101,7 @@ Copy `.env.example` and set values through the environment. Never commit secrets
 
 The local SQLite adapter is single-node oriented. For replicated/serverless deployment, use PostgreSQL and private object storage before launch. See [`docs/phase1-security-review.md`](./docs/phase1-security-review.md).
 
-## Job sources (325, all through official public APIs)
+## Job sources (331, all through official public APIs or documented feeds)
 
 Jobs are collected from 322 company careers boards (Greenhouse, Ashby, Lever) plus Himalayas, Jobicy and
 Arbeitnow, under each provider's published terms. Run `pnpm collect`, then browse **/jobs**.

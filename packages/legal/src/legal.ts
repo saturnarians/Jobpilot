@@ -121,7 +121,8 @@ export function renderLegal(name: 'privacy' | 'terms', env: Record<string, strin
       ? 'On this server, sensitive and equal-opportunity questions can be filled with answers you have saved yourself for that purpose; if you have not saved one, JobPilot stops and you answer it on the form.'
       : 'JobPilot never fills these or equal-opportunity questions for you; you answer them yourself on each form.',
     submitRule: env.JOBPILOT_AUTOPILOT_SUBMIT === 'true'
-      ? 'On this server, automatic submission is switched on for some application sites: JobPilot submits only after every required field is filled and checked, and it confirms each submission; everywhere else, filling stops before the submit button.'
+      ? 'On this server, submission is switched on for some application sites: JobPilot submits only after every required field is filled and checked, either when you approve the filled form or, if you choose Autonomous mode, on its own, and it confirms each submission; everywhere else, filling stops before the submit button.'
+        + (env.JOBPILOT_AUTOPILOT_SUBMIT_AI_ANSWERS === 'true' ? ' In Autonomous mode, answers JobPilot drafted from your confirmed facts may be sent without you reading them first.' : '')
       : "We don't submit applications for you: filling a form always stops before the submit button, and you submit it yourself.",
   };
   const markdown = fill(content(name), values);

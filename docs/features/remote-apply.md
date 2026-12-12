@@ -92,6 +92,54 @@ a public XML feed; reading it needs XML support in the collector and is the next
 Recruitee boards have JSON behind their pages, but it is undocumented (or, for Recruitee, documented as needing a
 token), so they are not collected; their postings are still filled when a user sends the link.
 
+## 3a. Smart navigation (posting page → form → every page of the form)
+
+`packages/browser-prefill/src/stagehand-navigate.ts`, on by default (`JOBPILOT_PREFILL_NAVIGATION=false` turns it off).
+
+- **Posting page → form.** When the opened page has no form, JobPilot looks for the way in: exactly one Apply link
+  ("Apply", "Apply now", "Apply for this job"…) is *loaded* (no click); otherwise exactly one Apply/"I'm interested"
+  button that is not a form's submit button is clicked. The address it lands on is checked again: it must be a portal
+  JobPilot fills (a company page linking to Greenhouse becomes a Greenhouse fill), and never LinkedIn, Workday & co.
+- **Multi-page forms.** After a page is filled and nothing required is left for the user, JobPilot clicks the page's
+  single Next/Continue button (never one whose text says submit, send, finish, complete or confirm), waits for the
+  next set of fields and fills them. Up to 6 pages. The review lists later fields as "Step 2: …".
+- **What protects you.** Before any navigation click, JobPilot cancels native form submission on the page; a
+  server-rendered "Continue" that would POST the form does nothing, and the run says the rest is yours. A site whose
+  JavaScript Next button sends the application anyway is detected (a confirmation appears) and reported as
+  "may have sent your application": never as "nothing was submitted", never retried. A form JobPilot could not walk to
+  the end is never approvable.
+- **Submit after walking.** The approved submit run walks the same pages, must produce the same fingerprint over all of
+  them, and clicks the last page's submit button.
+
+## 3b. Questions on the form (AI answers)
+
+With `JOBPILOT_PREFILL_AI_DRAFTS=true` and a model (`JOBPILOT_LLM_*`), open questions that no fact, saved answer or
+approved material covers ("Why do you want to work here?") get an answer drafted from the user's confirmed facts; an
+answer that cites no fact is dropped. Sensitive questions (salary, visa, demographics…) are never drafted.
+
+- The review shows every AI answer in full (Telegram card, MCP `get_application`). Tapping **Submit** approves those
+  answers; the submit run fills the same text from the approved answers, and the fingerprint (which hashes what is
+  typed, not where it came from) must match.
+- A fill whose AI answers cannot be shown (for example an older run) is not approvable from a chat.
+- **Automatic submit** (Autonomous mode) never sends unread AI answers unless the operator sets
+  `JOBPILOT_AUTOPILOT_SUBMIT_AI_ANSWERS=true`; the terms and privacy policy then say so.
+
+## 3c. Checking it on live postings (your machine)
+
+This repository's CI and the cloud sandbox cannot reach job sites, so the live check runs on your computer:
+
+```bash
+sudo dnf install chromium                      # once
+export JOBPILOT_CHROME_PATH=/usr/bin/chromium-browser
+pnpm collect                                    # fetch current postings from all enabled sources
+pnpm eval:forms --from-db 24                    # 24 recent postings across every portal; made-up applicant; never submits
+pnpm eval:forms --urls my-links.txt --generic   # your own list, including company career pages
+```
+
+`eval:forms` follows Apply links but never clicks Next with the made-up applicant. Its report lists, per posting,
+which fields were filled and checked, what was blocked (sign-in, verification checks) and a screenshot. Then the first
+real application: link Telegram, send a job you actually want, read the review, tap **Submit**.
+
 ## 4. Telegram
 
 ### Setup (free)

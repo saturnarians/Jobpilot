@@ -10,6 +10,7 @@ import type { FormField } from '../packages/browser-prefill/src/field-plan.ts';
 import { RemoteApplyError, RemoteApplyService, REMOTE_REQUESTS_PER_HOUR, type RemoteApplyDependencies } from '../packages/remote-apply/src/remote-apply-service.ts';
 import { findApplyEmail, gmailComposeUrl } from '../packages/remote-apply/src/email-apply.ts';
 import { BillingError } from '../packages/billing/src/billing-service.ts';
+import { normalizeQuestion } from '../packages/application-answers/src/answers.ts';
 
 const LEVER = 'https://jobs.lever.co/acme/0f1e2d3c-4b5a-6978-8a9b-0c1d2e3f4a5b';
 const BASE_FIELDS: FormField[] = [
@@ -329,4 +330,55 @@ test('a submit queued just before a crash is found again, never reported as "not
     assert.ok(done?.submitRehearsalId);
     assert.equal(ctx.form.state.clicks, 1);
   } finally { ctx.store.close(); }
+});
+
+test('AI answers are shown in the review; approving submits exactly that text', async () => {
+  const WHY = 'I build payment systems in TypeScript and want to do it for Acme customers in Lagos.';
+  let approved = false;
+  const approvedIds: string[] = [];
+  const ctx = await setup({
+    prefill: {
+      loadInputs: async () => ({
+        facts: [{ key: 'full name', value: 'Ada Lovelace', verified: true }, { key: 'email', value: 'ada@example.com', verified: true },
+          // After approval the answer is an approved screening answer, exactly as prefill-runtime loads it.
+          ...(approved ? [{ key: normalizeQuestion('Why do you want to work here?'), value: WHY, verified: true }] : [])],
+        materials: {},
+        draftAnswers: approved ? undefined : async () => [{ index: 0, text: WHY, factKeys: ['email'] }],
+      }),
+    },
+    remote: {
+      drafts: {
+        forRun: async () => [{ id: 'material-1', answers: [{ question: 'Why do you want to work here?', answer: WHY }] }],
+        approve: async (_u, _t, ids) => { approvedIds.push(...ids); approved = true; },
+      },
+    },
+  });
+  try {
+    ctx.form.state.fields = [...BASE_FIELDS, { ref: '2', label: 'Why do you want to work here?', kind: 'textarea', required: true, currentValue: '' }];
+    const { request } = await ctx.create();
+    await ctx.settle();
+    const review = await ctx.remote.view(ctx.ada.userId, ctx.ada.tenantId, request.id);
+    assert.equal(review?.state, 'REVIEW', review?.message ?? '');
+    assert.deepEqual(review?.aiAnswers, [{ question: 'Why do you want to work here?', answer: WHY }]);
+    assert.equal(review?.fill?.aiDrafted, 1);
+    assert.equal(review?.canApprove, true, review?.approveBlockedReason ?? '');
+    await ctx.remote.approve(ctx.ada.userId, ctx.ada.tenantId, request.id);
+    assert.deepEqual(approvedIds, ['material-1']);
+    await ctx.settle();
+    const done = await ctx.remote.get(ctx.ada.userId, ctx.ada.tenantId, request.id);
+    assert.equal(done?.state, 'SUBMITTED', done?.message ?? '');
+    assert.equal(ctx.form.state.clicks, 1);
+  } finally { ctx.store.close(); }
+
+  // Without a way to show the answers, the fill is never approvable from a chat.
+  const hidden = await setup({ prefill: { loadInputs: async () => ({ facts: [{ key: 'full name', value: 'Ada Lovelace', verified: true },
+    { key: 'email', value: 'ada@example.com', verified: true }], materials: {}, draftAnswers: async () => [{ index: 0, text: WHY, factKeys: ['email'] }] }) } });
+  try {
+    hidden.form.state.fields = [...BASE_FIELDS, { ref: '2', label: 'Why do you want to work here?', kind: 'textarea', required: true, currentValue: '' }];
+    const { request } = await hidden.create();
+    await hidden.settle();
+    const view = await hidden.remote.view(hidden.ada.userId, hidden.ada.tenantId, request.id);
+    assert.equal(view?.canApprove, false);
+    assert.match(view?.approveBlockedReason ?? '', /written by AI/);
+  } finally { hidden.store.close(); }
 });

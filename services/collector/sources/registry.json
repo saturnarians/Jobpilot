@@ -45,6 +45,53 @@
       "max_records_per_response": 100,
       "retention_days": 30
     },
+    "personio": {
+      "name": "Personio careers site",
+      "terms_url": "https://developer.personio.de/docs/integration-of-open-positions",
+      "terms_reviewed_at": "2026-12-12T00:00:00Z",
+      "permission_basis": "Personio's documented XML feed of a company's open positions, published for integrating jobs into other websites; no credentials needed. Read-only; JobPilot never sends applications through it.",
+      "attribution": "Open role on {company}'s careers page (Personio)",
+      "min_interval_seconds": 21600,
+      "max_response_bytes": 20000000,
+      "max_records_per_response": 2000,
+      "retention_days": 30
+    },
+    "breezy": {
+      "name": "Breezy HR careers site",
+      "terms_url": "https://breezy.hr/terms-of-service",
+      "terms_reviewed_at": "2026-12-12T00:00:00Z",
+      "permission_basis": "Not reviewed for third-party reuse: this is the undocumented JSON behind the company's public careers page, and the vendor publishes no permission to reuse it. Disabled; the operator enables it (provider \"enabled\": true) after deciding the legal basis.",
+      "attribution": "Open role on {company}'s careers page (Breezy HR)",
+      "enabled": false,
+      "min_interval_seconds": 21600,
+      "max_response_bytes": 20000000,
+      "max_records_per_response": 2000,
+      "retention_days": 30
+    },
+    "bamboohr": {
+      "name": "BambooHR careers site",
+      "terms_url": "https://www.bamboohr.com/legal/terms-of-service",
+      "terms_reviewed_at": "2026-12-12T00:00:00Z",
+      "permission_basis": "Not reviewed for third-party reuse: this is the undocumented JSON behind the company's public careers page, and the vendor publishes no permission to reuse it. Disabled; the operator enables it (provider \"enabled\": true) after deciding the legal basis.",
+      "attribution": "Open role on {company}'s careers page (BambooHR)",
+      "enabled": false,
+      "min_interval_seconds": 21600,
+      "max_response_bytes": 20000000,
+      "max_records_per_response": 2000,
+      "retention_days": 30
+    },
+    "recruitee": {
+      "name": "Recruitee careers site",
+      "terms_url": "https://docs.recruitee.com/reference/offers",
+      "terms_reviewed_at": "2026-12-12T00:00:00Z",
+      "permission_basis": "Not reviewed for third-party reuse: Recruitee documents its Careers Site API, but its help centre says the API needs a careers API token from the company account, while the endpoint also answers without one. Disabled; the operator enables it (provider \"enabled\": true) after deciding the legal basis.",
+      "attribution": "Open role on {company}'s careers page (Recruitee)",
+      "enabled": false,
+      "min_interval_seconds": 21600,
+      "max_response_bytes": 20000000,
+      "max_records_per_response": 2000,
+      "retention_days": 30
+    },
     "himalayas": {
       "name": "Himalayas",
       "terms_url": "https://himalayas.app/api",
@@ -1700,6 +1747,36 @@
       "provider": "lever",
       "board": "zopa",
       "company": "Zopa"
+    },
+    {
+      "provider": "smartrecruiters",
+      "board": "Visa",
+      "company": "Visa"
+    },
+    {
+      "provider": "smartrecruiters",
+      "board": "BoschGroup",
+      "company": "Bosch Group"
+    },
+    {
+      "provider": "smartrecruiters",
+      "board": "Wise",
+      "company": "Wise"
+    },
+    {
+      "provider": "personio",
+      "board": "1komma5grad",
+      "company": "1KOMMA5°"
+    },
+    {
+      "provider": "personio",
+      "board": "chrono24",
+      "company": "Chrono24"
+    },
+    {
+      "provider": "personio",
+      "board": "circus",
+      "company": "Circus"
     }
   ]
 }

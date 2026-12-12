@@ -41,3 +41,12 @@ export function gmailComposeUrl(to: string, subject: string, body: string): stri
 export function mailtoUrl(to: string, subject: string, body: string): string {
   return `mailto:${encodeURIComponent(to).replace(/%40/g, '@')}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`;
 }
+
+/** Question/answer pairs from a SCREENING_ANSWERS material ("Q: …\nA: …" blocks), skipping questions left for the user. */
+export function screeningPairs(content: string): Array<{ question: string; answer: string }> {
+  return content.split(/\n\s*\n/).flatMap((block) => {
+    const match = block.match(/^Q:\s*([\s\S]+?)\nA:\s*([\s\S]+)$/);
+    if (!match || /^\[Needs your input/.test(match[2]!.trim())) return [];
+    return [{ question: match[1]!.trim(), answer: match[2]!.trim() }];
+  });
+}

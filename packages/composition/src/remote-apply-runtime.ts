@@ -11,6 +11,8 @@ import type { BillingService } from '../../billing/src/billing-service.ts';
 import type { ExecutionSettingsService } from '../../execution/src/execution-settings.ts';
 import { autopilotFlagsFromEnv } from '../../browser-prefill/src/autopilot.ts';
 import { TelegramBotApi, type TelegramPort } from '../../telegram/src/telegram-api.ts';
+import { ApiPersistence } from '../../persistence/src/api-persistence.ts';
+import { screeningPairs } from '../../remote-apply/src/email-apply.ts';
 import { TelegramLinkService } from '../../telegram/src/telegram-link-service.ts';
 import { TelegramInbox } from '../../telegram/src/telegram-inbox.ts';
 import { TelegramBot } from '../../telegram/src/telegram-bot.ts';
@@ -58,6 +60,18 @@ export function createRemoteApplyRuntime(store: DatabasePort, deps: {
     submitEnabledFor: (adapterId) => { const flags = autopilotFlagsFromEnv(env); return flags.submit && flags.submitAdapters.has(adapterId); },
     userAllowsApprovedSubmit: async (userId, tenantId) => (await deps.executionSettings.getPreference(userId, tenantId)).mode !== 'MANUAL',
     onError: deps.onError,
+    drafts: (() => {
+      const persistence = new ApiPersistence(store);
+      return {
+        forRun: async (userId: string, tenantId: string, sessionId: string, run: { createdAt: string; completedAt: string | null }) =>
+          (await persistence.listDraftedAnswersBetween(sessionId, userId, tenantId, run.createdAt, run.completedAt ?? new Date().toISOString()))
+            .map((material) => ({ id: material.id, answers: screeningPairs(material.content) })).filter((draft) => draft.answers.length),
+        approve: async (userId: string, tenantId: string, ids: string[]) => {
+          const now = new Date().toISOString();
+          for (const id of ids) await persistence.updateMaterialReview(id, userId, tenantId, 'APPROVED', now);
+        },
+      };
+    })(),
   });
   const links = new TelegramLinkService(store);
   const config = telegramConfigFromEnv(env);

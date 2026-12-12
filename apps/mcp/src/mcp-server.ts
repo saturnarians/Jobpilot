@@ -82,7 +82,7 @@ const TOOLS: Tool[] = [
         if (png) content.push({ type: 'image', data: Buffer.from(png).toString('base64'), mimeType: 'image/png' });
       }
       return { content, structuredContent: { id: view.id, state: view.state, canApprove: view.canApprove, approveBlockedReason: view.approveBlockedReason,
-        formUrl: view.formUrl, job: view.job, fill: view.fill, email: view.email } };
+        formUrl: view.formUrl, job: view.job, fill: view.fill, email: view.email, aiAnswers: view.aiAnswers ?? [] } };
     },
   },
   {
@@ -184,6 +184,7 @@ interface View extends Request {
   message: string | null; job: { title: string; company: string } | null; formUrl: string | null; hasScreenshot: boolean; canApprove: boolean; approveBlockedReason: string | null;
   fill: { filled: number; verified: number; total: number; aiDrafted: number; needsYou: string[] } | null;
   email: { to: string; subject: string; body: string; gmailUrl: string } | null;
+  aiAnswers?: Array<{ question: string; answer: string }>;
 }
 
 function renderView(view: View): string {
@@ -192,7 +193,10 @@ function renderView(view: View): string {
   if (view.message) lines.push(view.message);
   if (view.fill) lines.push(`Filled ${view.fill.filled} of ${view.fill.total} fields (${view.fill.verified} checked).`);
   if (view.fill?.needsYou.length) lines.push(`Needs the user's answer: ${view.fill.needsYou.join('; ')}`);
-  if (view.fill?.aiDrafted) lines.push(`${view.fill.aiDrafted} answer(s) were drafted by AI and must be read by the user on the form.`);
+  if (view.aiAnswers?.length) {
+    lines.push('Answers JobPilot wrote with AI from the user\'s facts. Show them to the user word for word before asking to submit:');
+    for (const item of view.aiAnswers) lines.push(`Q: ${item.question}`, `A: ${item.answer}`);
+  } else if (view.fill?.aiDrafted) lines.push(`${view.fill.aiDrafted} answer(s) were drafted by AI and must be read by the user on the form.`);
   if (view.formUrl) lines.push(`Form: ${view.formUrl}`);
   if (view.state === 'REVIEW') {
     lines.push(view.canApprove

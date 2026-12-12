@@ -11,6 +11,7 @@
 import type { FormField } from './field-plan.ts';
 import type { BrowserSession, ChallengeState } from './prefill-rehearsal.ts';
 import { submitForm } from './stagehand-submit.ts';
+import { nextStep, openApplication } from './stagehand-navigate.ts';
 
 export interface StagehandSessionOptions {
   /** Chrome/Chromium binary. On Fedora: /usr/bin/chromium-browser (dnf install chromium) or /usr/bin/google-chrome. */
@@ -25,6 +26,12 @@ export interface StagehandSessionOptions {
   allowSubmit?: boolean;
   /** How long open() waits for a JavaScript-built form to appear. Default 15 s. */
   formWaitMs?: number;
+  /**
+   * Follow Apply links/buttons from posting pages and walk multi-page forms (stagehand-navigate.ts). Default on.
+   * 'entry' follows the way into the form but never clicks Next (used with made-up applicants in pnpm eval:forms,
+   * where a site's own JavaScript Next button must not get a chance to send anything).
+   */
+  navigate?: boolean | 'entry';
 }
 
 export function stagehandOptionsFromEnv(env: Record<string, string | undefined> = process.env): StagehandSessionOptions {
@@ -36,6 +43,7 @@ export function stagehandOptionsFromEnv(env: Record<string, string | undefined> 
     aiModel: modelName && apiKey ? { modelName, apiKey } : null,
     disableSandbox: env.JOBPILOT_CHROME_DISABLE_SANDBOX === 'true',
     allowSubmit: env.JOBPILOT_AUTOPILOT_SUBMIT === 'true',
+    navigate: env.JOBPILOT_PREFILL_NAVIGATION !== 'false',
   };
 }
 
@@ -54,6 +62,8 @@ const LIST_FIELDS_SCRIPT = `(() => {
   };
   const out = [];
   let index = 0;
+  // Tags from an earlier listing (a previous step of a multi-page form) would otherwise share refs with new fields.
+  for (const old of document.querySelectorAll('[data-jobpilot-ref]')) old.removeAttribute('data-jobpilot-ref');
   // Ashby-style yes/no questions are button pairs, not inputs. They are listed (as choices for the user) so the
   // review shows them, but never clicked: answering a question like that is the candidate's decision.
   for (const group of document.querySelectorAll('[class*="application-form-field-entry"], fieldset, [role="group"], [role="radiogroup"]')) {
@@ -196,7 +206,9 @@ export async function openStagehandSession(options: StagehandSessionOptions = {}
           if (!e) { try { e = document.evaluate(s, document, null, 9, null).singleNodeValue; } catch {} }
           return e && e.getAttribute ? e.getAttribute('data-jobpilot-ref') : null; })()`) as string | null;
       } : undefined,
-      submit: options.allowSubmit ? (submitOptions?: { strict?: boolean }) => submitForm(page as never, { strict: submitOptions?.strict }) : undefined,
+      submit: options.allowSubmit ? (submitOptions?: { strict?: boolean; reachedLastStep?: boolean }) => submitForm(page as never, submitOptions) : undefined,
+      openApplication: options.navigate === false ? undefined : () => openApplication(page as never, { timeoutMs: timeout }),
+      nextStep: options.navigate === false || options.navigate === 'entry' ? undefined : () => nextStep(page as never),
       async screenshot() { return await page.screenshot({ fullPage: true } as never); },
       async close() {
         await stagehand?.close().catch(() => undefined);

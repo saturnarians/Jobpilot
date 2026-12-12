@@ -1,12 +1,15 @@
 /**
  * `pnpm eval:forms`: measure form filling on live public postings with a made-up applicant. Never submits.
  *
- *   pnpm eval:forms --from-db 25                         25 recent collected postings, spread across Greenhouse, Lever and Ashby
+ *   pnpm eval:forms --from-db 25                         25 recent collected postings, spread across every portal JobPilot collects
  *   pnpm eval:forms --urls eval/urls.txt                 one application or posting URL per line
  *   pnpm eval:forms --urls eval/urls.txt --ai            also use AI field mapping (JOBPILOT_LLM_* model)
  *   pnpm eval:forms --urls eval/urls.txt --drafts        also AI-draft open questions ("Why us?") from made-up career facts
  *   pnpm eval:forms --urls eval/urls.txt --generic       also try forms on other public sites
  *   pnpm eval:forms --score eval-out/<run>/report.json   recompute after marking wrong fields
+ *
+ * Covers every portal in ats-portals.ts. With the made-up applicant JobPilot follows Apply links into forms but never
+ * clicks Next on multi-page forms (a site's own Next button could send the form); those report only their first page.
  *
  * Writes eval-out/<timestamp>/report.md, report.json and screenshots. Needs Chrome
  * (Fedora: sudo dnf install chromium, JOBPILOT_CHROME_PATH=/usr/bin/chromium-browser).
@@ -21,7 +24,8 @@ import { SENSITIVE_QUESTION } from '../packages/matching/src/matching.ts';
 import { createAiFieldMapper } from '../packages/browser-prefill/src/ai-field-map.ts';
 import { generatorFromEnv } from '../packages/generation/src/text-generation.ts';
 import { validateJobUrl } from '../packages/extraction/src/public-job-fetch.ts';
-import type { PrefillAdapterId } from '../packages/browser-prefill/src/prefill-rehearsal.ts';
+import { PREFILL_ADAPTERS, type PrefillAdapterId } from '../packages/browser-prefill/src/prefill-rehearsal.ts';
+import { ATS_PORTALS } from '../packages/browser-prefill/src/ats-portals.ts';
 
 const { values } = parseArgs({ options: {
   urls: { type: 'string' }, 'from-db': { type: 'string' }, score: { type: 'string' }, out: { type: 'string' }, ai: { type: 'boolean', default: false },
@@ -64,9 +68,10 @@ const draftAnswersFor = draftModel ? (_url: string, site: string) => async (ques
     ? [{ index, text: answer.answer, factKeys: answer.factIds.map((id) => keyOf.get(id) ?? id) }] : []);
 } : null;
 
-const adapters = new Set<PrefillAdapterId>(['greenhouse-rehearsal', 'lever-rehearsal', 'ashby-rehearsal', ...(values.generic ? ['generic-rehearsal' as const] : [])]);
+const adapters = new Set<PrefillAdapterId>(PREFILL_ADAPTERS.filter((id) => id !== 'generic-rehearsal' || values.generic));
 const report = await runEval(urls, {
-  openSession: () => openStagehandSession(stagehandOptionsFromEnv()),
+  // Made-up applicant: into the form, but never past its first page (see the header).
+  openSession: () => openStagehandSession({ ...stagehandOptionsFromEnv(), allowSubmit: false, navigate: 'entry' }),
   enabledAdapters: adapters,
   isPublicUrl: async (url) => { try { await validateJobUrl(url); return true; } catch { return false; } },
   mapFields: mapper, draftAnswersFor, resumePath, delayMs,
@@ -89,13 +94,14 @@ async function fromDatabase(count: number): Promise<string[]> {
   const { SqliteStore } = await import('../packages/persistence/src/sqlite-store.ts');
   const store = new SqliteStore();
   try {
-    const hosts = { greenhouse: ['boards.greenhouse.io', 'job-boards.greenhouse.io'], lever: ['jobs.lever.co'], ashby: ['jobs.ashbyhq.com'] };
-    const lists = await Promise.all(Object.values(hosts).map(async (names) => (await store.query<{ url: string }>(
+    // One list per portal: its exact hosts and its company subdomains (https://<company>.<suffix>/...).
+    const patterns = ATS_PORTALS.map((portal) => [...(portal.hosts ?? []).map((host) => `https://${host}/%`), ...(portal.tenantOf ?? []).map((suffix) => `https://%.${suffix}/%`)]);
+    const lists = await Promise.all(patterns.map(async (names) => (await store.query<{ url: string }>(
       `SELECT COALESCE(apply_url, source_url) AS url FROM jobs WHERE active = 1 AND (${names.map((_, i) => `COALESCE(apply_url, source_url) LIKE $${i + 1}`).join(' OR ')})
-       ORDER BY COALESCE(posted_at, last_seen_at) DESC LIMIT $${names.length + 1}`, [...names.map((name) => `https://${name}/%`), count])).map((row) => row.url)));
+       ORDER BY COALESCE(posted_at, last_seen_at) DESC LIMIT $${names.length + 1}`, [...names, count])).map((row) => row.url)));
     const picked: string[] = [];
     for (let i = 0; picked.length < count && lists.some((list) => i < list.length); i++) for (const list of lists) if (list[i] && picked.length < count) picked.push(list[i]);
-    if (!picked.length) { process.stderr.write('No collected Greenhouse, Lever or Ashby jobs yet. Run pnpm collect first.\n'); process.exit(2); }
+    if (!picked.length) { process.stderr.write('No collected jobs on a portal JobPilot fills yet. Run pnpm collect first.\n'); process.exit(2); }
     return picked;
   } finally { store.close(); }
 }

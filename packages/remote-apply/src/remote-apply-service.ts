@@ -64,6 +64,8 @@ export interface RemoteApplyView extends RemoteApplyRequest {
   /** Why canApprove is false while the request is in REVIEW (shown instead of the Submit button). */
   approveBlockedReason: string | null;
   email: { to: string; subject: string; body: string; gmailUrl: string; mailtoUrl: string } | null;
+  /** Answers JobPilot wrote with AI for open questions on the form; the user reads them before approving. */
+  aiAnswers: Array<{ question: string; answer: string }>;
 }
 
 export interface RemoteApplyDependencies {
@@ -75,6 +77,15 @@ export interface RemoteApplyDependencies {
   submitEnabledFor: (adapterId: PrefillAdapterId) => boolean;
   /** The user's execution mode allows approved submits (not MANUAL). */
   userAllowsApprovedSubmit: (userId: string, tenantId: string) => Promise<boolean>;
+  /**
+   * AI-drafted answers saved during a fill (SCREENING_ANSWERS materials, docs/features/ai-form-fill.md). Optional: without
+   * it, a fill with AI answers is never approvable here. The review shows these answers; approving the fill approves
+   * them, so the submit run fills the same text from the approved answers instead of drafting again.
+   */
+  drafts?: {
+    forRun(userId: string, tenantId: string, sessionId: string, run: { createdAt: string; completedAt: string | null }): Promise<Array<{ id: string; answers: Array<{ question: string; answer: string }> }>>;
+    approve(userId: string, tenantId: string, ids: string[]): Promise<void>;
+  };
   /** Unexpected errors while advancing (for the error reporter); never contains URLs or field values from here. */
   onError?: (error: unknown) => void;
   now?: () => Date;
@@ -138,8 +149,9 @@ export class RemoteApplyService {
     const reviewed = row.rehearsalId ? (row.rehearsalId === runId ? run : await this.deps.prefill.get(userId, tenantId, row.rehearsalId)) : null;
     let canApprove = false;
     let approveBlockedReason: string | null = null;
+    const drafts = reviewed && row.sessionId ? await this.draftsFor(userId, tenantId, row.sessionId, reviewed) : [];
     if (row.state === 'REVIEW' && reviewed) {
-      const blocked = await this.approvalBlocker(userId, tenantId, reviewed);
+      const blocked = await this.approvalBlocker(userId, tenantId, reviewed, drafts);
       canApprove = blocked === null;
       approveBlockedReason = blocked;
     }
@@ -147,6 +159,7 @@ export class RemoteApplyService {
     return {
       ...publicRequest(row), job, formUrl: run?.formUrl ?? null, adapterId: run?.adapterId ?? null,
       fill: run ? summarizeFill(run) : null, hasScreenshot: Boolean(run?.hasScreenshot), canApprove, approveBlockedReason, email,
+      aiAnswers: drafts.flatMap((draft) => draft.answers),
     };
   }
 
@@ -168,13 +181,16 @@ export class RemoteApplyService {
     if (row.state !== 'REVIEW' || !row.rehearsalId || !row.sessionId) throw new RemoteApplyError(stateRefusal(row.state), 'CONFLICT');
     const reviewed = await this.deps.prefill.get(userId, tenantId, row.rehearsalId);
     if (!reviewed) throw new RemoteApplyError('The reviewed fill is gone. Send the link again.', 'CONFLICT');
-    const blocked = await this.approvalBlocker(userId, tenantId, reviewed);
+    const drafts = await this.draftsFor(userId, tenantId, row.sessionId, reviewed);
+    const blocked = await this.approvalBlocker(userId, tenantId, reviewed, drafts);
     if (blocked) throw new RemoteApplyError(blocked, 'DISABLED');
     // Claim the transition first, so two taps cannot both queue a submit.
     if (!await this.transition(row.id, 'REVIEW', 'SUBMITTING', { message: 'Submitting. JobPilot fills the form again and submits only if it matches what you reviewed.' })) {
       throw new RemoteApplyError('This application is already being handled.', 'CONFLICT');
     }
     try {
+      // The user read the AI answers in the review: approving the fill approves them, so the submit run fills that text.
+      if (drafts.length) await this.deps.drafts!.approve(userId, tenantId, drafts.map((draft) => draft.id));
       const { record } = await this.deps.prefill.request({ userId, tenantId, sessionId: row.sessionId, sourceUrl: row.sourceUrl, formUrl: reviewed.formUrl,
         idempotencyKey: `remote-submit:${row.id}`, consent: true, mode: 'SUBMIT', submitConsent: true, approvedFrom: reviewed.id });
       await this.database.execute('UPDATE remote_apply_requests SET submit_rehearsal_id=$1,updated_at=$2 WHERE id=$3', [record.id, this.now().toISOString(), row.id]);
@@ -329,6 +345,8 @@ export class RemoteApplyService {
       case 'QUEUED': case 'RUNNING': return false;
       case 'READY_FOR_REVIEW': return this.transition(row.id, 'FILLING', 'REVIEW', { message: run.reason });
       case 'NEEDS_USER_INPUT': case 'BLOCKED': return this.transition(row.id, 'FILLING', 'NEEDS_YOU', { message: run.reason });
+      // A site's own Next button may have sent the form while JobPilot walked its pages: say so, never "nothing was sent".
+      case 'SUBMISSION_UNKNOWN': return this.transition(row.id, 'FILLING', 'SUBMISSION_UNKNOWN', { message: run.reason });
       default: return this.transition(row.id, 'FILLING', 'FAILED', { message: run.reason ?? 'The form could not be filled. Nothing was submitted.' });
     }
   }
@@ -360,10 +378,19 @@ export class RemoteApplyService {
     }
   }
 
+  private async draftsFor(userId: string, tenantId: string, sessionId: string, run: RehearsalRecord) {
+    if (!this.deps.drafts || !run.fields.some((field) => field.draftedByAi && field.filled)) return [];
+    return this.deps.drafts.forRun(userId, tenantId, sessionId, run);
+  }
+
   /** Null when the reviewed fill can be approved; otherwise the reason, in the user's words. */
-  private async approvalBlocker(userId: string, tenantId: string, reviewed: RehearsalRecord): Promise<string | null> {
+  private async approvalBlocker(userId: string, tenantId: string, reviewed: RehearsalRecord, drafts: Array<{ answers: unknown[] }> = []): Promise<string | null> {
     if (!reviewed.approvable) return 'Only a complete fill can be submitted for you. Open the form and finish it yourself.';
-    if (reviewed.fields.some((field) => field.draftedByAi && field.filled)) return 'Some answers were written by AI. Read them on the form and submit it yourself.';
+    // AI answers can be approved here only when the review can show every one of them to the user.
+    const aiFilled = reviewed.fields.filter((field) => field.draftedByAi && field.filled).length;
+    if (aiFilled && drafts.reduce((count, draft) => count + draft.answers.length, 0) < aiFilled) {
+      return 'Some answers were written by AI and cannot be shown here. Read them on the form and submit it yourself.';
+    }
     // The operator switch covers sites without their own adapter too (generic-rehearsal in the submit list).
     if (!this.deps.submitEnabledFor(reviewed.adapterId)) return 'Submitting for you is turned off for this site. Open the form to submit.';
     if (!await this.deps.userAllowsApprovedSubmit(userId, tenantId)) return 'Your execution mode is Manual, so JobPilot never submits for you. Open the form to submit.';

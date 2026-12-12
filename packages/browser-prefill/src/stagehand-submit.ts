@@ -11,8 +11,11 @@ export class SubmitNotAttemptedError extends Error {
 
 // Tags exactly one visible submit control inside the form that holds the filled fields. Returns 1 when tagged, the number
 // of candidates otherwise (0 or more than 1), -1 for a multi-step form and -2 for a sign-in form (strict mode only).
-const tagSubmitScript = (strict: boolean) => `(() => {
+const tagSubmitScript = (strict: boolean, reachedLastStep = false) => `(() => {
   const strict = ${strict ? 'true' : 'false'};
+  for (const old of document.querySelectorAll('[data-jobpilot-submit]')) old.removeAttribute('data-jobpilot-submit');
+  // JobPilot walked the earlier steps itself (stagehand-navigate.ts), so "Step 3 of 3" on the last page is expected.
+  const lastStep = ${reachedLastStep ? 'true' : 'false'};
   const field = document.querySelector('[data-jobpilot-ref]');
   const scope = (field && field.closest('form')) || document;
   const visible = (element) => { const box = element.getBoundingClientRect(); return box.width > 0 && box.height > 0 && !element.disabled; };
@@ -22,7 +25,7 @@ const tagSubmitScript = (strict: boolean) => `(() => {
   if (strict) {
     // Unknown sites: only a single-page form. A Next/Continue button or "Step 1 of 3" means the click would not send it.
     if (buttons.some((element) => /^(next|continue)\\b/i.test(text(element)))) return -1;
-    if (/step\\s+\\d+\\s*(of|\\/)\\s*\\d+/i.test(scope.innerText || '')) return -1;
+    if (!lastStep && /step\\s+\\d+\\s*(of|\\/)\\s*\\d+/i.test(scope.innerText || '')) return -1;
     if ([...scope.querySelectorAll('input[type=password]')].some(visible)) return -2;
   }
   let candidates = [...scope.querySelectorAll('button[type=submit], input[type=submit], button:not([type])')].filter(visible)
@@ -44,14 +47,16 @@ interface PageLike {
  * Clicks the form's single submit button and watches for a confirmation for up to 20 s. `strict` (used for sites
  * without their own adapter) also refuses multi-step forms and sign-in forms before any click.
  */
-export async function submitForm(page: PageLike, options: { timeoutMs?: number; pollMs?: number; strict?: boolean } = {}): Promise<SubmitEvidence> {
-  const found = await page.evaluate<number>(tagSubmitScript(Boolean(options.strict)));
+export async function submitForm(page: PageLike, options: { timeoutMs?: number; pollMs?: number; strict?: boolean; reachedLastStep?: boolean } = {}): Promise<SubmitEvidence> {
+  const found = await page.evaluate<number>(tagSubmitScript(Boolean(options.strict), Boolean(options.reachedLastStep)));
   if (found === -1) throw new SubmitNotAttemptedError('This form has several steps; finish it on the site yourself.');
   if (found === -2) throw new SubmitNotAttemptedError('The form asks for a password; finish it on the site yourself.');
   if (found !== 1) throw new SubmitNotAttemptedError(found ? 'More than one submit button; submit it yourself.' : 'No submit button was found.');
   const formUrl = await page.url();
   // Wording already on the page (e.g. "Thank you for your interest") must not count as a confirmation afterwards.
   const pageTextBefore = await page.evaluate<string>(PAGE_TEXT_SCRIPT).catch(() => '');
+  // Navigation installs a guard that cancels native form submission (stagehand-navigate.ts); this is the approved click.
+  await page.evaluate('(() => { window.__jobpilotAllowSubmit = true; return true; })()');
   await page.locator('[data-jobpilot-submit="1"]').click();
   const deadline = Date.now() + (options.timeoutMs ?? 20_000);
   let evidence: SubmitEvidence = { finalUrl: formUrl, pageText: '', pageTextBefore };

@@ -21,13 +21,17 @@ class Registry(unittest.TestCase):
         sources = load_registry()
         self.assertGreaterEqual(len(sources), 200, "the registry promises at least 200 sources")
         hosts = {"greenhouse": {"boards-api.greenhouse.io"}, "lever": {"api.lever.co", "api.eu.lever.co"},
-                 "ashby": {"api.ashbyhq.com"}, "himalayas": {"himalayas.app"}, "jobicy": {"jobicy.com"}, "arbeitnow": {"www.arbeitnow.com"}}
+                 "ashby": {"api.ashbyhq.com"}, "smartrecruiters": {"api.smartrecruiters.com"}, "himalayas": {"himalayas.app"},
+                 "jobicy": {"jobicy.com"}, "arbeitnow": {"www.arbeitnow.com"}}
+        # Boards on the company's own subdomain are scoped to exactly that subdomain.
+        subdomain = {"personio": "jobs.personio.de", "breezy": "breezy.hr", "bamboohr": "bamboohr.com", "recruitee": "recruitee.com"}
         for source in sources:
             policy = source.policy
-            self.assertTrue(set(policy.allowed_hosts) <= hosts[policy.provider], policy.source_id)
+            allowed = {f"{policy.board}.{subdomain[policy.provider]}"} if policy.provider in subdomain else hosts[policy.provider]
+            self.assertTrue(set(policy.allowed_hosts) <= allowed and policy.allowed_hosts, policy.source_id)
             self.assertTrue(policy.feed_url.startswith("https://" + policy.allowed_hosts[0] + "/"), policy.source_id)
             self.assertTrue(policy.terms_url and policy.terms_reviewed_at and policy.attribution and policy.permission_basis)
-            if policy.provider in {"greenhouse", "lever", "ashby"}:
+            if policy.provider in {"greenhouse", "lever", "ashby", "smartrecruiters", "personio"}:
                 self.assertTrue(policy.company, f"{policy.source_id} names its employer")
                 self.assertIn(policy.company, policy.attribution)
 

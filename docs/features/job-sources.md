@@ -3,14 +3,16 @@
 JobPilot collects open jobs only from APIs whose owners publish them for this purpose. Nothing is scraped,
 there are no logins, and every job keeps a link and credit to where it was published.
 
-**325 sources** (`services/collector/sources/registry.json`), all verified live on 2026-12-06:
+**331 sources** (`services/collector/sources/registry.json`); the 325 older ones verified live on 2026-12-06, the SmartRecruiters and Personio boards added 2026-12-12 and still to be checked with `pnpm collect:verify`:
 
 | Kind | Sources | API | Terms that apply |
 |---|---|---|---|
 | Company careers boards on Greenhouse | 163 | `boards-api.greenhouse.io/v1/boards/{board}/jobs` | Public GET endpoints, no key. Only the application endpoint needs auth, and JobPilot never uses it. |
 | Company careers boards on Ashby | 126 | `api.ashbyhq.com/posting-api/job-board/{board}` | Ashby's documented public posting API. |
 | Company careers boards on Lever | 33 | `api.lever.co/v0/postings/{board}` (and the EU host) | Public postings API, made for showing a company's jobs on other sites. |
-| Company careers boards on SmartRecruiters | 0 (provider ready; add boards with `--discover`) | `api.smartrecruiters.com/v1/companies/{company}/postings` | SmartRecruiters' documented public Posting API. Newest 100 postings per board; the list has no description. Identifiers are case-sensitive. |
+| Company careers boards on Personio | 3 | `{company}.jobs.personio.de/xml` | Personio's documented XML feed, no credentials. DTDs and entities are refused before parsing. |
+| Breezy HR, BambooHR, Recruitee boards | 0 (providers built, **disabled**) | `{company}.breezy.hr/json`, `{company}.bamboohr.com/careers/list`, `{company}.recruitee.com/api/offers/` | Not reviewed: undocumented JSON behind careers pages (Recruitee's help says a token is needed). The operator sets the provider's `"enabled": true` after deciding the legal basis. Postings from these sites are still filled when a user sends the link. |
+| Company careers boards on SmartRecruiters | 3 | `api.smartrecruiters.com/v1/companies/{company}/postings` | SmartRecruiters' documented public Posting API. Newest 100 postings per board; the list has no description. Identifiers are case-sensitive. |
 | Himalayas (remote jobs) | 1 | `himalayas.app/jobs/api` | Attribution; apply through the API's `applicationLink`; no resubmission to aggregators; data refreshes daily. |
 | Jobicy (remote jobs) | 1 | `jobicy.com/api/v2/remote-jobs` | Credit Jobicy with a link to each listing; never present listings as your own; a few requests a day. |
 | Arbeitnow (Europe, remote) | 1 | `www.arbeitnow.com/api/job-board-api` | Free; don't abuse it; link back. |

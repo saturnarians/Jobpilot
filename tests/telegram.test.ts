@@ -198,7 +198,7 @@ function view(overrides: Partial<RemoteApplyView> = {}): RemoteApplyView {
   return { id: REQUEST_ID, channel: 'telegram', chatId: '501', sourceUrl: 'https://jobs.lever.co/acme/1', sessionId: 's', rehearsalId: 'r', submitRehearsalId: null,
     state: 'REVIEW', message: 'Filled. Review every field.', applyEmail: null, createdAt: '', updatedAt: '', completedAt: null,
     job: { title: 'Platform *Engineer*', company: 'Acme <b>' }, formUrl: 'https://jobs.lever.co/acme/1/apply', adapterId: 'lever-rehearsal',
-    fill: { total: 3, filled: 3, verified: 3, aiDrafted: 0, needsYou: [] }, hasScreenshot: true, canApprove: true, approveBlockedReason: null, email: null, ...overrides };
+    fill: { total: 3, filled: 3, verified: 3, aiDrafted: 0, needsYou: [] }, hasScreenshot: true, canApprove: true, approveBlockedReason: null, email: null, aiAnswers: [], ...overrides };
 }
 
 test('cards show plain text and offer Submit only when approval can work', () => {

@@ -35,8 +35,14 @@ a restart). The second fill must be the same as the one the user looked at, or t
    Submit/Apply/Send button in the form that holds the filled fields, no Next/Continue button, no "Step n of m", no
    password field, and the page must still resolve to a public address right before the click. A confirmation counts
    only when its wording was not on the page before the click, or the page moved to a confirmation path.
-6. Forms with AI-drafted answers are never approved from a chat or an assistant: the user must read those answers on the
-   form itself. The review card says so and offers "Open the form" instead of Submit.
+6. Forms with AI-drafted answers (amended 2026-12-12): the review shows every AI answer in full; approving the fill
+   approves those answers (their SCREENING_ANSWERS material), and the submit run fills the same text from the approved
+   answers. The fingerprint hashes what is typed, not its source, so this matches. If the answers cannot be shown, the
+   fill is not approvable. Autopilot sends unread AI answers only with `JOBPILOT_AUTOPILOT_SUBMIT_AI_ANSWERS=true`.
+6a. Navigation clicks (amended 2026-12-12): following an Apply link or button and clicking Next on multi-page forms is
+   allowed in every mode, from stagehand-navigate.ts only, with native form submission cancelled; a confirmation that
+   appears after such a click is reported as `SUBMISSION_UNKNOWN`, never hidden. The main browser adapter still has no
+   click (tests/browser-prefill.test.ts).
 7. Outcomes are unchanged: `SUBMITTED` only on a recognised confirmation page, `SUBMISSION_UNKNOWN` otherwise, never
    retried; a process that dies during a submit run records `SUBMISSION_UNKNOWN`.
 

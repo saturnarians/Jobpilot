@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { ATS_PORTALS, NAMED_PORTALS, portalForHost } from '../packages/browser-prefill/src/ats-portals.ts';
 import { classifySubmission, enabledPrefillAdapters, PREFILL_ADAPTERS, resolveAtsTarget, resolvePrefillTarget } from '../packages/browser-prefill/src/prefill-rehearsal.ts';
 import { applicationAdapters } from '../packages/automation/src/adapter-registry.ts';
+import { autopilotFlagsFromEnv } from '../packages/browser-prefill/src/autopilot.ts';
 
 const CASES: Array<[portal: string, posting: string, form: string]> = [
   ['greenhouse-rehearsal', 'https://job-boards.greenhouse.io/acme/jobs/4012345?gh_src=x', 'https://job-boards.greenhouse.io/acme/jobs/4012345'],
@@ -70,4 +71,12 @@ test('a confirmation must appear because of the submit, not be on the page alrea
   assert.equal(classifySubmission({ finalUrl: form, pageText: 'Please fix the errors below', pageTextBefore: 'Apply' }, form), 'UNKNOWN');
   // Evidence without the before-text (older callers) keeps the previous behaviour.
   assert.equal(classifySubmission({ finalUrl: form, pageText: 'Thanks for applying' }, form), 'CONFIRMED');
+});
+
+test('the operator submit list accepts every portal, read from the environment as in production', () => {
+  const flags = autopilotFlagsFromEnv({ JOBPILOT_AUTOPILOT_SUBMIT: 'true', JOBPILOT_AUTOPILOT_SUBMIT_ADAPTERS: 'workable-rehearsal, smartrecruiters-rehearsal,generic-rehearsal,nope' });
+  assert.equal(flags.submit, true);
+  assert.deepEqual([...flags.submitAdapters].sort(), ['generic-rehearsal', 'smartrecruiters-rehearsal', 'workable-rehearsal']);
+  assert.equal(flags.submitAiAnswers, false);
+  assert.equal(autopilotFlagsFromEnv({ JOBPILOT_AUTOPILOT_SUBMIT_AI_ANSWERS: 'true' }).submitAiAnswers, true);
 });
