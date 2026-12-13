@@ -93,9 +93,9 @@ export const ATS_PORTALS: readonly AtsPortal[] = Object.freeze([
     form: (path) => { const m = match(path, '/apply/([A-Za-z0-9]{6,16})(?:/([A-Za-z0-9_%-]{1,200}))?'); return m ? { path: `/apply/${m[1]}${m[2] ? `/${m[2]}` : ''}` } : null; },
   },
   {
-    // <company>.jobs.personio.de|com/job/<id>; the form is on the posting page.
-    id: 'personio-rehearsal', name: 'Personio', tenantOf: ['jobs.personio.de', 'jobs.personio.com'], evidence: 'documented',
-    form: (path) => { const m = match(path, '/job/(\\d{1,12})'); return m ? { path: `/job/${m[1]}` } : null; },
+    // <company>.jobs.personio.de|com/job/<id>[/apply]; the form is on /apply (live check 2026-12-13: the posting page only links to it).
+    id: 'personio-rehearsal', name: 'Personio', tenantOf: ['jobs.personio.de', 'jobs.personio.com'], evidence: 'observed',
+    form: (path) => { const m = match(path, '/job/(\\d{1,12})(?:/apply)?'); return m ? { path: `/job/${m[1]}/apply` } : null; },
   },
   {
     // jobs.jobvite.com/<company>/job/<id>[/apply]; the form is on /apply.

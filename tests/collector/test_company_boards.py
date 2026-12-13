@@ -116,15 +116,18 @@ class OptInBoards(unittest.TestCase):
         self.assertEqual(job["description"], "Lead AML\n\n5 years")
         valid(job)
 
-    def test_unreviewed_boards_are_registered_but_disabled(self) -> None:
+    def test_operator_enabled_boards_record_their_basis(self) -> None:
         document = json.loads((ROOT / "services/collector/sources/registry.json").read_text(encoding="utf-8"))
         for name in ("breezy", "bamboohr", "recruitee"):
-            self.assertIs(document["providers"][name]["enabled"], False, name)
-            self.assertIn("Not reviewed", document["providers"][name]["permission_basis"])
+            self.assertIs(document["providers"][name]["enabled"], True, name)
+            self.assertIn("Enabled by the operator", document["providers"][name]["permission_basis"])
         self.assertNotIn("enabled", document["providers"]["personio"])
         policies = {source.policy.source_id: source.policy for source in load_registry()}
         self.assertTrue(policies["personio-chrono24"].enabled)
         self.assertEqual(policies["personio-chrono24"].allowed_hosts, ("chrono24.jobs.personio.de",))
+        for source_id, host in (("breezy-bold", "bold.breezy.hr"), ("bamboohr-agbl", "agbl.bamboohr.com"), ("recruitee-bunq", "bunq.recruitee.com")):
+            self.assertTrue(policies[source_id].enabled, source_id)
+            self.assertEqual(policies[source_id].allowed_hosts, (host,))
 
 
 if __name__ == "__main__":

@@ -19,8 +19,9 @@ const CASES: Array<[portal: string, posting: string, form: string]> = [
   ['bamboohr-rehearsal', 'https://agbl.bamboohr.com/careers/249', 'https://agbl.bamboohr.com/careers/249'],
   ['breezy-rehearsal', 'https://bold.breezy.hr/p/2d3309664253-bespoke-assembly', 'https://bold.breezy.hr/p/2d3309664253-bespoke-assembly/apply'],
   ['jazzhr-rehearsal', 'https://intellipro.applytojob.com/apply/SJLdwWL7lL/PostSales-Solutions-Engineer', 'https://intellipro.applytojob.com/apply/SJLdwWL7lL/PostSales-Solutions-Engineer'],
-  ['personio-rehearsal', 'https://teamative.jobs.personio.de/job/2623782?language=en', 'https://teamative.jobs.personio.de/job/2623782'],
-  ['personio-rehearsal', 'https://circus.jobs.personio.com/job/2731150', 'https://circus.jobs.personio.com/job/2731150'],
+  ['personio-rehearsal', 'https://teamative.jobs.personio.de/job/2623782?language=en', 'https://teamative.jobs.personio.de/job/2623782/apply'],
+  ['personio-rehearsal', 'https://circus.jobs.personio.com/job/2731150', 'https://circus.jobs.personio.com/job/2731150/apply'],
+  ['personio-rehearsal', 'https://chrono24.jobs.personio.de/job/2707585/apply', 'https://chrono24.jobs.personio.de/job/2707585/apply'],
   ['jobvite-rehearsal', 'https://jobs.jobvite.com/xceleratesolutions/job/oNg2Afwp', 'https://jobs.jobvite.com/xceleratesolutions/job/oNg2Afwp/apply'],
 ];
 

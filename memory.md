@@ -1011,3 +1011,7 @@ This work is being continued in `/mnt/data/jobpilot-git-work`, cloned from the e
 - Collector: personio (documented XML; DTD/ENTITY refused before ElementTree; subdomain-scoped hosts), breezy/bamboohr/recruitee providers built but provider-disabled with "Not reviewed" basis. Subdomain slugs must be DNS labels. Runner parses via providers.parse_payload; bad body → FEED_INVALID. Sources: SmartRecruiters Visa, BoschGroup, Wise; Personio 1komma5grad, chrono24, circus (from public listings; run collect:verify).
 - .env.example now enables every fill adapter, AI drafts, submit (approved; autopilot for Autonomous users) on every portal, navigation on. eval:forms covers all portals with navigate:'entry'.
 - Evidence: tests/smart-navigation.browser.integration.test.ts (6, real Chrome), AI-answer remote test, tests/collector/test_company_boards.py (8).
+
+## 2026-12-13 — live check of form links; unreviewed boards enabled
+- Read-only WebFetch of live postings (sandbox can't run a browser against job sites). Personio form is /job/<id>/apply, not the posting page: adapter fixed, evidence now 'observed'. Recruitee /o/x/c/new, JazzHR posting page, Workable /apply confirmed as forms; Breezy and Jobvite /apply confirmed as the Apply link targets. SmartRecruiters (expired posting), Teamtailor, BambooHR need a real browser: pnpm eval:forms --from-db 24.
+- Chris accepted the legal basis for Breezy, BambooHR, Recruitee: providers enabled, basis text records it, sources bold / agbl / bunq added (feeds answered). 334 sources.

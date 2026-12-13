@@ -60,9 +60,9 @@
       "name": "Breezy HR careers site",
       "terms_url": "https://breezy.hr/terms-of-service",
       "terms_reviewed_at": "2026-12-12T00:00:00Z",
-      "permission_basis": "Not reviewed for third-party reuse: this is the undocumented JSON behind the company's public careers page, and the vendor publishes no permission to reuse it. Disabled; the operator enables it (provider \"enabled\": true) after deciding the legal basis.",
+      "permission_basis": "Not reviewed for third-party reuse: this is the undocumented JSON behind the company's public careers page, and the vendor publishes no permission to reuse it. Enabled by the operator on 2026-12-13, who accepted the legal basis for reading this public careers data.",
       "attribution": "Open role on {company}'s careers page (Breezy HR)",
-      "enabled": false,
+      "enabled": true,
       "min_interval_seconds": 21600,
       "max_response_bytes": 20000000,
       "max_records_per_response": 2000,
@@ -72,9 +72,9 @@
       "name": "BambooHR careers site",
       "terms_url": "https://www.bamboohr.com/legal/terms-of-service",
       "terms_reviewed_at": "2026-12-12T00:00:00Z",
-      "permission_basis": "Not reviewed for third-party reuse: this is the undocumented JSON behind the company's public careers page, and the vendor publishes no permission to reuse it. Disabled; the operator enables it (provider \"enabled\": true) after deciding the legal basis.",
+      "permission_basis": "Not reviewed for third-party reuse: this is the undocumented JSON behind the company's public careers page, and the vendor publishes no permission to reuse it. Enabled by the operator on 2026-12-13, who accepted the legal basis for reading this public careers data.",
       "attribution": "Open role on {company}'s careers page (BambooHR)",
-      "enabled": false,
+      "enabled": true,
       "min_interval_seconds": 21600,
       "max_response_bytes": 20000000,
       "max_records_per_response": 2000,
@@ -84,9 +84,9 @@
       "name": "Recruitee careers site",
       "terms_url": "https://docs.recruitee.com/reference/offers",
       "terms_reviewed_at": "2026-12-12T00:00:00Z",
-      "permission_basis": "Not reviewed for third-party reuse: Recruitee documents its Careers Site API, but its help centre says the API needs a careers API token from the company account, while the endpoint also answers without one. Disabled; the operator enables it (provider \"enabled\": true) after deciding the legal basis.",
+      "permission_basis": "Not reviewed for third-party reuse: Recruitee documents its Careers Site API, but its help centre says the API needs a careers API token from the company account, while the endpoint also answers without one. Enabled by the operator on 2026-12-13, who accepted the legal basis for reading this public careers data.",
       "attribution": "Open role on {company}'s careers page (Recruitee)",
-      "enabled": false,
+      "enabled": true,
       "min_interval_seconds": 21600,
       "max_response_bytes": 20000000,
       "max_records_per_response": 2000,
@@ -1777,6 +1777,21 @@
       "provider": "personio",
       "board": "circus",
       "company": "Circus"
+    },
+    {
+      "provider": "breezy",
+      "board": "bold",
+      "company": "Bold+"
+    },
+    {
+      "provider": "bamboohr",
+      "board": "agbl",
+      "company": "AGBL"
+    },
+    {
+      "provider": "recruitee",
+      "board": "bunq",
+      "company": "bunq"
     }
   ]
 }

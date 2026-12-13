@@ -56,7 +56,7 @@ differs is how much JobPilot knows about the site. Adapters live in one table: `
 | BambooHR | `bamboohr-rehearsal` | `<company>.bamboohr.com/careers/<id>` (form on the page) | public postings |
 | Breezy HR | `breezy-rehearsal` | `<company>.breezy.hr/p/<id-title>/apply` | public postings |
 | JazzHR | `jazzhr-rehearsal` | `<company>.applytojob.com/apply/<code>/<title>` (form on the page) | public postings |
-| Personio | `personio-rehearsal` | `<company>.jobs.personio.de/job/<id>` (form on the page) | vendor docs |
+| Personio | `personio-rehearsal` | `<company>.jobs.personio.de/job/<id>/apply` | live posting, 2026-12-13 |
 | Jobvite | `jobvite-rehearsal` | `jobs.jobvite.com/<company>/job/<id>/apply` | public postings |
 | Any other public HTTPS form (company sites, Rippling, Pinpoint, …) | `generic-rehearsal` | the link you send | — |
 | LinkedIn, Indeed, Glassdoor, Workday, iCIMS, Taleo, SuccessFactors | none | the extension, in your own Chrome | — |
@@ -87,10 +87,26 @@ them in the user's Chrome and the user submits.
 
 The collector reads Greenhouse, Lever, Ashby and **SmartRecruiters** company boards through their documented public
 APIs (`pnpm collect`; find a company's board with `python -m jobpilot_collector.collect_all --discover <names>`).
-SmartRecruiters' list API has no description, so those jobs match on title, function and location. Personio documents
-a public XML feed; reading it needs XML support in the collector and is the next source to add. Breezy, BambooHR and
-Recruitee boards have JSON behind their pages, but it is undocumented (or, for Recruitee, documented as needing a
-token), so they are not collected; their postings are still filled when a user sends the link.
+SmartRecruiters' list API has no description, so those jobs match on title, function and location. Personio boards
+are read from their documented XML feed. Breezy, BambooHR and Recruitee boards are read from the JSON behind their
+careers pages; that JSON is undocumented (Recruitee's help says it needs a token), and the operator switched these
+on, 2026-12-13, having accepted the legal basis.
+
+### Live check of form links (2026-12-13, read-only, nothing filled or sent)
+
+| Portal | Live posting checked | Result |
+|---|---|---|
+| Workable | `apply.workable.com/j/<code>/apply` (from Workable's widget API) | form path confirmed |
+| Recruitee | `techpartnerships.recruitee.com/o/<slug>/c/new` | form: name, email, phone, CV, questions; button "Send" |
+| Personio | `chrono24.jobs.personio.de/job/2707585/apply` | form: name, email, phone, salary, work permit, CV; button "Submit Application". **Fixed**: the adapter used the posting page, which only links to the form. |
+| JazzHR | `intellipro.applytojob.com/apply/<code>/<title>` | form on the posting page; button "Submit Application" |
+| Breezy HR | `bold.breezy.hr/p/<id-title>` | the "Apply to position" link is `/apply`, as the adapter builds; the form is drawn by JavaScript |
+| Jobvite | `jobs.jobvite.com/<company>/job/<id>` | the Apply link is `/apply`, as the adapter builds; the form is drawn by JavaScript |
+| SmartRecruiters | `jobs.smartrecruiters.com/smartrecruiters/<id>` | posting had expired; the page loads `/oneclick-ui`. Not yet confirmed on an open posting. |
+| Teamtailor, BambooHR | | pages are drawn by JavaScript; not readable without a browser |
+
+The JavaScript-drawn ones need a real browser: run `pnpm eval:forms --from-db 24` on your machine (made-up applicant,
+never clicks Next or Submit).
 
 ## 3a. Smart navigation (posting page → form → every page of the form)
 
