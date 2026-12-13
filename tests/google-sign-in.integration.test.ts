@@ -91,13 +91,13 @@ test('Google sign-in end to end: start → consent → callback → signed-in se
   const login = await fetch(`${api.base}/login`);
   assert.match(await login.text(), /Continue with Google/);
 
-  // An open-redirect attempt in returnTo falls back to /launch.
+  // An open-redirect attempt in returnTo falls back to the dashboard.
   const { stateCookie, consent } = await begin('https://evil.example/');
   assert.equal(consent.redirectUri, 'http://127.0.0.1:1/api/v1/auth/google/callback');
   const callback = await fetch(`${api.base}/api/v1/auth/google/callback?${consent.query}`, { redirect: 'manual', headers: { cookie: stateCookie } });
   assert.equal(callback.status, 200);
   const page = await callback.text();
-  assert.match(page, /<meta http-equiv="refresh" content="0;url=\/launch">/);
+  assert.match(page, /<meta http-equiv="refresh" content="0;url=\/dashboard">/);
   const session = cookieValue(callback, 'jobpilot_session');
   assert.ok(session, 'session cookie set alongside the cleared state cookie');
   assert.match(callback.headers.getSetCookie().join('\n'), /jobpilot_google_state=; .*Max-Age=0/);

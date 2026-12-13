@@ -65,5 +65,5 @@ No production SLO is claimed yet. Define targets for API availability/latency, c
 
 ## Admin access
 
-- Make the first admin after the first sign-up: `docker compose exec api node --experimental-strip-types apps/admin-cli/src/main.ts users role you@example.com ADMIN`.
+- Make the first admin after the first sign-up: `docker compose exec api node --experimental-strip-types apps/admin-cli/src/main.ts users role you@example.com SUPERADMIN`.
 - Suspend, comp plans, export or delete users with the same CLI; see docs/operations/admin-cli.md. Every change is in `admin_audit_log`.

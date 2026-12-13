@@ -19,7 +19,7 @@ an ordinary JobPilot session. This follows the same rule as everywhere else
 
 ```
 Browser            JobPilot API                                  Google
-  │ GET /api/v1/auth/google/start?returnTo=/resume
+  │ GET /api/v1/auth/google/start?returnTo=/dashboard
   │──────────────▶ store {hash(state), verifier, nonce, returnTo} (10 min)
   │ ◀── 302 to Google + cookie jobpilot_google_state (Lax, HttpOnly, /api/v1/auth/google)
   │───────────────────────────────────────────────────────────────▶ consent
@@ -61,14 +61,14 @@ is refused.
 | Login CSRF (attacker's callback link signs the victim in to the attacker's account) | `state` must equal the `jobpilot_google_state` cookie set in this browser | `finish` |
 | Callback replay | State row deleted before the exchange (single use); 10-minute expiry | `finish` |
 | ID-token replay | `nonce` checked by openid-client | `oidc-provider.ts` |
-| Open redirect via `returnTo` | Allow-list of same-site paths, otherwise `/launch` | `http.ts` `safeReturnTo` |
+| Open redirect via `returnTo` | Allow-list of same-site task links (`/launch?…`, `/prepare?…`, `/extension/authorize?…`), otherwise `/dashboard` | `http.ts` `safeReturnTo` |
 | `redirect_uri` spoofing via Host header | Rebuilt from `GOOGLE_OAUTH_REDIRECT_URI`, never from the request | `oidc-provider.ts` `exchange` |
 | Session fixation | Any existing session in the browser is ended before the new one is set | `routes/google-auth.ts` |
 | Provider error messages leaking | Only a short error code reaches the login page; the library message is dropped | `finish`, route |
 
 ## Roles
 
-`users.role` is `USER` (default) or `ADMIN`, read from the database on every request, so changes apply at once.
+`users.role` is `USER` (default), `ADMIN` (reads `/admin`, opens users' accounts for support, switches agents) or `SUPERADMIN` (also adds and removes admins), read from the database on every request, so changes apply at once.
 
 - `requireRole(ctx, role)` and `requireAdmin(ctx)` live in `apps/api/src/routes/guards.ts`.
 - Extension tokens never carry a role; they keep their narrow scopes.
@@ -83,8 +83,8 @@ extension tokens. While suspended, password sign-in, Google sign-in, session loo
 extension tokens all refuse. Password sign-in reports suspension only after the password is proven, so
 suspension status cannot be used to probe which emails exist. Unsuspending does not revive old sessions.
 
-The last active admin cannot be demoted or suspended (`LAST_ADMIN`). The first admin is made, and a lost one
-recovered, with the operator CLI: `pnpm admin users role <email> ADMIN` (docs/operations/admin-cli.md).
+The last active superadmin, or the last admin when there is no superadmin, cannot be demoted or suspended (`LAST_ADMIN`). The first one is made, and a lost one
+recovered, with the operator CLI: `pnpm admin users role <email> SUPERADMIN` (docs/operations/admin-cli.md).
 
 ## Audit log
 

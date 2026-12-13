@@ -232,7 +232,9 @@ export class InstantApplyService {
         LEFT JOIN instant_apply_snapshots p ON p.session_id=s.id
         WHERE ((o.status='PENDING' AND o.available_at<=$1) OR (o.status='PROCESSING' AND o.lease_until<=$1))
           AND o.attempts<o.max_attempts AND s.status IN ('PENDING','PROCESSING')
-        ORDER BY o.available_at,o.created_at LIMIT 1 FOR UPDATE OF o`,[nowIso]);
+        -- Users take turns (least recently served first), so one user's batch cannot hold up the rest.
+        ORDER BY COALESCE((SELECT MAX(o2.updated_at) FROM instant_apply_sessions s2 JOIN instant_apply_outbox o2 ON o2.session_id=s2.id
+          WHERE s2.user_id=s.user_id AND s2.tenant_id=s.tenant_id AND o2.attempts>0),''),o.available_at,o.created_at LIMIT 1 FOR UPDATE OF o`,[nowIso]);
       if(!row)return null;
       const changed=await tx.execute(`UPDATE instant_apply_outbox SET status='PROCESSING',attempts=attempts+1,
         lease_owner=$1,lease_until=$2,updated_at=$3

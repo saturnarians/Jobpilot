@@ -34,6 +34,12 @@ export async function pageRoutes(ctx: PublicContext): Promise<unknown> {
     const legalPage = renderLegalPage(name, renderLegal(name));
     return sendHtml(response, legalPage.html, legalPage.nonce);
   }
+  // The dashboard page itself sends signed-out visitors to /login.
+  if (method === 'GET' && url.pathname === '/') {
+    response.statusCode = 302;
+    response.setHeader('location', '/dashboard');
+    return response.end();
+  }
   // The launcher pages contain no private data; all session data is loaded through authenticated APIs.
   if (method === 'GET' && (url.pathname === '/signup' || url.pathname === '/verify-email' || url.pathname === '/reset-password')) {
     const page = url.pathname === '/signup' ? renderSignupPage({ googleEnabled: googleSignIn !== null })
@@ -41,8 +47,7 @@ export async function pageRoutes(ctx: PublicContext): Promise<unknown> {
     return sendHtml(response, page.html, page.nonce);
   }
   if (method === 'GET' && url.pathname === '/login') {
-    const requestedReturnTo = url.searchParams.get('returnTo') ?? '/launch';
-    const page = renderLoginPage(requestedReturnTo, { googleEnabled: googleSignIn !== null, error: url.searchParams.get('error') });
+    const page = renderLoginPage(url.searchParams.get('returnTo'), { googleEnabled: googleSignIn !== null, error: url.searchParams.get('error') });
     return sendHtml(response, page.html, page.nonce);
   }
   if (method === 'GET' && (url.pathname === '/resume' || url.pathname === '/account' || url.pathname === '/dashboard' || url.pathname === '/jobs' || url.pathname === '/jobs/chat' || url.pathname === '/admin')) {

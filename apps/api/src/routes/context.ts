@@ -2,6 +2,7 @@
 import type { Role } from '../../../../packages/identity/src/auth-service.ts';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import type { AuthService } from '../../../../packages/identity/src/auth-service.ts';
+import type { SupportAccess } from '../../../../packages/identity/src/support-access-service.ts';
 import type { ExtensionAuthService } from '../../../../packages/identity/src/extension-auth-service.ts';
 
 export const NEXT: unique symbol = Symbol('next-route');
@@ -26,4 +27,6 @@ export interface AuthedContext extends SessionContext {
   extensionPrincipal: Awaited<ReturnType<ExtensionAuthService['resolveAccessToken']>>;
   /** From the users table on every request. Extension tokens and the dev shim are always USER. */
   role: Role;
+  /** Set when an admin is working in this user's account: `userId` is the user, this says who is really asking. */
+  support: SupportAccess | null;
 }

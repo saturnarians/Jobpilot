@@ -6,7 +6,7 @@
  *     and job details never leave the browser; what PostHog sees is layout, clicks, scrolling and page addresses;
  *   - no autocapture, no page-view or other analytics events: only the recording itself is sent;
  *   - no cookies (localStorage, after consent), no person profiles, never identified by email or account id;
- *   - the admin pages are never recorded;
+ *   - the admin pages are never recorded, nor anything an admin does inside a user's account;
  *   - consent is checked again as each batch is sent, so data buffered before "No thanks" is dropped, not flushed.
  * The PostHog script is served from this server (posthog-js from npm, the build that loads no further scripts),
  * so the page's Content-Security-Policy only has to allow sending data to the PostHog host, not running its code.
@@ -75,7 +75,7 @@ export function replayLoader(nonce: string, config: ReplayConfig | null = replay
 const read=()=>{try{return localStorage.getItem(KEY);}catch(e){return null;}};
 const write=(value)=>{try{localStorage.setItem(KEY,value);}catch(e){}};
 const banner=document.getElementById('replay-consent');const settingsButton=document.getElementById('replay-settings');
-if(!banner||location.pathname.indexOf('/admin')===0)return;
+if(!banner||location.pathname.indexOf('/admin')===0||sessionStorage.getItem('jobpilot_support'))return;
 let started=false;
 function start(){if(started)return;started=true;const script=document.createElement('script');script.src=c.src;script.nonce=c.nonce;script.async=true;
 script.onload=()=>{const ph=window.posthog;if(!ph)return;ph.init(c.key,{api_host:c.host,persistence:'localStorage',autocapture:false,capture_pageview:false,capture_pageleave:false,

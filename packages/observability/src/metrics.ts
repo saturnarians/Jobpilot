@@ -15,7 +15,7 @@ const MODULES: Array<[RegExp, string]> = [
   [/^\/api\/v1\/instant-apply\/sessions\/[^/]+\/prefill/, 'prefill'],
   [/^\/api\/v1\/instant-apply/, 'instant_apply'],
   [/^\/api\/v1\/(search-chats|search-memory)/, 'search_chat'],
-  [/^\/api\/v1\/(saved-searches|recommendations|queue|pipeline)/, 'recommendations'],
+  [/^\/api\/v1\/(saved-searches|recommendations|queue|pipeline|agents)/, 'recommendations'],
   [/^\/api\/v1\/jobs/, 'jobs'],
   [/^\/api\/v1\/(auth|session|extension)|^\/(login|signup|verify-email|reset-password|auth|extension)/, 'auth'],
   [/^\/api\/v1\/(resumes?|cv|candidate-profiles|profile)/, 'profile'],

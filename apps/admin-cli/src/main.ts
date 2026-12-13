@@ -5,7 +5,8 @@
  *
  *   pnpm admin users list [--search ada] [--limit 50] [--json]
  *   pnpm admin users show <email|id> [--json]
- *   pnpm admin users role <email|id> USER|ADMIN
+ *   pnpm admin users role <email|id> USER|ADMIN|SUPERADMIN
+ *   pnpm admin admins list [--json]
  *   pnpm admin users suspend <email|id> --reason "..."
  *   pnpm admin users unsuspend <email|id>
  *   pnpm admin users verify <email|id> --reason "..."   mark the email verified (support; audit-logged)
@@ -53,7 +54,8 @@ import { scannerFromEnv } from '../../../packages/storage/src/virus-scanner.ts';
 const USAGE = `Usage: pnpm admin <command>
   users list [--search TEXT] [--limit N] [--json]
   users show <email|id> [--json]
-  users role <email|id> USER|ADMIN
+  users role <email|id> USER|ADMIN|SUPERADMIN
+  admins list [--json]
   users suspend <email|id> --reason TEXT
   users unsuspend <email|id>
   users verify <email|id> --reason TEXT
@@ -99,6 +101,11 @@ export async function run(argv: string[], out: (line: string) => void = (line) =
       print(users, () => users.length ? table(users.map(row)) : 'No users.');
       return 0;
     }
+    if (area === 'admins' && command === 'list') {
+      const admins = await admin.listAdmins();
+      print(admins, () => admins.length ? table(admins.map(row)) : 'No admins.');
+      return 0;
+    }
     if (area === 'users' && command && reference) {
       const user = await admin.findUser(reference);
       switch (command) {
@@ -134,7 +141,7 @@ export async function run(argv: string[], out: (line: string) => void = (line) =
         }
         case 'delete': {
           if (values.confirm?.trim().toLowerCase() !== user.email) throw new UsageError(`Repeat the user's email with --confirm to delete ${user.email}.`);
-          if (user.role === 'ADMIN') throw new UsageError('Demote this admin to USER before deleting the account.');
+          if (user.role !== 'USER') throw new UsageError('Demote this admin to USER before deleting the account.');
           await accountRuntime(store).accountData.delete(user.id, user.tenantId);
           await admin.record(actor, 'user.delete', user.id, {});
           out(`Deleted ${user.email} and all their data.`); return 0;
