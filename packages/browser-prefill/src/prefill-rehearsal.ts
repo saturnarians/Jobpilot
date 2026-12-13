@@ -262,24 +262,31 @@ export async function runPrefillRehearsal(input: RehearsalInput, openSession: ()
     for (const ref of await mapWithAi(fields, plan, input)) locatedByAi.add(ref);
     // Last, so facts and saved answers always win over a generated answer.
     const drafted = await draftOpenQuestions(fields, plan, input);
-    const reports: FieldReport[] = [];
-    for (const field of plan) {
-      const report: FieldReport = { ...field, filled: false, verified: false, locatedByAi: locatedByAi.has(field.ref), draftedByAi: drafted.has(field.ref) };
-      if (field.status === 'PLANNED' && field.value !== undefined) {
-        try {
-          if (field.action === 'FILL') await session.fill(field.ref, field.value);
-          else if (field.action === 'SELECT') await session.selectOption(field.ref, field.value);
-          else if (field.action === 'UPLOAD') await session.upload(field.ref, field.value);
-          report.filled = true;
-          // Read back: a site script can reformat or clear a value, and a click is not proof of anything.
-          const actual = await session.readValue(field.ref);
-          report.verified = field.action === 'UPLOAD' ? actual.length > 0 : actual.trim() === field.value.trim();
-          if (!report.verified) { report.status = 'NEEDS_USER_INPUT'; report.reason = 'The value did not stick; check this field yourself.'; }
-        } catch {
-          report.status = 'NEEDS_USER_INPUT'; report.reason = 'Could not fill this field; fill it yourself.';
-        }
-      }
-      reports.push(report);
+    const reports = plan.map((field): FieldReport => ({ ...field, filled: false, verified: false, locatedByAi: locatedByAi.has(field.ref), draftedByAi: drafted.has(field.ref) }));
+    const toFill = reports.filter((report) => report.status === 'PLANNED' && report.value !== undefined);
+    const write = async (report: FieldReport) => {
+      try {
+        if (report.action === 'FILL') await session.fill(report.ref, report.value!);
+        else if (report.action === 'SELECT') await session.selectOption(report.ref, report.value!);
+        else if (report.action === 'UPLOAD') await session.upload(report.ref, report.value!);
+        report.filled = true;
+      } catch { /* stays unfilled, or keeps what the first pass wrote; the read-back below decides */ }
+    };
+    // Read back: a site script can reformat or clear a value, and a click is not proof of anything.
+    const holds = async (report: FieldReport) => {
+      const actual = report.filled ? await session.readValue(report.ref).catch(() => '') : '';
+      return report.action === 'UPLOAD' ? actual.length > 0 : actual.trim() === report.value!.trim();
+    };
+    for (const report of toFill) await write(report);
+    // Pages that finish starting up after the first fields were typed (Greenhouse) wipe them, and dropdowns do not open
+    // until then. So everything is checked once the whole form is done, what is missing is written once more, and only
+    // what the form holds at the very end counts.
+    for (const report of toFill) if (!await holds(report)) await write(report);
+    for (const report of toFill) {
+      report.verified = await holds(report);
+      if (report.verified) continue;
+      report.status = 'NEEDS_USER_INPUT';
+      report.reason = report.filled ? 'The value did not stick; check this field yourself.' : 'Could not fill this field; fill it yourself.';
     }
     if (input.mode === 'SUBMIT') {
       const submitted = await maybeSubmit(session, input, flags, target, reports);
@@ -419,7 +426,7 @@ async function draftOpenQuestions(fields: FormField[], plan: PlannedField[], inp
   if (!input.draftAnswers) return drafted;
   const open = plan.map((planned, index) => ({ planned, index, field: fields[index] })).filter(({ planned, field }) =>
     field && !planned.source && (planned.status === 'SKIPPED' || planned.status === 'NEEDS_USER_INPUT')
-    && planned.reason.includes('None of your facts') && isOpenQuestion(field.label, field.kind)).slice(0, MAX_DRAFT_QUESTIONS);
+    && planned.reason.includes('None of your facts') && !field.combobox && isOpenQuestion(field.label, field.kind)).slice(0, MAX_DRAFT_QUESTIONS);
   if (!open.length) return drafted;
   let answers: Awaited<ReturnType<AnswerDrafter>>;
   try { answers = await input.draftAnswers(open.map(({ field }) => field.label.slice(0, 500))); } catch { return drafted; }

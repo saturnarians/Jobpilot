@@ -18,7 +18,7 @@
 
 The extension's click-to-fill (PR #21) fills the form in the candidate's own browser. The server-side rehearsal fills a copy of the public form in a browser JobPilot controls, so it can run in the background and produce a review report before the candidate opens the form. The candidate still submits on the employer site. Submitting from the server stays behind IA-5: a per-portal authorization review, a trusted confirmation signal and `SUBMISSION_UNKNOWN` handling (docs/automation-safety.md §7, §13).
 
-Structural guarantee: the `BrowserSession` port has no click, key-press or submit operation, and a test fails if the Stagehand adapter gains one. The integration test serves a form and asserts it received zero POSTs.
+Structural guarantee: the `BrowserSession` port has no click, key-press or submit operation, and a test fails if the Stagehand adapter gains one. One narrow exception lives in its own file, `stagehand-options.ts`: dropdowns built from a text box (Greenhouse's country, location and yes/no pickers) keep nothing until an option is clicked, so it clicks that text box and one option of its own list, never a button. The integration test serves a form and asserts it received zero POSTs.
 
 ## 3. Rules the planner enforces
 
@@ -27,7 +27,8 @@ Structural guarantee: the `BrowserSession` port has no click, key-press or submi
 - Passwords are never filled. Checkboxes and radios (declarations, consents) are never ticked.
 - Uploads only use an approved CV export; the cover-letter field only uses approved letter text.
 - Existing values are never overwritten. Hidden fields (honeypots) are not listed.
-- Every filled value is read back; a value the page changed or cleared becomes `NEEDS_USER_INPUT`.
+- A dropdown option is chosen only when exactly one fits your fact ("Lagos, Nigeria", not just "Lagos"); otherwise it is cleared and left for you.
+- Every filled value is read back once the whole form is done, because some pages (Greenhouse) wipe early fields when they finish loading. A lost value is written once more; if it is still missing it becomes `NEEDS_USER_INPUT`.
 
 ## 4. When it stops
 

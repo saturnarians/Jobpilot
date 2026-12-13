@@ -35,7 +35,7 @@ It is **not production-ready**. What remains is mostly operational proof and leg
 | Accounts and security | **Implemented** | Production-mode verification on a real server (HTTPS cookies, CSRF, `APP_ORIGIN`, real email from your domain). |
 | Job discovery | **Implemented; live** | 325 sources via official public APIs (about 308 healthy at last check); weekly source-health workflow. LinkedIn, Indeed and Glassdoor are never scraped. |
 | Matching, recommendations, search chat | **Implemented** | Quality evaluation with real users. |
-| Applications: pipeline and form filling | **Implemented** | Auto-submit stays off by default. Fill accuracy is measured (`pnpm eval:forms`, private dashboards); Greenhouse coverage needs work (unlabelled dropdowns, phone formats, file upload). |
+| Applications: pipeline and form filling | **Implemented** | Auto-submit stays off by default. Fill accuracy is measured (`pnpm eval:forms`, private dashboards); Greenhouse standard fields, dropdowns and CV upload are filled (checked on 14 live postings, 2026-12-13); company questions stay with the user. |
 | AI | **Implemented** | Multiple providers including local (Ollama, llama.cpp); daily budget; deterministic fallbacks. |
 | CV virus scanning | **Implemented; CI-verified** | clamd container (#51); needs a 4 GB+ server (docs/operations/virus-scanning.md). |
 | Backups | **Implemented; CI-verified** | Encrypted off-server restic backups of database + CVs, drill and restore (docs/operations/backups.md). Owner must configure storage and run the first drill. |

@@ -183,7 +183,7 @@ document.addEventListener('focusin', () => { if (done) return; done = true; setT
 </script></body></html>`;
 
 for (const reorder of [false, true]) {
-  test(`a form that re-renders while filling: ${reorder ? 're-ordered fields are left for the user' : 'same order is re-tagged and filled'}`,
+  test(`a form that re-renders while filling: ${reorder ? 're-ordered fields are found again' : 'same order is re-tagged and filled'}`,
     { skip: chrome ? false : 'Chrome is not installed', timeout: 90_000 }, async () => {
       const server = createServer((_request, response) => { response.setHeader('content-type', 'text/html; charset=utf-8'); response.end(rerenderForm(reorder)); }).listen(0, '127.0.0.1');
       await new Promise((resolve) => server.once('listening', resolve));
@@ -207,11 +207,10 @@ for (const reorder of [false, true]) {
             for (const word of field.source.key.split(' ')) assert.ok(field.label.toLowerCase().includes(word), `${field.source.key} went into "${field.label}"`);
           }
         }
-        // The re-render wipes the value typed before it; that is reported, not hidden.
-        assert.equal(by('Full name').verified, false);
-        assert.equal(by('Email').verified, true, 'Email sits in the middle, so it keeps its place either way');
-        if (!reorder) assert.equal(by('Phone').verified, true, 'same order: re-tagged and filled');
-        else assert.equal(by('Phone').filled, false, 're-ordered: Phone now sits where Full name was, so nothing is written there');
+        // The re-render wipes the value typed before it; the final check notices and writes it again.
+        assert.equal(by('Full name').verified, true);
+        assert.equal(by('Email').verified, true, 'filled after the re-render');
+        assert.equal(by('Phone').verified, true, 'found by its name and id, wherever it moved');
       } finally { server.close(); }
     });
 }

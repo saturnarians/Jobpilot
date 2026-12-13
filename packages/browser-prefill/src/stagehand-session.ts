@@ -8,9 +8,11 @@
  *
  * Stagehand is loaded lazily so the API and test suite do not need Chrome unless a rehearsal runs.
  */
+import { basename } from 'node:path';
 import type { FormField } from './field-plan.ts';
 import type { BrowserSession, ChallengeState } from './prefill-rehearsal.ts';
 import { submitForm } from './stagehand-submit.ts';
+import { chooseOption, showsOption } from './stagehand-options.ts';
 
 export interface StagehandSessionOptions {
   /** Chrome/Chromium binary. On Fedora: /usr/bin/chromium-browser (dnf install chromium) or /usr/bin/google-chrome. */
@@ -54,6 +56,8 @@ const LIST_FIELDS_SCRIPT = `(() => {
   };
   const out = [];
   let index = 0;
+  // A control that is no longer listed must not keep a tag that now belongs to another one.
+  for (const old of document.querySelectorAll('[data-jobpilot-ref]')) old.removeAttribute('data-jobpilot-ref');
   // Ashby-style yes/no questions are button pairs, not inputs. They are listed (as choices for the user) so the
   // review shows them, but never clicked: answering a question like that is the candidate's decision.
   for (const group of document.querySelectorAll('[class*="application-form-field-entry"], fieldset, [role="group"], [role="radiogroup"]')) {
@@ -70,12 +74,15 @@ const LIST_FIELDS_SCRIPT = `(() => {
     if (element.disabled || element.readOnly || skip.includes(element.type)) continue;
     // File inputs are often visually hidden behind a styled button; keep them.
     if (element.type !== 'file' && !element.getClientRects().length) continue;
+    // React dropdowns add an invisible "required" helper input; it is not a question.
+    if (element.type !== 'file' && element.getAttribute('aria-hidden') === 'true' && element.tabIndex < 0) continue;
     const ref = String(index++);
     element.setAttribute('data-jobpilot-ref', ref);
     const kind = element.tagName === 'TEXTAREA' ? 'textarea' : element.tagName === 'SELECT' ? 'select' : (kinds[element.type] || 'other');
     out.push({
       ref, kind, label: labelOf(element),
-      required: element.required || element.getAttribute('aria-required') === 'true',
+      required: element.required || element.getAttribute('aria-required') === 'true' || (kind === 'file' && Boolean(element.closest('[role=group][aria-required=true]'))),
+      combobox: element.tagName === 'INPUT' && element.getAttribute('role') === 'combobox',
       currentValue: kind === 'file' ? (element.files && element.files.length ? 'file' : '') : (kind === 'checkbox' || kind === 'radio') ? (element.checked ? 'on' : '') : String(element.value || ''),
       options: element.tagName === 'SELECT' ? [...element.options].filter((option) => option.value).map((option) => ({ value: option.value, text: option.text.trim() })).slice(0, 300) : undefined,
       // Identity for the "same field?" check: name and id survive re-renders even when a widget rewrites the label.
@@ -134,23 +141,38 @@ export async function openStagehandSession(options: StagehandSessionOptions = {}
     const [page] = await browser.context.pages();
     if (!page) throw new Error('Chrome opened without a page.');
     const timeout = options.navigationTimeoutMs ?? 30_000;
-    // React and similar pages can re-render after listFields() tagged the controls: tags vanish, or a re-ordered form
-    // ends up with different controls under the same tags. Before every action the controls are listed again (same DOM
-    // order, cheap) and the action runs only if the control at that ref still has the label it was planned for. A value
-    // can therefore never be written into, or read back from, a different field; that field is left for the user.
+    // Forms change while they are being filled: controls re-render, move, appear or vanish (answering Greenhouse's phone
+    // box removes a helper input; uploading a CV removes the upload box), which shifts every position after them. Before
+    // every action the controls are listed again and the planned one is found by what it is, not where it was. If it is
+    // gone, or no longer told apart from a look-alike, nothing is written and the field is left for the user.
     // Identity is tag, type, name and id when the control has a name or id (stable through re-renders and widgets that
     // rewrite their label, such as phone inputs with a country picker); otherwise the label.
-    const labels = new Map<string, string>();
+    const planned = new Map<string, { identity: string; nth: number; of: number }>();
+    const combos = new Set<string>();
+    const chosen = new Map<string, { value: string; option: string }>();
+    const uploads = new Map<string, string>();
     const identityOf = (field: FormField & { identity?: string }) => field.identity || `label:${field.label}`;
     class FieldMovedError extends Error { constructor() { super('The form changed under this field.'); this.name = 'FieldMovedError'; } }
-    const stillSame = async (ref: string) => {
-      const now = await page.evaluate(LIST_FIELDS_SCRIPT) as FormField[];
-      const field = now.find((item) => item.ref === ref);
-      return labels.has(ref) && Boolean(field) && identityOf(field!) === labels.get(ref);
+    /** The planned field's selector in the page as it is now, or null. */
+    const locate = async (ref: string) => {
+      const want = planned.get(ref);
+      const same = (await page.evaluate(LIST_FIELDS_SCRIPT) as FormField[]).filter((field) => identityOf(field) === want?.identity);
+      return want && same.length === want.of ? selectorFor(same[want.nth].ref) : null;
     };
-    const guarded = async (ref: string, action: () => Promise<unknown>) => {
-      if (!await stillSame(ref)) throw new FieldMovedError();
-      await action();
+    const guarded = async (ref: string, action: (selector: string) => Promise<unknown>) => {
+      const selector = await locate(ref);
+      if (!selector) throw new FieldMovedError();
+      await action(selector);
+    };
+    // Upload boxes are often replaced by the uploaded file's name, so that name, shown where the box was, is the proof.
+    const showsUpload = async (ref: string) => {
+      const name = uploads.get(ref);
+      for (let attempt = 0; name && attempt < 25; attempt++) {
+        const shown = await page.evaluate(`(document.querySelector('[data-jobpilot-upload="${ref}"]')?.innerText || '').includes(${JSON.stringify(name)})`);
+        if (shown) return name;
+        await new Promise((resolve) => setTimeout(resolve, 200));
+      }
+      return '';
     };
     return {
       async open(url) {
@@ -170,20 +192,39 @@ export async function openStagehandSession(options: StagehandSessionOptions = {}
       async detectChallenge() { return await page.evaluate(CHALLENGE_SCRIPT) as ChallengeState; },
       async listFields() {
         const fields = await page.evaluate(LIST_FIELDS_SCRIPT) as FormField[];
-        labels.clear();
-        for (const field of fields) labels.set(field.ref, identityOf(field));
+        planned.clear(); combos.clear(); chosen.clear(); uploads.clear();
+        for (const field of fields) {
+          const same = fields.filter((other) => identityOf(other) === identityOf(field));
+          planned.set(field.ref, { identity: identityOf(field), nth: same.indexOf(field), of: same.length });
+          if (field.combobox) combos.add(field.ref);
+        }
         // The identity is internal to this adapter; the planner and reports never see it.
         return fields.map(({ identity: _identity, ...field }: FormField & { identity?: string }) => field);
       },
-      async fill(ref, value) { await guarded(ref, () => page.locator(selectorFor(ref)).fill(value)); },
-      async selectOption(ref, value) { await guarded(ref, () => page.locator(selectorFor(ref)).selectOption(value)); },
-      async upload(ref, path) { await guarded(ref, () => page.locator(selectorFor(ref)).setInputFiles(path)); },
+      async fill(ref, value) {
+        await guarded(ref, async (selector) => {
+          if (!combos.has(ref)) return page.locator(selector).fill(value);
+          const option = await chooseOption(page as never, selector, value);
+          if (option) chosen.set(ref, { value, option });
+        });
+      },
+      async selectOption(ref, value) { await guarded(ref, (selector) => page.locator(selector).selectOption(value)); },
+      async upload(ref, path) {
+        await guarded(ref, async (selector) => {
+          await page.evaluate(`(() => { const e = document.querySelector(${JSON.stringify(selector)}); (e.closest('[role=group], fieldset') || e.parentElement).setAttribute('data-jobpilot-upload', ${JSON.stringify(ref)}); })()`);
+          await page.locator(selector).setInputFiles(path);
+          uploads.set(ref, basename(path));
+        });
+      },
       async currentUrl() { return await page.url(); },
       async readValue(ref) {
         // Read back only from the same field; anything else counts as "did not stick".
-        if (!await stillSame(ref)) return '';
-        const selector = selectorFor(ref);
-        return await page.evaluate(`(() => { const e = document.querySelector(${JSON.stringify(selector)}); if (!e) return ''; return e.type === 'file' ? (e.files && e.files.length ? e.files[0].name : '') : String(e.value || ''); })()`) as string;
+        const selector = await locate(ref);
+        if (!selector) return await showsUpload(ref);
+        const choice = chosen.get(ref);
+        if (choice) return await showsOption(page as never, selector, choice.option) ? choice.value : '';
+        const value = await page.evaluate(`(() => { const e = document.querySelector(${JSON.stringify(selector)}); if (!e) return ''; return e.type === 'file' ? (e.files && e.files.length ? e.files[0].name : '') : String(e.value || ''); })()`) as string;
+        return value || await showsUpload(ref);
       },
       locateField: aiEnabled ? async (description) => {
         const { data } = await stagehand!.observe(`Find the form input where an applicant enters their ${description.slice(0, 80)}`);

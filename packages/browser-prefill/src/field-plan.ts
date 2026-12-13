@@ -16,6 +16,8 @@ export interface FormField {
   kind: FieldKind;
   required: boolean;
   currentValue: string;
+  /** A text box that keeps only a value chosen from its list. */
+  combobox?: boolean;
   options?: Array<{ value: string; text: string }>;
 }
 export interface PlanFact { key: string; value: string; verified: boolean }
@@ -68,6 +70,19 @@ const COVER_LETTER_LABEL = /cover\s*letter/i;
 const AUTOFILL_UPLOAD = /auto-?fill|parse (your|my)|import (from|your)/i;
 const MAX_TEXT = 10_000;
 
+/**
+ * "Lagos, Nigeria" for place pickers, whose lists hold several cities of the same name. A CV stores its place as
+ * "Lagos, Lagos, NG", so without a country fact the country's name comes from that code. Confirmed facts only.
+ */
+function placeToSearch(facts: PlanFact[]): string | null {
+  const confirmed = (key: string) => facts.find((fact) => fact.verified && words(fact.key).join(' ') === key)?.value.trim();
+  const parts = (confirmed('location') ?? '').split(',').map((part) => part.trim()).filter(Boolean);
+  const last = parts.length > 1 ? parts[parts.length - 1] : '';
+  const city = confirmed('city') || parts[0];
+  const country = confirmed('country') || (/^[A-Z]{2}$/.test(last) ? new Intl.DisplayNames('en', { type: 'region' }).of(last) : last);
+  return city && country ? `${city}, ${country}` : null;
+}
+
 export interface PlanOptions { answers?: SavedAnswer[]; flags?: AutopilotFlags }
 
 export function planFields(fields: FormField[], facts: PlanFact[], materials: PlanMaterials = {}, options: PlanOptions = {}): PlannedField[] {
@@ -112,7 +127,8 @@ export function planFields(fields: FormField[], facts: PlanFact[], materials: Pl
       return { ...base, status: 'PLANNED', action: 'SELECT', value: option.value, source: { type: 'FACT', key: fact.key }, reason: `From your fact "${fact.key}".` };
     }
     if (field.kind === 'other') return { ...base, status: 'NOT_SUPPORTED', reason: 'This kind of field is not filled automatically.' };
-    return { ...base, status: 'PLANNED', action: 'FILL', value: fact.value.slice(0, MAX_TEXT), source: { type: 'FACT', key: fact.key }, reason: `From your fact "${fact.key}".` };
+    const value = field.combobox && ['city', 'location'].includes(words(fact.key).join(' ')) ? placeToSearch(facts) ?? fact.value : fact.value;
+    return { ...base, status: 'PLANNED', action: 'FILL', value: value.slice(0, MAX_TEXT), source: { type: 'FACT', key: fact.key }, reason: `From your fact "${fact.key}".` };
   });
 }
 
