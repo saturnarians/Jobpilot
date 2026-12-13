@@ -6,6 +6,8 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { SqliteStore } from '../../../packages/persistence/src/sqlite-store.ts';
 import { InstantApplyService } from '../../../packages/instant-apply/src/instant-apply-service.ts';
 import type { JobExtractionResult } from '../../../packages/extraction/src/job-posting-extractor.ts';
+import { createPageJudge } from '../../../packages/extraction/src/page-kind.ts';
+import { generatorFromEnv } from '../../../packages/generation/src/text-generation.ts';
 import { createPrefillRuntime } from '../../../packages/composition/src/prefill-runtime.ts';
 import { createPipelineService, createScoringService } from '../../../packages/composition/src/scoring-runtime.ts';
 import { createAccountRuntime } from '../../../packages/composition/src/account-runtime.ts';
@@ -19,6 +21,9 @@ const workerId = 'instant-apply:' + randomUUID();
 const store = new SqliteStore();
 const testFixture = process.env.NODE_ENV === 'test' && process.env.JOBPILOT_TEST_INSTANT_APPLY_FIXTURE === '1';
 let failOnceAttempts = 0;
+
+// One model and one daily budget for everything this worker asks.
+const generation = generatorFromEnv();
 
 const service = new InstantApplyService(store, testFixture ? {
   validateUrl: async (value) => {
@@ -49,7 +54,7 @@ const service = new InstantApplyService(store, testFixture ? {
       },
     };
   },
-} : {});
+} : { askPageKind: createPageJudge(generation) });
 
 // Prefill rehearsals run here too; the API only queues them. Each lane is one Chrome.
 const prefillRuntime = createPrefillRuntime(store);
@@ -67,7 +72,7 @@ const once = process.argv.includes('--once');
 // Recommendations (docs/features/recommendations.md): each user with an active saved search is re-scored every
 // JOBPILOT_RECOMMENDATIONS_INTERVAL_MINUTES (default 360; 0 turns the background pass off).
 const recommendationIntervalMs = readBoundedInteger(process.env.JOBPILOT_RECOMMENDATIONS_INTERVAL_MINUTES, 360, 0, 10_080) * 60_000;
-const scoring = createScoringService(store, prefillRuntime.resumes);
+const scoring = createScoringService(store, prefillRuntime.resumes, generation);
 const { billing } = createAccountRuntime(store, { applicationAnswers: prefillRuntime.applicationAnswers, cvStorage: new CvStorageService(store) });
 // The pipeline only acts for saved searches whose owner turned it on.
 const pipeline = createPipelineService(store, { scoring, instantApply: service, prefill, candidateProfiles: prefillRuntime.candidateProfiles, billing });

@@ -252,6 +252,7 @@ The page shell contains no private session data. Its script uses a per-response 
 | POST | `/api/v1/instant-apply/intakes` | Authenticated user + tenant | `202 { data: { sessionId, status, created } }` |
 | GET | `/api/v1/instant-apply/sessions/:sessionId` | Owner + tenant | `200 { data: InstantApplySession }` |
 | POST | `/api/v1/instant-apply/sessions/:sessionId/retry` | Owner + tenant | `200 { data: InstantApplySession }` |
+| POST | `/api/v1/instant-apply/sessions/:sessionId/accept` | Owner + tenant | `200 { data: InstantApplySession }`. Continues with a page refused as `NOT_A_JOB` (`status: FAILED`, `errorMessage` says why); otherwise 409. |
 | POST | `/api/v1/instant-apply/sessions/:sessionId/cancel` | Owner + tenant | `200 { data: InstantApplySession }` |
 | POST | `/api/v1/instant-apply/sessions/:sessionId/match` | Owner + tenant (web session; not an extension scope) | `200 { data: MatchResult & { jobId: null, instantApplySessionId } }` |
 | POST | `/api/v1/instant-apply/sessions/:sessionId/draft-materials` | Owner + tenant (web session; not an extension scope); 10/min | `201 { data: DraftMaterial & { jobId: null, instantApplySessionId } }` |
