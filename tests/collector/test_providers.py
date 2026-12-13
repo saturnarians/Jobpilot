@@ -173,3 +173,42 @@ class RunnerPagination(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class SmartRecruitersProvider(unittest.TestCase):
+    """Posting API list response, shaped like developers.smartrecruiters.com/docs/endpoints."""
+
+    def test_maps_postings_to_their_public_page_and_keeps_case_sensitive_ids(self) -> None:
+        payload = {"offset": 0, "limit": 100, "totalFound": 3, "content": [
+            {"id": "744000158616034", "name": "Senior Backend Software Engineer", "releasedDate": "2026-10-29T23:19:32.245Z",
+             "company": {"identifier": "Wise", "name": "Wise"},
+             "location": {"city": "Tallinn", "country": "ee", "remote": False, "hybrid": True},
+             "function": {"label": "Engineering"}, "typeOfEmployment": {"label": "Full-time"}},
+            {"id": "744000122509268", "name": "Sr. SW Engineer", "company": {"identifier": "Visa", "name": "Visa"},
+             "location": {"fullLocation": "Remote, Nigeria", "remote": True}},
+            {"id": "not-a-number", "name": "Broken", "company": {"identifier": "Visa"}},
+            {"id": "1", "name": "Injected", "company": {"identifier": "evil.com/x?"}},
+        ]}
+        jobs = to_canonical("smartrecruiters", payload, company="Wise")
+        self.assertEqual([job["id"] for job in jobs], ["744000158616034", "744000122509268"])
+        first, second = jobs
+        self.assertEqual(first["apply_url"], "https://jobs.smartrecruiters.com/Wise/744000158616034")
+        self.assertEqual(first["work_mode"], "HYBRID")
+        self.assertEqual(first["location"], "Tallinn, EE")
+        self.assertEqual(first["description"], "Engineering · Full-time")
+        self.assertEqual(second["work_mode"], "REMOTE")
+        self.assertEqual(second["company"], "Visa")
+        for job in jobs:
+            canonical_ok(job)
+
+    def test_feed_url_needs_a_safe_case_sensitive_identifier(self) -> None:
+        self.assertEqual(feed_url("smartrecruiters", "BoschGroup"), "https://api.smartrecruiters.com/v1/companies/BoschGroup/postings?limit=100")
+        for bad in (None, "", "../x", "a/b", "evil.com/x?", " Visa"):
+            with self.assertRaises(ValueError):
+                feed_url("smartrecruiters", bad)
+        self.assertFalse(has_more_pages("smartrecruiters", {"totalFound": 500, "content": []}, 0, 100))
+
+    def test_wrong_shape_is_rejected(self) -> None:
+        from jobpilot_collector.providers import ProviderPayloadError
+        with self.assertRaises(ProviderPayloadError):
+            to_canonical("smartrecruiters", ["not", "an", "object"])

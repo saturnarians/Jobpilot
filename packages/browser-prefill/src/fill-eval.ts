@@ -107,6 +107,57 @@ export function score(report: Omit<EvalReport, 'total' | 'byPortal'> & Partial<E
   return { ...report, total: summarize(runs), byPortal: [...portals].map(([name, items]) => ({ name, ...summarize(items) })) } as EvalReport;
 }
 
+/**
+ * A label JobPilot could not read: empty, or only the control's code name ("q_9", "input-12", "field[123]").
+ * Such a field can never be matched to the applicant's details, so it points at a page-reading gap to fix.
+ */
+export function unreadableLabel(label: string): boolean {
+  const text = label.trim();
+  return !text || (!/\s/.test(text) && /[\d_\[]/.test(text));
+}
+
+export type PortalVerdict = { portal: string; verdict: 'PASS' | 'FAIL' | 'STOPPED' | 'NOT TESTED'; forms: number; why: string };
+
+/**
+ * One line per portal for the live check (`pnpm eval:forms --every-portal`). PASS: at least one form was reached,
+ * its email field was filled and read back, and nothing filled failed to stick. STOPPED: every form stopped at a
+ * verification check or sign-in, which JobPilot hands to the person by design. FAIL says what to fix.
+ */
+export function portalVerdicts(report: EvalReport, portals: readonly string[]): PortalVerdict[] {
+  const names = [...new Set([...portals, ...report.cases.map((item) => item.adapter)])];
+  return names.map((portal) => {
+    const cases = report.cases.filter((item) => item.adapter === portal);
+    if (!cases.length) return { portal, verdict: 'NOT TESTED', forms: 0, why: 'no collected posting on this portal: add one with --urls' };
+    const reached = cases.filter((item) => item.fields.length > 0);
+    if (!reached.length) {
+      const stopped = cases.every((item) => item.status === 'BLOCKED' && /verification check|sign in/i.test(item.reason));
+      return { portal, verdict: stopped ? 'STOPPED' : 'FAIL', forms: cases.length, why: cell(cases[0]!.reason) };
+    }
+    const problems = (item: EvalCase) => {
+      const out: string[] = [];
+      const email = item.fields.find((field) => /e-?mail/i.test(field.label) && field.kind !== 'checkbox' && field.kind !== 'radio');
+      if (!email) out.push('no email field recognised');
+      else if (!email.verified) out.push('email not filled');
+      const unstuck = item.fields.filter((field) => field.filled && !field.verified).length;
+      if (unstuck) out.push(`${unstuck} value(s) did not stick`);
+      const unreadable = item.fields.filter((field) => unreadableLabel(field.label)).length;
+      if (unreadable) out.push(`${unreadable} field(s) without a readable label`);
+      return out;
+    };
+    const passing = reached.find((item) => !problems(item).some((problem) => !problem.includes('readable label')));
+    if (passing) {
+      const notes = problems(passing);
+      return { portal, verdict: 'PASS', forms: cases.length, why: notes.length ? `passes; ${notes.join(', ')}` : 'form reached, details filled and read back' };
+    }
+    return { portal, verdict: 'FAIL', forms: cases.length, why: problems(reached[0]!).join(', ') };
+  });
+}
+
+export function verdictsMarkdown(verdicts: PortalVerdict[]): string {
+  return ['## Portal check', '', '| Portal | Verdict | Forms | Why |', '|---|---|---|---|',
+    ...verdicts.map((item) => `| ${item.portal} | ${item.verdict === 'PASS' ? 'PASS ✓' : item.verdict === 'FAIL' ? '**FAIL**' : item.verdict} | ${item.forms} | ${cell(item.why)} |`), ''].join('\n');
+}
+
 const pct = (value: number | null) => value === null ? '–' : `${Math.round(value * 100)}%`;
 const cell = (value: string) => value.replace(/\|/g, '\\|').replace(/\s+/g, ' ').slice(0, 80);
 

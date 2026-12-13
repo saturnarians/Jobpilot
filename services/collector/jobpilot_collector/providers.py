@@ -16,13 +16,21 @@ from urllib.parse import quote
 
 MAX_DESCRIPTION = 30_000
 
-PROVIDERS = ("jobpilot", "greenhouse", "lever", "ashby", "himalayas", "jobicy", "arbeitnow")
+PROVIDERS = ("jobpilot", "greenhouse", "lever", "ashby", "smartrecruiters", "personio", "breezy", "bamboohr", "recruitee",
+             "himalayas", "jobicy", "arbeitnow")
+COMPANY_BOARDS = {"greenhouse", "lever", "ashby", "smartrecruiters", "personio", "breezy", "bamboohr", "recruitee"}
+# Boards that live on the company's own subdomain: the slug becomes a DNS label, so it is held to DNS rules.
+SUBDOMAIN_BOARDS = {"personio", "breezy", "bamboohr", "recruitee"}
+_DNS_LABEL = re.compile(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?")
 
 
 def feed_url(provider: str, board: str | None, *, page: int = 0) -> str:
     """The URL for one page of a source. Company-board providers need `board` (the company's slug)."""
-    if provider in {"greenhouse", "lever", "ashby"} and not (board and re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]{0,99}", board)):
+    if provider in COMPANY_BOARDS and not (board and re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]{0,99}", board)):
         raise ValueError(f"{provider} needs a board slug of letters, digits, '.', '_' or '-'.")
+    if provider in SUBDOMAIN_BOARDS and not _DNS_LABEL.fullmatch(board or ""):
+        # A '.' or '/' in a host-position slug would change which host is called (evil.com/x.jobs.personio.de).
+        raise ValueError(f"{provider} needs the company's subdomain: lower-case letters, digits and '-'.")
     slug = quote(board or "", safe="")
     if provider == "greenhouse":
         return f"https://boards-api.greenhouse.io/v1/boards/{slug}/jobs?content=true"
@@ -30,6 +38,19 @@ def feed_url(provider: str, board: str | None, *, page: int = 0) -> str:
         return f"https://api.lever.co/v0/postings/{slug}?mode=json"
     if provider == "ashby":
         return f"https://api.ashbyhq.com/posting-api/job-board/{slug}?includeCompensation=true"
+    if provider == "smartrecruiters":
+        # Posting API (developers.smartrecruiters.com/docs/posting-api): newest 100 postings, the API's page maximum.
+        # Company identifiers are case-sensitive (BoschGroup, not boschgroup).
+        return f"https://api.smartrecruiters.com/v1/companies/{slug}/postings?limit=100"
+    if provider == "personio":
+        # Documented XML feed (developer.personio.de/docs/integration-of-open-positions), no credentials.
+        return f"https://{board}.jobs.personio.de/xml?language=en"
+    if provider == "breezy":
+        return f"https://{board}.breezy.hr/json"
+    if provider == "bamboohr":
+        return f"https://{board}.bamboohr.com/careers/list"
+    if provider == "recruitee":
+        return f"https://{board}.recruitee.com/api/offers/"
     if provider == "himalayas":
         return f"https://himalayas.app/jobs/api?limit=20&offset={page * 20}"
     if provider == "jobicy":
@@ -39,11 +60,15 @@ def feed_url(provider: str, board: str | None, *, page: int = 0) -> str:
     raise ValueError(f"Unknown provider {provider!r}.")
 
 
-def allowed_hosts(provider: str) -> tuple[str, ...]:
+def allowed_hosts(provider: str, board: str | None = None) -> tuple[str, ...]:
+    if provider in SUBDOMAIN_BOARDS:
+        suffix = {"personio": "jobs.personio.de", "breezy": "breezy.hr", "bamboohr": "bamboohr.com", "recruitee": "recruitee.com"}[provider]
+        return (f"{board}.{suffix}",) if board and _DNS_LABEL.fullmatch(board) else ()
     return {
         "greenhouse": ("boards-api.greenhouse.io",),
         "lever": ("api.lever.co",),
         "ashby": ("api.ashbyhq.com",),
+        "smartrecruiters": ("api.smartrecruiters.com",),
         "himalayas": ("himalayas.app",),
         "jobicy": ("jobicy.com",),
         "arbeitnow": ("www.arbeitnow.com",),
@@ -61,12 +86,24 @@ def has_more_pages(provider: str, payload: Any, page: int, records: int) -> bool
     return False
 
 
+def parse_payload(provider: str, body: bytes) -> Any:
+    """The response body as data: XML for Personio, JSON for everyone else."""
+    if provider == "personio":
+        return _personio_xml(body)
+    import json
+    return json.loads(body)
+
+
 def to_canonical(provider: str, payload: Any, *, company: str | None = None, board: str | None = None) -> list[dict[str, Any]]:
     """All records in one response, converted. `company` names the employer for single-company boards."""
     if provider == "greenhouse":
         return _greenhouse(payload, company, board)
+    if provider in SUBDOMAIN_BOARDS:
+        parser = {"personio": _personio, "breezy": _breezy, "bamboohr": _bamboohr, "recruitee": _recruitee}[provider]
+        return parser(payload, company, board)
     parser: Callable[[Any, str | None], list[dict[str, Any]]] = {
-        "jobpilot": _jobpilot, "greenhouse": _greenhouse, "lever": _lever, "ashby": _ashby,
+        "jobpilot": _jobpilot, "greenhouse": _greenhouse, "lever": _lever, "ashby": _ashby, "smartrecruiters": _smartrecruiters,
+        "personio": _personio, "breezy": _breezy, "bamboohr": _bamboohr, "recruitee": _recruitee,
         "himalayas": _himalayas, "jobicy": _jobicy, "arbeitnow": _arbeitnow,
     }[provider]
     return parser(payload, company)
@@ -172,6 +209,150 @@ def _ashby(payload: Any, company: str | None) -> list[dict[str, Any]]:
             "source_url": _text(job.get("jobUrl")),
             "posted_at": _iso(job.get("publishedAt")),
             "pay": _ashby_pay(job, payload),
+        })
+    return out
+
+
+def _smartrecruiters(payload: Any, company: str | None) -> list[dict[str, Any]]:
+    """Posting API list response: {offset, limit, totalFound, content: [...]}. The list carries no description (that is
+    one more request per posting); matching works from the title, function, department and location until a detail
+    fetch is added. Postings link to jobs.smartrecruiters.com/<company>/<id>, where JobPilot's adapter opens the form."""
+    out = []
+    for job in _list(payload, "content"):
+        owner = job.get("company") if isinstance(job.get("company"), dict) else {}
+        identifier = _text(owner.get("identifier"))
+        posting_id = _text(job.get("id"))
+        if not identifier or not posting_id or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]{0,99}", identifier) or not posting_id.isdigit():
+            continue
+        place = job.get("location") if isinstance(job.get("location"), dict) else {}
+        location = _text(place.get("fullLocation")) or ", ".join(
+            part for part in (_text(place.get("city")), _text(place.get("region")), (_text(place.get("country")) or "").upper() or None) if part) or None
+        mode = "REMOTE" if place.get("remote") is True else "HYBRID" if place.get("hybrid") is True else None
+        labels = [_text(item.get("label")) for key in ("function", "department", "typeOfEmployment", "experienceLevel")
+                  if isinstance(item := job.get(key), dict)]
+        url = f"https://jobs.smartrecruiters.com/{quote(identifier, safe='')}/{posting_id}"
+        out.append({
+            "id": posting_id,
+            "title": _text(job.get("name")),
+            "company": _text(owner.get("name")) or company,
+            "location": _clip(location),
+            "work_mode": mode or _mode_from_location(location),
+            "description": _clip(" · ".join(label for label in labels if label)) or None,
+            "apply_url": url,
+            "source_url": url,
+            "posted_at": _iso(job.get("releasedDate")),
+            "pay": None,
+        })
+    return out
+
+
+def _personio_xml(body: bytes) -> dict[str, Any]:
+    """Personio's <workzag-jobs> feed as {"positions": [...]}. DTDs and entities are refused before parsing (no entity
+    expansion, no external references); the size is already capped by the source policy."""
+    import xml.etree.ElementTree as ElementTree
+    head = body[:4096].lower()
+    if b"<!doctype" in head or b"<!entity" in body.lower():
+        raise ProviderPayloadError("Personio feed contains a DTD; refused.")
+    try:
+        root = ElementTree.fromstring(body)
+    except ElementTree.ParseError as exc:
+        raise ProviderPayloadError("Personio feed is not valid XML.") from exc
+    positions = []
+    for node in root.findall("position"):
+        def text(tag: str) -> str | None:
+            found = node.find(tag)
+            return found.text.strip() if found is not None and found.text and found.text.strip() else None
+        sections = [{"name": (item.findtext("name") or "").strip(), "value": (item.findtext("value") or "").strip()}
+                    for item in node.findall("jobDescriptions/jobDescription")]
+        positions.append({
+            "id": text("id"), "name": text("name"), "office": text("office"), "department": text("department"),
+            "employmentType": text("employmentType"), "schedule": text("schedule"), "createdAt": text("createdAt"),
+            "additionalOffices": [office.text.strip() for office in node.findall("additionalOffices/office") if office.text and office.text.strip()],
+            "sections": sections,
+        })
+    return {"positions": positions}
+
+
+def _personio(payload: Any, company: str | None, board: str | None) -> list[dict[str, Any]]:
+    out = []
+    for job in _list(payload, "positions"):
+        position_id = _text(job.get("id"))
+        if not position_id or not position_id.isdigit() or not board:
+            continue
+        offices = [office for office in [_text(job.get("office")), *(job.get("additionalOffices") or [])] if office]
+        location = ", ".join(dict.fromkeys(offices)) or None
+        description = "\n\n".join(
+            f"{section['name']}\n{_html_to_text(section['value']) or ''}".strip() for section in job.get("sections") or [] if isinstance(section, dict))
+        url = f"https://{board}.jobs.personio.de/job/{position_id}"
+        out.append({
+            "id": position_id, "title": _text(job.get("name")), "company": company or board,
+            "location": _clip(location), "work_mode": _mode_from_location(location),
+            "description": _clip(description) or None, "apply_url": url, "source_url": url,
+            "posted_at": _iso(job.get("createdAt")), "pay": None,
+        })
+    return out
+
+
+def _breezy(payload: Any, company: str | None, board: str | None) -> list[dict[str, Any]]:
+    """{board}.breezy.hr/json: the list the careers page renders. No description in the list."""
+    jobs = payload if isinstance(payload, list) else _invalid()
+    out = []
+    for job in jobs:
+        if not isinstance(job, dict) or not board:
+            continue
+        job_id = _text(job.get("id")) or _text(job.get("friendly_id"))
+        url = _text(job.get("url"))
+        if not job_id or not url or not url.startswith(f"https://{board}.breezy.hr/p/"):
+            continue
+        place = job.get("location") if isinstance(job.get("location"), dict) else {}
+        location = _text(place.get("name")) or None
+        remote = place.get("is_remote") is True or (isinstance(job.get("remote"), bool) and job.get("remote"))
+        owner = job.get("company") if isinstance(job.get("company"), dict) else {}
+        kind = job.get("type") if isinstance(job.get("type"), dict) else {}
+        department = _text(job.get("department")) if isinstance(job.get("department"), str) else None
+        out.append({
+            "id": job_id, "title": _text(job.get("name")), "company": _text(owner.get("name")) or company or board,
+            "location": _clip(location), "work_mode": "REMOTE" if remote else _mode_from_location(location),
+            "description": _clip(" · ".join(part for part in (department, _text(kind.get("name"))) if part)) or None,
+            "apply_url": url, "source_url": url, "posted_at": _iso(job.get("published_date")), "pay": None,
+        })
+    return out
+
+
+def _bamboohr(payload: Any, company: str | None, board: str | None) -> list[dict[str, Any]]:
+    """{board}.bamboohr.com/careers/list: {"meta": {...}, "result": [...]}. The form is on /careers/{id}."""
+    out = []
+    for job in _list(payload, "result"):
+        job_id = _text(job.get("id"))
+        if not job_id or not job_id.isdigit() or not board:
+            continue
+        place = job.get("location") if isinstance(job.get("location"), dict) else {}
+        location = ", ".join(part for part in (_text(place.get("city")), _text(place.get("state"))) if part) or None
+        url = f"https://{board}.bamboohr.com/careers/{job_id}"
+        out.append({
+            "id": job_id, "title": _text(job.get("jobOpeningName")), "company": company or board,
+            "location": _clip(location), "work_mode": "REMOTE" if job.get("isRemote") is True else _mode_from_location(location),
+            "description": _clip(" · ".join(part for part in (_text(job.get("departmentLabel")), _text(job.get("employmentStatusLabel"))) if part)) or None,
+            "apply_url": url, "source_url": url, "posted_at": None, "pay": None,
+        })
+    return out
+
+
+def _recruitee(payload: Any, company: str | None, board: str | None) -> list[dict[str, Any]]:
+    """{board}.recruitee.com/api/offers/: {"offers": [...]} with full HTML descriptions."""
+    out = []
+    for job in _list(payload, "offers"):
+        slug = _text(job.get("slug"))
+        if not slug or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_-]{0,200}", slug) or not board:
+            continue
+        location = _text(job.get("location")) or ", ".join(part for part in (_text(job.get("city")), _text(job.get("country"))) if part) or None
+        description = "\n\n".join(part for part in (_html_to_text(_text(job.get("description")) or ""), _html_to_text(_text(job.get("requirements")) or "")) if part)
+        url = f"https://{board}.recruitee.com/o/{slug}"
+        out.append({
+            "id": _text(job.get("id")) or slug, "title": _text(job.get("title")), "company": _text(job.get("company_name")) or company or board,
+            "location": _clip(location), "work_mode": "REMOTE" if job.get("remote") is True else "HYBRID" if job.get("hybrid") is True else _mode_from_location(location),
+            "description": _clip(description) or None, "apply_url": url, "source_url": url,
+            "posted_at": _iso(job.get("published_at") or job.get("created_at")), "pay": None,
         })
     return out
 

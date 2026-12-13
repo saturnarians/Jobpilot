@@ -59,6 +59,7 @@ export function processorsFromEnv(env: Record<string, string | undefined> = proc
   else if (env.EMAIL_DELIVERY_URL?.trim()) list.push('**Email:** the email delivery service configured by the operator. Receives your email address and the account emails we send you.');
   if (env.GOOGLE_OAUTH_CLIENT_ID?.trim()) list.push('**Sign in with Google:** Google. Only if you choose it: Google tells us your email address and that it is verified. We keep no Google tokens.');
   if (env.PAYSTACK_SECRET_KEY?.trim()) list.push('**Payments:** Paystack. Only if you subscribe: Paystack processes your card or bank payment. We keep the customer and subscription references it gives us, never card numbers.');
+  if (env.JOBPILOT_TELEGRAM_BOT_TOKEN?.trim()) list.push('**Telegram bot:** Telegram. Only if you link a Telegram chat: Telegram carries the job links you send and our replies, including the list of filled fields and, unless you turn screenshots off, a picture of the filled form with your details. We keep only the chat id; Telegram\'s own privacy policy covers what it stores.');
   const search = env.JOBPILOT_SEARCH_PROVIDER?.trim().toLowerCase();
   if (search === 'tavily' || search === 'brave') list.push(`**Web search for warm intros:** ${search === 'tavily' ? 'Tavily' : 'Brave Search'}. Only when you ask: receives a search for a company's hiring contact (the company name and role), not your details.`);
   else if (search === 'searxng') list.push('**Web search for warm intros:** a search service run by the operator. Only when you ask; receives the company name and role, not your details.');
@@ -120,7 +121,8 @@ export function renderLegal(name: 'privacy' | 'terms', env: Record<string, strin
       ? 'On this server, sensitive and equal-opportunity questions can be filled with answers you have saved yourself for that purpose; if you have not saved one, JobPilot stops and you answer it on the form.'
       : 'JobPilot never fills these or equal-opportunity questions for you; you answer them yourself on each form.',
     submitRule: env.JOBPILOT_AUTOPILOT_SUBMIT === 'true'
-      ? 'On this server, automatic submission is switched on for some application sites: JobPilot submits only after every required field is filled and checked, and it confirms each submission; everywhere else, filling stops before the submit button.'
+      ? 'On this server, submission is switched on for some application sites: JobPilot submits only after every required field is filled and checked, either when you approve the filled form or, if you choose Autonomous mode, on its own, and it confirms each submission; everywhere else, filling stops before the submit button.'
+        + (env.JOBPILOT_AUTOPILOT_SUBMIT_AI_ANSWERS === 'true' ? ' In Autonomous mode, answers JobPilot drafted from your confirmed facts may be sent without you reading them first.' : '')
       : "We don't submit applications for you: filling a form always stops before the submit button, and you submit it yourself.",
   };
   const markdown = fill(content(name), values);

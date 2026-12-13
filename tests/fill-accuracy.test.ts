@@ -155,3 +155,29 @@ test('--drafts: open questions get drafts per posting, marked in the report for 
   assert.match(markdown, /AI drafts: on \(1 drafted\)/);
   assert.match(markdown, /\*\*AI draft\*\*/);
 });
+
+test('the live check gives every portal a verdict and says what to fix', async () => {
+  const { portalVerdicts, unreadableLabel, verdictsMarkdown } = await import('../packages/browser-prefill/src/fill-eval.ts');
+  const field = (label: string, over: Record<string, unknown> = {}) => ({ label, kind: 'text', required: true, status: 'PLANNED', filled: true, verified: true,
+    locatedByAi: false, reason: '', value: 'x', source: 'email', ...over });
+  const item = (adapter: string, status: string, fields: unknown[], reason = '') => ({ url: `https://x/${adapter}`, formUrl: null, adapter, site: 'x', status, reason,
+    fields, screenshot: null, wrong: null, durationMs: 1 });
+  const report = { startedAt: '', persona: '', ai: false, total: {} as never, byPortal: [], cases: [
+    item('greenhouse', 'READY_FOR_REVIEW', [field('Email'), field('q_9', { filled: false, verified: false, status: 'NEEDS_USER_INPUT' })]),
+    item('lever', 'READY_FOR_REVIEW', [field('Email', { verified: false })]),
+    item('workable', 'BLOCKED', [], 'The portal shows a verification check. Continue yourself.'),
+    item('jobvite', 'FAILED', [], 'No application form was found on the page.'),
+  ] } as never;
+  const verdicts = Object.fromEntries(portalVerdicts(report, ['greenhouse', 'lever', 'workable', 'jobvite', 'personio']).map((item) => [item.portal, item]));
+  assert.equal(verdicts.greenhouse.verdict, 'PASS');
+  assert.match(verdicts.greenhouse.why, /1 field\(s\) without a readable label/);
+  assert.equal(verdicts.lever.verdict, 'FAIL');
+  assert.match(verdicts.lever.why, /email not filled/);
+  assert.equal(verdicts.workable.verdict, 'STOPPED');
+  assert.equal(verdicts.jobvite.verdict, 'FAIL');
+  assert.match(verdicts.jobvite.why, /No application form/);
+  assert.equal(verdicts.personio.verdict, 'NOT TESTED');
+  assert.match(verdictsMarkdown(Object.values(verdicts)), /\| lever \| \*\*FAIL\*\* \|/);
+  for (const label of ['', 'q_9', 'input-12', 'field[3]']) assert.ok(unreadableLabel(label), label);
+  for (const label of ['email', 'First name', 'Phone number *']) assert.ok(!unreadableLabel(label), label);
+});

@@ -15,6 +15,8 @@ import { CvStorageService } from '../../../packages/storage/src/cv-storage.ts';
 import { readRetentionDays, SearchChatService } from '../../../packages/search-chat/src/search-chat-service.ts';
 import { Heartbeats, LoopTracker, pingHeartbeatUrl, readHeartbeatUrl } from '../../../packages/observability/src/heartbeats.ts';
 import { errorReporterFromEnv } from '../../../packages/observability/src/errors.ts';
+import { createRemoteApplyRuntime } from '../../../packages/composition/src/remote-apply-runtime.ts';
+import { TelegramBotApi } from '../../../packages/telegram/src/telegram-api.ts';
 
 const pollMs = readBoundedInteger(process.env.JOBPILOT_WORKER_POLL_MS, 1_000, 100, 30_000);
 const workerId = 'instant-apply:' + randomUUID();
@@ -92,6 +94,12 @@ const heartbeatUrl = readHeartbeatUrl('JOBPILOT_HEARTBEAT_URL_WORKER');
 const errorReporter = await errorReporterFromEnv('worker');
 const workerStartedAt = new Date().toISOString();
 
+// Remote apply (docs/features/remote-apply.md): job links from Telegram or MCP clients move through read → fill →
+// review → approved submit here. The Telegram bot is optional (JOBPILOT_TELEGRAM_BOT_TOKEN).
+const { remoteApply, telegram } = createRemoteApplyRuntime(store, { instantApply: service, candidateProfiles: prefillRuntime.candidateProfiles, prefill, billing,
+  executionSettings: prefillRuntime.executionSettings, onError: (error) => failed('remote_apply_failed', error) });
+let lastInboxPurge = 0;
+
 let stopping = false;
 // Every idle wait ends at once on SIGTERM/SIGINT, so a deploy never waits out a 30 s sleep (Docker kills after 10 s).
 const stopController = new AbortController();
@@ -141,6 +149,59 @@ async function browserLoop(): Promise<void> {
     catch (error) { failed('prefill_failed', error); }
     if (once) return;
     await sleep(Math.max(pollMs, 1_000));
+  }
+}
+
+/** One remote-apply pass: Telegram updates in, requests forward, notifications out. True when anything happened. */
+async function remoteApplyTick(): Promise<boolean> {
+  let didWork = false;
+  if (telegram) {
+    const inbox = await telegram.inbox.processPending((update) => telegram.bot.handleUpdate(update));
+    if (inbox.failed) log('error', 'telegram_updates_failed', { failed: inbox.failed });
+    didWork ||= inbox.handled > 0;
+  }
+  const moved = await remoteApply.advance();
+  didWork ||= moved > 0;
+  if (telegram) didWork = (await telegram.notifier.deliverPending()) > 0 || didWork;
+  if (telegram && Date.now() - lastInboxPurge > 60 * 60_000) {
+    lastInboxPurge = Date.now();
+    await telegram.inbox.purge();
+  }
+  return didWork;
+}
+
+async function remoteApplyLoop(): Promise<void> {
+  while (!stopping) {
+    loops.tick('remote-apply');
+    let didWork = false;
+    try { didWork = await remoteApplyTick(); }
+    catch (error) { failed('remote_apply_failed', error); }
+    if (once && !didWork) return;
+    await sleep(didWork ? 250 : Math.max(pollMs, 1_000));
+  }
+}
+
+/**
+ * Local development without a public URL: the worker asks Telegram for updates (long polling) and stores them in the
+ * same inbox the webhook uses. Production uses the webhook (JOBPILOT_TELEGRAM_MODE=webhook, `pnpm telegram:webhook`).
+ */
+async function telegramPollLoop(): Promise<void> {
+  if (!telegram || telegram.config.mode !== 'polling' || !(telegram.api instanceof TelegramBotApi)) return;
+  const api = telegram.api;
+  // getUpdates is refused while a webhook is set; polling mode removes it (pending updates are kept).
+  try { await api.deleteWebhook(); } catch (error) { failed('telegram_poll_failed', error); }
+  let offset = (await telegram.inbox.lastUpdateId()) + 1;
+  while (!stopping) {
+    loops.tick('telegram-poll');
+    try {
+      const updates = await api.getUpdates(offset, 25, stopController.signal);
+      for (const update of updates) { await telegram.inbox.store(update); offset = Math.max(offset, update.update_id + 1); }
+    } catch (error) {
+      if (stopping) return;
+      failed('telegram_poll_failed', error);
+      const wait = error && typeof error === 'object' && 'retryAfter' in error && typeof error.retryAfter === 'number' ? error.retryAfter * 1000 : 5_000;
+      await sleep(wait);
+    }
   }
 }
 
@@ -225,13 +286,16 @@ async function runOnce(): Promise<void> {
   await Promise.all(Array.from({ length: extractionLanes }, (_, lane) => extractionLane(lane)));
   await drainScheduler();
   await browserLoop();
+  // Remote apply: move requests forward after the browsers ran, then once more for submits queued meanwhile.
+  await remoteApplyLoop();
 }
 
 async function main() {
-  log('info', 'worker_started', { pollMs, extractionLanes, browserLanes, scoringLanes, once: once ? 1 : 0 });
+  log('info', 'worker_started', { pollMs, extractionLanes, browserLanes, scoringLanes, once: once ? 1 : 0, telegram: telegram ? telegram.config.mode : 'off' });
   try {
     if (once) await runOnce();
-    else await Promise.all([...Array.from({ length: extractionLanes }, (_, lane) => extractionLane(lane)), ...Array.from({ length: scoringLanes }, (_, lane) => scoringLane(lane)), browserLoop(), schedulerLoop(), heartbeatLoop()]);
+    else await Promise.all([...Array.from({ length: extractionLanes }, (_, lane) => extractionLane(lane)), ...Array.from({ length: scoringLanes }, (_, lane) => scoringLane(lane)), browserLoop(), schedulerLoop(), heartbeatLoop(),
+      remoteApplyLoop(), telegramPollLoop()]);
     log('info', 'worker_stopping');
   } finally {
     await errorReporter.flush();

@@ -83,7 +83,8 @@ test('only the owner can consent, pay, export, close the account or submit; admi
     for (const [method, path] of [['GET', '/api/v1/account/export'], ['POST', '/api/v1/account/delete'], ['POST', '/api/v1/billing/checkout'], ['POST', '/api/v1/billing/cancel'],
       ['PATCH', '/api/v1/execution-preference'], ['POST', '/api/v1/execution-consents'], ['PATCH', '/api/v1/generation-preference'], ['PUT', `/api/v1/saved-searches/${some}/automation`],
       ['POST', `/api/v1/instant-apply/sessions/${some}/generation-consent`], ['POST', `/api/v1/instant-apply/sessions/${some}/quick-fill`],
-      ['GET', `/api/v1/instant-apply/sessions/${some}/prefill-rehearsals/${some}/screenshot`], ['GET', '/api/v1/admin/status'], ['POST', '/api/v1/extension/authorization-codes']]) {
+      ['GET', `/api/v1/instant-apply/sessions/${some}/prefill-rehearsals/${some}/screenshot`], ['POST', `/api/v1/remote-apply/requests/${some}/approve`], ['GET', `/api/v1/remote-apply/requests/${some}/screenshot`],
+      ['POST', '/api/v1/api-tokens'], ['POST', '/api/v1/telegram/link-code'], ['DELETE', '/api/v1/telegram/link'], ['GET', '/api/v1/admin/status'], ['POST', '/api/v1/extension/authorization-codes']]) {
       assert.equal((await call(cookie, method, path, method === 'GET' ? undefined : {}, id)).code, 'SUPPORT_NOT_ALLOWED', `${label}: ${method} ${path}`);
     }
   }
