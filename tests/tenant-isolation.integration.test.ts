@@ -56,6 +56,11 @@ const ROUTES: Array<[method: string, path: string, body?: unknown]> = [
   ['POST', '/api/v1/search-chats/{chat}/save', { name: 'Taken over' }],
   ['DELETE', '/api/v1/search-memory/{memory}'],
   ['DELETE', '/api/v1/application-answers/{answer}'],
+  ['GET', '/api/v1/remote-apply/requests/{remote}'],
+  ['GET', '/api/v1/remote-apply/requests/{remote}/screenshot'],
+  ['POST', '/api/v1/remote-apply/requests/{remote}/approve', {}],
+  ['POST', '/api/v1/remote-apply/requests/{remote}/skip', {}],
+  ['DELETE', '/api/v1/api-tokens/{token}'],
 ];
 
 test('another account can never read or change your data through any id-bearing route', async (t) => {
@@ -98,6 +103,8 @@ test('another account can never read or change your data through any id-bearing 
   ok(await a('POST', `/api/v1/search-chats/${ids.chat}/messages`, { message: 'Backend roles in Lagos' }), 'chat message');
   ids.memory = ok(await a('POST', '/api/v1/search-memory', { kind: 'LOCATION', value: 'Lagos' }), 'memory').json.data.id;
   ids.answer = ok(await a('PUT', '/api/v1/application-answers', { question: 'Why do you want to work here?', answer: 'Ada private answer' }), 'answer').json.data.id;
+  ids.remote = ok(await a('POST', '/api/v1/remote-apply/requests', { url: 'https://example.com/jobs/ada-remote' }), 'remote apply').json.data.id;
+  ids.token = ok(await a('POST', '/api/v1/api-tokens', { name: 'Ada laptop', scopes: ['applications:read'] }), 'api token').json.data.id;
   // A match-coach suggestion for Ada's search (the coach creates these in the worker).
   const coachDb = new DatabaseSync(api.dbPath);
   const owner = coachDb.prepare('SELECT user_id AS userId, tenant_id AS tenantId FROM saved_searches WHERE id = ?').get(ids.search) as { userId: string; tenantId: string };
@@ -123,7 +130,7 @@ test('another account can never read or change your data through any id-bearing 
 
   // Ben's own lists don't include Ada's things.
   for (const path of ['/api/v1/candidate-profiles', '/api/v1/profile/cv', '/api/v1/profile/facts', '/api/v1/materials', '/api/v1/applications', '/api/v1/jobs/saved',
-    '/api/v1/saved-searches', '/api/v1/search-chats', '/api/v1/search-memory', '/api/v1/application-answers']) {
+    '/api/v1/saved-searches', '/api/v1/search-chats', '/api/v1/search-memory', '/api/v1/application-answers', '/api/v1/remote-apply/requests', '/api/v1/api-tokens']) {
     const list = await b('GET', path);
     for (const id of Object.values(ids)) assert.ok(!list.text.includes(id), `${path} lists Ada's ${id}`);
   }

@@ -160,6 +160,10 @@ export class AuthService {
       await tx.execute('DELETE FROM sessions WHERE user_id = $1', [row.userId]);
       await tx.execute('UPDATE extension_access_tokens SET revoked_at = $1 WHERE user_id = $2 AND revoked_at IS NULL', [now, row.userId]);
       await tx.execute('UPDATE extension_authorization_codes SET consumed_at = $1 WHERE user_id = $2 AND consumed_at IS NULL', [now, row.userId]);
+      // A password reset may follow a compromise: MCP tokens and the Telegram chat stop working too (the user connects them again).
+      await tx.execute('DELETE FROM telegram_links WHERE user_id = $1', [row.userId]);
+      await tx.execute('DELETE FROM telegram_link_codes WHERE user_id = $1', [row.userId]);
+      await tx.execute('UPDATE api_tokens SET revoked_at = $1 WHERE user_id = $2 AND revoked_at IS NULL', [now, row.userId]);
       await tx.execute('DELETE FROM account_tokens WHERE user_id = $1', [row.userId]);
     });
   }

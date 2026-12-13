@@ -116,12 +116,12 @@ test('the eval runs rehearsals with the made-up applicant, reports per field, an
   const urls = parseUrlList('# a comment\nhttps://jobs.lever.co/acme/0f1e2d3c-4b5a-6978-8a9b-0c1d2e3f4a5b\n\nhttps://jobs.lever.co/acme/0f1e2d3c-4b5a-6978-8a9b-0c1d2e3f4a5b\nhttps://www.linkedin.com/jobs/view/1');
   assert.equal(urls.length, 2, 'duplicates and comments dropped');
   const report = await runEval(urls, {
-    openSession: async () => new FakeSession([field('0', 'Full name', { required: true }), field('1', 'Email'), field('2', 'Phone', { required: true }), field('3', 'Gender')]),
+    openSession: async () => new FakeSession([field('0', 'Full name', { required: true }), field('1', 'Email'), field('2', 'Phone', { required: true }), field('3', 'Date of birth')]),
     enabledAdapters: new Set(['lever-rehearsal']), isPublicUrl: async () => true,
     saveScreenshot: async (index, site) => { saved.push(`${index}-${site}`); return `${index}.png`; },
   });
   assert.equal(report.cases.length, 2);
-  assert.equal(report.cases[0].status, 'NEEDS_USER_INPUT', 'phone did not stick, gender is left for the user');
+  assert.equal(report.cases[0].status, 'NEEDS_USER_INPUT', 'phone did not stick, the date of birth is left for the user');
   assert.equal(report.cases[1].status, 'BLOCKED', 'LinkedIn is never filled');
   assert.deepEqual(saved, ['0-jobs.lever.co']);
   const fields = report.cases[0].fields;
@@ -154,4 +154,30 @@ test('--drafts: open questions get drafts per posting, marked in the report for 
   const markdown = toMarkdown(report);
   assert.match(markdown, /AI drafts: on \(1 drafted\)/);
   assert.match(markdown, /\*\*AI draft\*\*/);
+});
+
+test('the live check gives every portal a verdict and says what to fix', async () => {
+  const { portalVerdicts, unreadableLabel, verdictsMarkdown } = await import('../packages/browser-prefill/src/fill-eval.ts');
+  const field = (label: string, over: Record<string, unknown> = {}) => ({ label, kind: 'text', required: true, status: 'PLANNED', filled: true, verified: true,
+    locatedByAi: false, reason: '', value: 'x', source: 'email', ...over });
+  const item = (adapter: string, status: string, fields: unknown[], reason = '') => ({ url: `https://x/${adapter}`, formUrl: null, adapter, site: 'x', status, reason,
+    fields, screenshot: null, wrong: null, durationMs: 1 });
+  const report = { startedAt: '', persona: '', ai: false, total: {} as never, byPortal: [], cases: [
+    item('greenhouse', 'READY_FOR_REVIEW', [field('Email'), field('q_9', { filled: false, verified: false, status: 'NEEDS_USER_INPUT' })]),
+    item('lever', 'READY_FOR_REVIEW', [field('Email', { verified: false })]),
+    item('workable', 'BLOCKED', [], 'The portal shows a verification check. Continue yourself.'),
+    item('jobvite', 'FAILED', [], 'No application form was found on the page.'),
+  ] } as never;
+  const verdicts = Object.fromEntries(portalVerdicts(report, ['greenhouse', 'lever', 'workable', 'jobvite', 'personio']).map((item) => [item.portal, item]));
+  assert.equal(verdicts.greenhouse.verdict, 'PASS');
+  assert.match(verdicts.greenhouse.why, /1 field\(s\) without a readable label/);
+  assert.equal(verdicts.lever.verdict, 'FAIL');
+  assert.match(verdicts.lever.why, /email not filled/);
+  assert.equal(verdicts.workable.verdict, 'STOPPED');
+  assert.equal(verdicts.jobvite.verdict, 'FAIL');
+  assert.match(verdicts.jobvite.why, /No application form/);
+  assert.equal(verdicts.personio.verdict, 'NOT TESTED');
+  assert.match(verdictsMarkdown(Object.values(verdicts)), /\| lever \| \*\*FAIL\*\* \|/);
+  for (const label of ['', 'q_9', 'input-12', 'field[3]']) assert.ok(unreadableLabel(label), label);
+  for (const label of ['email', 'First name', 'Phone number *']) assert.ok(!unreadableLabel(label), label);
 });

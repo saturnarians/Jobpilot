@@ -34,7 +34,7 @@ export async function buildFillFields(userId: string, tenantId: string, sessionI
   const categoryKeys: Record<string, string> = { WORK_AUTHORIZATION: 'authorized to work', VISA_SPONSORSHIP: 'sponsorship', SALARY: 'salary',
     NOTICE_PERIOD: 'notice period', RELOCATION: 'relocation', EEO_GENDER: 'gender', EEO_RACE_ETHNICITY: 'ethnicity', EEO_VETERAN: 'veteran', EEO_DISABILITY: 'disability' };
   const savedAnswers = (flags.reuseAnswers || flags.sensitiveDefaults ? await applicationAnswers.forPlanning(userId, tenantId) : [])
-    .flatMap((item) => item.question && flags.reuseAnswers ? [{ key: item.question, value: item.answer }]
+    .flatMap((item) => item.question && flags.reuseAnswers && (flags.sensitiveDefaults || !SENSITIVE_QUESTION.test(item.question)) ? [{ key: item.question, value: item.answer }]
       : item.category && flags.sensitiveDefaults ? [{ key: categoryKeys[item.category], value: item.answer }] : []);
   const seen = new Set<string>();
   // Approved screening answers fill the matching question on the employer form.

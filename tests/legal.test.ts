@@ -39,8 +39,11 @@ test('documents never promise less automation than the server does', () => {
   assert.match(off, /always stops before the submit button/);
   const on = renderLegal('privacy', { ...OPERATOR, JOBPILOT_AUTOPILOT_SENSITIVE_DEFAULTS: 'true', JOBPILOT_DATA_ENCRYPTION_KEY: 'k', JOBPILOT_AUTOPILOT_SUBMIT: 'true' }).html;
   assert.match(on, /can be filled with answers you have saved yourself/);
-  assert.match(on, /automatic submission is switched on/);
-  assert.match(renderLegal('terms', { ...OPERATOR, JOBPILOT_AUTOPILOT_SUBMIT: 'true' }).html, /automatic submission is switched on/);
+  assert.match(on, /submission is switched on/);
+  assert.doesNotMatch(on, /without you reading them/);
+  assert.match(renderLegal('terms', { ...OPERATOR, JOBPILOT_AUTOPILOT_SUBMIT: 'true' }).html, /submission is switched on/);
+  assert.match(renderLegal('terms', { ...OPERATOR, JOBPILOT_AUTOPILOT_SUBMIT: 'true', JOBPILOT_AUTOPILOT_SUBMIT_AI_ANSWERS: 'true' }).html,
+    /answers JobPilot drafted from your confirmed facts may be sent without you reading them first/);
 });
 
 test('operator details: filled in, or a visible notice; no unfilled placeholders either way', () => {

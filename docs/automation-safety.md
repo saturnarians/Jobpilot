@@ -139,3 +139,5 @@ Before enabling any trusted auto-submit pilot, require all gates in Section 12 p
 ## 14. Autopilot features (built, disabled)
 
 `docs/features/autopilot.md` describes remembered answers, sensitive-question defaults and autonomous submit. They exist behind environment flags that are off by default, so §5–§7 and §12 still describe runtime behaviour. Enabling any flag is a policy change: record an ADR, the per-portal authorization review and the evidence in `memory.md` first. CAPTCHA solving and stored ATS logins were deliberately not built; §3 still applies.
+
+Amended 2026-12-13 (owner's decision, ADR-0003 §6d): clicking to enter the user's own answers (options, radio buttons, yes/no buttons, checkboxes) is allowed, and saved answers are on in `.env.example`. §3 is unchanged: bot checks are never solved or bypassed; those sites are filled by the extension in the user's own Chrome.

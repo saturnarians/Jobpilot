@@ -20,12 +20,13 @@
 | `apps/api/src/pages/` | — | Server-rendered pages; `layout.ts` holds the shell, nonce and escaping. Pages never import services: they call the API from the browser |
 | `apps/worker/` | Background worker | Instant Apply extraction and prefill rehearsals |
 | `apps/extension/` | Chrome extension (MV3) | Fills forms in the user's own tab |
+| `apps/mcp/src/main.ts` | MCP server (`pnpm mcp`), runs on the user's computer | stdio JSON-RPC; calls the API with a personal access token (docs/features/remote-apply.md) |
 
 ## Packages (domain modules)
 
-Each package is one bounded context with its own `src/`: `identity`, `candidate-profiles`, `resume`, `application-answers`, `matching`, `generation`, `documents`, `instant-apply`, `browser-prefill`, `applications`, `outcomes`, `execution`, `automation`, `billing`, `account`, `storage`, `security`, `persistence`, `extraction`, `contracts`.
+Each package is one bounded context with its own `src/`: `identity`, `candidate-profiles`, `resume`, `application-answers`, `matching`, `generation`, `documents`, `instant-apply`, `browser-prefill`, `applications`, `outcomes`, `execution`, `automation`, `billing`, `account`, `storage`, `security`, `persistence`, `extraction`, `contracts`, `remote-apply` (job links from chat apps and AI clients), `telegram` (bot, linking, inbox).
 
-`packages/composition` holds wiring shared by more than one app (today: the prefill rehearsal service used by the API and the worker).
+`packages/composition` holds wiring shared by more than one app (the prefill rehearsal service and remote apply, used by the API and the worker).
 
 ## Rules (enforced by `tests/architecture-boundaries.test.ts`)
 

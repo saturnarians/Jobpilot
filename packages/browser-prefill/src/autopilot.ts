@@ -19,6 +19,7 @@
  * record that decision (ADR) and the per-portal review before enabling them in production.
  */
 import type { PrefillAdapterId } from './prefill-rehearsal.ts';
+import { ATS_PORTALS } from './ats-portals.ts';
 import { SecretBox } from '../../security/src/secret-box.ts';
 import { categorizeQuestion, normalizeQuestion, type SavedAnswer } from '../../application-answers/src/answers.ts';
 
@@ -28,9 +29,14 @@ export interface AutopilotFlags {
   submit: boolean;
   /** Portals allowed to submit; also requires `submit`. */
   submitAdapters: Set<PrefillAdapterId>;
+  /**
+   * Autopilot (Autonomous mode) may submit forms holding AI-drafted answers without the user reading them first.
+   * Off by default. Approved submits never need it: there the user reads and approves the answers in the review.
+   */
+  submitAiAnswers?: boolean;
 }
 
-export const AUTOPILOT_OFF: AutopilotFlags = Object.freeze({ reuseAnswers: false, sensitiveDefaults: false, submit: false, submitAdapters: new Set<PrefillAdapterId>() });
+export const AUTOPILOT_OFF: AutopilotFlags = Object.freeze({ reuseAnswers: false, sensitiveDefaults: false, submit: false, submitAdapters: new Set<PrefillAdapterId>(), submitAiAnswers: false });
 
 export function autopilotFlagsFromEnv(env: Record<string, string | undefined> = process.env): AutopilotFlags {
   const on = (name: string) => env[name] === 'true';
@@ -40,24 +46,33 @@ export function autopilotFlagsFromEnv(env: Record<string, string | undefined> = 
     reuseAnswers: on('JOBPILOT_AUTOPILOT_REUSE_ANSWERS'),
     sensitiveDefaults: on('JOBPILOT_AUTOPILOT_SENSITIVE_DEFAULTS') && encrypted,
     submit: on('JOBPILOT_AUTOPILOT_SUBMIT'),
-    submitAdapters: new Set((['greenhouse-rehearsal', 'lever-rehearsal'] as PrefillAdapterId[]).filter((id) => listed.includes(id))),
+    // Every adapter id is accepted (ats-portals.ts plus generic-rehearsal); unknown names are ignored.
+    submitAdapters: new Set(([...ATS_PORTALS.map((portal) => portal.id), 'generic-rehearsal'] as PrefillAdapterId[]).filter((id) => listed.includes(id))),
+    submitAiAnswers: on('JOBPILOT_AUTOPILOT_SUBMIT_AI_ANSWERS'),
   };
 }
 
 /**
  * The saved answer that applies to a form label, if the flags allow it.
- * Sensitive questions only ever use a category default the user set; ordinary questions use an exact
- * remembered question. Nothing is inferred from facts.
+ * Sensitive questions only ever use the user's answer to that question or a category default they set; ordinary
+ * questions use a remembered question. Nothing is inferred from facts.
  */
 export function findSavedAnswer(label: string, sensitive: boolean, answers: SavedAnswer[], flags: AutopilotFlags): SavedAnswer | null {
   if (!answers.length) return null;
   if (sensitive) {
     if (!flags.sensitiveDefaults) return null;
+    const exact = savedQuestion(label, answers);
+    if (exact) return exact; // the user's own answer to this very question beats their general default
     const category = categorizeQuestion(label);
     return category ? answers.find((item) => item.category === category && item.answer.trim()) ?? null : null;
   }
   if (!flags.reuseAnswers) return null;
-  // Page labels also carry field names and ids, so the saved question must appear within the label.
+  return savedQuestion(label, answers);
+}
+
+/** Page labels also carry field names and ids, so the saved question must appear within the label; the longest wins. */
+function savedQuestion(label: string, answers: SavedAnswer[]): SavedAnswer | null {
   const text = ` ${normalizeQuestion(label)} `;
-  return answers.find((item) => item.question && item.question.length >= 10 && text.includes(` ${item.question} `) && item.answer.trim()) ?? null;
+  return answers.filter((item) => item.question && item.question.length >= 10 && text.includes(` ${item.question} `) && item.answer.trim())
+    .sort((a, b) => b.question!.length - a.question!.length)[0] ?? null;
 }

@@ -11,8 +11,10 @@
 import { basename } from 'node:path';
 import type { FormField } from './field-plan.ts';
 import type { BrowserSession, ChallengeState } from './prefill-rehearsal.ts';
-import { submitForm } from './stagehand-submit.ts';
-import { chooseOption, showsOption } from './stagehand-options.ts';
+import { findSubmitButton, submitForm } from './stagehand-submit.ts';
+import { NETWORK_HOLD_SCRIPT, nextStep, openApplication } from './stagehand-navigate.ts';
+import { chooseOption, pressChoices, pressedChoices, readOptions, showsOption, showsPhone } from './stagehand-options.ts';
+import { PORTAL_HOST_HINTS } from './ats-portals.ts';
 
 export interface StagehandSessionOptions {
   /** Chrome/Chromium binary. On Fedora: /usr/bin/chromium-browser (dnf install chromium) or /usr/bin/google-chrome. */
@@ -27,6 +29,12 @@ export interface StagehandSessionOptions {
   allowSubmit?: boolean;
   /** How long open() waits for a JavaScript-built form to appear. Default 15 s. */
   formWaitMs?: number;
+  /**
+   * Follow Apply links/buttons from posting pages and walk multi-page forms (stagehand-navigate.ts). Default on.
+   * 'entry' follows the way into the form but never clicks Next (used with made-up applicants in pnpm eval:forms,
+   * where a site's own JavaScript Next button must not get a chance to send anything).
+   */
+  navigate?: boolean | 'entry';
 }
 
 export function stagehandOptionsFromEnv(env: Record<string, string | undefined> = process.env): StagehandSessionOptions {
@@ -38,53 +46,168 @@ export function stagehandOptionsFromEnv(env: Record<string, string | undefined> 
     aiModel: modelName && apiKey ? { modelName, apiKey } : null,
     disableSandbox: env.JOBPILOT_CHROME_DISABLE_SANDBOX === 'true',
     allowSubmit: env.JOBPILOT_AUTOPILOT_SUBMIT === 'true',
+    navigate: env.JOBPILOT_PREFILL_NAVIGATION !== 'false',
   };
 }
 
 // Runs inside the page. Tags each usable control with data-jobpilot-ref and reports its label the
 // same way the extension's jobpilotLabelOf() does. Returns plain data only.
 const LIST_FIELDS_SCRIPT = `(() => {
-  const kinds = { text: 'text', email: 'email', tel: 'tel', url: 'url', number: 'number', search: 'text', file: 'file', checkbox: 'checkbox', radio: 'radio', password: 'password' };
+  const kinds = { text: 'text', email: 'email', tel: 'tel', url: 'url', number: 'number', search: 'text', date: 'text', file: 'file', checkbox: 'checkbox', radio: 'radio', password: 'password' };
   const skip = ['hidden', 'submit', 'button', 'reset', 'image'];
+  const CONTROLS = 'input:not([type=hidden]), textarea, select';
+  const clean = (text) => String(text || '').replace(/\\s+/g, ' ').trim();
+  const hasControl = (node) => node.matches(CONTROLS) || Boolean(node.querySelector(CONTROLS));
+  // Text of a caption element, without the text of any control, option list or button inside it.
+  const captionText = (node) => {
+    const parts = [];
+    const walk = document.createTreeWalker(node, NodeFilter.SHOW_TEXT);
+    while (walk.nextNode()) {
+      const parent = walk.currentNode.parentElement;
+      if (parent && !parent.closest('select, textarea, button, option, script, style, [hidden]')) parts.push(walk.currentNode.nodeValue);
+    }
+    return clean(parts.join(' '));
+  };
+  // Unfamiliar sites often caption a field with a <div>/<span> instead of a <label>. The caption is the nearest text
+  // before the control: its previous siblings, then its parents' previous siblings (up to four levels), stopping at
+  // another control so one field never borrows another's caption.
+  const nearbyCaption = (element) => {
+    let node = element;
+    for (let depth = 0; node && depth < 4; depth++) {
+      for (let sibling = node.previousElementSibling; sibling; sibling = sibling.previousElementSibling) {
+        if (hasControl(sibling)) return '';
+        const text = captionText(sibling);
+        if (text) return text.length <= 200 ? text : '';
+      }
+      node = node.parentElement;
+      if (!node || node.tagName === 'FORM' || node === document.body) return '';
+    }
+    return '';
+  };
+  // The question a radio button or checkbox answers: its fieldset legend, its group's label, or the caption before the
+  // block holding every choice with the same name.
+  const questionOf = (element) => {
+    const group = element.closest('fieldset, [role=radiogroup], [role=group]');
+    if (group) {
+      // Ashby titles its fieldsets with a <label> that belongs to none of the choices.
+      const legend = group.querySelector('legend') || [...group.querySelectorAll('label')].find((label) => !label.control && !hasControl(label));
+      const labelledBy = (group.getAttribute('aria-labelledby') || '').split(/\\s+/).map((id) => document.getElementById(id)?.innerText || '').join(' ');
+      const text = clean((legend && captionText(legend)) || labelledBy || group.getAttribute('aria-label') || '');
+      if (text) return text;
+    }
+    if (!element.name) return '';
+    const peers = [...document.getElementsByName(element.name)].filter((peer) => peer.type === element.type);
+    if (peers.length < 2) return '';
+    let block = element.parentElement;
+    while (block && !peers.every((peer) => block.contains(peer))) block = block.parentElement;
+    if (!block || block === document.body) return '';
+    // The question is usually inside the block, above the first choice; otherwise just before the block.
+    const inside = [];
+    for (const child of block.children) {
+      if (peers.some((peer) => child.contains(peer)) || hasControl(child)) break;
+      inside.push(captionText(child));
+    }
+    const question = clean(inside.join(' '));
+    return question && question.length <= 300 ? question : nearbyCaption(block);
+  };
+  // What a person reads beside the control, without its placeholder, name or id.
+  const captionOf = (element) => {
+    const labels = [...(element.labels || [])].map((label) => label.innerText.replace(element.innerText || '', '')).join(' ');
+    const labelledBy = (element.getAttribute('aria-labelledby') || '').split(/\\s+/).filter((id) => id && id !== element.id).map((id) => document.getElementById(id)?.innerText || '').join(' ');
+    return clean(labels) || clean(labelledBy) || clean(element.getAttribute('aria-label')) || nearbyCaption(element);
+  };
   const labelOf = (element) => {
     const parts = [];
     for (const label of element.labels || []) parts.push(label.innerText.replace(element.innerText || '', ''));
     const labelledBy = element.getAttribute('aria-labelledby');
     if (labelledBy) for (const id of labelledBy.split(/\\s+/)) parts.push(document.getElementById(id)?.innerText || '');
-    parts.push(element.getAttribute('aria-label'), element.getAttribute('placeholder'), element.getAttribute('autocomplete'), element.name, element.id);
-    return parts.filter(Boolean).join(' ').replace(/\\s+/g, ' ').trim().slice(0, 300);
+    parts.push(element.getAttribute('aria-label'));
+    if (!parts.some((part) => clean(part))) parts.push(nearbyCaption(element));
+    // Upload boxes are often named for the widget ("file-input"); the text above says what to upload.
+    if (element.type === 'file' && parts.some((part) => clean(part))) parts.push(nearbyCaption(element));
+    parts.push(element.getAttribute('placeholder'), element.getAttribute('autocomplete'), element.name, element.id);
+    return clean(parts.filter(Boolean).join(' ')).slice(0, 300);
   };
   const out = [];
   let index = 0;
-  // A control that is no longer listed must not keep a tag that now belongs to another one.
+  // Tags from an earlier listing (a previous step, or a control that is gone) must not be shared with another field.
   for (const old of document.querySelectorAll('[data-jobpilot-ref]')) old.removeAttribute('data-jobpilot-ref');
-  // Ashby-style yes/no questions are button pairs, not inputs. They are listed (as choices for the user) so the
-  // review shows them, but never clicked: answering a question like that is the candidate's decision.
+  for (const old of document.querySelectorAll('[data-jobpilot-choice]')) old.removeAttribute('data-jobpilot-choice');
+  const REQUIRED = /([*✱]|\\((required|erforderlich|pflichtfeld|obligatoire|obligatorio|verplicht)\\))\\s*$/i;
+  // Questions answered by choosing: one field per question, with its choices as options. The choices are tagged in
+  // the same order, for stagehand-options.ts to press when the user has an answer.
+  const inGroup = new Set();
+  const textOfChoice = (choice) => clean((choice.labels && choice.labels.length ? [...choice.labels].map((label) => label.innerText).join(' ') : '') || choice.getAttribute('aria-label') || choice.innerText || choice.value);
+  const shownChoice = (choice) => choice.getClientRects().length > 0 || [...(choice.labels || [])].some((label) => label.getClientRects().length);
+  const addChoices = (kind, question, choices, required, anchor) => {
+    for (const choice of choices) inGroup.add(choice);
+    const ref = String(index++);
+    anchor.setAttribute('data-jobpilot-ref', ref);
+    choices.forEach((choice) => choice.setAttribute('data-jobpilot-choice', ref));
+    const single = kind === 'checkbox' && choices.length === 1;
+    const on = choices.some((choice) => choice.matches('input') ? choice.checked : choice.getAttribute('aria-checked') === 'true' || choice.getAttribute('aria-pressed') === 'true' || /(^|[^a-z])_?(selected|active|checked)/i.test(choice.className));
+    const label = question.slice(0, 300);
+    out.push({ ref, kind, label, question: label, required: required || REQUIRED.test(question), currentValue: on ? 'on' : '', choices: true,
+      options: choices.map((choice) => single ? 'Yes' : textOfChoice(choice)).map((text) => ({ value: text, text })),
+      identity: anchor.name ? kind + '|' + anchor.name + '|' + label : '' });
+  };
+  // Yes/no questions made of two buttons (Ashby). A hidden checkbox inside only mirrors the buttons.
   for (const group of document.querySelectorAll('[class*="application-form-field-entry"], fieldset, [role="group"], [role="radiogroup"]')) {
     const buttons = [...group.querySelectorAll('button')].filter((button) => /^(yes|no)$/i.test(button.innerText.trim()));
-    if (buttons.length !== 2 || group.querySelector('input:not([type=hidden]), textarea, select') || !group.getClientRects().length) continue;
-    const label = (group.querySelector('label, legend, [class*="label"]')?.innerText || group.getAttribute('aria-label') || '').replace(/\\s+/g, ' ').trim().slice(0, 300);
+    if (buttons.length !== 2 || buttons.some((button) => inGroup.has(button)) || group.querySelector('input:not([type=hidden]):not([type=checkbox]), textarea, select') || !group.getClientRects().length) continue;
+    const label = clean(group.querySelector('label, legend, [class*="label"]')?.innerText || group.getAttribute('aria-label'));
     if (!label) continue;
+    for (const mirror of group.querySelectorAll('input[type=checkbox]')) inGroup.add(mirror);
+    addChoices('radio', label, buttons, group.getAttribute('aria-required') === 'true' || Boolean(group.querySelector('[class*="required"]')), group);
+  }
+  for (const group of document.querySelectorAll('[role=radiogroup], [role=group]')) {
+    const choices = [...group.querySelectorAll('[role=radio]:not(input), [role=checkbox]:not(input)')].filter((choice) => choice.getClientRects().length && !inGroup.has(choice));
+    const label = choices.length > 1 ? clean((group.getAttribute('aria-labelledby') || '').split(/\\s+/).map((id) => document.getElementById(id)?.innerText || '').join(' ')) || clean(group.getAttribute('aria-label')) || nearbyCaption(group) : '';
+    if (label) addChoices(choices[0].getAttribute('role'), label, choices, group.getAttribute('aria-required') === 'true', group);
+  }
+  for (const first of document.querySelectorAll('input[type=radio], input[type=checkbox]')) {
+    if (inGroup.has(first) || first.disabled || !shownChoice(first)) continue;
+    const set = first.closest('fieldset, [role=radiogroup], [role=group]');
+    let choices = first.name ? [...document.getElementsByName(first.name)].filter((peer) => peer.type === first.type && peer.form === first.form && !peer.disabled && shownChoice(peer)) : [];
+    // Checkbox lists often give every box its own name; the question around them is what makes them one field.
+    if (choices.length < 2 && set && questionOf(first) && !set.querySelector('input:not([type=hidden]):not([type=radio]):not([type=checkbox]), textarea, select')) choices = [...set.querySelectorAll('input[type=' + first.type + ']')].filter((peer) => !peer.disabled && shownChoice(peer) && !inGroup.has(peer));
+    if (!choices.length) choices = [first];
+    const own = textOfChoice(first);
+    // "Acknowledged" alone says nothing: the statement it answers is the text above it (Lever).
+    const question = questionOf(first) || (choices.length === 1 && own.length < 40 ? nearbyCaption((first.labels && first.labels[0]) || first) : '');
+    // A lone checkbox is a statement ("I agree…"): its own text is the question, answered yes or no.
+    const label = choices.length > 1 ? question : clean([question, own].filter((part, i, all) => part && all.indexOf(part) === i).join(': '));
+    addChoices(first.type, label || clean(first.name || first.id), choices, REQUIRED.test(question) || choices.some((choice) => choice.required || choice.getAttribute('aria-required') === 'true') || Boolean(set && set.getAttribute('aria-required') === 'true'), first);
+  }
+  // Menus opened by a button (Radix, Workday-like lists). Only beside other questions, never a site's language menu.
+  for (const menu of document.querySelectorAll('button[aria-haspopup=listbox], [role=combobox]:not(input):not(select)')) {
+    if (menu.disabled || !menu.getClientRects().length || !menu.closest('form') || menu.querySelector('input')) continue;
+    const shown = clean(menu.innerText);
+    const withoutValue = (text) => shown && text.endsWith(shown) ? clean(text.slice(0, -shown.length)) : text;
+    const label = withoutValue(labelOf(menu));
+    // The dialling code beside a phone box follows the number typed there.
+    if (!label || /\\+\\d{1,4}\\b/.test(shown + ' ' + label)) continue;
     const ref = String(index++);
-    group.setAttribute('data-jobpilot-ref', ref);
-    const pressed = buttons.find((button) => button.getAttribute('aria-pressed') === 'true' || /selected|active/i.test(button.className));
-    out.push({ ref, kind: 'radio', label, required: /\\*\\s*$/.test(label) || group.getAttribute('aria-required') === 'true', currentValue: pressed ? 'on' : '', options: undefined });
+    menu.setAttribute('data-jobpilot-ref', ref);
+    out.push({ ref, kind: 'text', label, question: withoutValue(captionOf(menu)), combobox: true, required: menu.getAttribute('aria-required') === 'true' || REQUIRED.test(captionOf(menu)),
+      currentValue: menu.hasAttribute('data-placeholder') || /^(|-+|(please )?(select|choose)\\b.*|bitte\\b.*|.*ausw[aä]hlen.*|s[eé]lectionn?e.*|seleccion.*)$/i.test(shown) ? '' : shown, identity: menu.id || menu.getAttribute('name') ? 'menu|' + (menu.id || menu.getAttribute('name')) : '' });
   }
   for (const element of document.querySelectorAll('input, textarea, select')) {
-    if (element.disabled || element.readOnly || skip.includes(element.type)) continue;
+    if (element.disabled || element.readOnly || skip.includes(element.type) || element.type === 'radio' || element.type === 'checkbox') continue;
     // File inputs are often visually hidden behind a styled button; keep them.
     if (element.type !== 'file' && !element.getClientRects().length) continue;
-    // React dropdowns add an invisible "required" helper input; it is not a question.
-    if (element.type !== 'file' && element.getAttribute('aria-hidden') === 'true' && element.tabIndex < 0) continue;
+    // Not questions: the invisible "required" helper React dropdowns add, and boxes hidden from people to catch bots.
+    if (element.type !== 'file' && element.closest('[aria-hidden=true]') && element.tabIndex < 0) continue;
     const ref = String(index++);
     element.setAttribute('data-jobpilot-ref', ref);
     const kind = element.tagName === 'TEXTAREA' ? 'textarea' : element.tagName === 'SELECT' ? 'select' : (kinds[element.type] || 'other');
     out.push({
-      ref, kind, label: labelOf(element),
-      required: element.required || element.getAttribute('aria-required') === 'true' || (kind === 'file' && Boolean(element.closest('[role=group][aria-required=true]'))),
-      combobox: element.tagName === 'INPUT' && element.getAttribute('role') === 'combobox',
-      currentValue: kind === 'file' ? (element.files && element.files.length ? 'file' : '') : (kind === 'checkbox' || kind === 'radio') ? (element.checked ? 'on' : '') : String(element.value || ''),
+      ref, kind, label: labelOf(element) + (element.type === 'date' ? ' (YYYY-MM-DD)' : ''), question: captionOf(element).slice(0, 280) + (element.type === 'date' ? ' (YYYY-MM-DD)' : ''),
+      required: element.required || REQUIRED.test(captionOf(element)) || element.getAttribute('aria-required') === 'true' || (kind === 'file' && Boolean(element.closest('[role=group][aria-required=true]'))),
+      currentValue: kind === 'file' ? (element.files && element.files.length ? 'file' : '') : String(element.value || ''),
       options: element.tagName === 'SELECT' ? [...element.options].filter((option) => option.value).map((option) => ({ value: option.value, text: option.text.trim() })).slice(0, 300) : undefined,
+      // A typeahead (role=combobox, or an input that drives a listbox): typing alone does not choose an option.
+      combobox: element.tagName === 'INPUT' && (element.getAttribute('role') === 'combobox' || element.getAttribute('aria-autocomplete') === 'list'),
       // Identity for the "same field?" check: name and id survive re-renders even when a widget rewrites the label.
       identity: (element.name || element.id) ? element.tagName + '|' + element.type + '|' + element.name + '|' + element.id : '',
     });
@@ -94,18 +217,31 @@ const LIST_FIELDS_SCRIPT = `(() => {
 
 // Visible challenge widgets and sign-in walls. Invisible reCAPTCHA badges do not block filling.
 const CHALLENGE_SCRIPT = `(() => {
-  const visible = (element) => { const box = element.getBoundingClientRect(); return box.width >= 50 && box.height >= 50; };
-  const frames = [...document.querySelectorAll('iframe')].filter((frame) => /recaptcha\\/api2\\/(anchor|bframe)|hcaptcha\\.com|challenges\\.cloudflare\\.com/.test(frame.src) && visible(frame));
+  // Portals keep a full-size but invisible hCaptcha frame on every form (Lever) and a "protected by" badge (size=invisible).
+  // Neither asks the applicant anything; only a check that is really shown stops the run.
+  const visible = (element) => { const box = element.getBoundingClientRect(); return box.width >= 50 && box.height >= 50 && element.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true }); };
+  const frames = [...document.querySelectorAll('iframe')].filter((frame) => /recaptcha\\/(api2|enterprise)\\/(anchor|bframe)|hcaptcha\\.com|challenges\\.cloudflare\\.com|captcha-delivery\\.com/.test(frame.src) && !/[?&]size=invisible/.test(frame.src) && visible(frame));
+  // Cloudflare's full-page check ("Just a moment…") has no frame of its own.
+  if (window._cf_chl_opt || document.querySelector('#challenge-form, #challenge-running, script[src*="/cdn-cgi/challenge-platform/"][src*="orchestrate"]')) return 'VISIBLE_CHALLENGE';
   if (frames.length || [...document.querySelectorAll('.cf-turnstile, .h-captcha')].some(visible)) return 'VISIBLE_CHALLENGE';
   if (document.querySelector('input[type=password]')) return 'LOGIN_REQUIRED';
   return 'NONE';
 })()`;
 
-// True once the page shows a usable form control, a password field or a challenge widget (anything listFields or
-// detectChallenge would act on). Hidden inputs do not count.
-const FORM_READY_SCRIPT = `(() => {
+const PORTAL_FRAMES = `
+  const hints = ${JSON.stringify(PORTAL_HOST_HINTS).replace(/</g, '\\u003c')};
+  const portalFrames = () => [...document.querySelectorAll('iframe[src]')].map((frame) => frame.src).filter((src) => {
+    try { const host = new URL(src).hostname.toLowerCase(); return hints.hosts.includes(host) || hints.suffixes.some((suffix) => host.endsWith('.' + suffix)); }
+    catch { return false; }
+  });`;
+// True once the page shows a usable form control, a password field, a challenge widget or a known portal's embedded
+// form (anything listFields, detectChallenge or embeddedForms would act on). Hidden inputs do not count.
+const FORM_READY_SCRIPT = `(() => {${PORTAL_FRAMES}
   const usable = [...document.querySelectorAll('input:not([type=hidden]), textarea, select')].some((element) => element.getClientRects().length);
-  return usable || Boolean(document.querySelector('iframe[src*="hcaptcha"], iframe[src*="recaptcha"], iframe[src*="challenges.cloudflare"], .cf-turnstile, .h-captcha'));
+  return usable || portalFrames().length > 0 || Boolean(document.querySelector('iframe[src*="hcaptcha"], iframe[src*="recaptcha"], iframe[src*="challenges.cloudflare"], .cf-turnstile, .h-captcha, iframe[src*="captcha-delivery"]'));
+})()`;
+const EMBEDDED_FORMS_SCRIPT = `(() => {${PORTAL_FRAMES}
+  return [...new Set(portalFrames())].slice(0, 10);
 })()`;
 
 // For evaluation logs only: what made detectChallenge() see a check (frame hosts and sizes, widget classes and modes).
@@ -119,13 +255,23 @@ const CHALLENGE_EVIDENCE_SCRIPT = `(() => {
   return [...frames, ...widgets, password ? 'password fields: ' + password : ''].filter(Boolean).join('; ').slice(0, 500);
 })()`;
 
+/** The finished in-page scripts, for the syntax test (tests/ai-form-fill.test.ts). */
+export const IN_PAGE_SCRIPTS: Record<string, string> = {
+  LIST_FIELDS_SCRIPT, CHALLENGE_SCRIPT, FORM_READY_SCRIPT, EMBEDDED_FORMS_SCRIPT, CHALLENGE_EVIDENCE_SCRIPT,
+};
+
 const selectorFor = (ref: string) => {
   if (!/^\d{1,3}$/.test(ref)) throw new Error('Unexpected field ref.');
   return `[data-jobpilot-ref="${ref}"]`;
 };
 
+// When Chrome starts too slowly, Stagehand rejects its call (handled by the caller) and a second promise nobody holds,
+// which would end the whole worker. Only that one is ignored; anything else still stops the process as before.
+const ignoreLateInitTimeout = (error: unknown) => { if (!/^Stagehand initialization timed out/.test((error as Error)?.message ?? '')) throw error; };
+
 export async function openStagehandSession(options: StagehandSessionOptions = {}): Promise<BrowserSession> {
   const { localBrowser, Stagehand } = await import('@browserbasehq/stagehand');
+  if (!process.listeners('unhandledRejection').includes(ignoreLateInitTimeout)) process.on('unhandledRejection', ignoreLateInitTimeout);
   const browser = await localBrowser.launch({
     headless: options.headless ?? true,
     executablePath: options.executablePath,
@@ -140,6 +286,7 @@ export async function openStagehandSession(options: StagehandSessionOptions = {}
     const aiEnabled = Boolean(options.aiModel);
     const [page] = await browser.context.pages();
     if (!page) throw new Error('Chrome opened without a page.');
+    await page.addInitScript(NETWORK_HOLD_SCRIPT);
     const timeout = options.navigationTimeoutMs ?? 30_000;
     // Forms change while they are being filled: controls re-render, move, appear or vanish (answering Greenhouse's phone
     // box removes a helper input; uploading a CV removes the upload box), which shifts every position after them. Before
@@ -150,15 +297,18 @@ export async function openStagehandSession(options: StagehandSessionOptions = {}
     const planned = new Map<string, { identity: string; nth: number; of: number }>();
     const combos = new Set<string>();
     const chosen = new Map<string, { value: string; option: string }>();
-    const uploads = new Map<string, string>();
+    const uploads = new Map<string, { name: string; anywhere: boolean }>();
+    const typed = new Map<string, string>();
+    const choices = new Map<string, { texts: string[]; single: boolean }>();
     const identityOf = (field: FormField & { identity?: string }) => field.identity || `label:${field.label}`;
     class FieldMovedError extends Error { constructor() { super('The form changed under this field.'); this.name = 'FieldMovedError'; } }
-    /** The planned field's selector in the page as it is now, or null. */
-    const locate = async (ref: string) => {
+    /** The planned field's ref in the page as it is now, or null. */
+    const locateRef = async (ref: string) => {
       const want = planned.get(ref);
       const same = (await page.evaluate(LIST_FIELDS_SCRIPT) as FormField[]).filter((field) => identityOf(field) === want?.identity);
-      return want && same.length === want.of ? selectorFor(same[want.nth].ref) : null;
+      return want && same.length === want.of ? same[want.nth].ref : null;
     };
+    const locate = async (ref: string) => { const now = await locateRef(ref); return now === null ? null : selectorFor(now); };
     const guarded = async (ref: string, action: (selector: string) => Promise<unknown>) => {
       const selector = await locate(ref);
       if (!selector) throw new FieldMovedError();
@@ -166,10 +316,11 @@ export async function openStagehandSession(options: StagehandSessionOptions = {}
     };
     // Upload boxes are often replaced by the uploaded file's name, so that name, shown where the box was, is the proof.
     const showsUpload = async (ref: string) => {
-      const name = uploads.get(ref);
-      for (let attempt = 0; name && attempt < 25; attempt++) {
-        const shown = await page.evaluate(`(document.querySelector('[data-jobpilot-upload="${ref}"]')?.innerText || '').includes(${JSON.stringify(name)})`);
-        if (shown) return name;
+      const upload = uploads.get(ref);
+      for (let attempt = 0; upload && attempt < 25; attempt++) {
+        // Some sites list uploads elsewhere (Teamtailor); anywhere counts if the name was not on the page before.
+        const shown = await page.evaluate(`((${upload.anywhere} ? document.body : document.querySelector('[data-jobpilot-upload="${ref}"]'))?.innerText || '').includes(${JSON.stringify(upload.name)})`);
+        if (shown) return upload.name;
         await new Promise((resolve) => setTimeout(resolve, 200));
       }
       return '';
@@ -188,42 +339,62 @@ export async function openStagehandSession(options: StagehandSessionOptions = {}
         }
         return { finalUrl: await page.url() };
       },
+      async embeddedForms() { return await page.evaluate(EMBEDDED_FORMS_SCRIPT).catch(() => []) as string[]; },
       async challengeEvidence() { return String(await page.evaluate(CHALLENGE_EVIDENCE_SCRIPT).catch(() => '')); },
       async detectChallenge() { return await page.evaluate(CHALLENGE_SCRIPT) as ChallengeState; },
       async listFields() {
         const fields = await page.evaluate(LIST_FIELDS_SCRIPT) as FormField[];
-        planned.clear(); combos.clear(); chosen.clear(); uploads.clear();
-        for (const field of fields) {
+        planned.clear(); combos.clear(); chosen.clear(); uploads.clear(); choices.clear(); typed.clear();
+        for (const field of fields as Array<FormField & { choices?: boolean }>) {
+          if (field.choices) choices.set(field.ref, { texts: field.options!.map((option) => option.text), single: field.kind === 'radio' });
           const same = fields.filter((other) => identityOf(other) === identityOf(field));
           planned.set(field.ref, { identity: identityOf(field), nth: same.indexOf(field), of: same.length });
           if (field.combobox) combos.add(field.ref);
         }
         // The identity is internal to this adapter; the planner and reports never see it.
-        return fields.map(({ identity: _identity, ...field }: FormField & { identity?: string }) => field);
+        return fields.map(({ identity: _identity, choices: _choices, ...field }: FormField & { identity?: string; choices?: boolean }) => field);
       },
       async fill(ref, value) {
         await guarded(ref, async (selector) => {
-          if (!combos.has(ref)) return page.locator(selector).fill(value);
+          if (!combos.has(ref)) { await page.locator(selector).fill(value); typed.set(ref, value); return; }
           const option = await chooseOption(page as never, selector, value);
           if (option) chosen.set(ref, { value, option });
         });
       },
-      async selectOption(ref, value) { await guarded(ref, (selector) => page.locator(selector).selectOption(value)); },
+      async selectOption(ref, value) {
+        const group = choices.get(ref);
+        if (!group) return guarded(ref, (selector) => page.locator(selector).selectOption(value));
+        const now = await locateRef(ref);
+        if (now === null) throw new FieldMovedError();
+        const wanted = value.split('\n').map((text) => group.texts.indexOf(text));
+        if (wanted.includes(-1)) throw new Error('That choice is not offered.');
+        await pressChoices(page as never, now, wanted, group.single);
+      },
+      async readOptions(ref) {
+        const selector = await locate(ref);
+        return selector ? await readOptions(page as never, selector) : [];
+      },
       async upload(ref, path) {
         await guarded(ref, async (selector) => {
           await page.evaluate(`(() => { const e = document.querySelector(${JSON.stringify(selector)}); (e.closest('[role=group], fieldset') || e.parentElement).setAttribute('data-jobpilot-upload', ${JSON.stringify(ref)}); })()`);
+          const name = basename(path);
+          const anywhere = !await page.evaluate(`document.body.innerText.includes(${JSON.stringify(name)})`);
           await page.locator(selector).setInputFiles(path);
-          uploads.set(ref, basename(path));
+          uploads.set(ref, { name, anywhere });
         });
       },
       async currentUrl() { return await page.url(); },
       async readValue(ref) {
         // Read back only from the same field; anything else counts as "did not stick".
+        const group = choices.get(ref);
+        if (group) { const now = await locateRef(ref); return now === null ? '' : (await pressedChoices(page as never, now)).map((index) => group.texts[index]).join('\n'); }
         const selector = await locate(ref);
         if (!selector) return await showsUpload(ref);
         const choice = chosen.get(ref);
         if (choice) return await showsOption(page as never, selector, choice.option) ? choice.value : '';
         const value = await page.evaluate(`(() => { const e = document.querySelector(${JSON.stringify(selector)}); if (!e) return ''; return e.type === 'file' ? (e.files && e.files.length ? e.files[0].name : '') : String(e.value || ''); })()`) as string;
+        const phone = typed.get(ref);
+        if (phone && /^\+?[\d\s().-]{7,}$/.test(phone) && value !== phone && await showsPhone(page as never, selector, value, phone)) return phone;
         return value || await showsUpload(ref);
       },
       locateField: aiEnabled ? async (description) => {
@@ -237,8 +408,33 @@ export async function openStagehandSession(options: StagehandSessionOptions = {}
           if (!e) { try { e = document.evaluate(s, document, null, 9, null).singleNodeValue; } catch {} }
           return e && e.getAttribute ? e.getAttribute('data-jobpilot-ref') : null; })()`) as string | null;
       } : undefined,
-      submit: options.allowSubmit ? () => submitForm(page as never) : undefined,
+      submit: options.allowSubmit ? (submitOptions?: { strict?: boolean; reachedLastStep?: boolean }) => submitForm(page as never, submitOptions) : undefined,
+      openApplication: options.navigate === false ? undefined : () => openApplication(page as never, { timeoutMs: timeout }),
+      submitButton: () => findSubmitButton(page as never),
+      nextStep: options.navigate === false || options.navigate === 'entry' ? undefined : () => nextStep(page as never),
       async screenshot() { return await page.screenshot({ fullPage: true } as never); },
+      async joinScreenshots(shots) {
+        // The fill is over: the same tab draws its pictures under each other, so the review shows every page.
+        await page.goto('about:blank', { timeout } as never);
+        const height = await page.evaluate(async (images: string[]) => {
+          document.body.style.margin = '0';
+          for (const data of images) {
+            const image = new Image();
+            image.style.cssText = 'display:block;width:100%;border-bottom:4px solid #000';
+            image.src = `data:image/png;base64,${data}`;
+            await image.decode();
+            document.body.append(image);
+          }
+          return document.documentElement.scrollHeight * devicePixelRatio;
+        }, shots.map((shot) => Buffer.from(shot).toString('base64')));
+        // A busy Chrome can capture before the last picture is laid out: a shorter picture (PNG height, bytes 20-23) misses a page.
+        for (let attempt = 0; attempt < 5; attempt += 1) {
+          const joined = await page.screenshot({ fullPage: true } as never);
+          if (Buffer.from(joined).readUInt32BE(20) >= height - 2) return joined;
+          await new Promise((resolve) => setTimeout(resolve, 300));
+        }
+        throw new Error('The pages could not be pictured together.');
+      },
       async close() {
         await stagehand?.close().catch(() => undefined);
         await browser.close();

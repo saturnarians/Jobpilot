@@ -22,7 +22,7 @@ Manifest V3 extension. The extension owns browser interaction; JobPilot owns ide
 4. with the AI switch on, drafts the open questions left ("Why us?", "Describe a project"), outlined in orange on the form. Sensitive questions are never sent;
 5. lists what is still yours: required fields it could not answer, Workday dropdowns, embedded forms from other sites.
 
-It never submits and never presses the employer's buttons.
+It chooses your saved answers in dropdowns, radio buttons and yes/no buttons. It never submits and never presses Next or Submit.
 
 For production, first add the reviewed HTTPS JobPilot origin to `TRUSTED_API_ORIGINS` in `popup.js` and add its exact host pattern to `optional_host_permissions` in `manifest.json`; then configure `JOBPILOT_EXTENSION_ID` to the published Chrome extension ID. This branch intentionally allows only local development origins. Do not publish until the production domain, privacy notice, permission rationale and Chrome Web Store review are complete.
 

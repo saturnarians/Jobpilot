@@ -290,7 +290,9 @@ async function applyOnce(credential) {
   if (!prepared.ok) throw new Error(prepared.error?.message || 'Could not load your details for this job.');
   if (prepared.data.profileAutoSelected) row('Used your candidate profile for this job.');
   const frames = await inPage(tab.id, (fields) => jobpilotFill(fields), [prepared.data.fields]);
-  const filled = frames.flatMap((frame) => frame.filled);
+  // Dropdowns, radio buttons and yes/no buttons: chosen from your own answers, never guessed.
+  const choices = await inPage(tab.id, (fields) => jobpilotChoose(fields).then((chosen) => ({ chosen, needsYou: jobpilotCustomControlsLeft() })), [prepared.data.fields]);
+  const filled = [...frames.flatMap((frame) => frame.filled), ...choices.flatMap((frame) => frame.chosen)];
 
   // Open questions still empty: drafted only when you switched it on, never for sensitive questions.
   let drafted = 0;
@@ -321,7 +323,7 @@ async function applyOnce(credential) {
   if (drafted) row(`${drafted} AI draft(s), outlined in orange on the form: read and edit each one.`, 'draft');
   const yours = frames.flatMap((frame) => frame.left).filter((item) => item.required && !draftedLabels.has(item.label));
   for (const item of yours.slice(0, 12)) row(`Your answer: ${item.label.slice(0, 120)}`, 'you');
-  const needsYou = frames.reduce((total, frame) => total + (frame.needsYou || 0), 0);
+  const needsYou = frames.some((frame) => frame.workday) ? choices.reduce((total, frame) => total + (frame.needsYou || 0), 0) : 0;
   if (needsYou) row(`${needsYou} dropdown(s) or date(s) on this Workday step are yours to pick.`, 'you');
 
   // Forms from another site that Chrome would not let us reach: offer to open them in their own tab.

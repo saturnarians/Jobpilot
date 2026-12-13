@@ -77,6 +77,10 @@ test('a dropdown option is picked only when exactly one fits', () => {
   assert.equal(pickOption(['Austin, Texas, United States', 'Austin, Quebec, Canada'], 'Austin, United States'), 0);
   assert.equal(pickOption(['Austin, Texas, United States', 'Austin, Minnesota, United States'], 'Austin, United States'), -1, 'two fit');
   assert.equal(pickOption(['Not sure', 'Yes'], 'No'), -1, 'part of a word is not a match');
+  assert.equal(pickOption(['Yes, I am', 'No'], 'Yes'), 0);
+  assert.equal(pickOption(['Yes, with a visa', 'Yes, without'], 'Yes'), -1, 'which yes is the user\'s to say');
+  assert.equal(pickOption(['Not sure', 'None'], 'no'), -1);
+  assert.equal(pickOption(['Lagos, Lagos State, Nigeria'], 'Lagos'), 0);
   assert.equal(pickOption([], 'Yes'), -1);
 });
 

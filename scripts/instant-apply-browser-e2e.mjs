@@ -355,7 +355,7 @@ try {
   await waitFor(async () => /fill a copy of the form without submitting/i.test(await prepText()) || null, 'rehearsal refused without consent');
   await evaluate(`(() => { document.getElementById('prefill-consent').checked=true; document.getElementById('prefill').click(); })()`);
   const rehearsal = await waitFor(async () => { const value = await evaluate(`document.getElementById('prefill-status').textContent`); return /Needs your answers/.test(value) ? value : null; }, 'rehearsal report', 15_000);
-  assert.match(rehearsal, /Nothing is ever submitted/);
+  assert.match(rehearsal, /Nothing was submitted/);
   const rehearsalFields = await evaluate(`[...document.querySelectorAll('#prefill-fields li')].map((item) => item.textContent)`);
   assert.equal(rehearsalFields.length, 3);
   // This profile only has a skills fact, so name and email are left for the candidate rather than guessed.

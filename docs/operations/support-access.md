@@ -13,7 +13,7 @@ An admin can work inside one user's account to help them. Roles form a ladder: *
 
 ## What stays with the owner
 
-Reading and writing is allowed, except: giving consent (automation, AI drafting, autonomous mode), submitting an application, payments, the full data export, deleting the account, and connecting the extension. Screenshots of filled forms are hidden because they can show sensitive answers. For an export or deletion request, use `pnpm admin` on the server.
+Reading and writing is allowed, except: giving consent (automation, AI drafting, autonomous mode), submitting an application, payments, the full data export, deleting the account, and connecting the extension, Telegram or AI assistants. Screenshots of filled forms are hidden because they can show sensitive answers. For an export or deletion request, use `pnpm admin` on the server.
 
 ## The record
 

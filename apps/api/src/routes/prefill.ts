@@ -26,7 +26,8 @@ export async function prefillRoutes(ctx: AuthedContext): Promise<unknown> {
     }
     if (session.status !== 'EXTRACTED') return send(response, 409, { error: { code: 'CONFLICT', message: 'Prefill is available after extraction completes.' } });
     if (!await candidateProfiles.getSessionProfile(userId, tenantId, session.id)) return send(response, 409, { error: { code: 'PROFILE_REQUIRED', message: 'Select a candidate profile for this job before filling a form.' } });
-    if (!await rateLimit(response, `prefill:${tenantId}:${userId}`, 5, 60 * 60_000)) return;
+    // Answering a form's questions takes a few fills per job: fill, answer, fill again, submit.
+    if (!await rateLimit(response, `prefill:${tenantId}:${userId}`, 30, 60 * 60_000)) return;
     if (!await withinPlan(response, userId, tenantId, 'rehearsal')) return;
     const body = await readJson(request);
     if (ctx.support && body.mode === 'SUBMIT') return send(response, 403, { error: { code: 'SUPPORT_NOT_ALLOWED', message: 'Only the account owner can submit an application.' } });
@@ -35,7 +36,8 @@ export async function prefillRoutes(ctx: AuthedContext): Promise<unknown> {
       const result = await prefill.request({ userId, tenantId, sessionId: session.id, sourceUrl: session.sourceUrl,
         formUrl: typeof body.formUrl === 'string' && body.formUrl.trim() ? body.formUrl.trim() : null,
         idempotencyKey: typeof idempotencyKey === 'string' ? idempotencyKey : '', consent: body.consent,
-        mode: body.mode === 'SUBMIT' ? 'SUBMIT' : body.mode === undefined || body.mode === 'REHEARSAL' ? 'REHEARSAL' : body.mode as never, submitConsent: body.submitConsent });
+        mode: body.mode === 'SUBMIT' ? 'SUBMIT' : body.mode === undefined || body.mode === 'REHEARSAL' ? 'REHEARSAL' : body.mode as never, submitConsent: body.submitConsent,
+        approvedFrom: typeof body.approvedFrom === 'string' ? body.approvedFrom : null });
       if (result.created && enableInlineTestWorker) setImmediate(runPrefillWorker);
       return send(response, result.created ? 202 : 200, { data: result.record });
     } catch (error) {

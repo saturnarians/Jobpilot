@@ -12,12 +12,13 @@ import type { DatabasePort, QueryExecutor } from '../../persistence/src/database
 import { roleAtLeast } from '../../identity/src/auth-service.ts';
 import { recordAudit, UserAdminError, type UserAdminService } from '../../identity/src/user-admin-service.ts';
 
-export type AgentId = 'scorer' | 'coach' | 'preparer' | 'filler';
+export type AgentId = 'scorer' | 'coach' | 'preparer' | 'filler' | 'assistant';
 const AGENTS: ReadonlyArray<{ id: AgentId; name: string; description: string }> = [
   { id: 'scorer', name: 'Job scorer', description: 'Scores new jobs against your saved searches and queues good matches.' },
   { id: 'coach', name: 'Match coach', description: 'Suggests one search change when you had no matches for a week.' },
   { id: 'preparer', name: 'Application preparer', description: 'Reads the job page for matches, for saved searches where you turned that on.' },
   { id: 'filler', name: 'Form filler', description: 'Fills application forms for your review, for saved searches where you turned that on. Fills you start yourself still work when this is off.' },
+  { id: 'assistant', name: 'AI assistants', description: 'Lets AI assistants you connected with an access token search jobs and send job links for you. They can never submit an application.' },
 ];
 const RUN_RETENTION_MS = 30 * 86_400_000;
 
@@ -49,6 +50,11 @@ export class AgentService {
       const row = rows.find((item) => item.id === agent.id);
       return row ? [{ ...agent, enabled: Boolean(row.userOn), allowed: Boolean(row.serverOn) && Boolean(row.allowed), lastRun: row.at ? { at: row.at, summary: row.summary! } : null }] : [];
     });
+  }
+
+  /** For work that starts with a request instead of the worker's queries. */
+  async allows(id: AgentId, userId: string): Promise<boolean> {
+    return Boolean(await this.database.queryOne(`SELECT 1 AS ok FROM users u WHERE u.id = $1 AND ${agentAllowedSql(id, 'u.id')}`, [userId]));
   }
 
   async setForUser(userId: string, id: string, enabled: unknown): Promise<void> {

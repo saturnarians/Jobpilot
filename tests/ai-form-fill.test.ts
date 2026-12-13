@@ -127,7 +127,7 @@ test('resume-parsing uploads are skipped and yes/no buttons are left to the cand
 
 test('AI mapping places facts the rules missed, and the normal rules still apply to its suggestions', async () => {
   const fields = [
-    field('0', 'Name', { required: true }),                                 // rules: no single fact named "name"
+    field('0', 'What should we call you?', { required: true }),             // rules miss; AI → full name
     field('1', 'Email', { kind: 'email' }),                                // rules match
     field('2', 'Your LinkedIn or online presence'),                        // rules match "linkedin"
     field('3', 'Code samples (GitHub, GitLab…)'),                          // rules match "github"
@@ -198,14 +198,10 @@ test('approved screening answers become fillable questions', () => {
 test('the in-page scripts are valid JavaScript after template escaping', async () => {
   // These scripts live in template literals, so every regex backslash must be doubled. One missing pair turned
   // /\*\s*$/ into a comment and broke field listing in Chrome; this catches that without a browser.
-  const { readFileSync } = await import('node:fs');
-  const source = readFileSync('packages/browser-prefill/src/stagehand-session.ts', 'utf8');
-  for (const name of ['LIST_FIELDS_SCRIPT', 'CHALLENGE_SCRIPT', 'FORM_READY_SCRIPT', 'CHALLENGE_EVIDENCE_SCRIPT']) {
-    const body = source.match(new RegExp(`const ${name} = \`([\\s\\S]*?)\`;`))?.[1];
-    assert.ok(body, name);
-    const script = new Function(`return \`${body}\`;`)() as string;
-    assert.doesNotThrow(() => new Function(`return ${script}`), name);
-  }
+  const { IN_PAGE_SCRIPTS } = await import('../packages/browser-prefill/src/stagehand-session.ts');
+  assert.ok(Object.keys(IN_PAGE_SCRIPTS).length >= 5);
+  for (const [name, script] of Object.entries(IN_PAGE_SCRIPTS)) assert.doesNotThrow(() => new Function(`return ${script}`), name);
+  assert.match(IN_PAGE_SCRIPTS.LIST_FIELDS_SCRIPT!, /\\\(\(required\|.*\\\)\)\\s\*\$\/i/, 'the required-marker regex keeps its backslashes');
 });
 
 test('the generic adapter never submits, even with autopilot submit switched on for it', async () => {

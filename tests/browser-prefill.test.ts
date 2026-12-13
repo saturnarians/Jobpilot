@@ -166,3 +166,13 @@ test('the browser port exposes no way to click or submit', () => {
   const source = readFileSync('packages/browser-prefill/src/stagehand-session.ts', 'utf8');
   assert.doesNotMatch(source, /\.click\(|\.submit\(|requestSubmit|stagehand!?\.act\(|key(board)?\.press|Enter'/);
 });
+
+test('a late Chrome start-up timeout does not end the process, any other unhandled error still does', async () => {
+  const { spawnSync } = await import('node:child_process');
+  const run = (message: string) => spawnSync(process.execPath, ['--experimental-strip-types', '--no-warnings', '--input-type=module', '-e',
+    `const { openStagehandSession } = await import(${JSON.stringify(new URL('../packages/browser-prefill/src/stagehand-session.ts', import.meta.url).href)});
+     await openStagehandSession({ executablePath: '/nonexistent/chrome' }).catch(() => {});
+     Promise.reject(new Error(${JSON.stringify(message)})); setTimeout(() => process.exit(0), 100);`]).status;
+  assert.equal(run('Stagehand initialization timed out after 60000ms'), 0);
+  assert.notEqual(run('something else'), 0);
+});

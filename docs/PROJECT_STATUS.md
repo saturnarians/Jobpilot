@@ -181,6 +181,7 @@ The checklist in section 2A is the list. In short, in order:
 4. Monitoring: outside pings and Telegram alerts.
 5. Security, accessibility and load checks in CI (OWASP ZAP baseline, axe-core, k6), then an external review before a public launch.
 6. Chrome Web Store listing.
+7. Remote apply (Telegram bot, MCP server, approved submit; docs/features/remote-apply.md): built and tested locally. Before users: a live bot smoke test, Workable form fixtures and its confirmation page, then decide per portal whether to list it in `JOBPILOT_AUTOPILOT_SUBMIT_ADAPTERS` (ADR-0003).
 
 ## 6. Recommended dependency order
 

@@ -28,7 +28,7 @@ test('matches labels, placeholders, names and autocomplete tokens to fact keys',
 
 test('the most specific key wins', () => {
   assert.equal(keyFor('Full name'), 'full name');
-  assert.equal(keyFor('Your name'), 'name');
+  assert.equal(keyFor('Your name'), 'full name', 'a bare name box asks for the whole name');
 });
 
 test('labels about someone or something else are left alone', () => {

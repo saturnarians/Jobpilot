@@ -7,56 +7,44 @@
  * submits. SUBMIT mode exists behind the autopilot flags (all off) and only uses the optional submit()
  * port operation after every gate in maybeSubmit() passes.
  */
+import { createHash } from 'node:crypto';
 import { planFields, type FormField, type PlanFact, type PlanMaterials, type PlannedField } from './field-plan.ts';
 import { SENSITIVE_QUESTION } from '../../matching/src/matching.ts';
+import { ATS_PORTALS, NAMED_PORTALS, portalForHost, type AtsAdapterId } from './ats-portals.ts';
+import type { NavigationResult } from './stagehand-navigate.ts';
 import { AUTOPILOT_OFF, type AutopilotFlags } from './autopilot.ts';
 import type { SavedAnswer } from '../../application-answers/src/answers.ts';
 
 // ---------------------------------------------------------------------------------------------------
-// Supported portals. Exact hosts only, matching the extension's opt-in ATS host permissions.
-// `generic-rehearsal` is any other public HTTPS form (docs/features/ai-form-fill.md); off unless the operator lists it.
+// Supported portals (ats-portals.ts). `generic-rehearsal` is any other public HTTPS form
+// (docs/features/ai-form-fill.md); off unless the operator lists it.
 
-export type PrefillAdapterId = 'greenhouse-rehearsal' | 'lever-rehearsal' | 'ashby-rehearsal' | 'generic-rehearsal';
-const ATS_HOSTS: Record<Exclude<PrefillAdapterId, 'generic-rehearsal'>, readonly string[]> = {
-  'greenhouse-rehearsal': ['boards.greenhouse.io', 'job-boards.greenhouse.io'],
-  'lever-rehearsal': ['jobs.lever.co'],
-  'ashby-rehearsal': ['jobs.ashbyhq.com'],
-};
-export const PREFILL_ADAPTERS: readonly PrefillAdapterId[] = ['greenhouse-rehearsal', 'lever-rehearsal', 'ashby-rehearsal', 'generic-rehearsal'];
+export type PrefillAdapterId = AtsAdapterId | 'generic-rehearsal';
+export const PREFILL_ADAPTERS: readonly PrefillAdapterId[] = [...ATS_PORTALS.map((portal) => portal.id), 'generic-rehearsal'];
+export { NAMED_PORTALS };
 
 /**
  * Never filled by the generic adapter: sites whose terms forbid automation (LinkedIn, Indeed, Glassdoor) and
- * portals that need the user's own sign-in (Workday, handled by the extension in the user's Chrome).
+ * portals that need the user's own sign-in (Workday, iCIMS, Taleo, SuccessFactors: the extension fills those in the
+ * user's own Chrome).
  */
-const GENERIC_BLOCKED = /(^|\.)(linkedin\.com|indeed\.com|glassdoor\.[a-z.]+|myworkdayjobs\.com|myworkday\.com|workday\.com|ziprecruiter\.com|monster\.com|accounts\.google\.com|facebook\.com)$/i;
+const GENERIC_BLOCKED = /(^|\.)(linkedin\.com|indeed\.com|glassdoor\.[a-z.]+|myworkdayjobs\.com|myworkday\.com|workday\.com|icims\.com|taleo\.net|successfactors\.(com|eu)|ziprecruiter\.com|monster\.com|accounts\.google\.com|facebook\.com)$/i;
 
 export interface AtsTarget { adapterId: PrefillAdapterId; formUrl: string }
 
-/** Recognizes a public Greenhouse, Lever or Ashby posting and returns the URL of its application form. */
+/** Recognizes a public posting on a portal from ats-portals.ts and returns the URL of its application form. */
 export function resolveAtsTarget(rawUrl: string): AtsTarget | null {
   let url: URL;
   try { url = new URL(rawUrl); } catch { return null; }
   if (url.protocol !== 'https:' || url.username || url.password || url.port) return null;
-  const adapterId = (Object.keys(ATS_HOSTS) as Array<keyof typeof ATS_HOSTS>).find((id) => ATS_HOSTS[id].includes(url.hostname));
-  if (!adapterId) return null;
-  url.hash = '';
-  if (adapterId === 'lever-rehearsal') {
-    // jobs.lever.co/<company>/<posting-id>[/apply]: the form lives on /apply.
-    const match = url.pathname.match(/^\/([A-Za-z0-9_.-]+)\/([0-9a-f-]{36})(?:\/apply)?\/?$/i);
-    if (!match) return null;
-    url.pathname = `/${match[1]}/${match[2]}/apply`;
-    url.search = '';
-  } else if (adapterId === 'ashby-rehearsal') {
-    // jobs.ashbyhq.com/<org>/<posting-id>[/application]: the form lives on /application.
-    const match = url.pathname.match(/^\/([A-Za-z0-9_.%-]+)\/([0-9a-f-]{36})(?:\/application)?\/?$/i);
-    if (!match) return null;
-    url.pathname = `/${match[1]}/${match[2]}/application`;
-    url.search = '';
-  } else if (!/^\/[A-Za-z0-9_.-]+\/jobs\/\d+\/?$/.test(url.pathname)) {
-    // Greenhouse: <host>/<board>/jobs/<id>; the form is on the posting page itself.
-    return null;
-  }
-  return { adapterId, formUrl: url.toString() };
+  const portal = portalForHost(url.hostname);
+  if (!portal) return null;
+  const form = portal.form(url.pathname, url);
+  if (!form) return null;
+  const target = new URL(`https://${url.hostname.toLowerCase()}`);
+  target.pathname = form.path;
+  for (const [key, value] of Object.entries(form.query ?? {})) target.searchParams.set(key, value);
+  return { adapterId: portal.id, formUrl: target.toString() };
 }
 
 /**
@@ -70,7 +58,7 @@ export function resolvePrefillTarget(rawUrl: string, allowGeneric: boolean): Ats
   try { url = new URL(rawUrl); } catch { return null; }
   if (url.protocol !== 'https:' || url.username || url.password || url.port || GENERIC_BLOCKED.test(url.hostname)) return null;
   // A known portal host with an unrecognised path is not handed to the generic adapter.
-  if (Object.values(ATS_HOSTS).some((hosts) => hosts.includes(url.hostname))) return null;
+  if (portalForHost(url.hostname)) return null;
   url.hash = '';
   return { adapterId: 'generic-rehearsal', formUrl: url.toString() };
 }
@@ -114,6 +102,10 @@ export interface BrowserSession {
   selectOption(ref: string, value: string): Promise<void>;
   upload(ref: string, path: string): Promise<void>;
   readValue(ref: string): Promise<string>;
+  /** Optional: what a dropdown offers, so the user can answer it in JobPilot. Chooses nothing. */
+  readOptions?(ref: string): Promise<string[]>;
+  /** Evaluation only: the text of the button submit() would press ('' when unclear). Clicks nothing. */
+  submitButton?(): Promise<string>;
   /**
    * Optional AI fallback: find the form field that asks for `description` (a fact key, never a value).
    * Returns a ref from listFields(), or null.
@@ -123,23 +115,49 @@ export interface BrowserSession {
    * Optional and only provided when the operator enabled autopilot submit. Clicks the form's single
    * submit button and returns what the page showed afterwards. Never called in REHEARSAL mode.
    */
-  submit?(): Promise<SubmitEvidence>;
+  submit?(options?: { strict?: boolean; reachedLastStep?: boolean }): Promise<SubmitEvidence>;
+  /**
+   * Optional: addresses of iframes on the page that point at a known portal (a company careers page embedding a
+   * Greenhouse form). Read only, no click. Each address is re-checked with resolveAtsTarget before it is opened.
+   */
+  embeddedForms?(): Promise<string[]>;
+  /** Optional: from a posting page to its application form (follows the single Apply link or button). */
+  openApplication?(): Promise<NavigationResult>;
+  /** Optional: to the next page of a multi-page form (the single Next/Continue button; native submission is cancelled). */
+  nextStep?(): Promise<NavigationResult>;
   /** Evaluation only: a short description of what looked like a verification check (never used to decide anything). */
   challengeEvidence?(): Promise<string>;
   /** The page's current URL; a script can navigate away after open(). Used to re-check the generic adapter. */
   currentUrl?(): Promise<string>;
   screenshot(): Promise<Uint8Array>;
+  /** Optional: one picture of several pages. Leaves the form, so only after the fill. Without it a multi-page fill cannot be approved. */
+  joinScreenshots?(shots: Uint8Array[]): Promise<Uint8Array>;
   close(): Promise<void>;
 }
-export interface SubmitEvidence { finalUrl: string; pageText: string }
+export interface SubmitEvidence {
+  finalUrl: string; pageText: string;
+  /** The page's text just before the click, so wording that was already there does not count as a confirmation. */
+  pageTextBefore?: string;
+}
 
 // A confirmation page, not a button click, is the only proof of submission (docs/automation-safety.md §7).
-const CONFIRMATION_TEXT = /thank(s| you) for (applying|your application|your interest|submitting)|application (was |has been )?(successfully )?(submitted|received|sent)|we('ve| have) received your application/i;
+const CONFIRMATION_TEXT = /thank(s| you) for (applying|your application|your interest|submitting)|application (was |has been )?(successfully )?(submitted|received|sent)|we('ve| have) received your application|(danke|vielen dank) für (deine|ihre|die) bewerbung|bewerbung (wurde )?(erfolgreich )?(gesendet|übermittelt|eingegangen|versendet)|merci (pour|d'avoir) (votre candidature|postulé)|candidature (a (bien )?été )?(envoyée|reçue)|gracias por (tu|su) (solicitud|candidatura|postulación)|solicitud (ha sido )?(enviada|recibida)|bedankt voor je sollicitatie/i;
+const CONFIRMATION_PATH = /\/(thanks|thank-you|thankyou|thank_you|confirmation|submitted|success)(\/|$)/i;
+/**
+ * CONFIRMED only on a confirmation signal that appeared because of the submit: confirmation wording that was not on
+ * the page before the click (many postings already say "thank you for your interest"), a confirmation path the page
+ * moved to, or the portal's own signal from ats-portals.ts. Anything else is UNKNOWN and is never retried.
+ */
 export function classifySubmission(evidence: SubmitEvidence, formUrl: string): 'CONFIRMED' | 'UNKNOWN' {
-  if (CONFIRMATION_TEXT.test(evidence.pageText.slice(0, 20_000))) return 'CONFIRMED';
+  const text = evidence.pageText.slice(0, 20_000);
+  const newWording = (pattern: RegExp) => pattern.test(text) && !(evidence.pageTextBefore !== undefined && pattern.test(evidence.pageTextBefore.slice(0, 20_000)));
+  let portal: ReturnType<typeof portalForHost> = null;
+  try { portal = portalForHost(new URL(formUrl).hostname); } catch { /* not a URL */ }
+  if (newWording(CONFIRMATION_TEXT) || (portal?.confirmation?.text && newWording(portal.confirmation.text))) return 'CONFIRMED';
   try {
     const after = new URL(evidence.finalUrl);
-    if (after.href !== new URL(formUrl).href && /\/(thanks|thank-you|confirmation|submitted)(\/|$)/i.test(after.pathname)) return 'CONFIRMED';
+    const moved = after.href !== new URL(formUrl).href;
+    if (moved && (CONFIRMATION_PATH.test(after.pathname) || portal?.confirmation?.path?.test(after.pathname))) return 'CONFIRMED';
   } catch { /* fall through */ }
   return 'UNKNOWN';
 }
@@ -162,6 +180,11 @@ export interface RehearsalResult {
   screenshot: Uint8Array | null;
   /** True only for SUBMITTED (a confirmation page was seen). SUBMISSION_UNKNOWN stays false but must never be retried. */
   submitted: boolean;
+  /**
+   * What this run filled, as a hash (planFingerprint). Null when no form was filled. A reviewed run's fingerprint is
+   * what the user approved; an approved submit run clicks only if its own fill has the same fingerprint.
+   */
+  planFingerprint: string | null;
 }
 
 export interface RehearsalInput {
@@ -179,6 +202,11 @@ export interface RehearsalInput {
   answers?: SavedAnswer[];
   mode?: 'REHEARSAL' | 'SUBMIT';
   submitConsent?: SubmitConsent | null;
+  /**
+   * Set when this SUBMIT run comes from a reviewed rehearsal (approved submit, ADR-0003): the fingerprint of the fill the
+   * user looked at. The run submits only if it fills exactly the same fields with exactly the same values.
+   */
+  approvedFingerprint?: string | null;
   /**
    * Dev only: with a visible browser, wait this long for the user to solve a verification check
    * themselves, then continue. 0 (default) hands over immediately. JobPilot never solves checks.
@@ -222,85 +250,163 @@ async function waitForHuman(session: BrowserSession, waitMs: number): Promise<Ch
 }
 
 const result = (status: RehearsalStatus, reason: string, extra: Partial<RehearsalResult> = {}): RehearsalResult =>
-  ({ status, reason, adapterId: null, formUrl: null, fields: [], screenshot: null, submitted: false, ...extra });
+  ({ status, reason, adapterId: null, formUrl: null, fields: [], screenshot: null, submitted: false, planFingerprint: null, ...extra });
+
+/**
+ * A hash of what a fill put in the form: every field's label, kind, action and status, plus a hash of its value.
+ * Values themselves are never part of the output. Two fills of the same form with the same facts give the same
+ * fingerprint; a changed form, a changed fact or an extra field gives a different one.
+ */
+export function planFingerprint(reports: ReadonlyArray<FieldReport>): string {
+  const valueHash = (value: string | undefined) => value === undefined ? '' : createHash('sha256').update(value.trim()).digest('base64url');
+  // An upload's value is a per-run temporary path; the file name (the user's CV document) is what stays the same.
+  const comparable = (field: FieldReport) => field.action === 'UPLOAD' ? field.value?.split(/[\\/]/).pop() : field.value;
+  // What was typed, not where it came from: an AI draft the user approved is filled from the approved answer on the
+  // submit run, with the same text, so the fingerprints match.
+  const entries = reports.map((field) => [field.label.trim(), field.kind, field.required, field.action ?? '', field.status,
+    field.filled, field.verified, field.filled ? valueHash(comparable(field)) : '']);
+  return 'v1:' + createHash('sha256').update(JSON.stringify(entries)).digest('base64url');
+}
+
+/** At most this many pages of one form are walked; longer forms are left for the user. */
+export const MAX_FORM_STEPS = 6;
 
 export async function runPrefillRehearsal(input: RehearsalInput, openSession: () => Promise<BrowserSession>): Promise<RehearsalResult> {
   if (!validatePrefillConsent(input.consent, input.userId, input.sessionId)) return result('BLOCKED', 'Prefill needs your consent for this job (valid for 30 minutes).');
   const allowGeneric = input.enabledAdapters.has('generic-rehearsal');
-  const target = resolvePrefillTarget(input.jobUrl, allowGeneric);
-  if (!target) return result('BLOCKED', allowGeneric ? 'This page cannot be filled automatically. Open it yourself.' : 'Prefill only supports public Greenhouse, Lever and Ashby application forms.');
+  let target = resolvePrefillTarget(input.jobUrl, allowGeneric);
+  if (!target) return result('BLOCKED', allowGeneric ? 'This page cannot be filled automatically. Open it yourself.' : `Prefill only supports public ${NAMED_PORTALS} application forms.`);
   if (!input.enabledAdapters.has(target.adapterId)) return result('BLOCKED', 'Prefill is not enabled for this portal.', { adapterId: target.adapterId, formUrl: target.formUrl });
-  const generic = target.adapterId === 'generic-rehearsal';
+  let generic = target.adapterId === 'generic-rehearsal';
   const isPublic = async (url: string) => Boolean(input.isPublicUrl && await input.isPublicUrl(url).catch(() => false));
-  const offSite = () => result('BLOCKED', 'The page moved somewhere JobPilot will not fill. Open it yourself.', { adapterId: target.adapterId, formUrl: target.formUrl });
+  const offSite = () => result('BLOCKED', 'The page moved somewhere JobPilot will not fill. Open it yourself.', { adapterId: target!.adapterId, formUrl: target!.formUrl });
   if (generic && !await isPublic(target.formUrl)) return offSite();
 
   const session = await openSession();
   try {
-    const { finalUrl } = await session.open(target.formUrl);
-    // A redirect off the portal (login wall, another site) is not a form we support.
+    /** Opens a portal's form, at its redirect-free address when the usual one leads to the employer's own site. */
+    const openForm = async (form: AtsTarget) => {
+      const opened = await session.open(form.formUrl);
+      if (resolvePrefillTarget(opened.finalUrl, allowGeneric)?.adapterId === form.adapterId) return opened.finalUrl;
+      const url = new URL(form.formUrl);
+      const direct = portalForHost(url.hostname)?.direct?.(url.pathname);
+      return direct ? (await session.open(direct)).finalUrl : opened.finalUrl;
+    };
+    const finalUrl = await openForm(target);
     const landed = resolvePrefillTarget(finalUrl, allowGeneric);
-    if (!landed || landed.adapterId !== target.adapterId || (generic && !await isPublic(finalUrl))) return offSite();
+    // A redirect (login wall, another site) is followed only to a site JobPilot fills, under that site's own rules.
+    if (!landed || !input.enabledAdapters.has(landed.adapterId) || (landed.adapterId === 'generic-rehearsal' && !await isPublic(finalUrl))) return offSite();
+    if (landed.adapterId !== target.adapterId) { target = landed; generic = landed.adapterId === 'generic-rehearsal'; }
     const stillSafe = async () => !generic || !session.currentUrl || await isPublic(await session.currentUrl());
-
-    let challenge = await session.detectChallenge();
-    if (challenge === 'VISIBLE_CHALLENGE' && input.humanChallengeWaitMs) challenge = await waitForHuman(session, input.humanChallengeWaitMs);
-    if (challenge !== 'NONE') {
+    const screenshotIfSafe = async () => await stillSafe() ? await session.screenshot() : null;
+    const blockedByChallenge = async (): Promise<RehearsalResult | null> => {
+      let challenge = await session.detectChallenge();
+      if (challenge === 'VISIBLE_CHALLENGE' && input.humanChallengeWaitMs) challenge = await waitForHuman(session, input.humanChallengeWaitMs);
+      if (challenge === 'NONE') return null;
       // Never solve or bypass: hand over to the candidate.
       // JobPilot never holds external logins: sign-in portals are filled by the extension in the user's own Chrome.
-      return result('BLOCKED', challenge === 'LOGIN_REQUIRED' ? 'The portal asks you to sign in. Sign in in your own Chrome and use the JobPilot extension to fill it.' : 'The portal shows a verification check. Continue yourself.',
-        { adapterId: target.adapterId, formUrl: target.formUrl, screenshot: await stillSafe() ? await session.screenshot() : null });
+      return result('BLOCKED', challenge === 'LOGIN_REQUIRED' ? 'The portal asks you to sign in. Sign in in your own Chrome and use the JobPilot extension to fill it.' : 'The site shows a verification check, which JobPilot never solves. Open it in your own Chrome and fill it with the JobPilot extension.',
+        { adapterId: target!.adapterId, formUrl: target!.formUrl, screenshot: await screenshotIfSafe() });
+    };
+    // Something JobPilot clicked may have sent the form (a JavaScript Next button). Reported, never hidden or retried.
+    const mayHaveSent = async (reports: FieldReport[]) => result('SUBMISSION_UNKNOWN',
+      `The site showed a confirmation after JobPilot moved to the next page, so it may have sent your application. Check your email or the portal before applying again: ${target!.formUrl}`,
+      { adapterId: target!.adapterId, formUrl: target!.formUrl, fields: reports, screenshot: await screenshotIfSafe(), planFingerprint: null });
+
+    const challenged = await blockedByChallenge();
+    if (challenged) return challenged;
+
+    // Unfamiliar sites: a careers page that embeds a known portal's form is filled as that portal, on the portal's own
+    // page (its adapter, its submit rules), not through the frame. Only one distinct embedded form is followed.
+    if (generic && session.embeddedForms) {
+      const embedded = [...new Map((await session.embeddedForms()).map((src) => resolveAtsTarget(src))
+        .filter((found): found is AtsTarget => Boolean(found) && input.enabledAdapters.has(found!.adapterId))
+        .map((found) => [found.formUrl, found])).values()];
+      if (embedded.length === 1) {
+        target = embedded[0]!;
+        generic = false;
+        if (resolveAtsTarget(await openForm(target))?.adapterId !== target.adapterId) return offSite();
+        const again = await blockedByChallenge();
+        if (again) return again;
+      }
     }
 
-    const fields = await session.listFields();
-    if (!fields.length) return result('FAILED', generic ? 'No application form was found on this page. If the form opens after an Apply button, paste the form\'s own link.' : 'No application form was found on the page.',
-      { adapterId: target.adapterId, formUrl: target.formUrl, screenshot: await stillSafe() ? await session.screenshot() : null });
+    let fields = await session.listFields();
+    // Smart page detection: a posting page with no form, but one Apply link or button, leads to the form.
+    // A lone search, newsletter or "share this job" box is not an application form either.
+    if ((fields.length < 2 || !asksAboutApplicant(fields)) && session.openApplication) {
+      const before = session.currentUrl ? await session.currentUrl() : target.formUrl;
+      const entry = await session.openApplication();
+      if (entry.confirmationAppeared) return await mayHaveSent([]);
+      const now = session.currentUrl ? await session.currentUrl() : target.formUrl;
+      // Wherever the Apply link led, that address must be one JobPilot fills, even if no form showed up there.
+      if (now !== before && now !== target.formUrl && !resolvePrefillTarget(now, allowGeneric)) return offSite();
+      if (entry.moved) {
+        // The form may live on another site (a company page linking to Greenhouse): that site must be one JobPilot fills.
+        const moved = resolvePrefillTarget(now, allowGeneric);
+        if (!moved || !input.enabledAdapters.has(moved.adapterId)) return offSite();
+        if (moved.adapterId === 'generic-rehearsal' && !await isPublic(now)) return offSite();
+        target = { adapterId: moved.adapterId, formUrl: moved.adapterId === target.adapterId ? target.formUrl : moved.formUrl };
+        generic = target.adapterId === 'generic-rehearsal';
+        const again = await blockedByChallenge();
+        if (again) return again;
+        fields = await session.listFields();
+      }
+    }
+    // Jobvite shows the employer's privacy terms before its form; accepting them is the applicant's decision.
+    if (fields.length === 1 && fields[0].kind === 'select') return result('BLOCKED', 'The site asks you to accept its terms before it shows the form. Open it in your own Chrome, then fill it with the JobPilot extension.',
+      { adapterId: target.adapterId, formUrl: target.formUrl, screenshot: await screenshotIfSafe() });
+    if (!fields.length || (generic && !asksAboutApplicant(fields))) return result('FAILED', generic ? 'No application form was found on this page. If the form opens after an Apply button, paste the form\'s own link.' : 'No application form was found on the page.',
+      { adapterId: target.adapterId, formUrl: target.formUrl, screenshot: await screenshotIfSafe() });
 
     const flags = input.flags ?? AUTOPILOT_OFF;
-    const plan = planFields(fields, input.facts, input.materials, { answers: input.answers, flags });
-    const locatedByAi = await placeWithAi(session, fields, plan, input);
-    for (const ref of await mapWithAi(fields, plan, input)) locatedByAi.add(ref);
-    // Last, so facts and saved answers always win over a generated answer.
-    const drafted = await draftOpenQuestions(fields, plan, input);
-    const reports = plan.map((field): FieldReport => ({ ...field, filled: false, verified: false, locatedByAi: locatedByAi.has(field.ref), draftedByAi: drafted.has(field.ref) }));
-    const toFill = reports.filter((report) => report.status === 'PLANNED' && report.value !== undefined);
-    const write = async (report: FieldReport) => {
-      try {
-        if (report.action === 'FILL') await session.fill(report.ref, report.value!);
-        else if (report.action === 'SELECT') await session.selectOption(report.ref, report.value!);
-        else if (report.action === 'UPLOAD') await session.upload(report.ref, report.value!);
-        report.filled = true;
-      } catch { /* stays unfilled, or keeps what the first pass wrote; the read-back below decides */ }
-    };
-    // Read back: a site script can reformat or clear a value, and a click is not proof of anything.
-    const holds = async (report: FieldReport) => {
-      const actual = report.filled ? await session.readValue(report.ref).catch(() => '') : '';
-      return report.action === 'UPLOAD' ? actual.length > 0 : actual.trim() === report.value!.trim();
-    };
-    for (const report of toFill) await write(report);
-    // Pages that finish starting up after the first fields were typed (Greenhouse) wipe them, and dropdowns do not open
-    // until then. So everything is checked once the whole form is done, what is missing is written once more, and only
-    // what the form holds at the very end counts.
-    for (const report of toFill) if (!await holds(report)) await write(report);
-    for (const report of toFill) {
-      report.verified = await holds(report);
-      if (report.verified) continue;
-      report.status = 'NEEDS_USER_INPUT';
-      report.reason = report.filled ? 'The value did not stick; check this field yourself.' : 'Could not fill this field; fill it yourself.';
+    const reports: FieldReport[] = [];
+    let step = 1;
+    let stopNote = '';
+    // One picture per page already left: what the user approves must show every page, not only the last one.
+    const pageShots: Uint8Array[] = [];
+    while (true) {
+      const page = await fillPage(session, fields, input, flags);
+      reports.push(...(step > 1 ? page.map((field) => ({ ...field, label: `Step ${step}: ${field.label}` })) : page));
+      if (!session.nextStep || step >= MAX_FORM_STEPS) break;
+      // Move on only from a complete page: a required answer left for the user stops the walk here.
+      if (page.some((field) => field.required && field.status === 'NEEDS_USER_INPUT')) break;
+      const shot = input.mode === 'SUBMIT' ? null : await screenshotIfSafe();
+      const next = await session.nextStep();
+      if (next.confirmationAppeared) return await mayHaveSent(reports);
+      if (!next.moved || next.heldRequest) {
+        if (next.blockedSubmit || next.heldRequest) stopNote = ' The form continues on a page JobPilot cannot open without sending it: finish it on the site yourself.';
+        break;
+      }
+      if (!await stillSafe()) return offSite();
+      const challengedLater = await blockedByChallenge();
+      if (challengedLater) return { ...challengedLater, fields: reports };
+      step += 1;
+      if (shot) pageShots.push(shot);
+      fields = await session.listFields();
+      if (!fields.length) break;
     }
-    if (input.mode === 'SUBMIT') {
-      const submitted = await maybeSubmit(session, input, flags, target, reports);
-      if (submitted) return submitted;
+    const fingerprint = planFingerprint(reports);
+    if (input.mode === 'SUBMIT' && !stopNote) {
+      const submitted = await maybeSubmit(session, input, flags, target, reports, fingerprint, step > 1);
+      if (submitted) return { ...submitted, planFingerprint: fingerprint };
     }
     // A page that navigated somewhere internal after we filled it is not photographed.
     if (!await stillSafe()) return offSite();
-    const screenshot = await session.screenshot();
+    const lastShot = await session.screenshot();
+    const joined = step > 1 && session.joinScreenshots ? await session.joinScreenshots([...pageShots, lastShot]).catch(() => null) : null;
+    const screenshot = joined ?? lastShot;
+    const everyPageShown = step === 1 || Boolean(joined);
     const open = reports.filter((item) => item.status === 'NEEDS_USER_INPUT' && item.required).length;
     const draftedCount = reports.filter((item) => item.draftedByAi && item.filled).length;
     const draftNote = draftedCount ? ` ${draftedCount} answer(s) were drafted by AI from your facts: read and edit them before you submit.` : '';
-    return result(open ? 'NEEDS_USER_INPUT' : 'READY_FOR_REVIEW',
-      (open ? `${open} required field(s) need your answer before you submit.` : 'Filled. Review every field, then submit on the employer site yourself.') + draftNote,
-      { adapterId: target.adapterId, formUrl: target.formUrl, fields: reports, screenshot });
+    const stepsNote = step > 1 ? ` JobPilot filled ${step} pages of this form.` : '';
+    // A form that continues past what JobPilot could open is never "ready": the rest is the user's.
+    const unfinished = Boolean(stopNote);
+    return result(open || unfinished ? 'NEEDS_USER_INPUT' : 'READY_FOR_REVIEW',
+      (open ? `${open} required field(s) need your answer before you submit.` : unfinished ? 'Filled what JobPilot could reach.' : 'Filled. Review every field, then submit on the employer site yourself.')
+        + stepsNote + stopNote + draftNote,
+      { adapterId: target.adapterId, formUrl: target.formUrl, fields: reports, screenshot, planFingerprint: unfinished || !everyPageShown ? null : fingerprint });
   } catch {
     return result('FAILED', 'The rehearsal could not finish. Nothing was submitted.', { adapterId: target.adapterId, formUrl: target.formUrl });
   } finally {
@@ -308,27 +414,104 @@ export async function runPrefillRehearsal(input: RehearsalInput, openSession: ()
   }
 }
 
+/** False for a page whose only boxes are for searching or for a newsletter (job boards show them on every posting). */
+const asksAboutApplicant = (fields: FormField[]) => fields.some((field) => field.kind !== 'email' && field.kind !== 'checkbox' && !/search|newsletter|subscribe/i.test(field.label));
+const MAX_READ_MENUS = 20;
+
+/** Plans and fills the fields of one page, reading every value back. */
+async function fillPage(session: BrowserSession, fields: FormField[], input: RehearsalInput, flags: AutopilotFlags): Promise<FieldReport[]> {
+  const plan = planFields(fields, input.facts, input.materials, { answers: input.answers, flags });
+  const locatedByAi = await placeWithAi(session, fields, plan, input);
+  for (const ref of await mapWithAi(fields, plan, input)) locatedByAi.add(ref);
+  // Last, so facts and saved answers always win over a generated answer.
+  const drafted = await draftOpenQuestions(fields, plan, input);
+  const reports = plan.map((field): FieldReport => ({ ...field, filled: false, verified: false, locatedByAi: locatedByAi.has(field.ref), draftedByAi: drafted.has(field.ref) }));
+  const toFill = reports.filter((report) => report.status === 'PLANNED' && report.value !== undefined);
+  const write = async (report: FieldReport) => {
+    try {
+      if (report.action === 'FILL') await session.fill(report.ref, report.value!);
+      else if (report.action === 'SELECT') await session.selectOption(report.ref, report.value!);
+      else if (report.action === 'UPLOAD') await session.upload(report.ref, report.value!);
+      report.filled = true;
+    } catch { /* stays unfilled, or keeps what the first pass wrote; the read-back below decides */ }
+  };
+  // Read back: a site script can reformat or clear a value, and a click is not proof of anything.
+  const holds = async (report: FieldReport) => {
+    const actual = report.filled ? await session.readValue(report.ref).catch(() => '') : '';
+    return report.action === 'UPLOAD' ? actual.length > 0 : actual.trim() === report.value!.trim();
+  };
+  for (const report of toFill) await write(report);
+  // Pages that finish starting up after the first fields were typed (Greenhouse) wipe them, and dropdowns do not open
+  // until then. So everything is checked once the whole form is done, what is missing is written again, and only
+  // what the form holds at the very end counts.
+  for (let pass = 0; pass < 10; pass++) {
+    let lost = false;
+    for (const report of toFill) {
+      if (await holds(report) || (pass && !report.filled)) continue;
+      // Empty again means wiped; a value the site wrote its own way is not going to change by waiting.
+      lost ||= report.filled && !await session.readValue(report.ref).catch(() => '');
+      await write(report);
+    }
+    if (!lost) break;
+    // Something wiped a value, so the page is still starting up: give it a moment before checking again.
+    await new Promise((resolve) => setTimeout(resolve, 1000));
+  }
+  for (const report of toFill) {
+    report.verified = await holds(report);
+    if (report.verified) continue;
+    report.status = 'NEEDS_USER_INPUT';
+    report.reason = report.filled ? 'The value did not stick; check this field yourself.' : 'Could not fill this field; fill it yourself.';
+  }
+  // So the user can answer an open dropdown in JobPilot, show what it offers.
+  if (session.readOptions && input.mode !== 'SUBMIT') {
+    const menus = reports.filter((report, index) => report.required && report.status === 'NEEDS_USER_INPUT' && fields[index].combobox).slice(0, MAX_READ_MENUS);
+    for (const report of menus) {
+      const options = await session.readOptions(report.ref).catch(() => []);
+      if (options.length) report.options = options.slice(0, 100);
+    }
+  }
+  return reports;
+}
+
 /**
  * Autopilot submit. Returns null (leave the run as a rehearsal) unless every gate passes.
  * Once the click is attempted, any failure is SUBMISSION_UNKNOWN: the form may have been sent.
  */
-async function maybeSubmit(session: BrowserSession, input: RehearsalInput, flags: AutopilotFlags, target: AtsTarget, reports: FieldReport[]): Promise<RehearsalResult | null> {
+async function maybeSubmit(session: BrowserSession, input: RehearsalInput, flags: AutopilotFlags, target: AtsTarget, reports: FieldReport[],
+  fingerprint: string, walkedSteps = false): Promise<RehearsalResult | null> {
   const base = { adapterId: target.adapterId, formUrl: target.formUrl, fields: reports };
   const notSubmitted = (reason: string) => result('NEEDS_USER_INPUT', `Not submitted: ${reason}`, base);
-  if (target.adapterId === 'generic-rehearsal') return notSubmitted('automatic submission is never used on sites JobPilot does not recognise.');
+  const generic = target.adapterId === 'generic-rehearsal';
+  // Sites without their own adapter: only a submit the user approved after reviewing this exact fill, never autopilot.
+  if (generic && !input.approvedFingerprint) return notSubmitted('automatic submission is never used on sites JobPilot does not recognise.');
   if (!flags.submit || !flags.submitAdapters.has(target.adapterId) || !session.submit) return notSubmitted('automatic submission is turned off.');
   if (!validateSubmitConsent(input.submitConsent, input.userId, input.sessionId)) return notSubmitted('submission needs your consent for this job (valid for 30 minutes).');
-  // AI-drafted answers are never sent without the candidate reading them, whatever the autopilot flags say.
-  if (reports.some((item) => item.draftedByAi && item.filled)) return notSubmitted('some answers were drafted by AI and need your review.');
-  const pending = reports.filter((item) => item.status === 'NEEDS_USER_INPUT' || (item.required && !item.verified && item.status !== 'ALREADY_FILLED'));
+  // AI-drafted answers are sent only after the candidate read them (an approved review turns them into approved answers
+  // before the submit run), or by autopilot when the operator and the user chose that (submitAiAnswers, Autonomous mode).
+  if (reports.some((item) => item.draftedByAi && item.filled) && (input.approvedFingerprint || !flags.submitAiAnswers)) {
+    return notSubmitted('some answers were drafted by AI and need your review.');
+  }
+  // Optional questions left blank do not hold the form back; a value the form lost does.
+  const pending = reports.filter((item) => (item.status === 'NEEDS_USER_INPUT' && (item.required || item.filled)) || (item.required && !item.verified && item.status !== 'ALREADY_FILLED'));
   if (pending.length) return notSubmitted(`${pending.length} field(s) still need your answer.`);
+  // Approved submit: only what the user looked at is sent. Any difference (the employer edited the form, a fact or
+  // file changed, a field filled differently) stops before the click and asks for a fresh review.
+  if (input.approvedFingerprint !== undefined && input.approvedFingerprint !== null && input.approvedFingerprint !== fingerprint) {
+    return notSubmitted('the form or your details changed since you reviewed it. Review the new fill, then approve again.');
+  }
   let challenge = await session.detectChallenge();
   if (challenge === 'VISIBLE_CHALLENGE' && input.humanChallengeWaitMs) challenge = await waitForHuman(session, input.humanChallengeWaitMs);
   if (challenge !== 'NONE') return result('BLOCKED', 'Not submitted: the portal shows a verification check. Continue yourself.', { ...base, screenshot: await session.screenshot() });
 
+  // The page must still be the public form (a script could have moved it somewhere internal).
+  if (generic && !(session.currentUrl && input.isPublicUrl && await input.isPublicUrl(await session.currentUrl()).catch(() => false))) {
+    return notSubmitted('the page moved somewhere JobPilot will not submit.');
+  }
+
   let evidence: SubmitEvidence;
   try {
-    evidence = await session.submit();
+    // Unknown sites get the strict button rules: single-page form, one clearly labelled submit button, no sign-in.
+    evidence = await session.submit(generic ? { strict: true, reachedLastStep: walkedSteps } : walkedSteps ? { reachedLastStep: true } : undefined);
   } catch (error) {
     // The adapter signals "never clicked" explicitly; anything else may have sent the form.
     if (error instanceof Error && error.name === 'SubmitNotAttemptedError') return notSubmitted(error.message);
@@ -336,7 +519,11 @@ async function maybeSubmit(session: BrowserSession, input: RehearsalInput, flags
       { ...base, screenshot: await session.screenshot().catch(() => null) });
   }
   const screenshot = await session.screenshot().catch(() => null);
-  return classifySubmission(evidence, target.formUrl) === 'CONFIRMED'
+  const confirmed = classifySubmission(evidence, target.formUrl) === 'CONFIRMED';
+  if (!confirmed && await session.detectChallenge().catch(() => 'NONE') === 'VISIBLE_CHALLENGE') {
+    return result('SUBMISSION_UNKNOWN', `The site asked for a verification check after Submit, so your application was probably not sent. Finish it yourself at ${target.formUrl}`, { ...base, screenshot });
+  }
+  return confirmed
     ? result('SUBMITTED', 'Submitted. The portal showed a confirmation page.', { ...base, screenshot, submitted: true })
     : result('SUBMISSION_UNKNOWN', `Submission not yet confirmed: no confirmation page appeared. Check your email or the portal; if there is no confirmation, submit it yourself at ${target.formUrl}`, { ...base, screenshot });
 }

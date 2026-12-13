@@ -976,9 +976,69 @@ This work is being continued in `/mnt/data/jobpilot-git-work`, cloned from the e
 - Load test, same machine: one API process ~65 → ~1,000 req/s. 5,000 users realistic pace: 99.9% failed → 0% (p50 3 ms, p95 54 ms). Fast pace limit ≈ 2,000 users.
 - load:users fix: wait for the API to exit and use busy_timeout before removing sessions (cleanup failed under overload).
 
+## 2026-12-12 — Remote apply: Telegram bot, MCP server, approved submit, Workable
+
+- User asked: send job links from Telegram, JobPilot fills (Greenhouse, Lever, other ATS) and sends a review with a Submit button; an MCP server so assistants (and Gmail) can drive it.
+- ADR-0003 approved submit: rehearsals store `plan_fingerprint` (labels/sources/value hashes, upload by file name); approving queues a SUBMIT run with `approved_from` + `approved_fingerprint` (migration 031 rebuild, CHECK keeps them paired); the run clicks only if its own fill matches. Allowed in APPROVAL_REQUIRED/AUTONOMOUS, never MANUAL; operator switches (JOBPILOT_AUTOPILOT_SUBMIT + adapter list) still gate; generic never submits; AI-drafted answers are never approved remotely; review ≤24 h, newest run, same form.
+- `workable-rehearsal`: apply.workable.com/[account/]j/<code> → …/apply/ (URL shape checked against public listings 2026-12-12; no live form captured yet).
+- packages/remote-apply: channel-agnostic lifecycle RECEIVED→EXTRACTING→FILLING→REVIEW→SUBMITTING→SUBMITTED|SUBMISSION_UNKNOWN (+NEEDS_YOU, EMAIL_APPLY, SKIPPED, FAILED), conditional UPDATEs, 20 links/user/hour, dedupe of open links, 2 h stall close (never during submit), crash between queuing a submit and saving its id is recovered by idempotency key (mutation-checked). Email postings: address only when the text around it is about applying; Gmail compose link, never a send (no Gmail tokens).
+- packages/telegram: thin fetch Bot API client (token never in errors), link codes (10 chars, hashed, 10 min, single use, private chats only, one chat per account), inbox keyed by update_id (webhook only stores; payload cleared when handled, rows purged after 1 day; 5 attempts), bot (plain text only), notifier (at-least-once, 429 → next pass, 403/400 → drop). Webhook POST /api/v1/telegram/webhook (secret header, constant-time); dev uses long polling in the worker. `pnpm telegram:webhook set|info|delete`.
+- Personal access tokens (api_tokens, jp_pat_ + 32 bytes, SHA-256, ≤10 active, 1–365 days, revoked on password reset/suspension; suspension also removes the Telegram link). Closed allowlist apps/api/src/http/api-token-scopes.ts (job search + request API); refused with a browser Origin; 120/min. readBearerToken now accepts the jp_pat_ prefix.
+- apps/mcp: stdio JSON-RPC MCP server (protocols 2025-06-18/2025-03-26/2024-11-05), tools search_jobs, apply_to_job, get_application (+screenshot), list_applications, approve_submission (destructiveHint), skip_application. Official SDK not used (would add express/hono etc.); move to it for a remote HTTP+OAuth server.
+- /account: Telegram link/unlink and access tokens. Privacy policy lists Telegram as a processor when configured (LEGAL_VERSION 2026-12-12).
+- Evidence: tests/remote-apply.test.ts (12), tests/telegram.test.ts (8), tests/mcp-server.test.ts (4, incl. a real MCP process against a real API), tests/remote-apply-api.integration.test.ts (3); tenant-isolation sweep covers the new id routes. Full suite 390 pass / 1 skipped; tsc clean; check-project passes.
+- Not done: live bot smoke test; Workable fixtures and confirmation page; extension host permission for apply.workable.com; remote (HTTP + OAuth) MCP for claude.ai connectors.
+
+## 2026-12-12 — All public ATS: fill and approved submit; SmartRecruiters feed
+
+- User asked: every job board should fill and submit after approval, except sign-in sites (extension only).
+- packages/browser-prefill/src/ats-portals.ts: one table of portals (hosts or one-label tenant subdomains, posting → form path, evidence documented/observed, optional confirmation signals). New adapters: smartrecruiters, recruitee, teamtailor, bamboohr, breezy, jazzhr, personio, jobvite (+ Lever EU host). Registry entries generated from the table, all DISABLED. Migration 031 (unmerged, edited in place) now checks adapter_id GLOB '[a-z]*-rehearsal', so new portals need no table rebuild.
+- URL shapes researched 2026-12-12: Teamtailor (/applications/new) and Personio (/job/<id>) documented by the vendor; SmartRecruiters (?oga=true, one-click form), Recruitee (/c/new), BambooHR, Breezy (/apply), JazzHR (applytojob.com/apply/<code>), Jobvite (/job/<id>/apply) from public postings. None checked against a live form yet.
+- Generic approved submit (ADR-0003 §5a): generic-rehearsal can submit only from an approved review, never autopilot, with strict button rules (no Next/Continue, no "Step n of m", no password field, page still public). Confirmation wording must be new: submitForm records the page text before the click (pageTextBefore) and classifySubmission ignores wording that was already there (found: "Thank you for your interest" is common on postings). Confirmation paths gained success/thankyou/thank_you.
+- Generic blocklist adds icims.com, taleo.net, successfactors (sign-in portals → extension).
+- Collector: smartrecruiters provider (documented Posting API, limit=100, no description, case-sensitive ids) and --discover support; registry provider block, no sources yet. Not collected: Personio (documented XML, needs XML parsing in the runner), Breezy/BambooHR (undocumented JSON), Recruitee (help says token needed), Teamtailor (key needed).
+- Evidence: tests/ats-portals.test.ts (5; every portal must have a URL case), tests/generic-submit.browser.integration.test.ts (4, real Chrome: one POST + SUBMITTED; pre-existing wording → UNKNOWN; multi-step/sign-in never clicked; no approval or non-public page → nothing sent), Python collector 72 OK.
+
+## 2026-12-12 — Smart navigation, AI answers in approved submits, Personio and opt-in boards, portals on by default
+
+- User asked: answer site questions, approve or auto-submit, walk pages with smart page detection, activate every portal, add Personio and the remaining boards, try real postings.
+- Live sites are unreachable from the sandbox (proxy refuses job hosts) and no user computer was attached, so live runs are documented for the user's machine (remote-apply.md §3c); nothing was submitted to any employer.
+- Bug fixed: autopilotFlagsFromEnv only ever accepted greenhouse/lever in JOBPILOT_AUTOPILOT_SUBMIT_ADAPTERS (tests injected flags directly), so listing Workable/generic earlier did nothing. Now every adapter id; test via env parsing.
+- stagehand-navigate.ts: openApplication (single Apply link loaded, or single non-submit Apply button clicked) and nextStep (single Next/Continue, not submit-ish text). Guard cancels native submit (submit event + form.submit) until submitForm lifts it. Confirmation after a nav click → SUBMISSION_UNKNOWN ("may have sent"). Unfinished walks are NEEDS_USER_INPUT with planFingerprint null. Max 6 pages. Landing address re-checked (offSite for LinkedIn etc.).
+- Found in real Chrome: stale data-jobpilot-ref / -nav / -submit tags from earlier steps pointed at hidden fields (email went into the hidden name field; read-back caught it). Every tagging script now clears old tags first.
+- Found: `return promise` inside try/finally closed the browser before the screenshot finished (unhandled "Stagehand closed"). Now `return await`.
+- AI answers: remote view shows drafted Q/A (SCREENING_ANSWERS materials created during the run); approve() approves them; fingerprint no longer hashes `source`, so the approved-answer refill matches. JOBPILOT_AUTOPILOT_SUBMIT_AI_ANSWERS (off) lets Autonomous autopilot send unread drafts; legal text follows.
+- Collector: personio (documented XML; DTD/ENTITY refused before ElementTree; subdomain-scoped hosts), breezy/bamboohr/recruitee providers built but provider-disabled with "Not reviewed" basis. Subdomain slugs must be DNS labels. Runner parses via providers.parse_payload; bad body → FEED_INVALID. Sources: SmartRecruiters Visa, BoschGroup, Wise; Personio 1komma5grad, chrono24, circus (from public listings; run collect:verify).
+- .env.example now enables every fill adapter, AI drafts, submit (approved; autopilot for Autonomous users) on every portal, navigation on. eval:forms covers all portals with navigate:'entry'.
+- Evidence: tests/smart-navigation.browser.integration.test.ts (6, real Chrome), AI-answer remote test, tests/collector/test_company_boards.py (8).
+
+## 2026-12-13 — live check of form links; unreviewed boards enabled
+- Read-only WebFetch of live postings (sandbox can't run a browser against job sites). Personio form is /job/<id>/apply, not the posting page: adapter fixed, evidence now 'observed'. Recruitee /o/x/c/new, JazzHR posting page, Workable /apply confirmed as forms; Breezy and Jobvite /apply confirmed as the Apply link targets. SmartRecruiters (expired posting), Teamtailor, BambooHR need a real browser: pnpm eval:forms --from-db 24.
+- Chris accepted the legal basis for Breezy, BambooHR, Recruitee: providers enabled, basis text records it, sources bold / agbl / bunq added (feeds answered). 334 sources.
+
+## 2026-12-13 — unfamiliar sites; live portal check
+- No live browser reachable (Claude in Chrome offline, no connected computer, sandbox proxy blocks job sites). Built and fixture-tested instead.
+- Generic adapter: embedded known-portal iframe (Greenhouse /embed/job_app?for&token → /<board>/jobs/<id>) is opened as that portal (one distinct, enabled only); captions from nearby div/span when no label/aria; radio/checkbox labels carry their question; role=combobox typeaheads pick an option only on a single unambiguous match (stagehand-options.ts holds the click), unchosen typed text reads back as empty.
+- In-page scripts exported as IN_PAGE_SCRIPTS; syntax test checks the finished strings.
+- eval:forms --every-portal [N]: N postings per portal + PASS/FAIL/STOPPED/NOT TESTED table (portalVerdicts in fill-eval.ts). Chris runs it on Fedora and sends the table back.
+
 ## 2026-12-11 — Shared AI budget in the database (migration 033; 031 before merging with #78)
 
 - Before: DailyCallBudget was in memory, 200/day per process and per feature instance, reset on restart, no per-user share.
 - Now: CallBudget interface (async consume(scope) → OK | USER_LIMIT | DAILY_LIMIT, standing(userId), usage()). DatabaseCallBudget (packages/persistence/src/ai-call-budget.ts) keeps ai_call_usage(day, scope: all | user:<id> | purpose:<P>), checks the user's share then the total in one transaction, rolls back on refusal, prunes after 35 days. aiFromEnv(store) in composition gives every runtime the shared budget; DailyCallBudget stays for tests/admin CLI.
 - JOBPILOT_LLM_DAILY_CALLS_PER_USER (default 100, "none" = off). Users see why AI is paused: aiToday on /api/v1/jobs and /recommendations, notice on the jobs page, USER_SHARE reason in scoring, budget-specific draft warnings. /admin ai component shows all-process usage by purpose.
 - Evidence: two processes calling at once split 25+25 with limit 50 (exactly the limit); restart keeps the count.
+
+## 2026-12-13 — PR #77 review fixes (migrations 034, 035)
+
+- Next/Apply clicks: NETWORK_HOLD_SCRIPT (addInitScript) refuses fetch/XHR/WebSocket sends while a click is followed; if the page tried, the walk stops and planFingerprint is null. Multi-page reviews stack one screenshot per page (joinScreenshots).
+- Approving: session or linked Telegram only; access tokens and support access are refused; approve_submission removed from MCP. /instant-apply/sessions/:id has the Submit button. Telegram offers Submit only when the card shows the picture and all AI answers; pictures go as files (sendDocument).
+- Agent `assistant` gates access tokens. Password reset removes the Telegram link. Same form is never submitted twice, even from a new session. .env.example submits off.
+
+## 2026-12-13 — Fill and submit on every source (PR #79)
+
+- Reaching the form: invisible hCaptcha frames no longer stop Lever; board pages that redirect to the employer fall back to the Greenhouse embed (`direct` in ats-portals.ts) or continue on the employer's site as generic; full-page bot checks (Cloudflare, DataDome) are named instead of "no form found".
+- Choices: LIST_FIELDS_SCRIPT returns one field per question with `options`; pressChoices/chooseOption answer it from saved answers. Category defaults never tick boxes or answer "without sponsorship" questions (categorizeQuestion returns null).
+- The application page has "Your answers" and Submit (prefill-rehearsals accepts approvedFrom). Answers to one sensitive question are encrypted too.
+- Greenhouse jobs: apply_url is the board page, source_url the employer's.
+- Evidence: 42 live postings (made-up applicant, never submitted); submit proven on fixtures only.

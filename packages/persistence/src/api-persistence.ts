@@ -244,6 +244,12 @@ export class ApiPersistence {
       WHERE instant_apply_session_id=$1 AND user_id=$2 AND tenant_id=$3 AND review_status='APPROVED' ORDER BY updated_at DESC`, [sessionId,userId,tenantId]);
   }
 
+  /** Screening answers drafted while a fill ran (created between its start and end), still waiting for review. */
+  async listDraftedAnswersBetween(sessionId: string, userId: string, tenantId: string, from: string, to: string): Promise<Array<{ id: string; content: string }>> {
+    return this.database.query(`SELECT id,content FROM generated_materials WHERE instant_apply_session_id=$1 AND user_id=$2 AND tenant_id=$3
+      AND material_type='SCREENING_ANSWERS' AND review_status='NEEDS_USER_REVIEW' AND created_at>=$4 AND created_at<=$5 ORDER BY created_at`, [sessionId, userId, tenantId, from, to]);
+  }
+
   async listMaterials(userId: string, tenantId: string): Promise<Record<string, unknown>[]> {
     return this.database.query(`SELECT id,job_id AS "jobId",instant_apply_session_id AS "instantApplySessionId",material_type AS type,content,
       claims_json AS "claimsJson",warnings_json AS "warningsJson",review_status AS "reviewStatus",profile_id AS "profileId",

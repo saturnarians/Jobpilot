@@ -24,7 +24,7 @@ from typing import Any
 import httpx
 
 from .models import CollectionError, SourcePolicy, normalize_job
-from .providers import ProviderPayloadError, allowed_hosts, feed_url, has_more_pages, to_canonical
+from .providers import ProviderPayloadError, allowed_hosts, feed_url, has_more_pages, parse_payload, to_canonical
 from .runner import Collector
 from .store import JobStore
 from .monitoring import ping_heartbeat, read_heartbeat_url
@@ -57,7 +57,7 @@ def load_registry(path: Path = DEFAULT_REGISTRY) -> list[RegistrySource]:
         seen.add(source_id)
         company = entry.get("company")
         url = feed_url(provider, board)
-        hosts = allowed_hosts(provider)
+        hosts = allowed_hosts(provider, board)
         if provider == "lever" and region == "eu":  # Lever's EU instance serves the same API on another host.
             url = url.replace("https://api.lever.co/", "https://api.eu.lever.co/")
             hosts = ("api.eu.lever.co",)
@@ -147,7 +147,7 @@ def verify(sources: list[RegistrySource], *, log=print) -> list[dict[str, Any]]:
                 elif response.status_code >= 300:
                     outcome["status"] = "HTTP_ERROR"
                 else:
-                    payload = response.json()
+                    payload = parse_payload(policy.provider, response.content)
                     records = to_canonical(policy.provider, payload, company=policy.company, board=policy.board)
                     valid = 0
                     errors: dict[str, int] = {}
@@ -173,14 +173,15 @@ def verify(sources: list[RegistrySource], *, log=print) -> list[dict[str, Any]]:
 
 
 def discover(names: list[str], *, log=print) -> list[dict[str, Any]]:
-    """For each candidate company slug, finds which public board (Greenhouse, Lever US/EU, Ashby) answers.
+    """For each candidate company slug, finds which public board (Greenhouse, Lever US/EU, Ashby, SmartRecruiters) answers.
 
     Uses only the providers' public read endpoints, at the verification pace. A hit is a board that exists;
     `jobs` says how many postings it has right now.
     """
     found: list[dict[str, Any]] = []
     last_request_at: dict[str, float] = {}
-    attempts = (("greenhouse", None), ("lever", None), ("lever", "eu"), ("ashby", None))
+    # SmartRecruiters last: its identifiers are case-sensitive, so a lower-case guess rarely matches there.
+    attempts = (("greenhouse", None), ("lever", None), ("lever", "eu"), ("ashby", None), ("smartrecruiters", None))
     with httpx.Client(timeout=20.0, follow_redirects=False, headers={"accept": "application/json",
             "user-agent": "JobPilot-Collector/0.1 (source discovery)"}) as client:
         for raw in names:
@@ -202,7 +203,7 @@ def discover(names: list[str], *, log=print) -> list[dict[str, Any]]:
                     response = client.get(url)
                     if response.status_code != 200:
                         continue
-                    records = to_canonical(provider, response.json(), company=slug)
+                    records = to_canonical(provider, parse_payload(provider, response.content), company=slug, board=slug)
                 except (httpx.HTTPError, ValueError, ProviderPayloadError):
                     continue
                 finally:

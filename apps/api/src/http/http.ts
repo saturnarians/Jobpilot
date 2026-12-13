@@ -12,7 +12,8 @@ export const MAX_CV_BYTES = 5 * 1024 * 1024;
 
 export function readBearerToken(value: string | string[] | undefined): string | undefined {
   if (typeof value !== 'string') return undefined;
-  const match = value.match(/^Bearer ([A-Za-z0-9_-]{43})$/);
+  // Extension tokens are 43 base64url characters; personal access tokens add the jp_pat_ prefix.
+  const match = value.match(/^Bearer ((?:jp_pat_)?[A-Za-z0-9_-]{43})$/);
   return match?.[1];
 }
 

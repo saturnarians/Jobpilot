@@ -1,14 +1,17 @@
 /**
  * Answers the user saved for reuse on later application forms (autopilot; used only when its flags are on).
  * Category answers (work authorization, sponsorship, salary, EEO…) are sensitive and stored encrypted;
- * saving one requires JOBPILOT_DATA_ENCRYPTION_KEY.
+ * saving one requires JOBPILOT_DATA_ENCRYPTION_KEY. The same goes for an answer to one sensitive question.
  */
 import { randomUUID } from 'node:crypto';
 import type { DatabasePort } from '../../persistence/src/database-port.ts';
-import { ANSWER_CATEGORIES, normalizeQuestion, type AnswerCategory, type SavedAnswer } from './answers.ts';
+import { ANSWER_CATEGORIES, categorizeQuestion, normalizeQuestion, type AnswerCategory, type SavedAnswer } from './answers.ts';
+import { SENSITIVE_QUESTION } from '../../matching/src/matching.ts';
 import { SecretBox } from '../../security/src/secret-box.ts';
 
 export interface StoredAnswer { id: string; question: string | null; category: AnswerCategory | null; answer: string; updatedAt: string }
+/** What an encrypted answer is bound to: its category, or the one question it answers. */
+const purpose = (row: { category: string | null; question: string | null }) => row.category ?? `question:${row.question}`;
 export const answerAad = (userId: string, tenantId: string, category: string) => `application-answer:${userId}:${tenantId}:${category}`;
 
 export class AnswerError extends Error {
@@ -30,8 +33,8 @@ export class ApplicationAnswersService {
     return rows.flatMap((row) => {
       if (!SecretBox.isEncrypted(row.answer)) return [row];
       // Without the key (or with a rotated-out key) encrypted answers are unreadable and therefore not used.
-      if (!this.box || !row.category) return [];
-      try { return [{ ...row, answer: this.box.decrypt(row.answer, this.aad(userId, tenantId, row.category)) }]; } catch { return []; }
+      if (!this.box) return [];
+      try { return [{ ...row, answer: this.box.decrypt(row.answer, this.aad(userId, tenantId, purpose(row))) }]; } catch { return []; }
     });
   }
 
@@ -48,8 +51,9 @@ export class ApplicationAnswersService {
     if ((category === null) === (question === null)) throw new AnswerError('Provide either a question or a category, not both.', 'VALIDATION');
     if (category !== null && !ANSWER_CATEGORIES.includes(category as AnswerCategory)) throw new AnswerError('Unknown answer category.', 'VALIDATION');
     if (question !== null && question.length < 10) throw new AnswerError('The question must be at least 10 characters.', 'VALIDATION');
-    if (category !== null && !this.box) throw new AnswerError('Sensitive defaults are stored encrypted; set JOBPILOT_DATA_ENCRYPTION_KEY on the server first.', 'VALIDATION');
-    const stored = category !== null ? this.box!.encrypt(answer, this.aad(userId, tenantId, category)) : answer;
+    const sensitive = category !== null || categorizeQuestion(question!) !== null || SENSITIVE_QUESTION.test(question!);
+    if (sensitive && !this.box) throw new AnswerError('Sensitive answers are stored encrypted; set JOBPILOT_DATA_ENCRYPTION_KEY on the server first.', 'VALIDATION');
+    const stored = sensitive ? this.box!.encrypt(answer, this.aad(userId, tenantId, purpose({ category, question }))) : answer;
     const now = new Date().toISOString();
     const id = await this.database.transaction(async (tx) => {
       const existing = await tx.queryOne<{ id: string }>(`SELECT id FROM application_answers WHERE user_id=$1 AND tenant_id=$2 AND ${category ? 'category=$3' : 'question=$3'}`,
@@ -81,12 +85,12 @@ export class ApplicationAnswersService {
  * Rows no loaded key can decrypt are counted, never changed or deleted.
  */
 export async function rotateAnswerEncryption(database: DatabasePort, box: SecretBox, options: { dryRun?: boolean } = {}) {
-  const rows = await database.query<{ id: string; userId: string; tenantId: string; category: string | null; answer: string }>(
-    'SELECT id,user_id AS "userId",tenant_id AS "tenantId",category,answer FROM application_answers WHERE category IS NOT NULL');
+  const rows = await database.query<{ id: string; userId: string; tenantId: string; category: string | null; question: string | null; answer: string }>(
+    "SELECT id,user_id AS \"userId\",tenant_id AS \"tenantId\",category,question,answer FROM application_answers WHERE category IS NOT NULL OR answer LIKE 'enc:%'");
   const report = { total: rows.length, alreadyCurrent: 0, rotated: 0, unreadable: 0, plaintext: 0 };
   for (const row of rows) {
     if (!SecretBox.isEncrypted(row.answer)) { report.plaintext += 1; continue; }
-    const aad = answerAad(row.userId, row.tenantId, row.category!);
+    const aad = answerAad(row.userId, row.tenantId, purpose(row));
     let plain: string;
     try { plain = box.decrypt(row.answer, aad); } catch { report.unreadable += 1; continue; }
     if (!box.needsRotation(row.answer)) { report.alreadyCurrent += 1; continue; }
