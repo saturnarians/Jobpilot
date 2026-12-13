@@ -147,3 +147,5 @@ table caption { text-align: left; font-size: 14px; color: var(--jp-color-text-mu
 .consent p { margin: 0 0 8px; font-size: 14px; }
 .consent .consent-actions { margin: 12px 0 0; display: flex; gap: 8px; flex-wrap: wrap; }
 .site-footer button.link { color: inherit; font-size: inherit; }
+/* Shown while an admin works in someone else's account; stays in view so it is never forgotten. */
+.notice.support-bar { position: sticky; top: 0; z-index: 10; border-color: var(--jp-color-warning); border-radius: 0; background: var(--jp-color-field); }

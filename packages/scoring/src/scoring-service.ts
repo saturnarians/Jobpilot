@@ -9,6 +9,7 @@
  *   4. Queue jobs scoring at or above the search's minimum. With AI configured, only AI-scored jobs are queued,
  *      so an estimate never puts a job in front of you.
  */
+import { agentAllowedSql } from '../../agents/src/agent-service.ts';
 import { randomUUID } from 'node:crypto';
 import type { DatabasePort } from '../../persistence/src/database-port.ts';
 import type { ApiPersistence } from '../../persistence/src/api-persistence.ts';
@@ -174,7 +175,7 @@ export class ScoringService {
   async usersDue(intervalMs: number, limit = 50): Promise<Array<{ userId: string; tenantId: string }>> {
     const cutoff = new Date(this.now().getTime() - intervalMs).toISOString();
     return this.database.query(`SELECT s.user_id AS "userId", s.tenant_id AS "tenantId" FROM saved_searches s JOIN users u ON u.id = s.user_id AND u.suspended_at IS NULL
-      WHERE s.active = 1 GROUP BY s.user_id, s.tenant_id HAVING MIN(COALESCE(s.last_run_at, '')) < $1 ORDER BY MIN(COALESCE(s.last_run_at, '')) ASC LIMIT $2`, [cutoff, limit]);
+      WHERE s.active = 1 AND ${agentAllowedSql('scorer', 's.user_id')} GROUP BY s.user_id, s.tenant_id HAVING MIN(COALESCE(s.last_run_at, '')) < $1 ORDER BY MIN(COALESCE(s.last_run_at, '')) ASC LIMIT $2`, [cutoff, limit]);
   }
 
   // ---- Scoring pass -----------------------------------------------------------------------------------------

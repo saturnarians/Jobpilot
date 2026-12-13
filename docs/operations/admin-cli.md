@@ -11,7 +11,8 @@ Every change is written to `admin_audit_log` with actor `cli:<OS user>`, in the 
 ```bash
 pnpm admin users list [--search ada] [--limit 50] [--json]
 pnpm admin users show <email|id> [--json]
-pnpm admin users role <email|id> USER|ADMIN
+pnpm admin users role <email|id> USER|ADMIN|SUPERADMIN
+pnpm admin admins list [--json]
 pnpm admin users suspend <email|id> --reason "abuse report #12"
 pnpm admin users unsuspend <email|id>
 pnpm admin users set-plan <email|id> FREE|PRO --reason "beta tester"
@@ -33,17 +34,17 @@ Where it runs:
 - **Docker Compose:** `docker compose exec api node --experimental-strip-types apps/admin-cli/src/main.ts users list`.
   This uses the container's environment and volume, so it targets the same database and CV store as the API.
 
-## Making the first admin
+## Making the first superadmin
 
 1. Sign up through the web app (password or Google).
-2. `pnpm admin users role you@example.com ADMIN`
+2. `pnpm admin users role you@example.com SUPERADMIN`
 3. Sign in again or reload. Roles are read on every request, so no restart is needed.
 
 ## Safety rules built in
 
 | Command | Guard |
 |---|---|
-| `role`, `suspend` | Refuses to remove the last active admin (`LAST_ADMIN`). |
+| `role`, `suspend` | Refuses to remove the last active superadmin, or the last admin when there is no superadmin (`LAST_ADMIN`). |
 | `suspend` | `--reason` is required and kept in the audit log. Sessions and extension tokens are revoked. Unsuspending does not revive them. |
 | `set-plan` | Refused when billing is off (everyone is SELF_HOSTED) and while a live Paystack subscription exists, so a manual change never fights the webhook. `--reason` required. |
 | `export` | Writes the file with mode 600 and never overwrites. The file holds the user's CVs and decrypted answers, so it needs `JOBPILOT_DATA_ENCRYPTION_KEY`. Delete it once it has been handed over. |

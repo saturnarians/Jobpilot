@@ -976,7 +976,7 @@ This work is being continued in `/mnt/data/jobpilot-git-work`, cloned from the e
 - Load test, same machine: one API process ~65 → ~1,000 req/s. 5,000 users realistic pace: 99.9% failed → 0% (p50 3 ms, p95 54 ms). Fast pace limit ≈ 2,000 users.
 - load:users fix: wait for the API to exit and use busy_timeout before removing sessions (cleanup failed under overload).
 
-## 2026-12-11 — Shared AI budget in the database (migration 031)
+## 2026-12-11 — Shared AI budget in the database (migration 033; 031 before merging with #78)
 
 - Before: DailyCallBudget was in memory, 200/day per process and per feature instance, reset on restart, no per-user share.
 - Now: CallBudget interface (async consume(scope) → OK | USER_LIMIT | DAILY_LIMIT, standing(userId), usage()). DatabaseCallBudget (packages/persistence/src/ai-call-budget.ts) keeps ai_call_usage(day, scope: all | user:<id> | purpose:<P>), checks the user's share then the total in one transaction, rolls back on refusal, prunes after 35 days. aiFromEnv(store) in composition gives every runtime the shared budget; DailyCallBudget stays for tests/admin CLI.

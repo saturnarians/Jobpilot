@@ -10,4 +10,4 @@ CREATE TABLE IF NOT EXISTS ai_call_usage (
   calls INTEGER NOT NULL DEFAULT 0 CHECK (calls >= 0),
   PRIMARY KEY (day, scope)
 );
-INSERT OR IGNORE INTO schema_migrations(version, applied_at) VALUES (31, CURRENT_TIMESTAMP);
+INSERT OR IGNORE INTO schema_migrations(version, applied_at) VALUES (33, CURRENT_TIMESTAMP);

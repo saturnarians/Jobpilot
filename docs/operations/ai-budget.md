@@ -12,7 +12,7 @@ Every call to the AI model first asks the budget. The budget caps your model bil
 
 Days are UTC: everything resets at midnight UTC.
 
-The count lives in the database (`ai_call_usage`, migration 031), so:
+The count lives in the database (`ai_call_usage`, migration 033), so:
 
 - **The API and the worker share it.** Before, each process (and each feature inside it) had its own in-memory 200, so the real ceiling was a multiple of the setting.
 - **A restart or deploy keeps it.** Before, every restart started again from 0, so three deploys could turn "200 a day" into 800.
@@ -39,6 +39,6 @@ The daily limit is what protects your bill. Multiply it by your provider's price
 
 ## Watching it
 
-`/admin` → Health → **ai** shows today's calls against the limit for all processes, broken down by purpose (scoring, drafting, screening, form mapping, contacts, outreach, search chat), and how many users used their full share. It turns **DEGRADED** when the daily limit is reached: from then until midnight UTC everyone gets fallbacks. If it does that most days, raise the limit, lower `JOBPILOT_AI_SCORES_PER_USER_PER_DAY`, or switch to a cheaper model.
+`/admin` → Health → **ai** shows today's calls against the limit for all processes, broken down by purpose (scoring, drafting, screening, form mapping, contacts, outreach, search chat, pasted-link checks), and how many users used their full share. It turns **DEGRADED** when the daily limit is reached: from then until midnight UTC everyone gets fallbacks. If it does that most days, raise the limit, lower `JOBPILOT_AI_SCORES_PER_USER_PER_DAY`, or switch to a cheaper model.
 
-Rows older than 35 days are deleted automatically.
+Rows older than 35 days are deleted automatically, and a user's own rows go when they delete their account.

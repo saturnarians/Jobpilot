@@ -9,8 +9,8 @@ import { readFileSync } from 'node:fs';
 import { renderMarkdown } from './markdown.ts';
 
 /** Bump when the meaning of either document changes; recorded on each account at sign-up. */
-export const LEGAL_VERSION = '2026-12-10';
-const EFFECTIVE = '10 December 2026';
+export const LEGAL_VERSION = '2026-12-13';
+const EFFECTIVE = '13 December 2026';
 
 export interface Operator {
   name: string;

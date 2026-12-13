@@ -25,14 +25,15 @@ export function renderDashboardPage(): { html: string; nonce: string } {
 <section id="glance" hidden><h2>At a glance</h2><dl id="summary"></dl></section>
 <section id="applications" hidden><h2>Applications</h2><p id="no-applications" class="muted" hidden>No applications yet. <a href="/launch">Analyse a job</a> to start.</p>
 <table id="application-table" hidden><thead><tr><th scope="col">Role</th><th scope="col">Company</th><th scope="col">Status</th><th scope="col">Updated</th></tr></thead><tbody></tbody></table></section>
+<section id="agents" hidden><h2>Your agents</h2><p class="muted">Agents act for you in the background, with your account only and never more than you can do yourself. Nothing is submitted for you unless you allowed it.</p><ul id="agent-list" class="cards"></ul><p id="agent-note" role="status" class="muted"></p></section>
 <section id="fills" hidden><h2>Recent form fills</h2><table id="fill-table"><thead><tr><th scope="col">Site</th><th scope="col">Result</th><th scope="col">Updated</th><th scope="col"><span class="visually-hidden">Open</span></th></tr></thead><tbody></tbody></table></section>
-<p><a href="/jobs">Find jobs</a> · <a href="/launch">Analyse a job</a> · <a href="/resume">Resume</a> · <a href="/account">Account</a> <span id="admin-link" hidden>· <a href="/admin">Admin</a></span></p>`;
+<p><a href="/jobs">Find jobs</a> · <a href="/jobs/chat">Search chat</a> · <a href="/launch">Analyse a job</a> · <a href="/prepare">Instant preparation</a> · <a href="/resume">Resume</a> · <a href="/account">Account</a> <span id="admin-link" hidden>· <a href="/admin">Admin</a></span></p>`;
   const script = `const statusNode=document.getElementById('status');const LABEL=${JSON.stringify(STATUS_LABEL)};
 function el(tag,text,attributes){const node=document.createElement(tag);if(text)node.textContent=text;for(const name in (attributes||{}))node.setAttribute(name,attributes[name]);return node;}
 const when=(value)=>value?new Date(value).toLocaleDateString():'—';
 function row(cells){const tr=document.createElement('tr');for(const cell of cells){const td=document.createElement('td');if(cell instanceof Node)td.append(cell);else td.textContent=cell;tr.append(td);}return tr;}
 async function load(){try{const response=await fetch('/api/v1/dashboard');const result=await response.json().catch(()=>({}));
-if(response.status===401){statusNode.replaceChildren(el('a','Sign in to see your dashboard',{href:'/login?returnTo=/dashboard'}));return;}
+if(response.status===401){location.replace('/login');return;}
 if(!response.ok)throw new Error(result.error?.message||'Could not load the dashboard.');const data=result.data;
 const list=document.getElementById('action-list');list.replaceChildren();for(const action of data.nextActions){const item=el('li','',{class:action.priority==='high'?'high':''});const link=el('a',action.title,{href:action.href});item.append(el('strong','',{}),el('p',action.detail,{class:'muted'}));item.firstChild.append(link);list.append(item);}
 document.getElementById('no-actions').hidden=data.nextActions.length>0;
@@ -55,7 +56,7 @@ const status=(QUEUE[item.status]||item.status)+(item.preparedBy==='PIPELINE'?' �
 queueBody.append(row([pick,item.score+'/10',item.title,item.company,status,actions]));}
 document.getElementById('queue-table').hidden=data.queue.items.length===0;document.getElementById('no-queue').hidden=data.queue.items.length>0;document.getElementById('queue').hidden=false;
 document.getElementById('bulk').hidden=data.queue.items.length===0;document.getElementById('select-all').checked=false;updateBulk();
-document.getElementById('fills').hidden=data.prefill.length===0;document.getElementById('admin-link').hidden=data.account.role!=='ADMIN';
+document.getElementById('fills').hidden=data.prefill.length===0;document.getElementById('admin-link').hidden=data.account.role==='USER';
 for(const id of ['actions','glance','applications'])document.getElementById(id).hidden=false;statusNode.textContent='';}catch(error){statusNode.textContent=error.message;}}
 function selected(){return [...document.querySelectorAll('#queue-table tbody input[type=checkbox]:checked')].map((box)=>box.dataset.jobId);}
 function updateBulk(){const count=selected().length;for(const id of ['bulk-prepare','bulk-approve','bulk-dismiss'])document.getElementById(id).disabled=count===0;
@@ -89,6 +90,13 @@ const total=data.total;document.getElementById('accuracy-summary').textContent=t
 +(total.didNotStick?' '+total.didNotStick+' value(s) did not stick.':'')+(total.blocked?' '+total.blocked+' stopped at a sign-in or check.':'');
 const body=document.querySelector('#accuracy-table tbody');body.replaceChildren();for(const site of data.bySite.slice(0,10))body.append(row([site.name,String(site.runs),pct(site.coverage),site.reviewedRuns?pct(site.accuracy)+' ('+site.reviewedRuns+')':'not reviewed',String(site.leftForYou)]));
 document.getElementById('accuracy').hidden=false;}catch{}}
-load();loadAccuracy();`;
+function showAgents(list){document.getElementById('agent-list').replaceChildren(...list.map((agent)=>{const on=agent.enabled&&agent.allowed;const item=el('li');
+const button=el('button',agent.enabled?'Turn off':'Turn on',{type:'button',class:'secondary','aria-label':(agent.enabled?'Turn off ':'Turn on ')+agent.name});button.disabled=!agent.allowed;
+button.addEventListener('click',async()=>{button.disabled=true;const note=document.getElementById('agent-note');try{const response=await fetch('/api/v1/agents/'+agent.id,{method:'PUT',headers:{'content-type':'application/json'},body:JSON.stringify({enabled:!agent.enabled})});
+const result=await response.json().catch(()=>({}));if(!response.ok)throw new Error(result.error?.message||'Could not save that.');showAgents(result.data);note.textContent=agent.name+' is '+(agent.enabled?'off.':'on.');}catch(error){note.textContent=error.message;button.disabled=false;}});
+item.append(el('strong',agent.name),document.createTextNode(' '),el('span',on?'On':agent.allowed?'Off':'Turned off by JobPilot',{class:'badge level-'+(on?'ok':'off')}),el('p',agent.description,{class:'muted'}),
+el('p',agent.lastRun?'Last active '+new Date(agent.lastRun.at).toLocaleString()+': '+agent.lastRun.summary+'.':'No activity in the last 30 days.',{class:'muted'}),button);return item;}));}
+async function loadAgents(){try{const response=await fetch('/api/v1/agents');if(!response.ok)return;showAgents((await response.json()).data);document.getElementById('agents').hidden=false;}catch{}}
+load();loadAccuracy();loadAgents();`;
   return page(body, script);
 }

@@ -105,6 +105,29 @@ test('session renewal rotates the opaque token and invalidates the old token', a
   } finally { ctx.cleanup(); }
 });
 
+test('using the dashboard extends a session by 7 days, but never past 14 days after the real sign-in', async (t) => {
+  const ctx = await setup();
+  const day = 86_400_000;
+  const start = Date.parse('2026-12-01T09:00:00.000Z');
+  t.mock.timers.enable({ apis: ['Date'], now: start });
+  try {
+    const account = await ctx.auth.register('person@example.com', 'correct-horse-battery-42');
+    await ctx.auth.verifyEmail(account.verification.token);
+    const { token, expiresAt } = await ctx.auth.login('person@example.com', 'correct-horse-battery-42');
+    const daysIn = (value: string | null | undefined) => (Date.parse(value!) - start) / day;
+    assert.equal(daysIn(expiresAt), 7);
+    t.mock.timers.setTime(start + 5 * day);
+    assert.equal(daysIn(await ctx.auth.extendSession(token)), 12);
+    t.mock.timers.setTime(start + 11 * day);
+    assert.equal(daysIn(await ctx.auth.extendSession(token)), 14);
+    const renewed = await ctx.auth.renewSession(token);
+    assert.equal(daysIn(renewed?.expiresAt), 14, 'swapping the token does not escape the limit');
+    t.mock.timers.setTime(start + 14 * day);
+    assert.equal(await ctx.auth.extendSession(renewed!.token), null, 'an expired session is not revived');
+    assert.equal(await ctx.auth.resolveSession(renewed!.token), null);
+  } finally { ctx.cleanup(); }
+});
+
 test('logout invalidates a session', async () => {
   const ctx = await setup();
   try {

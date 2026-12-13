@@ -61,7 +61,7 @@ Known codes include `AUTH_REQUIRED`, `SESSION_INVALID`, `CSRF_REJECTED`, `VALIDA
 | `POST /api/v1/auth/login` | `{ email, password }` | `200 { data: { userId, tenantId, expiresAt } }` and sets session cookie |
 | `POST /api/v1/auth/password-reset/request` | `{ email }` | `202 { data: { accepted: true } }`; response is generic to avoid account enumeration |
 | `POST /api/v1/auth/password-reset/confirm` | `{ token, password }` | `200 { data: { passwordReset: true, sessionsRevoked: true } }` |
-| `POST /api/v1/auth/renew` | Session cookie | `200 { data: { userId, tenantId, expiresAt } }`; rotates session |
+| `POST /api/v1/auth/renew` | Session cookie | `200 { data: { userId, tenantId, expiresAt } }`; rotates session; never past 14 days after the real sign-in |
 | `POST /api/v1/auth/logout` | Session cookie optional | `200 { data: { loggedOut: true } }`; clears cookie |
 | `GET /api/v1/auth/me` | Session cookie | `200 { data: { userId, tenantId, expiresAt } }` |
 
@@ -252,6 +252,7 @@ The page shell contains no private session data. Its script uses a per-response 
 | POST | `/api/v1/instant-apply/intakes` | Authenticated user + tenant | `202 { data: { sessionId, status, created } }` |
 | GET | `/api/v1/instant-apply/sessions/:sessionId` | Owner + tenant | `200 { data: InstantApplySession }` |
 | POST | `/api/v1/instant-apply/sessions/:sessionId/retry` | Owner + tenant | `200 { data: InstantApplySession }` |
+| POST | `/api/v1/instant-apply/sessions/:sessionId/accept` | Owner + tenant | `200 { data: InstantApplySession }`. Continues with a page refused as `NOT_A_JOB` (`status: FAILED`, `errorMessage` says why); otherwise 409. |
 | POST | `/api/v1/instant-apply/sessions/:sessionId/cancel` | Owner + tenant | `200 { data: InstantApplySession }` |
 | POST | `/api/v1/instant-apply/sessions/:sessionId/match` | Owner + tenant (web session; not an extension scope) | `200 { data: MatchResult & { jobId: null, instantApplySessionId } }` |
 | POST | `/api/v1/instant-apply/sessions/:sessionId/draft-materials` | Owner + tenant (web session; not an extension scope); 10/min | `201 { data: DraftMaterial & { jobId: null, instantApplySessionId } }` |
@@ -412,18 +413,26 @@ See docs/features/google-sign-in.md.
 
 | Method | Path | Notes |
 |---|---|---|
-| GET | `/api/v1/auth/google/start?returnTo=` | 302 to Google; sets `jobpilot_google_state`. `returnTo` is allow-listed, else `/launch`. 404 `GOOGLE_SIGNIN_DISABLED` when not configured. |
+| GET | `/api/v1/auth/google/start?returnTo=` | 302 to Google; sets `jobpilot_google_state`. `returnTo` is allow-listed, else `/dashboard`. 404 `GOOGLE_SIGNIN_DISABLED` when not configured. |
 | GET | `/api/v1/auth/google/callback` | 200 hand-off page plus session cookie, or 302 `/login?error=google\|email_unverified\|suspended`. |
-| GET | `/api/v1/auth/me` | Now also returns `role` (`USER` or `ADMIN`). |
+| GET | `/api/v1/auth/me` | Now also returns `role` (`USER`, `ADMIN` or `SUPERADMIN`). |
 | GET | `/api/v1/admin/audit-log?limit=` | ADMIN session or `x-admin-token`. Newest first, max 500. |
+| GET | `/api/v1/admin/admins` | SUPERADMIN session only. Everyone with admin access. |
+| POST | `/api/v1/admin/admins` | SUPERADMIN session only. `{ email, role: "ADMIN"\|"USER", password }`: the caller's own password (Google-only: own email, signed in within 15 minutes). Never changes a SUPERADMIN. 10 per 15 minutes. |
 | GET | `/api/v1/admin/job-sources/health` | Now also accepts an ADMIN session. |
+| POST | `/api/v1/admin/support-access` | ADMIN session. `{ email, reason, password }` → `{ id, email, expiresAt }`. Send `x-jobpilot-support: <id>` to act as that user. See docs/operations/support-access.md. |
+| DELETE | `/api/v1/admin/support-access/:id` | Ends it. |
+| GET | `/api/v1/account/support-access` | The user's own list of admin visits. |
+| GET, PUT | `/api/v1/agents`, `/api/v1/agents/:id` | The user's agents; `{ enabled }`. See docs/features/agents.md. |
+| GET, PUT | `/api/v1/admin/agents`, `/api/v1/admin/agents/:id` | ADMIN session. Server switch; `{ enabled }`. |
+| PUT | `/api/v1/admin/agents/:id/users` | ADMIN session. `{ email, allowed }` for one lower-ranked user. |
 
-New error codes: `ACCOUNT_SUSPENDED` (403), `REAUTH_REQUIRED` (403, Google-only account deletion), `ADMIN_REQUIRED` (403), `LAST_ADMIN` (409).
+New error codes: `SUPPORT_ENDED` (403), `SUPPORT_NOT_ALLOWED` (403), `FORBIDDEN` (403), `ACCOUNT_SUSPENDED` (403), `REAUTH_REQUIRED` (403, Google-only account deletion), `ADMIN_REQUIRED` (403), `SUPERADMIN_REQUIRED` (403), `LAST_ADMIN` (409).
 `POST /api/v1/account/delete`: Google-only accounts put their account email in `password` and must have signed in within 15 minutes.
 
 ### 7.11 Dashboard (implemented)
 
-`GET /api/v1/dashboard` (web session only): `account`, `resume`, `savedAnswers`, `applications`, `prefill`, `nextActions`. See docs/features/dashboard.md. Page: `GET /dashboard`.
+`GET /api/v1/dashboard` (web session only; also extends the session to 7 days from now, at most 14 days after sign-in): `account`, `resume`, `savedAnswers`, `applications`, `prefill`, `nextActions`. See docs/features/dashboard.md. Page: `GET /dashboard`.
 Operators use `pnpm admin` (docs/operations/admin-cli.md); it has no HTTP surface.
 
 ## 9. Proposed interview-outcome integration contract (Not implemented)

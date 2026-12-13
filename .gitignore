@@ -27,3 +27,6 @@ eval-out/
 a11y-report.json
 /zap/
 /k6/
+*snyk-win.exe
+.snyk-linux
+.vscode/

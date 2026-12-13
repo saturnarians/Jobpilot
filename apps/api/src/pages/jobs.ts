@@ -86,7 +86,7 @@ try{const result=await api('/api/v1/jobs?'+params);total=result.pagination.total
 status.textContent=total===0?'No jobs match yet. Try fewer words, or check back after the next collection run.':'Showing '+offset+' of '+total.toLocaleString()+(result.pagination.totalIsLowerBound?'+':'')+' jobs'
 +(result.fitStatus==='NO_PROFILE'?'. Add your resume to see how well each job fits you.':'');more.hidden=!result.pagination.hasMore;
 document.getElementById('score-ai').hidden=result.fitStatus!=='OK'||!list.querySelector('.score.estimate')||(result.aiToday&&result.aiToday!=='OK');showAiToday(result.aiToday);}
-catch(error){if(error.signin){status.replaceChildren(el('a','Sign in to browse jobs',{href:'/login?returnTo=%2Fjobs'}));}else status.textContent=error.message;}}
+catch(error){if(error.signin)location.replace('/login');else status.textContent=error.message;}}
 const initial=new URLSearchParams(location.search);document.getElementById('query').value=initial.get('query')||'';document.getElementById('location').value=initial.get('location')||'';document.getElementById('remote').checked=initial.get('workMode')==='REMOTE';
 // Replace word-match estimates on the listed jobs with AI scores (counts toward the daily AI scoring limit).
 document.getElementById('score-ai').addEventListener('click',async()=>{const button=document.getElementById('score-ai');const note=document.getElementById('score-ai-status');
@@ -134,7 +134,7 @@ item.append(actions,result);return item;}
 async function loadRecs(){recsList.replaceChildren();recsStatus.textContent='Loading…';
 try{const result=await api('/api/v1/recommendations?limit=50&minScore='+document.getElementById('min').value);for(const job of result.data)recsList.append(recCard(job));showAiToday(result.aiToday);
 recsStatus.textContent=result.pagination.total===0?'No scored jobs at this level yet. Save a search under All jobs, then score new jobs.':'Showing '+result.data.length+' of '+result.pagination.total+' recommended jobs, best first.';}
-catch(error){if(error.signin)recsStatus.replaceChildren(el('a','Sign in to see recommendations',{href:'/login?returnTo=%2Fjobs%3Fview%3Drecommended'}));else recsStatus.textContent=error.message;}}
+catch(error){if(error.signin)location.replace('/login');else recsStatus.textContent=error.message;}}
 document.getElementById('min').addEventListener('change',loadRecs);
 // Why AI is paused for this user today (docs/operations/ai-budget.md). Both reset at midnight UTC.
 const AI_TODAY={USER_LIMIT:'You have used your AI allowance for today, so scores marked est. are word-match estimates and drafts use templates. It resets at midnight UTC.',

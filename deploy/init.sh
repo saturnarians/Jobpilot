@@ -110,7 +110,7 @@ Next:
   2. docker compose -f deploy/compose.production.yml --env-file deploy/.env.production up -d --build
   3. Open https://$JOBPILOT_HOSTNAME/signup and create your account.
   4. docker compose -f deploy/compose.production.yml --env-file deploy/.env.production exec api \\
-       node --experimental-strip-types apps/admin-cli/src/main.ts users role <your email> ADMIN
+       node --experimental-strip-types apps/admin-cli/src/main.ts users role <your email> SUPERADMIN
   5. Owner setup, before real users: ./deploy/setup.sh
      (your name for the legal pages, encrypted backups, alive-checks and Telegram alerts; it tests each one).
      Save deploy/.env.production and deploy/.env.backup in your password manager.

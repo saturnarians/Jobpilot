@@ -16,9 +16,13 @@ JobPilot is run by {{operator}}, the data controller for the personal data descr
 - **Your job search:** saved jobs and searches, match scores, the application queue, drafts (tailored CVs, cover letters, answers), form-fill records (what was filled, and a screenshot of the filled form), outcomes you record, and links to job pages you open with JobPilot.
 - **Search chat:** the messages you send and the replies. Separately, a short "memory" list of job-search preferences, which changes only when you confirm a suggestion or add a line yourself. Memory never holds visa status, health, family, religion, ethnicity, gender, age, current pay, debts or criminal records.
 - **People named in job postings (warm intro):** when you use warm intro, the name, role and public work contact of the hiring contact named in that job posting or on a page you choose, and the draft message you write. This is kept with that one application, deleted with it, and never used for anything else or shared. JobPilot never guesses email addresses, never reads LinkedIn, and never sends messages for you.
-- **Usage and security:** the days on which you used JobPilot (the date only, to understand whether people come back), sign-in sessions, short-lived rate-limit counters that include your network address, and a record of administrator actions taken on your account.
+- **Usage and security:** the days on which you used JobPilot (the date only, to understand whether people come back), sign-in sessions, short-lived rate-limit counters that include your network address, a record of administrator actions taken on your account, and what JobPilot's background agents did for you.
 - **Payments, only if you subscribe:** the customer and subscription references from our payment provider. We never see or store card numbers.
 - **Browser extension:** while connected, the extension holds a short-lived access token in your browser's session storage and reads the job page or application form you are on **when you click it**. It does not read your browsing history or other tabs.
+
+## When our admins open your account
+
+To help you or fix a problem, an administrator can open your account for up to 30 minutes at a time. They must give a reason and confirm their password, and each change they make is recorded. They can see and edit your CV, searches and applications. Your sensitive answers are hidden from administrators; only the most senior administrators can read or correct them, and each time they read them is recorded. Administrators can't submit applications, give consent, pay, export your data or delete your account from inside it. Every visit, with its reason, is listed on your [account page](/account).
 
 ## What we don't do
 
@@ -31,7 +35,7 @@ JobPilot is run by {{operator}}, the data controller for the personal data descr
 
 - **To provide the service you signed up for** (contract): your account, CV, profile, matching, drafting, form filling and the extension.
 - **With your consent**, which you can withdraw at any time: the hands-off pipeline that prepares and fills applications for a saved search, sensitive answers, warm intro web searches, and memory lines.
-- **Legitimate interests**, balanced against your rights: keeping the service secure (sessions, rate limits, audit records), fixing faults (error reports), and measuring in totals whether the product helps people (active days). None of these are used to profile you.
+- **Legitimate interests**, balanced against your rights: keeping the service secure (sessions, rate limits, audit records), helping you with your account when needed, fixing faults (error reports), and measuring in totals whether the product helps people (active days). None of these are used to profile you.
 - **Legal obligations:** for example keeping payment records where the law requires it.
 
 ## AI and automated suggestions
@@ -56,7 +60,8 @@ Some of the services above are based outside Nigeria (for example in the United 
 - **Backups:** encrypted backups are kept for up to {{backupMonths}} months, so deleted data disappears from backups as they expire. Backups are only used to recover from a failure.
 - **Search chat messages:** {{chatDays}} days after the chat's last message (or sooner if you delete the chat). Memory lines: until you remove them.
 - **Form-fill screenshots:** 7 days. Copies of job pages: deleted once the job's details are extracted.
-- **Sign-in sessions:** 7 days. Email and password-reset links: until used or expired. Rate-limit counters: 24 hours.
+- **Admin visits to your account:** as long as you have an account. What agents did for you: 30 days.
+- **Sign-in sessions:** 7 days, extended when you open your dashboard, up to 14 days after you signed in. Email and password-reset links: until used or expired. Rate-limit counters: 24 hours.
 - **Payment records:** as long as the law requires.
 
 ## Security
@@ -77,7 +82,7 @@ We answer within 30 days. We may need to confirm it's you before acting on a req
 
 ## Cookies
 
-JobPilot uses one cookie, `jobpilot_session`, to keep you signed in. It is strictly necessary, lasts up to 7 days, and can't be read by scripts or sent from other sites. {{cookies}}
+JobPilot uses one cookie, `jobpilot_session`, to keep you signed in. It is strictly necessary, lasts up to 7 days at a time (14 days at most before you sign in again), and can't be read by scripts or sent from other sites. {{cookies}}
 
 {{replaySection}}
 
