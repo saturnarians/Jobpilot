@@ -52,7 +52,7 @@ Structural guarantee: the `BrowserSession` port has no click, key-press or submi
 - **Deterministic first.** Label rules handle Greenhouse/Lever's standard fields with no model cost and no data leaving the server. The AI locator covers oddly labelled custom fields at the cost of a model call and a less predictable placement, so it is opt-in and flagged `(AI)` in the report.
 - **Server browser vs candidate browser.** The rehearsal can run unattended and is testable in CI, but it cannot reuse the candidate's signed-in sessions, so it only targets public forms. Login-gated portals stay with the extension.
 - **Stagehand (MIT) instead of Skyvern (AGPL).** Native TypeScript, Playwright-like API, no copyleft obligations for a hosted product.
-- **In-memory daily LLM budget.** Correct for the single API instance under ADR-0002; must move to persistence if the API is ever scaled out. Per-job budgets remain enforced in the database.
+- **Daily LLM budget in the database**, shared by every process and kept across restarts ([AI budget](../operations/ai-budget.md)). Per-job budgets remain enforced in the database too.
 
 ## 7. Try it locally (Fedora)
 

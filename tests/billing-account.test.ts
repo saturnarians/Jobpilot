@@ -156,7 +156,9 @@ test('account export holds the user\'s data without secrets; deletion removes ev
     for (const secret of ['password_hash', 'token_hash', 'secret-token', 'subscription_email_token', 'enc:v1:']) assert.ok(!text.includes(secret), secret);
     assert.ok(!text.includes(ctx.b.userId), 'no other user\'s data');
 
+    await ctx.store.execute("INSERT INTO ai_call_usage (day, scope, calls) VALUES ('2026-12-13', $1, 3), ('2026-12-13', $2, 3)", [`user:${ctx.a.userId}`, `user:${ctx.b.userId}`]);
     const removed = await service.delete(ctx.a.userId, ctx.a.tenantId);
+    assert.deepEqual(await ctx.store.query('SELECT scope FROM ai_call_usage'), [{ scope: `user:${ctx.b.userId}` }]);
     assert.ok(removed > 5);
     assert.ok(ctx.calls.includes('disable SUB_a'), 'the subscription is stopped first');
     const leftovers: string[] = [];

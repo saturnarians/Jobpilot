@@ -54,7 +54,7 @@ These are planning estimates, not a commitment to use Gemini. The free tier is n
 
 ## Checking pasted links
 
-A pasted link without schema.org `JobPosting` data is checked before it becomes a job. With a model configured, the model says whether the page is one job, a list of jobs or something else (`packages/extraction/src/page-kind.ts`): one call per pasted link, from the shared daily limit. With no model, no answer or no budget left, fixed rules decide (`notAJobReason`). The user can overrule a refusal. JobPilot's own listed jobs are never checked.
+A pasted link without schema.org `JobPosting` data is checked before it becomes a job. With a model configured, the model says whether the page is one job, a list of jobs or something else (`packages/extraction/src/page-kind.ts`): one call per pasted link, counted in the user's share and the [daily limit](operations/ai-budget.md). With no model, no answer or no budget left, fixed rules decide (`notAJobReason`). The user can overrule a refusal. JobPilot's own listed jobs are never checked.
 
 ## Providers (2026-12)
 

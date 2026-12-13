@@ -28,11 +28,11 @@ export function buildPageKindRequest(page: PageToJudge): GenerationRequest {
   };
 }
 
-export function createPageJudge(generation: GeneratorConfig | null): ((page: PageToJudge) => Promise<PageKind | null>) | undefined {
+export function createPageJudge(generation: GeneratorConfig | null): ((page: PageToJudge, forUser?: string) => Promise<PageKind | null>) | undefined {
   if (!generation) return undefined;
-  return async (page) => {
-    if (!generation.budget.tryConsume()) return null;
+  return async (page, forUser) => {
     try {
+      if (await generation.budget.consume({ purpose: 'PAGE_CHECK', userId: forUser ?? null }) !== 'OK') return null;
       const answer = await generation.generator.generate(buildPageKindRequest(page), AbortSignal.timeout(Math.min(generation.timeoutMs, MAX_WAIT_MS)));
       const { kind } = JSON.parse(answer.text) as { kind?: PageKind };
       return kind && KINDS.includes(kind) ? kind : null;

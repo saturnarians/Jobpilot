@@ -173,7 +173,7 @@ export class InstantApplyService {
       if(!result.job.title&&!result.job.description)throw new Error('NO_JOB_CONTENT');
       // Only links people paste are questioned: "queue:" intakes come from JobPilot's own job list.
       const fromJobList=await this.database.queryOne(`SELECT 1 AS found FROM instant_apply_idempotency WHERE session_id=$1 AND idempotency_key LIKE 'queue:%'`,[task.sessionId]);
-      const notAJob=fromJobList?undefined:await judgePage(result,this.askPageKind);
+      const notAJob=fromJobList?undefined:await judgePage(result,this.askPageKind&&((page)=>this.askPageKind!(page,task.userId)));
       const now=new Date().toISOString();
       await this.database.transaction(async(tx)=>{
         // Lease owner is a fencing token: a stale worker cannot complete a reclaimed job.

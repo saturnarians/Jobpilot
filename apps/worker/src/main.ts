@@ -7,7 +7,7 @@ import { SqliteStore } from '../../../packages/persistence/src/sqlite-store.ts';
 import { InstantApplyService } from '../../../packages/instant-apply/src/instant-apply-service.ts';
 import type { JobExtractionResult } from '../../../packages/extraction/src/job-posting-extractor.ts';
 import { createPageJudge } from '../../../packages/extraction/src/page-kind.ts';
-import { generatorFromEnv } from '../../../packages/generation/src/text-generation.ts';
+import { aiFromEnv } from '../../../packages/composition/src/ai-runtime.ts';
 import { createPrefillRuntime } from '../../../packages/composition/src/prefill-runtime.ts';
 import { createPipelineService, createScoringService } from '../../../packages/composition/src/scoring-runtime.ts';
 import { createAccountRuntime } from '../../../packages/composition/src/account-runtime.ts';
@@ -22,8 +22,8 @@ const store = new SqliteStore();
 const testFixture = process.env.NODE_ENV === 'test' && process.env.JOBPILOT_TEST_INSTANT_APPLY_FIXTURE === '1';
 let failOnceAttempts = 0;
 
-// One model and one daily budget for everything this worker asks.
-const generation = generatorFromEnv();
+// One model for scoring and pasted links; its daily budget is shared with the API (docs/operations/ai-budget.md).
+const generation = aiFromEnv(store);
 
 const service = new InstantApplyService(store, testFixture ? {
   validateUrl: async (value) => {

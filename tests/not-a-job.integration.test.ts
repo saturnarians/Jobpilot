@@ -56,7 +56,9 @@ test('a refused page stops at once, can be overruled by its owner, and is never 
   const auth = new AuthService(store);
   const [ada, ben] = [await auth.register('ada@example.com', 'correct horse battery staple'), await auth.register('ben@example.com', 'correct horse battery staple')];
   let reads = 0;
-  const service = new InstantApplyService(store, { validateUrl: async (url) => new URL(url), extract: async () => { reads++; return REFUSED; } });
+  const askedFor: Array<string | undefined> = [];
+  const service = new InstantApplyService(store, { validateUrl: async (url) => new URL(url), extract: async () => { reads++; return { ...REFUSED, pageText: FILLER }; },
+    askPageKind: async (_page, forUser) => { askedFor.push(forUser); return null; } });
   const { session: { id } } = await service.createIntake(ada.userId, ada.tenantId, 'https://code.example/', 'pasted', '1');
   await service.processPending();
   const refused = (await service.getSession(id, ada.userId, ada.tenantId))!;
@@ -70,6 +72,7 @@ test('a refused page stops at once, can be overruled by its owner, and is never 
   const queued = await service.createIntake(ada.userId, ada.tenantId, 'https://code.example/', 'queue:job-1:auto', '1');
   await service.processPending();
   assert.equal((await service.getSession(queued.session.id, ada.userId, ada.tenantId))!.status, 'EXTRACTED');
+  assert.deepEqual(askedFor, [ada.userId], 'the AI call counts against the person who pasted the link, and own jobs are not asked about');
 });
 
 test('Chrome: the page explains, offers another link, and "use it anyway" continues', { skip: !chrome && 'no Chrome on this machine' }, async (t) => {

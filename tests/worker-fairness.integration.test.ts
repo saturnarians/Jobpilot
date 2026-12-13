@@ -10,6 +10,7 @@ import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { SqliteStore } from '../packages/persistence/src/sqlite-store.ts';
 import { ApiPersistence } from '../packages/persistence/src/api-persistence.ts';
+import { DatabaseCallBudget } from '../packages/persistence/src/ai-call-budget.ts';
 import { AuthService } from '../packages/identity/src/auth-service.ts';
 import { InstantApplyService } from '../packages/instant-apply/src/instant-apply-service.ts';
 import { ResumeService } from '../packages/resume/src/resume-service.ts';
@@ -94,4 +95,31 @@ test('page reading alternates between users, so a big batch does not go first', 
   release();
   await Promise.all([first, second]);
   assert.deepEqual(read.map((url) => url.split('/').pop()), ['batch-0', 'single']);
+});
+
+test('the whole pipeline with AI on: one user\'s spent share leaves the others scored, queued and prepared', async (t) => {
+  const { path, store, users: [heavy, light] } = await setup(t, ['heavy', 'light']);
+  await store.execute("UPDATE saved_searches SET auto_prepare = 1, query = 'backend'");
+  await store.execute("UPDATE jobs SET apply_url = 'https://example.com/jobs/1', source_url = 'https://example.com/jobs/1'");
+  // The API already used heavy's whole share today, in another process.
+  const limits = { limit: 10, perUserLimit: 2 };
+  const budget = new DatabaseCallBudget(store, limits);
+  for (let call = 0; call < 2; call++) assert.equal(await budget.consume({ purpose: 'DRAFTING', userId: heavy.userId }), 'OK');
+  const model = createServer((_request, response) => {
+    response.setHeader('content-type', 'application/json');
+    response.end(JSON.stringify({ choices: [{ message: { content: '{"score":9,"reasons":["Fits"],"missing":[]}' }, finish_reason: 'stop' }] }));
+  });
+  await new Promise<void>((resolve) => model.listen(0, '127.0.0.1', resolve));
+  const worker = spawn(process.execPath, ['--experimental-strip-types', 'apps/worker/src/main.ts', '--once'], { stdio: 'ignore',
+    env: { ...process.env, NODE_ENV: 'test', JOBPILOT_TEST_INSTANT_APPLY_FIXTURE: '1', JOBPILOT_DB_PATH: path, JOBPILOT_WORKER_POLL_MS: '100', JOBPILOT_LLM_PROVIDER: 'openai-compatible', JOBPILOT_LLM_MODEL: 'fake', JOBPILOT_LLM_API_KEY: '',
+      JOBPILOT_LLM_BASE_URL: `http://127.0.0.1:${(model.address() as AddressInfo).port}/v1`, JOBPILOT_LLM_DAILY_CALL_LIMIT: '10', JOBPILOT_LLM_DAILY_CALLS_PER_USER: '2' } });
+  t.after(() => { worker.kill('SIGKILL'); model.closeAllConnections(); model.close(); });
+  assert.equal(await new Promise((resolve) => worker.once('exit', resolve)), 0);
+
+  const method = async (userId: string) => (await store.queryOne<{ method: string }>('SELECT method FROM job_scores WHERE user_id = $1', [userId]))?.method;
+  assert.deepEqual([await method(heavy.userId), await method(light.userId)], ['RULES', 'AI'], 'the worker sees what the API used');
+  const queue = await store.query<{ userId: string; status: string; page: string }>(`SELECT q.user_id AS "userId", q.status, s.status AS page FROM application_queue q JOIN instant_apply_sessions s ON s.id = q.session_id`);
+  assert.deepEqual(queue.map((row) => [row.userId, row.page]), [[light.userId, 'EXTRACTED']]);
+  const usage = await budget.usage();
+  assert.deepEqual([usage.used, usage.usersAtLimit, usage.byPurpose], [3, 1, { DRAFTING: 2, SCORING: 1 }]);
 });
