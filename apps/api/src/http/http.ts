@@ -115,7 +115,7 @@ export async function readRaw(request: IncomingMessage, maxBytes: number): Promi
 export function safeReturnTo(value: string | null | undefined): string {
   if (!value) return '/launch';
   const allowed = value === '/launch' || value === '/dashboard' || value === '/resume' || value === '/account'
-    || value.startsWith('/extension/authorize?');
+    || value === '/prepare' || /^\/(launch|prepare|extension\/authorize)\?/.test(value);
   return allowed && !value.includes('\\') && !value.startsWith('//') ? value : '/launch';
 }
 

@@ -48,6 +48,10 @@ test('HTTP API completes Phase 1 identity, tenant isolation, profile, CV and per
     const instantLauncher = await fetch(`${base}/prepare?url=https%3A%2F%2Fexample.com%2Fjobs%2Finstant`);
     assert.equal(instantLauncher.status, 200);
     assert.match(await instantLauncher.text(), /Instant preparation/);
+    // Sign-in returns to the launcher with the job link intact, and never to another site.
+    const returnTarget = async (returnTo: string) => (await (await fetch(`${base}/login?returnTo=${encodeURIComponent(returnTo)}`)).text()).match(/const returnTo="([^"]*)"/)?.[1];
+    for (const path of ['/launch?url=https%3A%2F%2Fexample.com%2Fjob', '/prepare?url=https%3A%2F%2Fexample.com%2Fjob', '/prepare']) assert.equal(await returnTarget(path), path);
+    for (const path of ['https://evil.example/launch?url=x', '//evil.example/launch?url=x', '/launch?url=\\evil', '/launcher?url=x']) assert.equal(await returnTarget(path), '/launch');
 
     const request = async (path: string, options: { method?: string; body?: unknown; cookie?: string; headers?: Record<string, string> } = {}) => {
       const isBuffer = Buffer.isBuffer(options.body);
