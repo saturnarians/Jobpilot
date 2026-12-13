@@ -27,7 +27,7 @@ const ROUTES: Record<string, string> = {
   '/posting-link': page(`<h1>Backend Engineer</h1><p>Great job.</p><a href="/form">Apply now</a>`),
   '/form': page(`<form method="post" action="/done">${name}${email}<button type="submit">Submit application</button></form>`),
   '/posting-button': page(`<h1>Backend Engineer</h1><button type="button" id="i">I'm interested</button><div id="slot"></div>
-    <script>document.getElementById('i').onclick = () => { document.getElementById('slot').innerHTML = '<form method="post" action="/done">${name.replace(/"/g, '\\"')}${email.replace(/"/g, '\\"')}<button type="submit">Submit application</button></form>'; };</script>`),
+    <script>document.getElementById('i').onclick = () => { document.getElementById('slot').innerHTML = ${JSON.stringify(`<form method="post" action="/done">${name}${email}<button type="submit">Submit application</button></form>`)}; };</script>`),
   '/posting-elsewhere': page(`<h1>Backend Engineer</h1><a href="/linkedin">Apply now</a>`),
   '/stepper': STEPPER,
   // Server-rendered steps: "Continue" posts the first page to the server. JobPilot must not send it.
