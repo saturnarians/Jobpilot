@@ -376,7 +376,7 @@ export async function openStagehandSession(options: StagehandSessionOptions = {}
       },
       async upload(ref, path) {
         await guarded(ref, async (selector) => {
-          await page.evaluate(`(() => { const e = document.querySelector(${JSON.stringify(selector)}); (e.closest('[role=group], fieldset') || e.parentElement).setAttribute('data-jobpilot-upload', ${JSON.stringify(ref)}); })()`);
+          await page.evaluate(([target, mark]: string[]) => { const e = document.querySelector(target); (e?.closest('[role=group], fieldset') || e?.parentElement)?.setAttribute('data-jobpilot-upload', mark); }, [selector, ref]);
           const name = basename(path);
           const anywhere = !await page.evaluate(`document.body.innerText.includes(${JSON.stringify(name)})`);
           await page.locator(selector).setInputFiles(path);
@@ -392,7 +392,7 @@ export async function openStagehandSession(options: StagehandSessionOptions = {}
         if (!selector) return await showsUpload(ref);
         const choice = chosen.get(ref);
         if (choice) return await showsOption(page as never, selector, choice.option) ? choice.value : '';
-        const value = await page.evaluate(`(() => { const e = document.querySelector(${JSON.stringify(selector)}); if (!e) return ''; return e.type === 'file' ? (e.files && e.files.length ? e.files[0].name : '') : String(e.value || ''); })()`) as string;
+        const value = await page.evaluate((target: string) => { const e = document.querySelector<HTMLInputElement>(target); return (e?.type === 'file' ? e.files?.[0]?.name : e?.value) || ''; }, selector) as string;
         const phone = typed.get(ref);
         if (phone && /^\+?[\d\s().-]{7,}$/.test(phone) && value !== phone && await showsPhone(page as never, selector, value, phone)) return phone;
         return value || await showsUpload(ref);

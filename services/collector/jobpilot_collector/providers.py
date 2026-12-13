@@ -12,7 +12,7 @@ import html
 import re
 from datetime import datetime, timezone
 from typing import Any, Callable
-from urllib.parse import quote
+from urllib.parse import quote, urlsplit
 
 MAX_DESCRIPTION = 30_000
 
@@ -142,7 +142,7 @@ def _greenhouse(payload: Any, company: str | None, board: str | None = None) -> 
             "work_mode": _mode_from_location(location),
             # Greenhouse returns HTML that is itself HTML-escaped (&lt;p&gt;…), hence the double unescape.
             "description": _html_to_text(html.unescape(_text(job.get("content")) or "")),
-            "apply_url": url if not own or "greenhouse.io/" in url else own,
+            "apply_url": url if not own or (urlsplit(url).hostname or "").endswith(".greenhouse.io") else own,
             "source_url": url,
             "posted_at": _iso(job.get("first_published") or job.get("updated_at")),
         })

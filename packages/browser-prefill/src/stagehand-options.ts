@@ -9,7 +9,7 @@
  * They live in this file so stagehand-session.ts keeps having no click at all (tests/browser-prefill.test.ts).
  */
 interface PageLike {
-  evaluate(expression: string): Promise<unknown>;
+  evaluate<Arg = undefined>(expression: string | ((arg: Arg) => unknown), arg?: Arg): Promise<unknown>;
   locator(selector: string): { click(): Promise<unknown>; fill(value: string): Promise<unknown> };
 }
 
@@ -118,9 +118,9 @@ export async function showsPhone(page: PageLike, selector: string, shown: string
   if (digits(shown) === digits(planned)) return true;
   const code = digits(planned).slice(0, -digits(shown).length);
   if (digits(shown).length < 6 || !planned.startsWith('+') || !digits(planned).endsWith(digits(shown))) return false;
-  const beside = await page.evaluate(`(() => { let node = document.querySelector(${JSON.stringify(selector)}); const texts = [];
-    for (let depth = 0; node && depth < 4; depth++, node = node.parentElement) for (const one of [node, ...node.querySelectorAll('button,[aria-label]')]) texts.push(one.innerText, one.getAttribute('aria-label'));
-    return texts.filter(Boolean).join(' '); })()`) as string;
+  const beside = await page.evaluate((target: string) => { let node = document.querySelector<HTMLElement>(target); const texts: Array<string | null> = [];
+    for (let depth = 0; node && depth < 4; depth++, node = node.parentElement) for (const one of [node, ...node.querySelectorAll<HTMLElement>('button,[aria-label]')]) texts.push(one.innerText, one.getAttribute('aria-label'));
+    return texts.filter(Boolean).join(' '); }, selector) as string;
   return new RegExp(`\\+${code}(?!\\d)`).test(beside);
 }
 

@@ -108,6 +108,13 @@ class ProviderParsers(unittest.TestCase):
         self.assertLessEqual(len(job["location"]), 300)
         self.assertTrue(job["location"].endswith("…"))
         self.assertEqual(job["apply_url"], "https://job-boards.greenhouse.io/example/jobs/77")
+
+    def test_greenhouse_address_is_judged_by_its_host(self) -> None:
+        own = "https://job-boards.greenhouse.io/example/jobs/77"
+        for url, expected in (("https://careers.example.com/?from=greenhouse.io/", own), ("https://greenhouse.io.example.com/jobs/77", own),
+                              ("https://boards.greenhouse.io/example/jobs/77", "https://boards.greenhouse.io/example/jobs/77")):
+            [job] = to_canonical("greenhouse", {"jobs": [{"id": 77, "title": "Engineer", "absolute_url": url}]}, company="Example", board="example")
+            self.assertEqual(job["apply_url"], expected)
         canonical_ok(job)
 
     def test_wrong_shapes_are_rejected_not_guessed(self) -> None:
