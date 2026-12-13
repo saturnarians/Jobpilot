@@ -85,6 +85,7 @@ export class AccountDataService {
       count += (await tx.execute('DELETE FROM candidate_profile_versions WHERE created_by_user_id=$1', [userId])).changes;
       for (const { table } of tables) count += (await tx.execute(`DELETE FROM ${table} WHERE user_id=$1`, [userId])).changes;
       count += (await tx.execute("DELETE FROM rate_limit_buckets WHERE bucket_key LIKE '%' || $1 || '%'", [userId])).changes;
+      count += (await tx.execute("DELETE FROM ai_call_usage WHERE scope = 'user:' || $1", [userId])).changes;
       count += (await tx.execute('DELETE FROM users WHERE id=$1 AND tenant_id=$2', [userId, tenantId])).changes;
       const others = await tx.queryOne<{ n: number }>('SELECT COUNT(*) AS n FROM users WHERE tenant_id=$1', [tenantId]);
       if (!Number(others?.n ?? 0)) count += (await tx.execute('DELETE FROM tenants WHERE id=$1', [tenantId])).changes;

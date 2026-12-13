@@ -1,6 +1,6 @@
 /**
  * JobPilot MCP server (docs/features/remote-apply.md §MCP): lets an AI assistant (Claude Desktop, Claude Code, Cursor,
- * any MCP client) search jobs, send job links for a fill, read the review, and approve the submit after the user agreed.
+ * any MCP client) search jobs, send job links for a fill, and read the review. It cannot submit: only the user can, in JobPilot or Telegram.
  *
  * Protocol: MCP over stdio, newline-delimited JSON-RPC 2.0 (https://modelcontextprotocol.io/specification). Only the
  * tools capability is offered. Written against the spec directly instead of the official SDK, which would bring
@@ -8,7 +8,7 @@
  * needs resources, prompts, sampling or the Streamable HTTP transport.
  *
  * Safety: the server holds no rules of its own. The JobPilot API enforces scopes, tenant isolation, plan limits and
- * every submit gate; approve_submission is refused there unless the reviewed fill is complete and still matches.
+ * every submit gate, and refuses approvals made with a token.
  */
 import { JobPilotApiError, type JobPilotClient } from './jobpilot-client.ts';
 
@@ -68,7 +68,7 @@ const TOOLS: Tool[] = [
   },
   {
     name: 'get_application', title: 'Get an application',
-    description: 'The current state of one application: whether the form is filled, which fields need the user, whether it can be submitted, and for email applications a ready draft (to, subject, body) the user can send. Set include_screenshot to see the filled form; show it to the user before asking them to approve.',
+    description: 'The current state of one application: whether the form is filled, which fields need the user, whether it can be submitted, and for email applications a ready draft (to, subject, body) the user can send. Set include_screenshot to see the filled form; submitting is left to the user, at the JobPilot address in the answer.',
     inputSchema: { type: 'object', additionalProperties: false, required: ['id'], properties: { id: ID_SCHEMA,
       include_screenshot: { type: 'boolean', description: 'Attach a screenshot of the filled form (contains the user\'s personal details).' } } },
     annotations: { readOnlyHint: true, openWorldHint: false },
@@ -76,7 +76,7 @@ const TOOLS: Tool[] = [
       const id = uuid(args.id);
       if (!id) return fail('Give the application id in "id".');
       const view = await client.json<View>('GET', `/api/v1/remote-apply/requests/${id}`);
-      const content: Content[] = [{ type: 'text', text: renderView(view) }];
+      const content: Content[] = [{ type: 'text', text: renderView(view, view.sessionId ? client.pageUrl(`/instant-apply/sessions/${view.sessionId}`) : null) }];
       if (args.include_screenshot === true && view.hasScreenshot) {
         const png = await client.bytes(`/api/v1/remote-apply/requests/${id}/screenshot`);
         if (png) content.push({ type: 'image', data: Buffer.from(png).toString('base64'), mimeType: 'image/png' });
@@ -94,18 +94,6 @@ const TOOLS: Tool[] = [
       const list = await client.json<Request[]>('GET', `/api/v1/remote-apply/requests?limit=${integer(args.limit, 10, 1, 50)}`);
       if (!list.length) return ok('No applications yet.');
       return ok(list.map((item) => `${item.id}  ${describe(item.state)}  ${item.sourceUrl}`).join('\n'), { applications: list.map(({ id, state, sourceUrl }) => ({ id, state, sourceUrl })) });
-    },
-  },
-  {
-    name: 'approve_submission', title: 'Submit a reviewed application',
-    description: 'Submits an application the user has reviewed. Call this ONLY after showing the user the filled form (get_application with include_screenshot) and the user explicitly said to submit this application. JobPilot fills the form once more and submits only if it matches the reviewed fill exactly; then call get_application for the outcome. It cannot be undone.',
-    inputSchema: { type: 'object', additionalProperties: false, required: ['id'], properties: { id: ID_SCHEMA } },
-    annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: true },
-    run: async (client, args) => {
-      const id = uuid(args.id);
-      if (!id) return fail('Give the application id in "id".');
-      const request = await client.json<Request>('POST', `/api/v1/remote-apply/requests/${id}/approve`, {});
-      return ok(`Submitting application ${request.id}. Call get_application in a minute for the confirmation.`, { id: request.id, state: request.state });
     },
   },
   {
@@ -151,7 +139,7 @@ export class McpServer {
         const requested = typeof message.params?.protocolVersion === 'string' ? message.params.protocolVersion : '';
         this.protocolVersion = (SUPPORTED_PROTOCOL_VERSIONS as readonly string[]).includes(requested) ? requested : SUPPORTED_PROTOCOL_VERSIONS[0];
         return { jsonrpc: '2.0', id, result: { protocolVersion: this.protocolVersion, capabilities: { tools: { listChanged: false } }, serverInfo: SERVER_INFO,
-          instructions: 'JobPilot fills job applications for the user to review. Never call approve_submission unless the user saw the filled form and explicitly asked to submit that application.' } };
+          instructions: 'JobPilot fills job applications for the user to review. You cannot submit: give the user the JobPilot address of a filled application so they can check and submit it.' } };
       }
       case 'ping': return { jsonrpc: '2.0', id, result: {} };
       case 'tools/list':
@@ -181,28 +169,29 @@ export class McpServer {
 interface Job { id: string; title: string; company: string; location?: string | null; applyUrl?: string | null; sourceUrl?: string | null }
 interface Request { id: string; state: string; sourceUrl: string }
 interface View extends Request {
-  message: string | null; job: { title: string; company: string } | null; formUrl: string | null; hasScreenshot: boolean; canApprove: boolean; approveBlockedReason: string | null;
+  sessionId: string | null; message: string | null; job: { title: string; company: string } | null; formUrl: string | null; hasScreenshot: boolean; canApprove: boolean; approveBlockedReason: string | null;
   fill: { filled: number; verified: number; total: number; aiDrafted: number; needsYou: string[] } | null;
   email: { to: string; subject: string; body: string; gmailUrl: string } | null;
   aiAnswers?: Array<{ question: string; answer: string }>;
 }
 
-function renderView(view: View): string {
+function renderView(view: View, pageUrl: string | null): string {
   const lines = [`Application ${view.id}: ${describe(view.state)}`];
   lines.push(view.job ? `Job: ${view.job.title} at ${view.job.company}` : `Link: ${view.sourceUrl}`);
   if (view.message) lines.push(view.message);
   if (view.fill) lines.push(`Filled ${view.fill.filled} of ${view.fill.total} fields (${view.fill.verified} checked).`);
   if (view.fill?.needsYou.length) lines.push(`Needs the user's answer: ${view.fill.needsYou.join('; ')}`);
   if (view.aiAnswers?.length) {
-    lines.push('Answers JobPilot wrote with AI from the user\'s facts. Show them to the user word for word before asking to submit:');
+    lines.push('Answers JobPilot wrote with AI from the user\'s facts. Show them to the user word for word:');
     for (const item of view.aiAnswers) lines.push(`Q: ${item.question}`, `A: ${item.answer}`);
   } else if (view.fill?.aiDrafted) lines.push(`${view.fill.aiDrafted} answer(s) were drafted by AI and must be read by the user on the form.`);
   if (view.formUrl) lines.push(`Form: ${view.formUrl}`);
   if (view.state === 'REVIEW') {
     lines.push(view.canApprove
-      ? 'Ready to submit. Show the user the filled form and ask whether to submit it. Only if they say yes, call approve_submission.'
+      ? 'Ready. Only the user can submit it: ask them to check it and press Submit at the JobPilot address below (or in Telegram).'
       : `Cannot be submitted from here: ${view.approveBlockedReason ?? 'open the form to submit it yourself.'}`);
   }
+  if (pageUrl) lines.push(`In JobPilot: ${pageUrl}`);
   if (view.email) {
     lines.push('This job takes applications by email. A draft is ready; the user attaches their CV and sends it themselves.',
       `To: ${view.email.to}`, `Subject: ${view.email.subject}`, `Body:\n${view.email.body}`, `Open in Gmail: ${view.email.gmailUrl}`,

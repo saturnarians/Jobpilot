@@ -39,7 +39,8 @@ test('personal access tokens reach only the request API and job search, and stop
   const viewed = await withToken(issued.token, 'GET', `/api/v1/remote-apply/requests/${request.id}`);
   assert.equal(viewed.status, 200);
   assert.equal((await viewed.json() as { data: { canApprove: boolean } }).data.canApprove, false);
-  assert.equal((await withToken(issued.token, 'POST', `/api/v1/remote-apply/requests/${request.id}/approve`, {})).status, 409, 'nothing to approve yet');
+  assert.equal((await withToken(issued.token, 'POST', `/api/v1/remote-apply/requests/${request.id}/approve`, {})).status, 403, 'an assistant can never approve');
+  assert.equal((await session('POST', `/api/v1/remote-apply/requests/${request.id}/approve`, {})).status, 409, 'the user can, once there is a review');
   assert.equal((await withToken(issued.token, 'POST', '/api/v1/remote-apply/requests', { url: 'http://insecure.example/job' })).status, 400);
 
   // Everything else is out of reach, including making more tokens and the user's data.
@@ -54,6 +55,14 @@ test('personal access tokens reach only the request API and job search, and stop
   assert.equal((await withToken(readOnly, 'GET', '/api/v1/remote-apply/requests')).status, 200);
   assert.equal((await withToken(readOnly, 'POST', '/api/v1/remote-apply/requests', { url: 'https://jobs.lever.co/acme/2' })).status, 403);
   assert.equal((await withToken(readOnly, 'GET', '/api/v1/jobs')).status, 403);
+
+  const agents = (await (await session('GET', '/api/v1/agents')).json() as { data: Array<{ id: string; lastRun: { summary: string } | null }> }).data;
+  assert.equal(agents.find((agent) => agent.id === 'assistant')?.lastRun?.summary, 'Sent a job link to fill');
+  assert.equal((await session('PUT', '/api/v1/agents/assistant', { enabled: false })).status, 200);
+  const off = await withToken(issued.token, 'GET', '/api/v1/jobs?limit=1');
+  assert.equal((await off.json() as { error: { code: string } }).error.code, 'AGENT_OFF', 'the switch stops assistants at once');
+  assert.equal((await session('PUT', '/api/v1/agents/assistant', { enabled: true })).status, 200);
+  assert.equal((await withToken(issued.token, 'GET', '/api/v1/jobs?limit=1')).status, 200);
 
   assert.equal((await session('DELETE', `/api/v1/api-tokens/${issued.id}`)).status, 200);
   const revoked = await withToken(issued.token, 'GET', '/api/v1/remote-apply/requests');
@@ -104,7 +113,7 @@ test('the token allowlist is closed by default', () => {
   assert.equal(apiTokenAllows('POST', '/api/v1/jobs/job-1/prepare', all), false);
   assert.equal(apiTokenAllows('GET', '/api/v1/jobs/job-1/../../account/export', all), false);
   assert.equal(apiTokenAllows('POST', '/api/v1/remote-apply/requests/0f1e2d3c-4b5a-4978-8a9b-0c1d2e3f4a5b/approve', ['applications:read']), false);
-  assert.equal(apiTokenAllows('POST', '/api/v1/remote-apply/requests/0f1e2d3c-4b5a-4978-8a9b-0c1d2e3f4a5b/approve', ['applications:write']), true);
+  assert.equal(apiTokenAllows('POST', '/api/v1/remote-apply/requests/0f1e2d3c-4b5a-4978-8a9b-0c1d2e3f4a5b/approve', all), false, 'approving is never a token right');
   assert.equal(apiTokenAllows('DELETE', '/api/v1/remote-apply/requests/0f1e2d3c-4b5a-4978-8a9b-0c1d2e3f4a5b', all), false);
   assert.equal(apiTokenAllows('GET', '/api/v1/api-tokens', all), false);
 });

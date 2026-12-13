@@ -23,7 +23,7 @@ a restart). The second fill must be the same as the one the user looked at, or t
    is used, since the temporary path changes per run.
 2. The user can approve a rehearsal that is `READY_FOR_REVIEW` (every required field filled and read back, nothing left
    for them), less than 24 hours old, the newest run for that job, on the same form URL. Approving queues a `SUBMIT` run
-   with `approved_from` and `approved_fingerprint` (migration 031; a CHECK keeps the pair consistent).
+   with `approved_from` and `approved_fingerprint` (migration 034; a CHECK keeps the pair consistent).
 3. The submit run re-fills the form and passes every existing autopilot gate. In addition, **it clicks only if its own
    fingerprint equals the approved one.** Any difference (the employer edited the form, a fact or CV changed, a value did
    not stick) stops before the click with "Not submitted: the form or your details changed since you reviewed it".
@@ -40,9 +40,14 @@ a restart). The second fill must be the same as the one the user looked at, or t
    answers. The fingerprint hashes what is typed, not its source, so this matches. If the answers cannot be shown, the
    fill is not approvable. Autopilot sends unread AI answers only with `JOBPILOT_AUTOPILOT_SUBMIT_AI_ANSWERS=true`.
 6a. Navigation clicks (amended 2026-12-12): following an Apply link or button and clicking Next on multi-page forms is
-   allowed in every mode, from stagehand-navigate.ts only, with native form submission cancelled; a confirmation that
+   allowed in every mode, from stagehand-navigate.ts only, with native form submission cancelled and (amended 2026-12-13) everything the
+   page's code tries to send refused; if it tried, the fill cannot be approved. A confirmation that still
    appears after such a click is reported as `SUBMISSION_UNKNOWN`, never hidden. The main browser adapter still has no
    click (tests/browser-prefill.test.ts).
+6b. Who approves (amended 2026-12-13): only the signed-in user in JobPilot, or the linked user in Telegram. Never an access
+   token: an assistant cannot prove that the user agreed. Nor an admin in support access.
+6c. What can be approved (amended 2026-12-13): only a fill with a picture of every page, and in Telegram only when the
+   card shows that picture and every AI answer in full.
 7. Outcomes are unchanged: `SUBMITTED` only on a recognised confirmation page, `SUBMISSION_UNKNOWN` otherwise, never
    retried; a process that dies during a submit run records `SUBMISSION_UNKNOWN`.
 
@@ -51,7 +56,7 @@ a restart). The second fill must be the same as the one the user looked at, or t
 - **Fill:** sending a job link to the linked bot (or `apply_to_job` over MCP) is the user's request to fill that form
   and never submit it. The bot explains this when the chat is linked; the request is recorded with the same
   `PREFILL_REHEARSAL_NO_SUBMIT` scope and 30-minute window as the web flow.
-- **Submit:** tapping Submit on a specific review (or `approve_submission` after the user said yes) is the separate
+- **Submit:** tapping Submit on a specific review (or on the application's page in JobPilot) is the separate
   `SUBMIT_APPLICATION` consent for that job, recorded at that moment.
 
 ## Consequences

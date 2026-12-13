@@ -10,9 +10,11 @@
  * - Next/Continue is clicked only when exactly one such button is in the form, and its text says nothing about
  *   submitting. Before any click a guard cancels native form submission (the `submit` event and form.submit()), so a
  *   server-rendered "Continue" that would POST the form does nothing and the run stops there instead.
- * - A JavaScript form could still send the application from its own Next handler. That cannot be blocked from the
- *   page, so after every click the page is checked for a new confirmation and, if one appeared, the run reports
- *   "Submission not yet confirmed" (never "nothing was submitted") and is never retried.
+ * - A JavaScript form could send the application from its own Next handler. While a click is being followed, everything
+ *   the page tries to send (fetch, XMLHttpRequest, beacons, WebSocket) is refused; see NETWORK_HOLD_SCRIPT. If it
+ *   tried, the walk stops and the user finishes the form. Without that script on the page, nothing is clicked.
+ * - As a last check, a confirmation that appears after a click is reported as "Submission not yet confirmed" (never
+ *   "nothing was submitted") and is never retried.
  */
 import { classifySubmission } from './prefill-rehearsal.ts';
 
@@ -32,6 +34,35 @@ export const SUBMIT_GUARD_SCRIPT = `(() => {
   HTMLFormElement.prototype.submit = function () { if (window.__jobpilotAllowSubmit) return native.call(this); window.__jobpilotBlocked += 1; };
   return true;
 })()`;
+
+/**
+ * Installed before any page script runs (stagehand-session.ts), so the page cannot keep an unguarded copy of these
+ * functions. Does nothing until a navigation click turns `hold` on. Beacons are dropped without stopping the walk:
+ * they carry analytics, and their sender never learns the outcome.
+ */
+export const NETWORK_HOLD_SCRIPT = `(() => {
+  if (window.__jobpilotNet) return;
+  const net = window.__jobpilotNet = { hold: false, held: 0 };
+  const held = (method) => { if (!net.hold || /^(get|head|options)$/i.test(method || 'GET')) return false; net.held += 1; return true; };
+  const nativeFetch = window.fetch;
+  window.fetch = function (input, init) {
+    const method = (init && init.method) || (input instanceof Request ? input.method : 'GET');
+    return held(method) ? Promise.reject(new TypeError('Failed to fetch')) : nativeFetch.apply(this, arguments);
+  };
+  const xhr = XMLHttpRequest.prototype; const open = xhr.open; const send = xhr.send; const methods = new WeakMap();
+  xhr.open = function (method) { methods.set(this, String(method)); return open.apply(this, arguments); };
+  xhr.send = function () {
+    if (!held(methods.get(this))) return send.apply(this, arguments);
+    setTimeout(() => { this.dispatchEvent(new ProgressEvent('error')); this.dispatchEvent(new ProgressEvent('loadend')); });
+  };
+  const beacon = navigator.sendBeacon;
+  navigator.sendBeacon = function () { return net.hold ? true : beacon.apply(navigator, arguments); };
+  const socketSend = WebSocket.prototype.send;
+  WebSocket.prototype.send = function () { if (!held('SEND')) return socketSend.apply(this, arguments); };
+})()`;
+const HOLD_SCRIPT = `(() => { if (!window.__jobpilotNet) return false; window.__jobpilotNet.hold = true; return true; })()`;
+// Once the page tried to send something the hold stays on, so a retry cannot get through later.
+const RELEASE_SCRIPT = `(() => { const net = window.__jobpilotNet; if (!net) return 0; if (!net.held) net.hold = false; return net.held; })()`;
 
 const SHARED = `
   const visible = (element) => { const box = element.getBoundingClientRect(); return box.width > 0 && box.height > 0 && !element.disabled; };
@@ -78,11 +109,14 @@ export interface NavigationResult {
   moved: boolean;
   /** A native submission was attempted by the page and cancelled: the form continues on a server-rendered page. */
   blockedSubmit: boolean;
+  /** The page's own code tried to send something after the click; it was refused and the walk must stop. */
+  heldRequest: boolean;
   /** A confirmation appeared after the click: the site may have sent the application. Never retried. */
   confirmationAppeared: boolean;
   reason?: string;
 }
 
+const stayed = (reason: string): NavigationResult => ({ moved: false, blockedSubmit: false, heldRequest: false, confirmationAppeared: false, reason });
 const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
 async function afterClick(page: PageLike, before: { signature: string; text: string; url: string }, waitMs: number): Promise<NavigationResult> {
@@ -99,7 +133,8 @@ async function afterClick(page: PageLike, before: { signature: string; text: str
   const url = await page.url().catch(() => before.url);
   const confirmationAppeared = classifySubmission({ finalUrl: url, pageText: text, pageTextBefore: before.text }, before.url) === 'CONFIRMED';
   const blockedSubmit = Number(await page.evaluate<number>(BLOCKED_SCRIPT).catch(() => 0)) > 0;
-  return { moved: Boolean(signature) && signature !== before.signature, blockedSubmit, confirmationAppeared };
+  const heldRequest = Number(await page.evaluate<number>(RELEASE_SCRIPT).catch(() => 0)) > 0;
+  return { moved: Boolean(signature) && signature !== before.signature, blockedSubmit, heldRequest, confirmationAppeared };
 }
 
 async function snapshot(page: PageLike) {
@@ -109,12 +144,13 @@ async function snapshot(page: PageLike) {
 /** From a posting page to its form: follows the single Apply link, or clicks the single non-submit Apply button. */
 export async function openApplication(page: PageLike, options: { waitMs?: number; timeoutMs?: number } = {}): Promise<NavigationResult> {
   const entry = await page.evaluate<{ kind: 'link'; href: string } | { kind: 'button' } | { kind: 'none'; reason: string }>(APPLY_ENTRY_SCRIPT);
-  if (entry.kind === 'none') return { moved: false, blockedSubmit: false, confirmationAppeared: false, reason: entry.reason };
+  if (entry.kind === 'none') return stayed(entry.reason);
   const before = await snapshot(page);
   if (entry.kind === 'link') {
     await page.goto(entry.href, { timeout: options.timeoutMs ?? 30_000 } as never);
   } else {
     await page.evaluate(SUBMIT_GUARD_SCRIPT);
+    if (!await page.evaluate<boolean>(HOLD_SCRIPT)) return stayed('sending could not be blocked');
     await page.locator('[data-jobpilot-nav="apply"]').click();
   }
   return afterClick(page, before, options.waitMs ?? 15_000);
@@ -123,9 +159,10 @@ export async function openApplication(page: PageLike, options: { waitMs?: number
 /** One step forward in a multi-page form. Only when there is exactly one Next/Continue button that does not submit. */
 export async function nextStep(page: PageLike, options: { waitMs?: number } = {}): Promise<NavigationResult> {
   const found = await page.evaluate<number>(NEXT_SCRIPT);
-  if (found !== 1) return { moved: false, blockedSubmit: false, confirmationAppeared: false, reason: found ? 'several next buttons' : 'no next button' };
+  if (found !== 1) return stayed(found ? 'several next buttons' : 'no next button');
   await page.evaluate(SUBMIT_GUARD_SCRIPT);
   const before = await snapshot(page);
+  if (!await page.evaluate<boolean>(HOLD_SCRIPT)) return stayed('sending could not be blocked');
   await page.locator('[data-jobpilot-nav="next"]').click();
   return afterClick(page, before, options.waitMs ?? 10_000);
 }

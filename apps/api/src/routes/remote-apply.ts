@@ -2,11 +2,12 @@
  * Routes: remote apply (docs/features/remote-apply.md). The Telegram webhook, Telegram linking, personal access tokens,
  * and the request API that MCP clients use. Each function returns NEXT when the request is not one of its routes.
  */
-import { apiTokens, remoteApply, telegram, telegramLinks } from '../composition.ts';
+import { apiTokens, store, remoteApply, telegram, telegramLinks } from '../composition.ts';
 import { RemoteApplyError } from '../../../../packages/remote-apply/src/remote-apply-service.ts';
 import { ApiTokenError } from '../../../../packages/identity/src/api-token-service.ts';
 import { TelegramLinkError } from '../../../../packages/telegram/src/telegram-link-service.ts';
 import { rateLimit, readJson, readRaw, safeTokenEqual, send } from '../http/http.ts';
+import { recordAgentRun } from '../../../../packages/agents/src/agent-service.ts';
 import { NEXT, type AuthedContext, type PublicContext } from './context.ts';
 
 /**
@@ -84,10 +85,11 @@ export async function remoteApplyRoutes(ctx: AuthedContext): Promise<unknown> {
 
     // Request API (MCP clients with a token, or the signed-in user).
     if (path === '/api/v1/remote-apply/requests') {
-      if (method === 'GET') return send(response, 200, { data: await remoteApply.list(userId, tenantId, Number(url.searchParams.get('limit') ?? 10)) });
+      if (method === 'GET') return send(response, 200, { data: await remoteApply.list(userId, tenantId, Number(url.searchParams.get('limit') ?? 10), url.searchParams.get('sessionId')) });
       if (method === 'POST') {
         const body = await readJson(request);
         const { request: created, created: isNew } = await remoteApply.create(userId, tenantId, { channel: 'mcp', url: body.url });
+        if (isNew && apiTokenPrincipal) await recordAgentRun(store, 'assistant', userId, 'Sent a job link to fill');
         return send(response, isNew ? 202 : 200, { data: created });
       }
     }
@@ -105,6 +107,7 @@ export async function remoteApplyRoutes(ctx: AuthedContext): Promise<unknown> {
         return response.end(image);
       }
       if (method === 'POST' && action === 'approve') {
+        if (!ctx.session || ctx.support) return send(response, 403, { error: { code: 'SESSION_REQUIRED', message: 'Only you can approve: open this application in JobPilot or Telegram.' } });
         if (!await rateLimit(response, `remote-approve:${tenantId}:${userId}`, 20, 60 * 60_000)) return;
         return send(response, 202, { data: await remoteApply.approve(userId, tenantId, id) });
       }

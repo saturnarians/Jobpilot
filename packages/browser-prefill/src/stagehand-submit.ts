@@ -56,7 +56,7 @@ export async function submitForm(page: PageLike, options: { timeoutMs?: number; 
   // Wording already on the page (e.g. "Thank you for your interest") must not count as a confirmation afterwards.
   const pageTextBefore = await page.evaluate<string>(PAGE_TEXT_SCRIPT).catch(() => '');
   // Navigation installs a guard that cancels native form submission (stagehand-navigate.ts); this is the approved click.
-  await page.evaluate('(() => { window.__jobpilotAllowSubmit = true; return true; })()');
+  await page.evaluate('(() => { window.__jobpilotAllowSubmit = true; if (window.__jobpilotNet) window.__jobpilotNet.hold = false; return true; })()');
   await page.locator('[data-jobpilot-submit="1"]').click();
   const deadline = Date.now() + (options.timeoutMs ?? 20_000);
   let evidence: SubmitEvidence = { finalUrl: formUrl, pageText: '', pageTextBefore };

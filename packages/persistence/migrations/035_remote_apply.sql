@@ -78,4 +78,9 @@ CREATE TABLE IF NOT EXISTS api_tokens (
 );
 CREATE INDEX IF NOT EXISTS api_tokens_owner_idx ON api_tokens(user_id, tenant_id, created_at DESC);
 
+-- Assistants connected with those tokens have the same switches as the built-in agents (docs/features/agents.md).
+INSERT OR IGNORE INTO agents(id) VALUES ('assistant');
+
 INSERT OR IGNORE INTO schema_migrations(version, applied_at) VALUES (32, CURRENT_TIMESTAMP);
+
+INSERT OR IGNORE INTO schema_migrations(version,applied_at) VALUES (35,CURRENT_TIMESTAMP);

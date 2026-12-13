@@ -5,12 +5,13 @@
  * token carries explicit scopes, an expiry (default 90 days, at most a year) and can be revoked; suspended users' tokens
  * stop working at once. Tokens are created and revoked only from a signed-in browser session, never with a token.
  */
-import { createHash, randomBytes, randomUUID } from 'node:crypto';
+import { randomBytes, randomUUID } from 'node:crypto';
+import { hashToken } from './auth-service.ts';
 import type { DatabasePort } from '../../persistence/src/database-port.ts';
 
 export const API_TOKEN_SCOPES = ['jobs:read', 'applications:read', 'applications:write'] as const;
 export type ApiTokenScope = typeof API_TOKEN_SCOPES[number];
-export const API_TOKEN_PREFIX = 'jp_pat_';
+const PREFIX = 'jp_pat_';
 const TOKEN_RE = /^jp_pat_[A-Za-z0-9_-]{43}$/;
 const MAX_ACTIVE_TOKENS = 10;
 const DEFAULT_DAYS = 90;
@@ -26,8 +27,7 @@ export class ApiTokenError extends Error {
 export interface ApiTokenPrincipal { tokenId: string; userId: string; tenantId: string; scopes: ApiTokenScope[] }
 export interface ApiTokenSummary { id: string; name: string; scopes: ApiTokenScope[]; createdAt: string; expiresAt: string; lastUsedAt: string | null; revokedAt: string | null }
 
-const hash = (token: string) => createHash('sha256').update(token).digest('hex');
-export const looksLikeApiToken = (value: string | undefined): value is string => typeof value === 'string' && value.startsWith(API_TOKEN_PREFIX);
+export const looksLikeApiToken = (value: string | undefined): value is string => typeof value === 'string' && value.startsWith(PREFIX);
 
 export class ApiTokenService {
   private readonly database: DatabasePort;
@@ -42,14 +42,14 @@ export class ApiTokenService {
     if (typeof days !== 'number' || !Number.isInteger(days) || days < 1 || days > MAX_DAYS) throw new ApiTokenError(`expiresInDays must be a whole number from 1 to ${MAX_DAYS}.`, 'VALIDATION');
     const now = this.now();
     const nowIso = now.toISOString();
-    const token = API_TOKEN_PREFIX + randomBytes(32).toString('base64url');
+    const token = PREFIX + randomBytes(32).toString('base64url');
     const id = randomUUID();
     await this.database.transaction(async (tx) => {
       const active = await tx.queryOne<{ count: number }>('SELECT COUNT(*) AS count FROM api_tokens WHERE user_id=$1 AND tenant_id=$2 AND revoked_at IS NULL AND expires_at>$3',
         [userId, tenantId, nowIso]);
       if (Number(active?.count ?? 0) >= MAX_ACTIVE_TOKENS) throw new ApiTokenError(`You can have up to ${MAX_ACTIVE_TOKENS} active tokens. Revoke one first.`, 'LIMIT');
       await tx.execute(`INSERT INTO api_tokens(id,token_hash,user_id,tenant_id,name,scopes_json,created_at,expires_at) VALUES($1,$2,$3,$4,$5,$6,$7,$8)`,
-        [id, hash(token), userId, tenantId, name, JSON.stringify(scopes), nowIso, new Date(now.getTime() + days * 24 * 60 * 60_000).toISOString()]);
+        [id, hashToken(token), userId, tenantId, name, JSON.stringify(scopes), nowIso, new Date(now.getTime() + days * 24 * 60 * 60_000).toISOString()]);
     });
     const summary = (await this.list(userId, tenantId)).find((item) => item.id === id)!;
     return { token, summary };
@@ -75,7 +75,7 @@ export class ApiTokenService {
     const row = await this.database.queryOne<{ id: string; userId: string; tenantId: string; scopesJson: string; expiresAt: string; revokedAt: string | null;
       lastUsedAt: string | null; suspendedAt: string | null }>(`SELECT t.id,t.user_id AS "userId",t.tenant_id AS "tenantId",t.scopes_json AS "scopesJson",
       t.expires_at AS "expiresAt",t.revoked_at AS "revokedAt",t.last_used_at AS "lastUsedAt",u.suspended_at AS "suspendedAt"
-      FROM api_tokens t JOIN users u ON u.id=t.user_id AND u.tenant_id=t.tenant_id WHERE t.token_hash=$1`, [hash(token)]);
+      FROM api_tokens t JOIN users u ON u.id=t.user_id AND u.tenant_id=t.tenant_id WHERE t.token_hash=$1`, [hashToken(token)]);
     if (!row || row.revokedAt || row.suspendedAt || Date.parse(row.expiresAt) <= now.getTime()) return null;
     if (!row.lastUsedAt || now.getTime() - Date.parse(row.lastUsedAt) > TOUCH_EVERY_MS) {
       await this.database.execute('UPDATE api_tokens SET last_used_at=$1 WHERE id=$2', [now.toISOString(), row.id]);

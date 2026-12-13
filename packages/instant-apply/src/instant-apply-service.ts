@@ -1,6 +1,7 @@
 import { createHash, randomUUID } from 'node:crypto';
 import type { DatabasePort, QueryExecutor } from '../../persistence/src/database-port.ts';
-import { extractJobPosting, extractJobPostingFromSnapshot, type JobExtractionResult, type JobPageSnapshot, type NormalizedJobPosting } from '../../extraction/src/job-posting-extractor.ts';
+import { extractJobPosting,judgePage, extractJobPostingFromSnapshot, type JobExtractionResult, type JobPageSnapshot, type NormalizedJobPosting } from '../../extraction/src/job-posting-extractor.ts';
+import type { createPageJudge } from '../../extraction/src/page-kind.ts';
 import { validateJobUrl } from '../../extraction/src/public-job-fetch.ts';
 
 export type InstantApplyStatus = 'PENDING' | 'PROCESSING' | 'EXTRACTED' | 'FAILED' | 'CANCELLED';
@@ -17,6 +18,8 @@ type Dependencies = {
   validateUrl?:(value:string)=>Promise<URL>;
   extract?:(value:string)=>Promise<JobExtractionResult>;
   extractSnapshot?:(snapshot:JobPageSnapshot,sourceUrl:string)=>Promise<JobExtractionResult>|JobExtractionResult;
+  /** AI second opinion on pasted pages (extraction/page-kind.ts); without it the fixed rules decide. */
+  askPageKind?:ReturnType<typeof createPageJudge>;
   maxAttempts?:number;
   retryBaseMs?:number;
   retryMaxMs?:number;
@@ -32,6 +35,7 @@ export class InstantApplyService {
   private readonly validateUrl:(value:string)=>Promise<URL>;
   private readonly extract:(value:string)=>Promise<JobExtractionResult>;
   private readonly extractSnapshot:(snapshot:JobPageSnapshot,sourceUrl:string)=>Promise<JobExtractionResult>|JobExtractionResult;
+  private readonly askPageKind:Dependencies['askPageKind'];
   private readonly maxAttempts:number;
   private readonly retryBaseMs:number;
   private readonly retryMaxMs:number;
@@ -43,6 +47,7 @@ export class InstantApplyService {
     this.validateUrl=dependencies.validateUrl??validateJobUrl;
     this.extract=dependencies.extract??extractJobPosting;
     this.extractSnapshot=dependencies.extractSnapshot??extractJobPostingFromSnapshot;
+    this.askPageKind=dependencies.askPageKind;
     this.maxAttempts=boundedInteger(dependencies.maxAttempts??5,1,10);
     this.retryBaseMs=boundedInteger(dependencies.retryBaseMs??1_000,100,60_000);
     this.retryMaxMs=boundedInteger(dependencies.retryMaxMs??15*60_000,this.retryBaseMs,60*60_000);
@@ -131,6 +136,16 @@ export class InstantApplyService {
     return session;
   }
 
+  /** The user says a page refused as NOT_A_JOB is a job after all: continue with what was read from it. */
+  async acceptPage(id:string,userId:string,tenantId:string):Promise<InstantApplySession>{
+    const result=await this.database.execute(`UPDATE instant_apply_sessions SET status='EXTRACTED',error_code=NULL,error_message=NULL,updated_at=$1
+      WHERE id=$2 AND user_id=$3 AND tenant_id=$4 AND status='FAILED' AND error_code='NOT_A_JOB'`,[new Date().toISOString(),id,userId,tenantId]);
+    const session=await this.getSession(id,userId,tenantId);
+    if(!session)throw new InstantApplyError('Intake session not found.','NOT_FOUND');
+    if(!result.changes)throw new InstantApplyError('This page was not refused, so there is nothing to change.','CONFLICT');
+    return session;
+  }
+
   /**
    * Compatibility helper for deterministic in-process tests. Production execution
    * is performed by apps/worker, never by the API server.
@@ -156,6 +171,9 @@ export class InstantApplyService {
         ? await this.extractSnapshot(JSON.parse(task.snapshotJson) as JobPageSnapshot,task.sourceUrl)
         : await this.extract(task.sourceUrl);
       if(!result.job.title&&!result.job.description)throw new Error('NO_JOB_CONTENT');
+      // Only links people paste are questioned: "queue:" intakes come from JobPilot's own job list.
+      const fromJobList=await this.database.queryOne(`SELECT 1 AS found FROM instant_apply_idempotency WHERE session_id=$1 AND idempotency_key LIKE 'queue:%'`,[task.sessionId]);
+      const notAJob=fromJobList?undefined:await judgePage(result,this.askPageKind&&((page)=>this.askPageKind!(page,task.userId)));
       const now=new Date().toISOString();
       await this.database.transaction(async(tx)=>{
         // Lease owner is a fencing token: a stale worker cannot complete a reclaimed job.
@@ -163,6 +181,14 @@ export class InstantApplyService {
           SET status='COMPLETED',lease_owner=NULL,lease_until=NULL,last_error_code=NULL,updated_at=$1
           WHERE id=$2 AND status='PROCESSING' AND lease_owner=$3`,[now,task.outboxId,task.leaseOwner]);
         if(!completed.changes)return;
+        if(notAJob){
+          // What was read is kept, so the user can overrule this (acceptPage).
+          await tx.execute(`UPDATE instant_apply_sessions SET status='FAILED',job_json=$1,content_hash=$2,extraction_method=$3,
+            error_code='NOT_A_JOB',error_message=$4,updated_at=$5,completed_at=$5
+            WHERE id=$6 AND user_id=$7 AND tenant_id=$8 AND status='PROCESSING'`,
+            [JSON.stringify(result.job),result.contentHash,result.method,notAJob,now,task.sessionId,task.userId,task.tenantId]);
+          return;
+        }
         await tx.execute(`UPDATE instant_apply_sessions SET status='EXTRACTED',job_json=$1,content_hash=$2,extraction_method=$3,
           error_code=NULL,error_message=NULL,updated_at=$4,completed_at=$4
           WHERE id=$5 AND user_id=$6 AND tenant_id=$7 AND status='PROCESSING'`,
@@ -232,7 +258,9 @@ export class InstantApplyService {
         LEFT JOIN instant_apply_snapshots p ON p.session_id=s.id
         WHERE ((o.status='PENDING' AND o.available_at<=$1) OR (o.status='PROCESSING' AND o.lease_until<=$1))
           AND o.attempts<o.max_attempts AND s.status IN ('PENDING','PROCESSING')
-        ORDER BY o.available_at,o.created_at LIMIT 1 FOR UPDATE OF o`,[nowIso]);
+        -- Users take turns (least recently served first), so one user's batch cannot hold up the rest.
+        ORDER BY COALESCE((SELECT MAX(o2.updated_at) FROM instant_apply_sessions s2 JOIN instant_apply_outbox o2 ON o2.session_id=s2.id
+          WHERE s2.user_id=s.user_id AND s2.tenant_id=s.tenant_id AND o2.attempts>0),''),o.available_at,o.created_at LIMIT 1 FOR UPDATE OF o`,[nowIso]);
       if(!row)return null;
       const changed=await tx.execute(`UPDATE instant_apply_outbox SET status='PROCESSING',attempts=attempts+1,
         lease_owner=$1,lease_until=$2,updated_at=$3

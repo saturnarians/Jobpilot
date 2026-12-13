@@ -4,7 +4,7 @@
  */
 import { createServer } from 'node:http';
 import { randomUUID } from 'node:crypto';
-import { store, auth, extensionAuth, apiTokens, instantApply, runPrefillWorker, port, isProduction, enableInlineTestWorker, host, metrics, errorReporter, activity } from './composition.ts';
+import { store, auth, extensionAuth, apiTokens, instantApply, runPrefillWorker, port, isProduction, enableInlineTestWorker, host, metrics, errorReporter, activity, supportAccess, userAdmin, agents } from './composition.ts';
 import { looksLikeApiToken } from '../../../packages/identity/src/api-token-service.ts';
 import { apiTokenAllows } from './http/api-token-scopes.ts';
 import { remoteApplyRoutes, telegramWebhookRoute } from './routes/remote-apply.ts';
@@ -35,6 +35,8 @@ import { outreachRoutes } from './routes/outreach.ts';
 import { applicationRoutes } from './routes/applications.ts';
 import { NEXT, type AuthedContext, type PublicContext } from './routes/context.ts';
 import { sendError } from './http/errors.ts';
+import { agentRoutes } from './routes/agents.ts';
+import { refusedInSupport, SUPPORT_HEADER } from './http/support-mode.ts';
 
 const server = createServer(async (request, response) => {
   setJsonHeaders(response);
@@ -88,7 +90,18 @@ const server = createServer(async (request, response) => {
     if ((await authRoutes(publicContext)) !== NEXT) return;
     if ((await googleAuthRoutes(publicContext)) !== NEXT) return;
 
-    const session = await auth.resolveSession(sessionToken);
+    const ownSession = await auth.resolveSession(sessionToken);
+    const supportId = request.headers[SUPPORT_HEADER];
+    const support = typeof supportId === 'string' && ownSession && sessionToken ? await supportAccess.resolve(supportId, sessionToken) : null;
+    if (supportId !== undefined) {
+      if (!ownSession) return send(response, 401, { error: { code: 'AUTH_REQUIRED', message: 'Sign in to continue.' } });
+      if (!support) return send(response, 403, { error: { code: 'SUPPORT_ENDED', message: 'Your access to this account has ended.' } });
+      if (refusedInSupport(method, url.pathname)) return send(response, 403, { error: { code: 'SUPPORT_NOT_ALLOWED', message: 'Only the account owner can do this.' } });
+      // Recorded before it runs, so no change made in someone's account can miss the log.
+      if (method !== 'GET' && method !== 'HEAD') await userAdmin.record(support.actorUserId, 'support.change', support.userId, { access: support.id, request: `${method} ${url.pathname}` });
+    }
+    // From here on the request is the user's, with a user's rights, whoever the admin is.
+    const session = support ? { userId: support.userId, tenantId: support.tenantId, expiresAt: support.expiresAt, role: 'USER' as const } : ownSession;
     if ((await sessionRoutes({ ...publicContext, session })) !== NEXT) return;
 
     // Development-only identity shim; never available in production.
@@ -105,7 +118,7 @@ const server = createServer(async (request, response) => {
     const tenantId = session?.tenantId ?? extensionPrincipal?.tenantId ?? apiTokenPrincipal?.tenantId;
     if (!userId) return send(response, 401, { error: { code: 'AUTH_REQUIRED', message: 'Sign in to continue.' } });
     // Retention: this user used JobPilot today (signed-in session or extension; not the development shim).
-    if (session || extensionPrincipal || apiTokenPrincipal) void activity.touch(userId);
+    if ((session && !support) || extensionPrincipal || apiTokenPrincipal) void activity.touch(userId);
     if (apiTokenPrincipal) {
       // Tokens are for programs (MCP servers, scripts), not web pages: a browser Origin means the token leaked into a page.
       if (requestOrigin !== undefined) return send(response, 403, { error: { code: 'CORS_REJECTED', message: 'Access tokens cannot be used from a browser page.' } });
@@ -113,6 +126,7 @@ const server = createServer(async (request, response) => {
         return send(response, 403, { error: { code: 'SCOPE_INVALID', message: 'The access token does not grant this operation.' } });
       }
       if (!await rateLimit(response, `api-token:${apiTokenPrincipal.tokenId}`, 120, 60_000)) return;
+      if (!await agents.allows('assistant', userId)) return send(response, 403, { error: { code: 'AGENT_OFF', message: 'AI assistants are turned off for this account. Turn them on under Your agents on the JobPilot dashboard.' } });
     }
     const usingExtensionToken = !session && !!extensionPrincipal;
     if (usingExtensionToken) {
@@ -137,7 +151,8 @@ const server = createServer(async (request, response) => {
       if ((canReadSession || canReadFill || canQuickFill) && !await rateLimit(response, `extension-session-read:${tenantId}:${userId}`, 60, 60_000)) return;
     }
 
-    const authed: AuthedContext = { ...publicContext, session, userId, tenantId, usingExtensionToken, extensionPrincipal, apiTokenPrincipal, role: session?.role ?? 'USER' };
+    // The admin's own token is withheld in support mode: nothing done for the user may touch the admin's session.
+    const authed: AuthedContext = { ...publicContext, sessionToken: support ? undefined : sessionToken, support, session, userId, tenantId, usingExtensionToken, extensionPrincipal, apiTokenPrincipal, role: session?.role ?? 'USER' };
     // Before instantApplyRoutes, which owns the rest of /api/v1/instant-apply/sessions/:id/…
     if ((await outreachRoutes(authed)) !== NEXT) return;
     if ((await instantApplyRoutes(authed)) !== NEXT) return;
@@ -146,6 +161,7 @@ const server = createServer(async (request, response) => {
     if ((await billingRoutes(authed)) !== NEXT) return;
     if ((await accountRoutes(authed)) !== NEXT) return;
     if ((await dashboardRoutes(authed)) !== NEXT) return;
+    if ((await agentRoutes(authed)) !== NEXT) return;
     if ((await resumeRoutes(authed)) !== NEXT) return;
     if ((await autopilotRoutes(authed)) !== NEXT) return;
     if ((await prefillRoutes(authed)) !== NEXT) return;

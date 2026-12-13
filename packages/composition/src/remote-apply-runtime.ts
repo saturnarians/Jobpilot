@@ -79,6 +79,6 @@ export function createRemoteApplyRuntime(store: DatabasePort, deps: {
   const api = deps.telegramApi ?? new TelegramBotApi(config.token);
   const inbox = new TelegramInbox(store);
   const bot = new TelegramBot({ api, links, remoteApply, appOrigin: config.appOrigin });
-  const notifier = new TelegramNotifier({ api, links, remoteApply });
+  const notifier = new TelegramNotifier({ api, links, remoteApply, appOrigin: config.appOrigin });
   return { remoteApply, links, telegram: { config, api, inbox, bot, notifier } };
 }

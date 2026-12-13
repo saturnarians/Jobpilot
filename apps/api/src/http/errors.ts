@@ -46,7 +46,7 @@ export function sendError(response: ServerResponse, error: unknown, requestId: s
     return send(response, status, { error: { code: error.code, message: error.message } });
   }
   if (error instanceof UserAdminError) {
-    const status = error.code === 'NOT_FOUND' ? 404 : error.code === 'VALIDATION' ? 400 : 409;
+    const status = error.code === 'NOT_FOUND' ? 404 : error.code === 'SUPERADMIN_REQUIRED' || error.code === 'FORBIDDEN' ? 403 : error.code === 'VALIDATION' ? 400 : 409;
     return send(response, status, { error: { code: error.code, message: error.message } });
   }
   if (error instanceof IdentityError && error.code === 'ACCOUNT_SUSPENDED') {

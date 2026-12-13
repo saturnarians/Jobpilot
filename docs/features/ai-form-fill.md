@@ -44,7 +44,7 @@ The label rules are exact and fill only when every word of a fact's name appears
 3. Every pair must name a field that was offered and a fact that exists. It then goes through the same rules as a label match: sensitive and EEO questions stay with you, a dropdown needs an option that exactly matches your value, and each fact is used once.
 4. The report marks these fields *"matched by AI; check it"*.
 
-If the model fails, times out, or the daily budget (`JOBPILOT_LLM_DAILY_CALL_LIMIT`) is used up, the rules-only plan stands; nothing fails.
+If the model fails, times out, or the daily budget is used up (the user's share or everyone's, [AI budget](../operations/ai-budget.md)), the rules-only plan stands; nothing fails.
 
 **Cost:** one call per form, about 1–2k tokens. It's free with a local model; on Fedora, run `ollama serve` and then `JOBPILOT_LLM_PROVIDER=ollama`.
 

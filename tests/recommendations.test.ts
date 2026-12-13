@@ -83,7 +83,7 @@ class FakeModel implements TextGenerationPort {
   }
 }
 
-async function setup(options: { ai?: boolean; perDay?: number; globalBudget?: number } = {}) {
+async function setup(options: { ai?: boolean; perDay?: number; globalBudget?: number; perUserShare?: number } = {}) {
   const store = new SqliteStore(join(mkdtempSync(join(tmpdir(), 'jobpilot-reco-')), 'db.sqlite'));
   const auth = new AuthService(store);
   const { userId } = await auth.register('ada@example.com', 'correct horse battery staple');
@@ -106,7 +106,7 @@ async function setup(options: { ai?: boolean; perDay?: number; globalBudget?: nu
   model.scores = { 'Backend Engineer': 9, 'Platform Engineer': 6 };
   const service = new ScoringService(store, {
     persistence: new ApiPersistence(store), resumes,
-    generation: options.ai === false ? null : { generator: model, budget: new DailyCallBudget(options.globalBudget ?? 100), timeoutMs: 1000 },
+    generation: options.ai === false ? null : { generator: model, budget: new DailyCallBudget(options.globalBudget ?? 100, undefined, options.perUserShare ?? null), timeoutMs: 1000 },
     aiPerUserPerDay: options.perDay ?? 50,
   });
   return { store, service, model, userId, tenantId, resumes };
@@ -258,4 +258,13 @@ test('no matches: says why, in order of what to fix first', async () => {
   await service.runPass(userId, tenantId);
   assert.deepEqual(await service.whyNoMatches(userId, tenantId), { reason: 'NO_CV' });
   store.close();
+});
+
+test('when a user has used their share of AI calls, the rest of the pass are estimates and it says why', async () => {
+  const { service, userId, tenantId, model } = await setup({ perUserShare: 1 });
+  await service.createSearch(userId, tenantId, { name: 'All', query: 'engineer', minScore: 6 });
+  const result = await service.runPass(userId, tenantId);
+  assert.equal(result.aiScored, 1, 'one AI score fits in the share');
+  assert.equal(result.aiStoppedBecause, 'USER_SHARE');
+  assert.equal(model.calls.length, 1);
 });

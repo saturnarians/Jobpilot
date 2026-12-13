@@ -1,6 +1,6 @@
 # Remote apply: Telegram bot and MCP server
 
-**Status:** Implemented on `feat/telegram-mcp-remote-apply`. Off until configured: the bot needs a token from
+**Status:** Implemented. Off until configured: the bot needs a token from
 @BotFather, the MCP server needs a personal access token, and submitting needs the autopilot submit switches.
 **Decisions:** ADR-0001, ADR-0002, [ADR-0003 (approved submit)](../adr/0003-approved-submit-from-review.md),
 [data boundaries](../architecture/data-boundaries.md).
@@ -12,7 +12,7 @@ Send a job link from Telegram, or ask an AI assistant (Claude Desktop, Claude Co
 1. reads the job page (Instant Apply extraction),
 2. fills a server-side copy of the public application form with your confirmed facts and CV (prefill rehearsal),
 3. sends you the review: which fields it filled and checked, what still needs you, and a screenshot,
-4. submits **only when you tap Submit** (or tell the assistant to), and only if a fresh fill matches what you reviewed,
+4. submits **only when you tap Submit** in Telegram or on the application's page in JobPilot (an AI assistant cannot), and only if a fresh fill matches what you reviewed,
 5. reports the outcome: submitted (confirmation page seen), not confirmed (check your email), or what needs you.
 
 Postings that ask for applications by email get a ready draft (to, subject, body) with an **Open in Gmail** button.
@@ -20,9 +20,9 @@ You attach your CV and send it yourself: JobPilot never holds your Gmail login o
 
 | Piece | Where |
 |---|---|
-| Request lifecycle shared by every channel | `packages/remote-apply/src/remote-apply-service.ts` (migration 032) |
+| Request lifecycle shared by every channel | `packages/remote-apply/src/remote-apply-service.ts` (migration 035) |
 | Email applications (address detection, Gmail compose link) | `packages/remote-apply/src/email-apply.ts` |
-| Approved submit (plan fingerprint) | `packages/browser-prefill/src/prefill-rehearsal.ts`, `prefill-service.ts` (migration 031) |
+| Approved submit (plan fingerprint) | `packages/browser-prefill/src/prefill-rehearsal.ts`, `prefill-service.ts` (migration 034) |
 | Telegram: Bot API client, chat linking, inbox, bot, notifier | `packages/telegram/src/` |
 | Webhook, link codes, access tokens, request API | `apps/api/src/routes/remote-apply.ts`, `apps/api/src/http/api-token-scopes.ts` |
 | Personal access tokens | `packages/identity/src/api-token-service.ts` |
@@ -119,11 +119,12 @@ never clicks Next or Submit).
 - **Multi-page forms.** After a page is filled and nothing required is left for the user, JobPilot clicks the page's
   single Next/Continue button (never one whose text says submit, send, finish, complete or confirm), waits for the
   next set of fields and fills them. Up to 6 pages. The review lists later fields as "Step 2: …".
-- **What protects you.** Before any navigation click, JobPilot cancels native form submission on the page; a
-  server-rendered "Continue" that would POST the form does nothing, and the run says the rest is yours. A site whose
-  JavaScript Next button sends the application anyway is detected (a confirmation appears) and reported as
-  "may have sent your application": never as "nothing was submitted", never retried. A form JobPilot could not walk to
-  the end is never approvable.
+- **What protects you.** Before any navigation click, JobPilot cancels native form submission and refuses everything
+  the page's own code tries to send (`NETWORK_HOLD_SCRIPT`, installed before the page's scripts run). If the page tried,
+  the walk stops, the rest is yours, and the fill cannot be approved. As a last check, a confirmation that still appears
+  is reported as "may have sent your application": never as "nothing was submitted", never retried.
+- **Every page is in the picture.** The review's screenshot stacks all pages. Without a complete picture there is
+  nothing to approve.
 - **Submit after walking.** The approved submit run walks the same pages, must produce the same fingerprint over all of
   them, and clicks the last page's submit button.
 
@@ -133,7 +134,7 @@ With `JOBPILOT_PREFILL_AI_DRAFTS=true` and a model (`JOBPILOT_LLM_*`), open ques
 approved material covers ("Why do you want to work here?") get an answer drafted from the user's confirmed facts; an
 answer that cites no fact is dropped. Sensitive questions (salary, visa, demographics…) are never drafted.
 
-- The review shows every AI answer in full (Telegram card, MCP `get_application`). Tapping **Submit** approves those
+- The review shows every AI answer in full (Telegram, the application's page, MCP `get_application`). When they do not fit in one Telegram message, or the screenshot is off or refused, the card links to JobPilot instead of offering Submit. Tapping **Submit** approves those
   answers; the submit run fills the same text from the approved answers, and the fingerprint (which hashes what is
   typed, not where it came from) must match.
 - A fill whose AI answers cannot be shown (for example an older run) is not approvable from a chat.
@@ -209,7 +210,7 @@ To fill forms, the operator also lists adapters in `JOBPILOT_PREFILL_ADAPTERS`. 
 |---|---|
 | a job link (up to 3 per message) | fill for review |
 | `/status` | your last 5 requests |
-| `/screenshots on` / `off` | picture of the filled form in reviews, or a field list only |
+| `/screenshots on` / `off` | picture of the filled form in reviews, or a link to see it in JobPilot |
 | `/unlink` | this chat stops receiving anything |
 | `/help`, `/start`, `/link CODE` | help and linking |
 | **✅ Submit** / **❌ Skip** buttons | approve the reviewed fill / drop it |
@@ -218,7 +219,7 @@ To fill forms, the operator also lists adapters in `JOBPILOT_PREFILL_ADAPTERS`. 
 
 - **Linking:** one-time 10-character codes, hashed (SHA-256), 10 minutes, single use, at most 5 open. Only private
   chats. A chat belongs to one account and an account to one chat. The sender's Telegram user id must match the one
-  that linked. Suspended accounts are not served; suspending removes the link.
+  that linked. Suspended accounts are not served; suspending the account or resetting its password removes the link.
 - **Webhook:** `X-Telegram-Bot-Api-Secret-Token` is compared in constant time; updates are only stored (inbox keyed by
   `update_id`, so retries are stored once) and handled by the worker. Handled payloads are cleared at once and the
   rows deleted after a day.
@@ -241,7 +242,6 @@ and calls your JobPilot server with a personal access token.
 | `apply_to_job` | send a link for a fill (never submits) | `applications:write` |
 | `get_application` | state, fill summary, what needs you, email draft; optional screenshot | `applications:read` |
 | `list_applications` | recent requests | `applications:read` |
-| `approve_submission` | submit a reviewed fill (destructive; only after the user said yes) | `applications:write` |
 | `skip_application` | drop a request | `applications:write` |
 
 ### Setup on Fedora (Claude Desktop, Claude Code, Cursor)
@@ -259,6 +259,13 @@ and calls your JobPilot server with a personal access token.
 
 With Gmail also connected to the assistant, "apply to this job" on an email posting becomes: `get_application`
 returns the draft, the assistant creates it in your Gmail, you attach the CV and send.
+
+### Assistants cannot submit
+
+JobPilot cannot tell whether an assistant really asked you, so approving is refused for every access token. The
+assistant gives you the address of the application's page; you check the picture and press **Submit this application**
+there. `/dashboard` → *Your agents* → *AI assistants* switches all of them off at once ([agents.md](agents.md)); admins
+can block them per user or for the server.
 
 ### Personal access tokens
 

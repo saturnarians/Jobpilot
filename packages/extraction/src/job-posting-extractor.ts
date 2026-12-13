@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import type { PageKind, PageToJudge } from './page-kind.ts';
 import { fetchPublicJobPage } from './public-job-fetch.ts';
 
 export interface NormalizedJobPosting {
@@ -18,6 +19,10 @@ export interface JobExtractionResult {
   job: NormalizedJobPosting;
   contentHash: string;
   method: 'JSON_LD' | 'HTML_METADATA';
+  /** Set when the page does not look like one job posting: what to tell the person who pasted the link. */
+  notAJob?: string;
+  /** Readable text of a page without JobPosting data, for the AI second opinion (page-kind.ts). Never stored. */
+  pageText?: string;
 }
 
 export async function extractJobPosting(input: string): Promise<JobExtractionResult> {
@@ -26,7 +31,52 @@ export async function extractJobPosting(input: string): Promise<JobExtractionRes
   return {
     ...parsed,
     contentHash: createHash('sha256').update(page.html).digest('hex'),
+    ...(parsed.method === 'JSON_LD' ? {} : { notAJob: notAJobReason(page.html, page.finalUrl, parsed.job.title), pageText: pageText(page.html, parsed.job.title) }),
   };
+}
+
+const JOB_LIST_TITLE = /^(?:(?:all |current |open |our )?(?:jobs|careers|vacancies|openings|roles|positions))(?: at | - | \| |$)|^(?:\S+ ){1,2}(?:jobs|careers|vacancies)$/i;
+const JOB_PATH = /\/(?:jobs?|careers?|vacanc(?:y|ies)|positions?|openings?|roles?)\/[^/]+/i;
+const JOB_SIGNS = [
+  /\bapply (?:now|for this|today|here|online)\b|\bsubmit (?:your |an )?(?:application|resume|cv)\b|\bjob application\b/i,
+  /\bresponsibilities\b|\bwhat you(?:['’]ll| will) (?:do|be doing)\b|\babout (?:the|this) (?:role|job|position)\b|\bjob description\b/i,
+  /\bqualifications\b|\bwho you are\b|\bwhat you(?:['’]ll)? (?:need|bring)\b|\byears?['’]? (?:of )?(?:\w+ ){0,2}experience\b|\bwhat we['’]re looking for\b/i,
+  /\bfull[- ]time\b|\bpart[- ]time\b|\bfixed[- ]term\b|\binternship\b|\bsalary\b|\bbase pay\b/i,
+  /\bwe(?:['’]re| are) (?:hiring|looking for)\b|\bequal opportunity\b|\bhiring manager\b/i,
+];
+
+/** Below this there is nothing to judge: the page is empty or fills itself in with scripts. */
+const MIN_READABLE = 400;
+const JOB_LIST_MESSAGE = 'This looks like a list of jobs, not one job. Open the job you want and paste the link of that page.';
+const otherPageMessage = (title: string | null): string =>
+  `This doesn’t look like a job posting${title ? `. The page is “${title.slice(0, 120)}”` : ''}. Paste the link of one specific job, usually the page with the Apply button.`;
+
+function pageText(html: string, title: string | null): string {
+  return `${title ?? ''} ${metaContent(html, 'description') ?? ''} ${htmlText(html.replace(/<head\b[\s\S]*?<\/head\s*>/i, ' ')) ?? ''}`;
+}
+
+/** The final answer for a pasted link: the AI's opinion when there is one and the page is readable, otherwise the rules'. */
+export async function judgePage(result: JobExtractionResult, ask?: (page: PageToJudge) => Promise<PageKind | null>): Promise<string | undefined> {
+  if (!ask || !result.pageText || result.pageText.length < MIN_READABLE) return result.notAJob;
+  const kind = await ask({ title: result.job.title, url: result.job.finalUrl, text: result.pageText });
+  if (!kind) return result.notAJob;
+  return kind === 'JOB' ? undefined : kind === 'JOB_LIST' ? JOB_LIST_MESSAGE : otherPageMessage(result.job.title);
+}
+
+/**
+ * Why a page without JobPosting data does not look like one job, or undefined when it does. A job needs two signs.
+ * shortcut: English phrases only. With a model configured, judgePage covers other languages; without one, the user can overrule this.
+ */
+export function notAJobReason(html: string, url: string, title: string | null): string | undefined {
+  const jobPath = JOB_PATH.test(new URL(url).pathname);
+  const unreadable = 'JobPilot can’t read the text of this page; it may only appear once the page runs in a browser. Open the job in your browser and use the JobPilot extension there.';
+  // A job link whose page only names the careers site is a job that loads later, not a list.
+  if (title && JOB_LIST_TITLE.test(title)) return jobPath ? unreadable : JOB_LIST_MESSAGE;
+  const body = pageText(html, title);
+  const signs = JOB_SIGNS.filter((sign) => sign.test(body)).length + (jobPath ? 1 : 0);
+  if (signs >= 2) return undefined;
+  if (body.length < MIN_READABLE) return jobPath ? undefined : unreadable;
+  return otherPageMessage(title);
 }
 
 /** Parse schema.org JobPosting JSON-LD first, then fall back to safe page metadata. */

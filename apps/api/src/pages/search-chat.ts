@@ -61,7 +61,6 @@ const KINDS={ROLE:'Role',SKILL:'Skill',LOCATION:'Location',WORK_MODE:'Work mode'
 const MODE={'':'',REMOTE:'remote',HYBRID:'hybrid',ONSITE:'on-site'};
 let chatId=null;let proposal=null;
 const messages=document.getElementById('messages');const chatStatus=document.getElementById('chat-status');
-function signIn(target){target.replaceChildren(el('a','Sign in to use the search chat',{href:'/login?returnTo=%2Fjobs%2Fchat'}));}
 function describe(p){const pay=p.minPay&&p.payCurrency?p.payCurrency+' '+Math.round(p.minPay/1000)+'K+ a year'+(p.includeUnstatedPay?'':' (hide jobs without pay)'):'';
 return [p.query||'any role',p.location,MODE[p.workMode],pay,'fit '+p.minScore+'+',p.exclude.length?'not '+p.exclude.join(', '):''].filter(Boolean).join(' · ');}
 function addMessage(role,content){const item=el('div','',{class:'msg '+(role==='USER'?'mine':'theirs')});item.append(el('span',role==='USER'?'You':'JobPilot',{class:'who'}),el('p',content));messages.append(item);item.scrollIntoView({block:'nearest'});}
@@ -85,9 +84,9 @@ row.append(yes,document.createTextNode(' '),no);box.append(row);}}
 async function openChat(id){chatId=id;messages.replaceChildren();showSuggestions([]);
 try{const data=await api('/api/v1/search-chats/'+encodeURIComponent(id));for(const turn of data.messages)addMessage(turn.role,turn.content);showProposal(data.proposal);
 document.getElementById('privacy').textContent='Your messages are sent to the AI model this server uses to understand them. This chat will be deleted on '+new Date(data.expiresAt).toLocaleDateString()+' unless you keep chatting; you can delete it any time.';}
-catch(error){if(error.signin)signIn(chatStatus);else chatStatus.textContent=error.message;}}
+catch(error){if(error.signin)location.replace('/login');else chatStatus.textContent=error.message;}}
 async function newChat(){try{const data=await api('/api/v1/search-chats',{method:'POST',body:'{}'});await openChat(data.id);loadChats();document.getElementById('message').focus();}
-catch(error){if(error.signin)signIn(chatStatus);else chatStatus.textContent=error.message;}}
+catch(error){if(error.signin)location.replace('/login');else chatStatus.textContent=error.message;}}
 document.getElementById('composer').addEventListener('submit',async(event)=>{event.preventDefault();const box=document.getElementById('message');const text=box.value.trim();if(!text||!chatId)return;
 const button=document.getElementById('send');button.disabled=true;chatStatus.textContent='Thinking…';addMessage('USER',text);box.value='';
 try{const data=await api('/api/v1/search-chats/'+encodeURIComponent(chatId)+'/messages',{method:'POST',body:JSON.stringify({message:text})});
@@ -123,7 +122,7 @@ const meta=el('span',' · '+new Date(chat.updatedAt).toLocaleDateString()+' · d
 const remove=el('button','Delete',{type:'button',class:'secondary'});
 remove.addEventListener('click',async()=>{if(remove.dataset.confirm!=='1'){remove.dataset.confirm='1';remove.textContent='Confirm delete';return;}remove.disabled=true;
 try{await api('/api/v1/search-chats/'+encodeURIComponent(chat.id),{method:'DELETE'});if(chat.id===chatId){chatId=null;await newChat();}else loadChats();}catch(error){remove.disabled=false;chatStatus.textContent=error.message;}});
-row.append(open,meta,document.createTextNode(' '),remove);list.append(row);}return data;}catch(error){if(error.signin)signIn(list);return [];}}
+row.append(open,meta,document.createTextNode(' '),remove);list.append(row);}return data;}catch(error){if(error.signin)location.replace('/login');return [];}}
 document.getElementById('new-chat').addEventListener('click',newChat);
 (async()=>{loadMemory();const chats=await loadChats();if(chats&&chats.length){await openChat(chats[0].id);loadChats();}else if(chats)await newChat();})();`;
   return page(body, script);

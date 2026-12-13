@@ -9,6 +9,7 @@
  *   4. Queue jobs scoring at or above the search's minimum. With AI configured, only AI-scored jobs are queued,
  *      so an estimate never puts a job in front of you.
  */
+import { agentAllowedSql } from '../../agents/src/agent-service.ts';
 import { randomUUID } from 'node:crypto';
 import type { DatabasePort } from '../../persistence/src/database-port.ts';
 import type { ApiPersistence } from '../../persistence/src/api-persistence.ts';
@@ -174,7 +175,7 @@ export class ScoringService {
   async usersDue(intervalMs: number, limit = 50): Promise<Array<{ userId: string; tenantId: string }>> {
     const cutoff = new Date(this.now().getTime() - intervalMs).toISOString();
     return this.database.query(`SELECT s.user_id AS "userId", s.tenant_id AS "tenantId" FROM saved_searches s JOIN users u ON u.id = s.user_id AND u.suspended_at IS NULL
-      WHERE s.active = 1 GROUP BY s.user_id, s.tenant_id HAVING MIN(COALESCE(s.last_run_at, '')) < $1 ORDER BY MIN(COALESCE(s.last_run_at, '')) ASC LIMIT $2`, [cutoff, limit]);
+      WHERE s.active = 1 AND ${agentAllowedSql('scorer', 's.user_id')} GROUP BY s.user_id, s.tenant_id HAVING MIN(COALESCE(s.last_run_at, '')) < $1 ORDER BY MIN(COALESCE(s.last_run_at, '')) ASC LIMIT $2`, [cutoff, limit]);
   }
 
   // ---- Scoring pass -----------------------------------------------------------------------------------------
@@ -261,7 +262,9 @@ export class ScoringService {
     for (const item of toScore) {
       let saved: { score: number; method: 'AI' | 'RULES'; model: string | null; reasons: string[]; missing: string[] } | null = null;
       if (ai && aiLeft > 0 && item.rules >= RULES_FLOOR_FOR_AI && !result.aiStoppedBecause) {
-        if (!ai.budget.tryConsume()) result.aiStoppedBecause = 'GLOBAL_BUDGET';
+        const decision = await ai.budget.consume({ purpose: 'SCORING', userId });
+        // USER_SHARE: this user's share of today's AI calls is used (drafting counts too); GLOBAL_BUDGET: everyone's is.
+        if (decision !== 'OK') result.aiStoppedBecause = decision === 'USER_LIMIT' ? 'USER_SHARE' : 'GLOBAL_BUDGET';
         else {
           try {
             const fit = await aiFitScore(ai.generator, profile, item.job, ai.timeoutMs);

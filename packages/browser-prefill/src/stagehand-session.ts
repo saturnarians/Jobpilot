@@ -11,7 +11,7 @@
 import type { FormField } from './field-plan.ts';
 import type { BrowserSession, ChallengeState } from './prefill-rehearsal.ts';
 import { submitForm } from './stagehand-submit.ts';
-import { nextStep, openApplication } from './stagehand-navigate.ts';
+import { NETWORK_HOLD_SCRIPT, nextStep, openApplication } from './stagehand-navigate.ts';
 import { chooseListOption, findOptionScript, shownChoiceScript, showsChoice } from './stagehand-options.ts';
 import { PORTAL_HOST_HINTS } from './ats-portals.ts';
 
@@ -169,7 +169,7 @@ const CHALLENGE_SCRIPT = `(() => {
 })()`;
 
 const PORTAL_FRAMES = `
-  const hints = ${JSON.stringify(PORTAL_HOST_HINTS)};
+  const hints = ${JSON.stringify(PORTAL_HOST_HINTS).replace(/</g, '\\u003c')};
   const portalFrames = () => [...document.querySelectorAll('iframe[src]')].map((frame) => frame.src).filter((src) => {
     try { const host = new URL(src).hostname.toLowerCase(); return hints.hosts.includes(host) || hints.suffixes.some((suffix) => host.endsWith('.' + suffix)); }
     catch { return false; }
@@ -222,6 +222,7 @@ export async function openStagehandSession(options: StagehandSessionOptions = {}
     const aiEnabled = Boolean(options.aiModel);
     const [page] = await browser.context.pages();
     if (!page) throw new Error('Chrome opened without a page.');
+    await page.addInitScript(NETWORK_HOLD_SCRIPT);
     const timeout = options.navigationTimeoutMs ?? 30_000;
     // React and similar pages can re-render after listFields() tagged the controls: tags vanish, or a re-ordered form
     // ends up with different controls under the same tags. Before every action the controls are listed again (same DOM
@@ -310,6 +311,28 @@ export async function openStagehandSession(options: StagehandSessionOptions = {}
       openApplication: options.navigate === false ? undefined : () => openApplication(page as never, { timeoutMs: timeout }),
       nextStep: options.navigate === false || options.navigate === 'entry' ? undefined : () => nextStep(page as never),
       async screenshot() { return await page.screenshot({ fullPage: true } as never); },
+      async joinScreenshots(shots) {
+        // The fill is over: the same tab draws its pictures under each other, so the review shows every page.
+        await page.goto('about:blank', { timeout } as never);
+        const height = await page.evaluate(async (images: string[]) => {
+          document.body.style.margin = '0';
+          for (const data of images) {
+            const image = new Image();
+            image.style.cssText = 'display:block;width:100%;border-bottom:4px solid #000';
+            image.src = `data:image/png;base64,${data}`;
+            await image.decode();
+            document.body.append(image);
+          }
+          return document.documentElement.scrollHeight * devicePixelRatio;
+        }, shots.map((shot) => Buffer.from(shot).toString('base64')));
+        // A busy Chrome can capture before the last picture is laid out: a shorter picture (PNG height, bytes 20-23) misses a page.
+        for (let attempt = 0; attempt < 5; attempt += 1) {
+          const joined = await page.screenshot({ fullPage: true } as never);
+          if (Buffer.from(joined).readUInt32BE(20) >= height - 2) return joined;
+          await new Promise((resolve) => setTimeout(resolve, 300));
+        }
+        throw new Error('The pages could not be pictured together.');
+      },
       async close() {
         await stagehand?.close().catch(() => undefined);
         await browser.close();

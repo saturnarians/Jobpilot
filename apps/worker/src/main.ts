@@ -1,10 +1,13 @@
 import { randomUUID } from 'node:crypto';
 import { ApiPersistence } from '../../../packages/persistence/src/api-persistence.ts';
+import { purgeAgentRuns, recordAgentRun } from '../../../packages/agents/src/agent-service.ts';
 import { MatchCoach } from '../../../packages/scoring/src/match-coach.ts';
 import { setTimeout as delay } from 'node:timers/promises';
 import { SqliteStore } from '../../../packages/persistence/src/sqlite-store.ts';
 import { InstantApplyService } from '../../../packages/instant-apply/src/instant-apply-service.ts';
 import type { JobExtractionResult } from '../../../packages/extraction/src/job-posting-extractor.ts';
+import { createPageJudge } from '../../../packages/extraction/src/page-kind.ts';
+import { aiFromEnv } from '../../../packages/composition/src/ai-runtime.ts';
 import { createPrefillRuntime } from '../../../packages/composition/src/prefill-runtime.ts';
 import { createPipelineService, createScoringService } from '../../../packages/composition/src/scoring-runtime.ts';
 import { createAccountRuntime } from '../../../packages/composition/src/account-runtime.ts';
@@ -20,6 +23,9 @@ const workerId = 'instant-apply:' + randomUUID();
 const store = new SqliteStore();
 const testFixture = process.env.NODE_ENV === 'test' && process.env.JOBPILOT_TEST_INSTANT_APPLY_FIXTURE === '1';
 let failOnceAttempts = 0;
+
+// One model for scoring and pasted links; its daily budget is shared with the API (docs/operations/ai-budget.md).
+const generation = aiFromEnv(store);
 
 const service = new InstantApplyService(store, testFixture ? {
   validateUrl: async (value) => {
@@ -50,7 +56,7 @@ const service = new InstantApplyService(store, testFixture ? {
       },
     };
   },
-} : {});
+} : { askPageKind: createPageJudge(generation) });
 
 // Prefill rehearsals run here too; the API only queues them. Each lane is one Chrome.
 const prefillRuntime = createPrefillRuntime(store);
@@ -59,13 +65,16 @@ const prefill = prefillRuntime.service;
 // Parallelism (docs/features/pipeline.md). Extraction is network-bound and light; each prefill lane is a whole Chrome.
 const extractionLanes = readBoundedInteger(process.env.JOBPILOT_WORKER_CONCURRENCY, 2, 1, 16);
 const browserLanes = readBoundedInteger(process.env.JOBPILOT_PREFILL_CONCURRENCY, 1, 1, 8);
+// Users scored at once. Scoring mostly waits for AI answers; a model on this machine usually answers one request at a time,
+// so more lanes there would only make requests time out.
+const scoringLanes = readBoundedInteger(process.env.JOBPILOT_SCORING_CONCURRENCY || undefined, ['ollama', 'llamacpp'].includes(process.env.JOBPILOT_LLM_PROVIDER ?? '') ? 1 : 4, 1, 16);
 // --once: drain everything that is ready now, then exit (for cron or a manual run). The default runs continuously.
 const once = process.argv.includes('--once');
 
 // Recommendations (docs/features/recommendations.md): each user with an active saved search is re-scored every
 // JOBPILOT_RECOMMENDATIONS_INTERVAL_MINUTES (default 360; 0 turns the background pass off).
 const recommendationIntervalMs = readBoundedInteger(process.env.JOBPILOT_RECOMMENDATIONS_INTERVAL_MINUTES, 360, 0, 10_080) * 60_000;
-const scoring = createScoringService(store, prefillRuntime.resumes);
+const scoring = createScoringService(store, prefillRuntime.resumes, generation);
 const { billing } = createAccountRuntime(store, { applicationAnswers: prefillRuntime.applicationAnswers, cvStorage: new CvStorageService(store) });
 // The pipeline only acts for saved searches whose owner turned it on.
 const pipeline = createPipelineService(store, { scoring, instantApply: service, prefill, candidateProfiles: prefillRuntime.candidateProfiles, billing });
@@ -112,7 +121,7 @@ async function heartbeatLoop(): Promise<void> {
   let lastPing = 0;
   while (!stopping) {
     const { loops: progress, stale } = loops.snapshot();
-    try { await heartbeats.beat('worker', workerId, workerStartedAt, { loops: progress, stale, extractionLanes, browserLanes }); }
+    try { await heartbeats.beat('worker', workerId, workerStartedAt, { loops: progress, stale, extractionLanes, browserLanes, scoringLanes }); }
     catch (error) { failed('heartbeat_failed', error); }
     if (stale.length) log('error', 'worker_loops_stale', { loops: stale.join(',') });
     else if (heartbeatUrl && Date.now() - lastPing >= 60_000 && await pingHeartbeatUrl(heartbeatUrl)) lastPing = Date.now();
@@ -196,25 +205,49 @@ async function telegramPollLoop(): Promise<void> {
   }
 }
 
+/** Users a lane is scoring now, plus users whose last pass failed, held back for a while so they cannot block the line. */
+const scoringHeld = new Set<string>();
+const SCORING_RETRY_MS = 5 * 60_000;
+
 /**
- * Scoring and the pipeline: one user at a time, so a slow model never starves the other loops.
+ * One scoring lane: takes the user who has waited longest and is not in another lane, so a slow model only delays that user.
  * `dueBefore` limits scoring to users last scored before that time (so --once scores each user once).
  */
-async function schedulerTick(dueBefore?: number): Promise<boolean> {
-  let didWork = false;
-  const interval = dueBefore !== undefined ? Date.now() - dueBefore : recommendationIntervalMs;
-  if (dueBefore !== undefined || interval > 0) {
-    const [due] = await scoring.usersDue(interval, 1);
-    if (due) {
-      const result = await scoring.runPass(due.userId, due.tenantId);
-      didWork = result.searches > 0;
-      log('info', 'recommendations_pass', { candidates: result.candidates, reused: result.reused, ai: result.aiScored, rules: result.rulesScored,
-        queued: result.queued, aiStopped: result.aiStoppedBecause ?? 'none' });
-    }
+async function scoringLane(lane: number, dueBefore?: number): Promise<void> {
+  if (dueBefore === undefined && recommendationIntervalMs === 0) return; // background scoring is off
+  while (!stopping) {
+    loops.tick(`scoring-${lane}`);
+    try {
+      const interval = dueBefore !== undefined ? Date.now() - dueBefore : recommendationIntervalMs;
+      const due = (await scoring.usersDue(interval, scoringHeld.size + 1)).find((user) => !scoringHeld.has(user.userId));
+      if (due) { await scoreUser(due); continue; }
+    } catch (error) { failed('scheduler_failed', error); }
+    if (once) return;
+    await sleep(Math.max(pollMs, 1_000));
   }
+}
+
+async function scoreUser({ userId, tenantId }: { userId: string; tenantId: string }): Promise<void> {
+  scoringHeld.add(userId);
+  try {
+    const result = await scoring.runPass(userId, tenantId);
+    if (result.searches) await recordAgentRun(store, 'scorer', userId, `Checked ${result.candidates} job${result.candidates === 1 ? '' : 's'}, queued ${result.queued}`);
+    log('info', 'recommendations_pass', { candidates: result.candidates, reused: result.reused, ai: result.aiScored, rules: result.rulesScored,
+      queued: result.queued, aiStopped: result.aiStoppedBecause ?? 'none' });
+    scoringHeld.delete(userId);
+  } catch (error) {
+    failed('scheduler_failed', error);
+    setTimeout(() => scoringHeld.delete(userId), SCORING_RETRY_MS).unref();
+  }
+}
+
+/** The pipeline and hourly housekeeping. Nothing here waits for a model, a web page or a browser: those have their own lanes. */
+async function schedulerTick(): Promise<boolean> {
+  let didWork = false;
   if (Date.now() - lastChatPurge > 60 * 60_000) {
     lastChatPurge = Date.now();
     const purged = await searchChats.purgeExpired();
+    await purgeAgentRuns(store);
     if (purged) log('info', 'search_chats_purged', { chats: purged });
   }
   if (Date.now() - lastCoachSweep > 60 * 60_000) {
@@ -222,9 +255,10 @@ async function schedulerTick(dueBefore?: number): Promise<boolean> {
     const sweep = await matchCoach.sweep();
     if (sweep.offered || sweep.expired) log('info', 'match_coach_sweep', sweep);
   }
-  for (const user of await pipeline.usersWithWork(10)) {
-    const result = await pipeline.advance(user.userId, user.tenantId);
-    if (result.prepared || result.fillsRequested) {
+  for (const user of await pipeline.usersWithWork()) {
+    // One user's failure must not stop the users after them.
+    const result = await pipeline.advance(user.userId, user.tenantId).catch((error) => { failed('scheduler_failed', error); return null; });
+    if (result && (result.prepared || result.fillsRequested)) {
       didWork = true;
       log('info', 'pipeline_advanced', { prepared: result.prepared, fills: result.fillsRequested, skipped: result.skipped, stopped: result.stoppedBecause ?? 'none' });
     }
@@ -245,7 +279,9 @@ async function schedulerLoop(): Promise<void> {
 /** --once: score and queue → read job pages → request fills → run browsers, then exit. */
 async function runOnce(): Promise<void> {
   const startedAt = Date.now();
-  const drainScheduler = async () => { while (!stopping && await schedulerTick(startedAt).catch((error) => { failed('scheduler_failed', error); return false; })) { /* more work */ } };
+  const score = () => Promise.all(Array.from({ length: scoringLanes }, (_, lane) => scoringLane(lane, startedAt)));
+  const drainScheduler = async () => { while (!stopping && await schedulerTick().catch((error) => { failed('scheduler_failed', error); return false; })) { /* more work */ } };
+  await score();
   await drainScheduler();
   await Promise.all(Array.from({ length: extractionLanes }, (_, lane) => extractionLane(lane)));
   await drainScheduler();
@@ -255,10 +291,10 @@ async function runOnce(): Promise<void> {
 }
 
 async function main() {
-  log('info', 'worker_started', { pollMs, extractionLanes, browserLanes, once: once ? 1 : 0, telegram: telegram ? telegram.config.mode : 'off' });
+  log('info', 'worker_started', { pollMs, extractionLanes, browserLanes, scoringLanes, once: once ? 1 : 0, telegram: telegram ? telegram.config.mode : 'off' });
   try {
     if (once) await runOnce();
-    else await Promise.all([...Array.from({ length: extractionLanes }, (_, lane) => extractionLane(lane)), browserLoop(), schedulerLoop(), heartbeatLoop(),
+    else await Promise.all([...Array.from({ length: extractionLanes }, (_, lane) => extractionLane(lane)), ...Array.from({ length: scoringLanes }, (_, lane) => scoringLane(lane)), browserLoop(), schedulerLoop(), heartbeatLoop(),
       remoteApplyLoop(), telegramPollLoop()]);
     log('info', 'worker_stopping');
   } finally {

@@ -77,13 +77,13 @@ test('budget, timeout and empty output all raise GenerationUnavailableError for 
   await assert.rejects(generateGroundedMaterial(config(fakeGenerator('{}')), 'COVER_LETTER', job, []), (error: GenerationUnavailableError) => error.reason === 'NO_GROUNDED_CONTENT');
 });
 
-test('daily budget resets on a new UTC day', () => {
+test('daily budget resets on a new UTC day', async () => {
   let now = new Date('2026-12-04T23:59:00Z');
   const budget = new DailyCallBudget(1, () => now);
-  assert.equal(budget.tryConsume(), true);
-  assert.equal(budget.tryConsume(), false);
+  assert.equal(await budget.consume({ purpose: 'DRAFTING' }), 'OK');
+  assert.equal(await budget.consume({ purpose: 'DRAFTING' }), 'DAILY_LIMIT');
   now = new Date('2026-12-05T00:01:00Z');
-  assert.equal(budget.tryConsume(), true);
+  assert.equal(await budget.consume({ purpose: 'DRAFTING' }), 'OK');
 });
 
 test('generation is off unless provider, key, model and data-use review are all set', () => {

@@ -33,9 +33,8 @@ test('speaks MCP: version negotiation, ping, tool list, and JSON-RPC errors', as
   assert.equal(await server.handleLine(JSON.stringify({ jsonrpc: '2.0', method: 'notifications/initialized' })), null, 'notifications get no answer');
   assert.deepEqual((await call(server, 'ping', undefined, 'p')).result, {});
   const tools = (await call(server, 'tools/list')).result.tools as Array<{ name: string; inputSchema: { type: string }; annotations: Record<string, boolean> }>;
-  assert.deepEqual(tools.map((tool) => tool.name), ['search_jobs', 'apply_to_job', 'get_application', 'list_applications', 'approve_submission', 'skip_application']);
+  assert.deepEqual(tools.map((tool) => tool.name), ['search_jobs', 'apply_to_job', 'get_application', 'list_applications', 'skip_application']);
   assert.ok(tools.every((tool) => tool.inputSchema.type === 'object' && !('run' in tool)));
-  assert.equal(tools.find((tool) => tool.name === 'approve_submission')?.annotations.destructiveHint, true);
   assert.equal(tools.find((tool) => tool.name === 'search_jobs')?.annotations.readOnlyHint, true);
 
   assert.equal(JSON.parse((await server.handleLine('{not json'))!).error.code, -32700);
@@ -48,7 +47,7 @@ test('speaks MCP: version negotiation, ping, tool list, and JSON-RPC errors', as
 });
 
 test('tools call the JobPilot API with the token and turn API refusals into readable tool errors', async () => {
-  const view = { id: ID, state: 'REVIEW', sourceUrl: 'https://jobs.lever.co/acme/1', message: 'Filled.', job: { title: 'Platform Engineer', company: 'Acme' },
+  const view = { id: ID, sessionId: 's-1', state: 'REVIEW', sourceUrl: 'https://jobs.lever.co/acme/1', message: 'Filled.', job: { title: 'Platform Engineer', company: 'Acme' },
     formUrl: 'https://jobs.lever.co/acme/1/apply', hasScreenshot: true, canApprove: true, approveBlockedReason: null,
     fill: { filled: 2, verified: 2, total: 2, aiDrafted: 0, needsYou: [] }, email: null };
   const { calls, client } = fakeApi({
@@ -56,7 +55,7 @@ test('tools call the JobPilot API with the token and turn API refusals into read
     'POST /api/v1/remote-apply/requests': json(202, { data: { id: ID, state: 'RECEIVED', sourceUrl: 'https://jobs.lever.co/acme/1' } }),
     [`GET /api/v1/remote-apply/requests/${ID}`]: json(200, { data: view }),
     [`GET /api/v1/remote-apply/requests/${ID}/screenshot`]: () => new Response(new Uint8Array([137, 80, 78, 71]), { status: 200 }),
-    [`POST /api/v1/remote-apply/requests/${ID}/approve`]: json(409, { error: { code: 'CONFLICT', message: 'This application is already being submitted.' } }),
+    [`POST /api/v1/remote-apply/requests/${ID}/skip`]: json(409, { error: { code: 'CONFLICT', message: 'This application is already being submitted.' } }),
     'GET /api/v1/remote-apply/requests': json(401, { error: { code: 'TOKEN_INVALID', message: 'x' } }),
   });
   const server = new McpServer(client);
@@ -74,12 +73,12 @@ test('tools call the JobPilot API with the token and turn API refusals into read
   assert.equal((await tool('apply_to_job', {})).isError, true);
 
   const got = await tool('get_application', { id: ID.toUpperCase(), include_screenshot: true });
-  assert.match(got.content[0].text, /Platform Engineer at Acme[\s\S]*Only if they say yes, call approve_submission/);
+  assert.match(got.content[0].text, /Platform Engineer at Acme[\s\S]*Only the user can submit it[\s\S]*https:\/\/jobpilot\.example\/instant-apply\/sessions\/s-1/);
   assert.deepEqual(got.content[1], { type: 'image', data: Buffer.from([137, 80, 78, 71]).toString('base64'), mimeType: 'image/png' });
   assert.equal(got.structuredContent.canApprove, true);
   assert.equal((await tool('get_application', { id: '../../account/export' })).isError, true);
 
-  const refused = await tool('approve_submission', { id: ID });
+  const refused = await tool('skip_application', { id: ID });
   assert.deepEqual([refused.isError, refused.content[0].text], [true, 'This application is already being submitted.']);
   const unauthorized = await tool('list_applications', {});
   assert.match(unauthorized.content[0].text, /refused the token/);

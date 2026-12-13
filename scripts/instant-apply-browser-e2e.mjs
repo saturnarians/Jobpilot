@@ -221,8 +221,9 @@ try {
   await evaluate(`location.assign(${JSON.stringify(verifyHref)}); location.reload()`);
   await waitFor(() => evaluate(`!document.getElementById('resend').hidden && /invalid, expired or already used/.test(document.getElementById('status').textContent)`), 'spent link offers resend');
 
-  await cdp('Page.navigate', { url: `${baseUrl}/login` });
-  await waitFor(() => evaluate('document.readyState === "complete" && !!document.getElementById("login")'), 'login page');
+  // Signed out, the launcher sends you to sign in and back again with the job link kept.
+  await cdp('Page.navigate', { url: `${baseUrl}/launch?url=https%3A%2F%2Fexample.com%2Fjobs%2Fkept` });
+  await waitFor(() => evaluate('location.pathname === "/login" && document.readyState === "complete" && !!document.getElementById("login")'), 'signed-out launcher redirects to login');
   assert.match(await evaluate(`document.body.innerText`), /Create an account/);
   // The theme stylesheet loads under the strict CSP (style-src 'self'): the button gets the accent token.
   assert.equal(await evaluate(`getComputedStyle(document.querySelector('#login button')).backgroundColor`), 'rgb(178, 138, 255)');
@@ -235,6 +236,7 @@ try {
     return true;
   })()`);
   await waitFor(() => evaluate(`location.pathname === '/launch'`), 'successful login redirect');
+  await waitFor(() => evaluate(`document.getElementById('job-url')?.value === 'https://example.com/jobs/kept'`), 'job link kept through sign-in');
 
   // Required consent is enforced by the browser form before the intake request is sent.
   await evaluate(`(() => {

@@ -126,6 +126,8 @@ export interface BrowserSession {
   /** The page's current URL; a script can navigate away after open(). Used to re-check the generic adapter. */
   currentUrl?(): Promise<string>;
   screenshot(): Promise<Uint8Array>;
+  /** Optional: one picture of several pages. Leaves the form, so only after the fill. Without it a multi-page fill cannot be approved. */
+  joinScreenshots?(shots: Uint8Array[]): Promise<Uint8Array>;
   close(): Promise<void>;
 }
 export interface SubmitEvidence {
@@ -228,7 +230,9 @@ export interface RehearsalInput {
 export type AnswerDrafter = (questions: string[]) => Promise<Array<{ index: number; text: string; factKeys: string[] }>>;
 
 /** Given form fields (page data) and the names of the user's facts, suggest which fact belongs in which field. */
-export type FieldMapper = (fields: Array<{ index: number; label: string; kind: string; options?: string[] }>, factKeys: string[]) => Promise<Array<{ index: number; key: string }>>;
+/** `forUser` lets the shared AI budget count the call against that user's daily share. */
+export type FieldMapper = (fields: Array<{ index: number; label: string; kind: string; options?: string[] }>, factKeys: string[],
+  forUser?: string) => Promise<Array<{ index: number; key: string }>>;
 
 /** Waits for a person to clear a visible check in a headful browser. Nothing here interacts with the check. */
 async function waitForHuman(session: BrowserSession, waitMs: number): Promise<ChallengeState> {
@@ -342,33 +346,40 @@ export async function runPrefillRehearsal(input: RehearsalInput, openSession: ()
     const reports: FieldReport[] = [];
     let step = 1;
     let stopNote = '';
+    // One picture per page already left: what the user approves must show every page, not only the last one.
+    const pageShots: Uint8Array[] = [];
     while (true) {
       const page = await fillPage(session, fields, input, flags);
       reports.push(...(step > 1 ? page.map((field) => ({ ...field, label: `Step ${step}: ${field.label}` })) : page));
       if (!session.nextStep || step >= MAX_FORM_STEPS) break;
       // Move on only from a complete page: a required answer left for the user stops the walk here.
       if (page.some((field) => field.required && field.status === 'NEEDS_USER_INPUT')) break;
+      const shot = input.mode === 'SUBMIT' ? null : await screenshotIfSafe();
       const next = await session.nextStep();
       if (next.confirmationAppeared) return await mayHaveSent(reports);
-      if (!next.moved) {
-        if (next.blockedSubmit) stopNote = ' The form continues on a page JobPilot cannot open without sending it: finish it on the site yourself.';
+      if (!next.moved || next.heldRequest) {
+        if (next.blockedSubmit || next.heldRequest) stopNote = ' The form continues on a page JobPilot cannot open without sending it: finish it on the site yourself.';
         break;
       }
       if (!await stillSafe()) return offSite();
       const challengedLater = await blockedByChallenge();
       if (challengedLater) return { ...challengedLater, fields: reports };
       step += 1;
+      if (shot) pageShots.push(shot);
       fields = await session.listFields();
       if (!fields.length) break;
     }
     const fingerprint = planFingerprint(reports);
-    if (input.mode === 'SUBMIT') {
+    if (input.mode === 'SUBMIT' && !stopNote) {
       const submitted = await maybeSubmit(session, input, flags, target, reports, fingerprint, step > 1);
       if (submitted) return { ...submitted, planFingerprint: fingerprint };
     }
     // A page that navigated somewhere internal after we filled it is not photographed.
     if (!await stillSafe()) return offSite();
-    const screenshot = await session.screenshot();
+    const lastShot = await session.screenshot();
+    const joined = step > 1 && session.joinScreenshots ? await session.joinScreenshots([...pageShots, lastShot]).catch(() => null) : null;
+    const screenshot = joined ?? lastShot;
+    const everyPageShown = step === 1 || Boolean(joined);
     const open = reports.filter((item) => item.status === 'NEEDS_USER_INPUT' && item.required).length;
     const draftedCount = reports.filter((item) => item.draftedByAi && item.filled).length;
     const draftNote = draftedCount ? ` ${draftedCount} answer(s) were drafted by AI from your facts: read and edit them before you submit.` : '';
@@ -378,7 +389,7 @@ export async function runPrefillRehearsal(input: RehearsalInput, openSession: ()
     return result(open || unfinished ? 'NEEDS_USER_INPUT' : 'READY_FOR_REVIEW',
       (open ? `${open} required field(s) need your answer before you submit.` : unfinished ? 'Filled what JobPilot could reach.' : 'Filled. Review every field, then submit on the employer site yourself.')
         + stepsNote + stopNote + draftNote,
-      { adapterId: target.adapterId, formUrl: target.formUrl, fields: reports, screenshot, planFingerprint: unfinished ? null : fingerprint });
+      { adapterId: target.adapterId, formUrl: target.formUrl, fields: reports, screenshot, planFingerprint: unfinished || !everyPageShown ? null : fingerprint });
   } catch {
     return result('FAILED', 'The rehearsal could not finish. Nothing was submitted.', { adapterId: target.adapterId, formUrl: target.formUrl });
   } finally {
@@ -510,7 +521,7 @@ async function mapWithAi(fields: FormField[], plan: PlannedField[], input: Rehea
   let suggestions: Array<{ index: number; key: string }>;
   try {
     suggestions = await input.mapFields(open.map(({ index, field }) => ({ index, label: field.label.slice(0, 200), kind: field.kind,
-      options: field.options?.slice(0, 40).map((option) => option.text.slice(0, 80)) })), facts.map((fact) => fact.key).slice(0, 80));
+      options: field.options?.slice(0, 40).map((option) => option.text.slice(0, 80)) })), facts.map((fact) => fact.key).slice(0, 80), input.userId);
   } catch { return located; }
   const allowed = new Set(open.map(({ index }) => index));
   const usedNow = new Set<string>();

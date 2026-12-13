@@ -19,9 +19,9 @@ JobPilot does not store passwords or session cookies for LinkedIn, Workday, Inde
 
 Saved answers are managed at `GET/PUT /api/v1/application-answers` and `DELETE /api/v1/application-answers/:id` (`docs/api_contract.md` §7.7). They are only ever what the user typed; nothing is inferred from facts.
 
-## 1b. Approved submit (Telegram, MCP)
+## 1b. Approved submit (Telegram, application page)
 
-A user in the Approval-required or Autonomous mode can approve one reviewed fill; the submit run passes every gate below and, in addition, clicks only if it fills exactly what was reviewed (plan fingerprint). See [ADR-0003](../adr/0003-approved-submit-from-review.md) and [remote apply](remote-apply.md). Gate 2 then reads "mode is not Manual" and gate 3 is the tap on Submit.
+A user in the Approval-required or Autonomous mode can approve one reviewed fill; the submit run passes every gate below and, in addition, clicks only if it fills exactly what was reviewed (plan fingerprint). See [ADR-0003](../adr/0003-approved-submit-from-review.md) and [remote apply](remote-apply.md). Gate 2 then reads "mode is not Manual" and gate 3 is the press of Submit.
 
 ## 2. Submit gates (all must pass, else the run stays a rehearsal)
 

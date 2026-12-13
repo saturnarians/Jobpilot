@@ -112,12 +112,12 @@ export async function readRaw(request: IncomingMessage, maxBytes: number): Promi
   return Buffer.concat(chunks, size);
 }
 
-/** Post-sign-in destinations are an allow-list of same-site paths; anything else falls back to /launch (no open redirect). */
+/**
+ * Sign-in lands on the dashboard. The exceptions are links carrying a task to finish (a job link, or connecting the
+ * extension). An allow-list of same-site paths, so never an open redirect.
+ */
 export function safeReturnTo(value: string | null | undefined): string {
-  if (!value) return '/launch';
-  const allowed = value === '/launch' || value === '/dashboard' || value === '/resume' || value === '/account'
-    || value.startsWith('/extension/authorize?');
-  return allowed && !value.includes('\\') && !value.startsWith('//') ? value : '/launch';
+  return value && /^\/(launch|prepare|extension\/authorize)\?/.test(value) && !value.includes('\\') ? value : '/dashboard';
 }
 
 /** Adds a Set-Cookie header without dropping cookies already set on this response. */

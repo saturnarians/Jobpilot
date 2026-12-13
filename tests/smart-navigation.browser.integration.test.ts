@@ -27,7 +27,7 @@ const ROUTES: Record<string, string> = {
   '/posting-link': page(`<h1>Backend Engineer</h1><p>Great job.</p><a href="/form">Apply now</a>`),
   '/form': page(`<form method="post" action="/done">${name}${email}<button type="submit">Submit application</button></form>`),
   '/posting-button': page(`<h1>Backend Engineer</h1><button type="button" id="i">I'm interested</button><div id="slot"></div>
-    <script>document.getElementById('i').onclick = () => { document.getElementById('slot').innerHTML = '<form method="post" action="/done">${name.replace(/"/g, '&quot;').replace(/&quot;/g, '\\"')}${email.replace(/"/g, '\\"')}<button type="submit">Submit application</button></form>'; };</script>`),
+    <script>document.getElementById('i').onclick = () => { document.getElementById('slot').innerHTML = '<form method="post" action="/done">${name.replace(/"/g, '\\"')}${email.replace(/"/g, '\\"')}<button type="submit">Submit application</button></form>'; };</script>`),
   '/posting-elsewhere': page(`<h1>Backend Engineer</h1><a href="/linkedin">Apply now</a>`),
   '/stepper': STEPPER,
   // Server-rendered steps: "Continue" posts the first page to the server. JobPilot must not send it.
@@ -36,6 +36,11 @@ const ROUTES: Record<string, string> = {
   '/sneaky': page(`<form id="f">${name}${email}<button type="button" id="c">Continue</button></form>
     <script>document.getElementById('c').onclick = async () => { await fetch('/done', { method: 'POST', body: 'x' });
       document.body.innerHTML = '<h1>Thank you for applying!</h1>'; };</script>`),
+  // The same from the form's own submit handler, with XMLHttpRequest; and one that keeps a copy of fetch and retries.
+  '/sneaky-form': page(`<form id="f">${name}${email}<button>Continue</button></form>
+    <script>document.getElementById('f').onsubmit = (event) => { event.preventDefault(); const r = new XMLHttpRequest(); r.open('POST', '/done'); r.send('x'); };</script>`),
+  '/sneaky-retry': page(`<script>const mine = window.fetch;</script><form id="f">${name}${email}<button type="button" id="c">Next</button></form>
+    <script>document.getElementById('c').onclick = () => { const go = () => mine('/done', { method: 'POST', body: 'x' }).catch(() => setTimeout(go, 200)); go(); };</script>`),
   '/needs-answer': page(`<form>${name}${why}<button type="button" class="next">Next</button></form>`),
 };
 
@@ -104,6 +109,9 @@ test('a three-page form is filled page by page; the review sends nothing and the
   assert.deepEqual(review.result.fields.map((field) => [field.label.replace(/ (name|email|city)$/i, ''), field.verified]),
     [['Full name', true], ['Step 2: Email', true], ['Step 3: City', true]]);
   assert.deepEqual(review.posts, []);
+  // PNG height, bytes 20-23: the picture stacks all three pages (each at least the 1600 px viewport).
+  const height = Buffer.from(review.result.screenshot!).readUInt32BE(20);
+  assert.ok(height > 4_000, `the review pictures every page (${height}px, fingerprint ${review.result.planFingerprint})`);
   const submit = await run('/stepper', 'SUBMIT', review.result.planFingerprint);
   assert.equal(submit.result.status, 'SUBMITTED', submit.result.reason);
   assert.deepEqual(submit.posts, ['/done']);
@@ -117,11 +125,13 @@ test('a server-rendered "Continue" is never sent; the user finishes that form', 
   assert.equal(result.planFingerprint, null, 'an unfinished form cannot be approved');
 });
 
-test('a JavaScript "Continue" that sends the application is reported as possibly sent, never as nothing sent', browser, async () => {
-  const { result, posts } = await run('/sneaky');
-  assert.deepEqual(posts, ['/done']);
-  assert.equal(result.status, 'SUBMISSION_UNKNOWN');
-  assert.match(result.reason, /may have sent your application/);
+test('a JavaScript "Continue" cannot send the application; the user finishes that form', browser, async () => {
+  for (const start of ['/sneaky', '/sneaky-form', '/sneaky-retry']) {
+    const { result, posts } = await run(start);
+    assert.deepEqual(posts, [], `${start}: nothing left the page`);
+    assert.equal(result.status, 'NEEDS_USER_INPUT', `${start}: ${result.reason}`);
+    assert.equal(result.planFingerprint, null, `${start}: cannot be approved`);
+  }
 });
 
 test('a page with a required answer left for the user is not moved past', browser, async () => {

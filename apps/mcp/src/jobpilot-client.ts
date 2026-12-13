@@ -32,6 +32,9 @@ export class JobPilotClient {
     this.fetchImpl = options.fetchImpl ?? fetch;
   }
 
+  /** Where the user opens a page of their JobPilot. */
+  pageUrl(path: string): string { return new URL(path, this.baseUrl).toString(); }
+
   async json<T>(method: 'GET' | 'POST', path: string, body?: unknown): Promise<T> {
     const response = await this.send(method, path, body);
     const payload = await response.json().catch(() => null) as { data?: T; error?: { code?: string; message?: string } } | null;

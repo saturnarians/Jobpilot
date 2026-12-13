@@ -21,7 +21,17 @@ services:
       - jobpilot_data:/app/.data
       - jobpilot_cvs:/app/.private/cvs
     depends_on:
-      # Runs Instant Apply extraction and prefill rehearsals. Same image, same SQLite file and CV volume as the API
+      email-mock:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/ready').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 10s
+      timeout: 3s
+      retries: 10
+      start_period: 20s
+    security_opt: [no-new-privileges:true]
+
+  # Runs Instant Apply extraction and prefill rehearsals. Same image, same SQLite file and CV volume as the API
   # (same host only; ADR-0002). The API only queues work outside tests.
   worker:
     build: .
@@ -38,16 +48,6 @@ services:
     depends_on:
       api:
         condition: service_healthy
-    security_opt: [no-new-privileges:true]
-
-  email-mock:
-        condition: service_healthy
-    healthcheck:
-      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/ready').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
-      interval: 10s
-      timeout: 3s
-      retries: 10
-      start_period: 20s
     security_opt: [no-new-privileges:true]
 
   email-mock:

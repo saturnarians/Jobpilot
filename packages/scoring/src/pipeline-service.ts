@@ -7,6 +7,7 @@
  * prefill rehearsal a user can start by hand, and the user reviews and submits. Plan limits still apply.
  */
 import type { DatabasePort } from '../../persistence/src/database-port.ts';
+import { agentAllowedSql, recordAgentRun } from '../../agents/src/agent-service.ts';
 import type { ScoringService } from './scoring-service.ts';
 
 export interface PipelineCaps { preparePerDay: number; fillPerDay: number }
@@ -39,13 +40,17 @@ export class PipelineService {
   private now(): Date { return this.deps.now ? this.deps.now() : new Date(); }
   private dayStart(): string { return `${this.now().toISOString().slice(0, 10)}T00:00:00`; }
 
-  /** Users with work the pipeline could do now (for the worker), fewest recently advanced first. */
-  async usersWithWork(limit = 20): Promise<Array<{ userId: string; tenantId: string }>> {
+  /**
+   * Users with work the pipeline could do now (for the worker), least recently advanced first. Users at a daily or plan
+   * limit stay in this list, so a small limit would let them hide everyone after them.
+   * shortcut: up to 1000 users per tick, a few queries each; leave out users at their limit before growing past that.
+   */
+  async usersWithWork(limit = 1000): Promise<Array<{ userId: string; tenantId: string }>> {
     return this.database.query(`SELECT q.user_id AS "userId", q.tenant_id AS "tenantId"
       FROM application_queue q JOIN saved_searches s ON s.id = q.saved_search_id AND s.active = 1
       JOIN users u ON u.id = q.user_id AND u.suspended_at IS NULL
-      WHERE (q.status = 'QUEUED' AND s.auto_prepare = 1) OR (q.status = 'PREPARING')
-        OR (q.status = 'READY' AND s.auto_fill = 1 AND q.fill_state IS NULL)
+      WHERE (q.status = 'QUEUED' AND s.auto_prepare = 1 AND ${agentAllowedSql('preparer', 'q.user_id')}) OR (q.status = 'PREPARING')
+        OR (q.status = 'READY' AND s.auto_fill = 1 AND q.fill_state IS NULL AND ${agentAllowedSql('filler', 'q.user_id')})
       GROUP BY q.user_id, q.tenant_id ORDER BY MAX(q.updated_at) ASC LIMIT $1`, [limit]);
   }
 
@@ -70,7 +75,7 @@ export class PipelineService {
     let prepareLeft = this.deps.caps.preparePerDay - await this.preparedToday(userId, tenantId);
     const toPrepare = await this.database.query<{ jobId: string; applyUrl: string | null; sourceUrl: string | null }>(`SELECT q.job_id AS "jobId", j.apply_url AS "applyUrl", j.source_url AS "sourceUrl"
       FROM application_queue q JOIN saved_searches s ON s.id = q.saved_search_id AND s.active = 1 AND s.auto_prepare = 1 JOIN jobs j ON j.id = q.job_id
-      WHERE q.user_id = $1 AND q.tenant_id = $2 AND q.status = 'QUEUED' ORDER BY q.score DESC, q.created_at ASC LIMIT 50`, [userId, tenantId]);
+      WHERE q.user_id = $1 AND q.tenant_id = $2 AND q.status = 'QUEUED' AND ${agentAllowedSql('preparer', 'q.user_id')} ORDER BY q.score DESC, q.created_at ASC LIMIT 50`, [userId, tenantId]);
     for (const item of toPrepare) {
       if (prepareLeft <= 0) { result.stoppedBecause = 'PREPARE_CAP'; break; }
       const url = item.applyUrl ?? item.sourceUrl;
@@ -87,12 +92,14 @@ export class PipelineService {
       }
     }
 
+    if (result.prepared) await recordAgentRun(this.database, 'preparer', userId, `Started preparing ${result.prepared} job${result.prepared === 1 ? '' : 's'}`);
+
     // 2. Fill: READY items from searches with auto-fill that have not been tried yet.
     let fillLeft = this.deps.caps.fillPerDay - await this.fillsToday(userId, tenantId);
     const toFill = await this.database.query<{ jobId: string; sessionId: string; profileId: string | null }>(`SELECT q.job_id AS "jobId", q.session_id AS "sessionId",
         s.candidate_profile_id AS "profileId"
       FROM application_queue q JOIN saved_searches s ON s.id = q.saved_search_id AND s.active = 1 AND s.auto_fill = 1
-      WHERE q.user_id = $1 AND q.tenant_id = $2 AND q.status = 'READY' AND q.fill_state IS NULL AND q.session_id IS NOT NULL
+      WHERE q.user_id = $1 AND q.tenant_id = $2 AND q.status = 'READY' AND q.fill_state IS NULL AND q.session_id IS NOT NULL AND ${agentAllowedSql('filler', 'q.user_id')}
       ORDER BY q.score DESC, q.created_at ASC LIMIT 50`, [userId, tenantId]);
     for (const item of toFill) {
       if (fillLeft <= 0) { result.stoppedBecause = result.stoppedBecause ?? 'FILL_CAP'; break; }
@@ -110,6 +117,7 @@ export class PipelineService {
       await this.setFill(userId, tenantId, item.jobId, outcome.reason, null, now);
       result.skipped++;
     }
+    if (result.fillsRequested) await recordAgentRun(this.database, 'filler', userId, `Started ${result.fillsRequested} form fill${result.fillsRequested === 1 ? '' : 's'}`);
     return result;
   }
 

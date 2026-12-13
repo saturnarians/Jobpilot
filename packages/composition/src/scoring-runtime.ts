@@ -5,7 +5,8 @@
 import type { DatabasePort } from '../../persistence/src/database-port.ts';
 import { ApiPersistence } from '../../persistence/src/api-persistence.ts';
 import type { ResumeService } from '../../resume/src/resume-service.ts';
-import { generatorFromEnv, type GeneratorConfig } from '../../generation/src/text-generation.ts';
+import type { GeneratorConfig } from '../../generation/src/text-generation.ts';
+import { aiFromEnv } from './ai-runtime.ts';
 import { ScoringService } from '../../scoring/src/scoring-service.ts';
 import { PipelineService, readCap } from '../../scoring/src/pipeline-service.ts';
 import type { InstantApplyService } from '../../instant-apply/src/instant-apply-service.ts';
@@ -21,7 +22,7 @@ export function readAiScoresPerDay(env: NodeJS.ProcessEnv = process.env): number
   return value;
 }
 
-export function createScoringService(store: DatabasePort, resumes: Pick<ResumeService, 'get'>, generation: GeneratorConfig | null = generatorFromEnv(),
+export function createScoringService(store: DatabasePort, resumes: Pick<ResumeService, 'get'>, generation: GeneratorConfig | null = aiFromEnv(store),
   env: NodeJS.ProcessEnv = process.env): ScoringService {
   const perDay = readAiScoresPerDay(env);
   return new ScoringService(store, { persistence: new ApiPersistence(store), resumes, generation: perDay > 0 ? generation : null, aiPerUserPerDay: perDay });

@@ -41,7 +41,8 @@ export function readThresholds(env: Record<string, string | undefined> = process
 
 export interface ModuleConfig {
   /** `used` is null where this process does not make AI calls (the CLI). */
-  ai: { configured: boolean; used: number | null; limit: number } | null;
+  /** used is null when the count is not shared (the admin CLI's in-memory budget). */
+  ai: { configured: boolean; used: number | null; limit: number; perUserLimit?: number | null; usersAtLimit?: number; byPurpose?: Record<string, number> } | null;
   email: boolean;
   search: boolean;
   /** CV virus scanner; null = none (development only: production refuses uploads without one). */
@@ -54,11 +55,11 @@ const seconds = (from: string | null | undefined, now: Date) => (from ? Math.max
 
 export class SystemStatus {
   private readonly database: DatabasePort;
-  private readonly config: () => ModuleConfig;
+  private readonly config: () => ModuleConfig | Promise<ModuleConfig>;
   private readonly thresholds: StatusThresholds;
   private readonly now: () => Date;
 
-  constructor(database: DatabasePort, config: () => ModuleConfig, thresholds: StatusThresholds = DEFAULT_THRESHOLDS, now: () => Date = () => new Date()) {
+  constructor(database: DatabasePort, config: () => ModuleConfig | Promise<ModuleConfig>, thresholds: StatusThresholds = DEFAULT_THRESHOLDS, now: () => Date = () => new Date()) {
     this.database = database; this.config = config; this.thresholds = thresholds; this.now = now;
   }
 
@@ -114,13 +115,18 @@ export class SystemStatus {
       ? { name: 'backup', level: 'DEGRADED', detail: 'No backup has been recorded. Turn on the backup container (docs/operations/backups.md).', facts: { ageSeconds: null } }
       : { name: 'backup', level: backupAge > this.thresholds.backupStaleSeconds ? 'DEGRADED' : 'OK', detail: `Last backup ${Math.round(backupAge / 3600)} h ago.`, facts: { ageSeconds: backupAge } });
 
-    const config = this.config();
+    const config = await this.config();
     if (!config.ai) components.push({ name: 'ai', level: 'OFF', detail: 'No AI model configured; word-matching fallbacks are used.', facts: {} });
     else {
-      const { used, limit } = config.ai;
+      const { used, limit, perUserLimit = null, usersAtLimit = 0, byPurpose = {} } = config.ai;
+      const purposes = Object.entries(byPurpose).sort((a, b) => b[1] - a[1]).map(([purpose, calls]) => `${purpose.toLowerCase().replace('_', ' ')} ${calls}`).join(', ');
       components.push(used === null
-        ? { name: 'ai', level: 'OK', detail: `Configured; up to ${limit} calls a day per process (usage is in /metrics).`, facts: { used: null, limit } }
-        : { name: 'ai', level: limit && used >= limit ? 'DEGRADED' : 'OK', detail: `${used} of ${limit} calls used today (this API process).`, facts: { used, limit } });
+        ? { name: 'ai', level: 'OK', detail: `Configured; up to ${limit} calls a day.`, facts: { used: null, limit } }
+        // DEGRADED once everyone's limit is reached: from then on every user gets the non-AI fallback until midnight UTC.
+        : { name: 'ai', level: limit && used >= limit ? 'DEGRADED' : 'OK',
+          detail: `${used} of ${limit} calls used today, all processes (resets at midnight UTC)${purposes ? `: ${purposes}` : ''}.`
+            + (perUserLimit ? ` ${usersAtLimit} user(s) used their full ${perUserLimit}.` : ''),
+          facts: { used, limit, perUserLimit, usersAtLimit } });
     }
     if (config.scanner === null || config.scanner === undefined) {
       components.push({ name: 'scanner', level: 'OFF', detail: 'No virus scanner; CVs are stored unscanned (development only).', facts: {} });

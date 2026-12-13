@@ -6,7 +6,7 @@
  * Messages are plain text (no Markdown), so job titles and page text cannot inject formatting or links.
  */
 import { RemoteApplyError, type RemoteApplyService, type RemoteApplyView } from '../../remote-apply/src/remote-apply-service.ts';
-import { TelegramApiError, type Keyboard, type TelegramCallbackQuery, type TelegramMessage, type TelegramPort, type TelegramUpdate } from './telegram-api.ts';
+import { MAX_TEXT, TelegramApiError, type Keyboard, type TelegramCallbackQuery, type TelegramMessage, type TelegramPort, type TelegramUpdate } from './telegram-api.ts';
 import { TelegramLinkError, type TelegramLink, type TelegramLinkService } from './telegram-link-service.ts';
 
 const MAX_LINKS_PER_MESSAGE = 3;
@@ -58,7 +58,7 @@ export class TelegramBot {
         await this.deps.links.setScreenshots(chatId, on === 'on');
         return this.say(chatId, on === 'on'
           ? 'Screenshots on. Reviews include a picture of the filled form; it shows your details to Telegram\'s servers.'
-          : 'Screenshots off. Reviews list the fields instead; open the form to see it.');
+          : 'Screenshots off. Reviews link to JobPilot instead, where you see the filled form and submit it.');
       }
       case '': break;
       default: return this.say(chatId, helpText(this.accountUrl()));
@@ -90,7 +90,7 @@ export class TelegramBot {
         '',
         'How it works: send a job link. JobPilot reads the job and fills the application form with your confirmed facts and CV on its own server, then sends the result here for review. Sending a link is your OK to fill that form; nothing is submitted until you tap Submit on the review, and only if the form still matches what you saw.',
         '',
-        'Reviews include a screenshot of the filled form, which shows your details to Telegram\'s servers. Send /screenshots off to get a field list instead.',
+        'Reviews include a screenshot of the filled form, which shows your details to Telegram\'s servers. Send /screenshots off to review and submit in JobPilot instead.',
         '',
         'Commands: /status, /screenshots on|off, /unlink, /help',
       ].join('\n'));
@@ -157,8 +157,13 @@ export class TelegramBot {
   private accountUrl(): string { return `${this.deps.appOrigin.replace(/\/+$/, '')}/account#telegram`; }
 }
 
-/** The message (and buttons) for one request's current state. Exported for the notifier and tests. */
-export function renderCard(view: RemoteApplyView): { text: string; keyboard: Keyboard } {
+/**
+ * The message (and buttons) for one request's current state. Exported for the notifier and tests. `pictured`: the filled
+ * form is sent with it. Submit is offered only when this chat shows everything that would be sent; otherwise the card
+ * links to JobPilot, where the user can see it all.
+ */
+export function renderCard(view: RemoteApplyView, options: { pictured: boolean; appOrigin: string }): { text: string; keyboard: Keyboard } {
+  const inJobPilot = view.sessionId ? `${options.appOrigin.replace(/\/+$/, '')}/instant-apply/sessions/${view.sessionId}` : '';
   const title = view.job ? `${view.job.title} at ${view.job.company}` : shortUrl(view.sourceUrl);
   const openForm: Keyboard = view.formUrl ? [[{ text: '🌐 Open the form', url: view.formUrl }]] : [[{ text: '🌐 Open the posting', url: view.sourceUrl }]];
   const fill = view.fill;
@@ -167,17 +172,22 @@ export function renderCard(view: RemoteApplyView): { text: string; keyboard: Key
   switch (view.state) {
     case 'REVIEW': {
       const lines = [`📝 Ready for review: ${title}`, filledLine, view.message ?? ''];
+      const answers: string[] = [];
       if (view.aiAnswers.length) {
-        lines.push('', `✍️ JobPilot wrote ${view.aiAnswers.length === 1 ? 'this answer' : 'these answers'} from your facts. Read before you submit:`);
-        for (const item of view.aiAnswers.slice(0, 10)) lines.push(`Q: ${item.question.slice(0, 200)}`, `A: ${item.answer.slice(0, 1200)}`, '');
+        answers.push('', `✍️ JobPilot wrote ${view.aiAnswers.length === 1 ? 'this answer' : 'these answers'} from your facts. Read before you submit:`);
+        for (const item of view.aiAnswers) answers.push(`Q: ${item.question}`, `A: ${item.answer}`, '');
       }
       if (view.canApprove) {
-        lines.push('', view.aiAnswers.length
+        const full = join([...lines, ...answers, '', view.aiAnswers.length
           ? 'Submit sends exactly this, including the answers above. To change anything, open the form and submit it there yourself.'
-          : 'Check every field. Submit sends exactly this; to change anything, open the form and submit it there yourself.');
-        return { text: join(lines), keyboard: [[{ text: '✅ Submit', callbackData: `a:${view.id}` }, { text: '❌ Skip', callbackData: `x:${view.id}` }], ...openForm] };
+          : 'Check every field. Submit sends exactly this; to change anything, open the form and submit it there yourself.']);
+        if (!options.pictured || full.length > MAX_TEXT) {
+          lines.push('', `See the filled form and submit it in JobPilot: ${inJobPilot}`);
+          return { text: join(lines), keyboard: [...openForm, [{ text: '❌ Skip', callbackData: `x:${view.id}` }]] };
+        }
+        return { text: full, keyboard: [[{ text: '✅ Submit', callbackData: `a:${view.id}` }, { text: '❌ Skip', callbackData: `x:${view.id}` }], ...openForm] };
       }
-      lines.push('', view.approveBlockedReason ?? 'Open the form to submit it yourself.');
+      lines.push(...answers, '', view.approveBlockedReason ?? 'Open the form to submit it yourself.');
       return { text: join(lines), keyboard: [...openForm, [{ text: '❌ Skip', callbackData: `x:${view.id}` }]] };
     }
     case 'NEEDS_YOU':
@@ -192,7 +202,7 @@ export function renderCard(view: RemoteApplyView): { text: string; keyboard: Key
     case 'SUBMISSION_UNKNOWN':
       return { text: join([`⚠️ Not confirmed: ${title}`, view.message ?? 'Check your email or the portal before applying again.']), keyboard: openForm };
     case 'FAILED':
-      return { text: join([`❌ Could not fill: ${title}`, view.message ?? 'Nothing was submitted.']), keyboard: [] };
+      return { text: join([`❌ Could not fill: ${title}`, view.message ?? 'Nothing was submitted.', inJobPilot]), keyboard: [] };
     default:
       return { text: join([`${describeState(view.state)}: ${title}`]), keyboard: [] };
   }

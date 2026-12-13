@@ -148,19 +148,21 @@ export class PrefillRehearsalService {
       if (active) throw new PrefillError('A rehearsal for this job is already running.', 'CONFLICT');
       if (mode === 'SUBMIT') {
         // Never submit twice, and never after an unknown outcome: the user must check the portal first.
-        const prior = await tx.queryOne<{ id: string }>(`SELECT id FROM prefill_rehearsals WHERE session_id=$1 AND user_id=$2 AND tenant_id=$3 AND status IN ('SUBMITTED','SUBMISSION_UNKNOWN')`,
-          [input.sessionId, input.userId, input.tenantId]);
+        // The same form counts even when its link was sent again as a new job session.
+        const prior = await tx.queryOne<{ id: string }>(`SELECT id FROM prefill_rehearsals WHERE (session_id=$1 OR form_url=$4) AND user_id=$2 AND tenant_id=$3 AND status IN ('SUBMITTED','SUBMISSION_UNKNOWN')`,
+          [input.sessionId, input.userId, input.tenantId, target.formUrl]);
         if (prior) throw new PrefillError('This application was already submitted, or its submission is unknown. Check the portal before trying again.', 'CONFLICT');
       }
       let approvedFingerprint: string | null = null;
       if (approvedFrom) {
         // The approved run must be this user's finished, unchanged review of this job's form, and recent.
         const reviewed = await tx.queryOne<{ fingerprint: string | null; formUrl: string; status: string; mode: string; completedAt: string | null }>(
-          `SELECT plan_fingerprint AS fingerprint,form_url AS "formUrl",status,mode,completed_at AS "completedAt" FROM prefill_rehearsals
+          `SELECT CASE WHEN screenshot_base64 IS NULL THEN NULL ELSE plan_fingerprint END AS fingerprint,form_url AS "formUrl",status,mode,completed_at AS "completedAt" FROM prefill_rehearsals
            WHERE id=$1 AND session_id=$2 AND user_id=$3 AND tenant_id=$4`, [approvedFrom, input.sessionId, input.userId, input.tenantId]);
         if (!reviewed) throw new PrefillError('The reviewed fill was not found.', 'NOT_FOUND');
         if (reviewed.mode !== 'REHEARSAL' || reviewed.status !== 'READY_FOR_REVIEW' || !reviewed.fingerprint) {
-          throw new PrefillError('Only a complete fill with nothing left for you can be approved. Finish it on the employer site yourself.', 'CONFLICT');
+          // No picture means the user could not have seen what would be sent.
+          throw new PrefillError('Only a complete, pictured fill with nothing left for you can be approved. Finish it on the employer site yourself.', 'CONFLICT');
         }
         if (reviewed.formUrl !== target.formUrl) throw new PrefillError('The approval is for a different form.', 'CONFLICT');
         if (!reviewed.completedAt || this.now().getTime() - Date.parse(reviewed.completedAt) > REVIEW_APPROVAL_WINDOW_MS) {
@@ -245,7 +247,9 @@ export class PrefillRehearsalService {
          status,mode,submit_consented_at AS "submitConsentedAt",approved_fingerprint AS "approvedFingerprint"
          FROM prefill_rehearsals p WHERE status='QUEUED' OR (status='RUNNING' AND lease_until<=$1)
          -- Fair share: the user with the fewest browsers running goes first, so one user's batch cannot starve the rest.
-         ORDER BY (SELECT COUNT(*) FROM prefill_rehearsals r WHERE r.user_id=p.user_id AND r.status='RUNNING' AND r.lease_until>$1), created_at
+         ORDER BY (SELECT COUNT(*) FROM prefill_rehearsals r WHERE r.user_id=p.user_id AND r.status='RUNNING' AND r.lease_until>$1),
+           -- Then users take turns, which also works with a single browser.
+           COALESCE((SELECT MAX(r.updated_at) FROM prefill_rehearsals r WHERE r.user_id=p.user_id AND r.attempts>0), ''), created_at
          LIMIT 1 FOR UPDATE`, [nowIso]);
       if (!row) return null;
       if (row.status === 'RUNNING' && row.mode === 'SUBMIT') {

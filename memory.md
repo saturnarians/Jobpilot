@@ -1021,3 +1021,16 @@ This work is being continued in `/mnt/data/jobpilot-git-work`, cloned from the e
 - Generic adapter: embedded known-portal iframe (Greenhouse /embed/job_app?for&token → /<board>/jobs/<id>) is opened as that portal (one distinct, enabled only); captions from nearby div/span when no label/aria; radio/checkbox labels carry their question; role=combobox typeaheads pick an option only on a single unambiguous match (stagehand-options.ts holds the click), unchosen typed text reads back as empty.
 - In-page scripts exported as IN_PAGE_SCRIPTS; syntax test checks the finished strings.
 - eval:forms --every-portal [N]: N postings per portal + PASS/FAIL/STOPPED/NOT TESTED table (portalVerdicts in fill-eval.ts). Chris runs it on Fedora and sends the table back.
+
+## 2026-12-11 — Shared AI budget in the database (migration 033; 031 before merging with #78)
+
+- Before: DailyCallBudget was in memory, 200/day per process and per feature instance, reset on restart, no per-user share.
+- Now: CallBudget interface (async consume(scope) → OK | USER_LIMIT | DAILY_LIMIT, standing(userId), usage()). DatabaseCallBudget (packages/persistence/src/ai-call-budget.ts) keeps ai_call_usage(day, scope: all | user:<id> | purpose:<P>), checks the user's share then the total in one transaction, rolls back on refusal, prunes after 35 days. aiFromEnv(store) in composition gives every runtime the shared budget; DailyCallBudget stays for tests/admin CLI.
+- JOBPILOT_LLM_DAILY_CALLS_PER_USER (default 100, "none" = off). Users see why AI is paused: aiToday on /api/v1/jobs and /recommendations, notice on the jobs page, USER_SHARE reason in scoring, budget-specific draft warnings. /admin ai component shows all-process usage by purpose.
+- Evidence: two processes calling at once split 25+25 with limit 50 (exactly the limit); restart keeps the count.
+
+## 2026-12-13 — PR #77 review fixes (migrations 034, 035)
+
+- Next/Apply clicks: NETWORK_HOLD_SCRIPT (addInitScript) refuses fetch/XHR/WebSocket sends while a click is followed; if the page tried, the walk stops and planFingerprint is null. Multi-page reviews stack one screenshot per page (joinScreenshots).
+- Approving: session or linked Telegram only; access tokens and support access are refused; approve_submission removed from MCP. /instant-apply/sessions/:id has the Submit button. Telegram offers Submit only when the card shows the picture and all AI answers; pictures go as files (sendDocument).
+- Agent `assistant` gates access tokens. Password reset removes the Telegram link. Same form is never submitted twice, even from a new session. .env.example submits off.

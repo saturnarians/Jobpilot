@@ -20,7 +20,7 @@ const api = new TelegramBotApi(config.token);
 const me = await api.getMe();
 console.log(`Bot: @${me.username}`);
 if (config.botUsername && config.botUsername.toLowerCase() !== me.username.toLowerCase()) {
-  console.warn(`JOBPILOT_TELEGRAM_BOT_USERNAME is ${config.botUsername}, but the token belongs to @${me.username}. Fix it so account-page links open the right bot.`);
+  console.warn(`JOBPILOT_TELEGRAM_BOT_USERNAME names another bot; the token belongs to @${me.username}. Fix it so account-page links open the right bot.`);
 }
 
 if (action === 'set') {

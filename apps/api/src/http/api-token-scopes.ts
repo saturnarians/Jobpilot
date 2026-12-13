@@ -2,6 +2,8 @@
  * What a personal access token may call (docs/features/remote-apply.md §MCP). Everything not listed is refused, so a
  * new route is never reachable with a token by accident. Account, billing, profile, token and Telegram settings stay
  * session-only: a leaked token can read jobs and drive applications through the review flow, nothing more.
+ * Approving a submit is not here on purpose: an assistant cannot prove that the user agreed, so the user approves in
+ * JobPilot or Telegram.
  */
 import type { ApiTokenScope } from '../../../../packages/identity/src/api-token-service.ts';
 
@@ -14,7 +16,7 @@ const RULES: Array<{ method: string; path: RegExp; scope: ApiTokenScope }> = [
   { method: 'GET', path: new RegExp(`^/api/v1/remote-apply/requests/${ID}$`, 'i'), scope: 'applications:read' },
   { method: 'GET', path: new RegExp(`^/api/v1/remote-apply/requests/${ID}/screenshot$`, 'i'), scope: 'applications:read' },
   { method: 'POST', path: /^\/api\/v1\/remote-apply\/requests$/, scope: 'applications:write' },
-  { method: 'POST', path: new RegExp(`^/api/v1/remote-apply/requests/${ID}/(approve|skip)$`, 'i'), scope: 'applications:write' },
+  { method: 'POST', path: new RegExp(`^/api/v1/remote-apply/requests/${ID}/skip$`, 'i'), scope: 'applications:write' },
 ];
 
 export function apiTokenAllows(method: string, pathname: string, scopes: readonly ApiTokenScope[]): boolean {

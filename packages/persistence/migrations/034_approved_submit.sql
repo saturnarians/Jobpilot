@@ -45,4 +45,4 @@ ALTER TABLE prefill_rehearsals_new RENAME TO prefill_rehearsals;
 CREATE INDEX IF NOT EXISTS prefill_rehearsals_work_idx ON prefill_rehearsals(status,created_at);
 CREATE INDEX IF NOT EXISTS prefill_rehearsals_session_idx ON prefill_rehearsals(session_id,user_id,tenant_id,created_at DESC);
 
-INSERT OR IGNORE INTO schema_migrations(version,applied_at) VALUES (31,CURRENT_TIMESTAMP);
+INSERT OR IGNORE INTO schema_migrations(version,applied_at) VALUES (34,CURRENT_TIMESTAMP);

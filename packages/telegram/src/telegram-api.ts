@@ -31,13 +31,14 @@ export class TelegramApiError extends Error {
 /** Port used by the bot and the notifier; the real client below and fakes in tests implement it. */
 export interface TelegramPort {
   sendMessage(chatId: string, text: string, keyboard?: Keyboard): Promise<{ messageId: number }>;
+  /** Sent as a file: Telegram shrinks photos until a long form is unreadable, and refuses very tall ones. */
   sendPhoto(chatId: string, png: Uint8Array, caption: string, keyboard?: Keyboard): Promise<{ messageId: number }>;
   answerCallbackQuery(callbackQueryId: string, text?: string): Promise<void>;
   removeKeyboard(chatId: string, messageId: number): Promise<void>;
 }
 
-const MAX_TEXT = 4096;
-const MAX_CAPTION = 1024;
+export const MAX_TEXT = 4096;
+export const MAX_CAPTION = 1024;
 const TIMEOUT_MS = 15_000;
 
 export class TelegramBotApi implements TelegramPort {
@@ -64,8 +65,8 @@ export class TelegramBotApi implements TelegramPort {
     form.set('chat_id', chatId);
     form.set('caption', clip(caption, MAX_CAPTION));
     if (keyboard) form.set('reply_markup', JSON.stringify(markup(keyboard)));
-    form.set('photo', new Blob([new Uint8Array(png)], { type: 'image/png' }), 'filled-form.png');
-    const result = await this.call<{ message_id: number }>('sendPhoto', form);
+    form.set('document', new Blob([new Uint8Array(png)], { type: 'image/png' }), 'filled-form.png');
+    const result = await this.call<{ message_id: number }>('sendDocument', form);
     return { messageId: result.message_id };
   }
 

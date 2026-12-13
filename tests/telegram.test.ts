@@ -95,6 +95,14 @@ test('a chat is linked with a one-time code, privately, to exactly one account',
     await assert.rejects(ctx.links.createCode(ctx.ada.userId, ctx.ada.tenantId), /Too many open link codes/);
     await assert.rejects(ctx.links.link({ chatId: '504', chatType: 'private', telegramUserId: '1', code: 'short' }), /not valid/);
 
+    const auth = new AuthService(ctx.store);
+    const open = (await ctx.links.createCode(ctx.ben.userId, ctx.ben.tenantId)).code;
+    const reset = await auth.requestPasswordReset((await ctx.store.queryOne<{ email: string }>('SELECT email FROM users WHERE id=$1', [ctx.ben.userId]))!.email);
+    await auth.resetPassword(reset!.token, 'a-new-correct-password-55');
+    assert.equal(await ctx.links.forChat('501', '9001'), null, 'a password reset disconnects Telegram');
+    await assert.rejects(ctx.links.link({ chatId: '501', chatType: 'private', telegramUserId: '9001', code: open }), /not valid/, 'and cancels open codes');
+    await ctx.links.link({ chatId: '501', chatType: 'private', telegramUserId: '9001', code: (await ctx.links.createCode(ctx.ben.userId, ctx.ben.tenantId)).code });
+
     await ctx.store.execute('UPDATE users SET suspended_at=$1 WHERE id=$2', [new Date().toISOString(), ctx.ben.userId]);
     assert.equal(await ctx.links.forChat('501', '9001'), null, 'a suspended account is not served');
   } finally { ctx.store.close(); }
@@ -201,25 +209,35 @@ function view(overrides: Partial<RemoteApplyView> = {}): RemoteApplyView {
     fill: { total: 3, filled: 3, verified: 3, aiDrafted: 0, needsYou: [] }, hasScreenshot: true, canApprove: true, approveBlockedReason: null, email: null, aiAnswers: [], ...overrides };
 }
 
+const CHAT = { pictured: true, appOrigin: 'https://jobpilot.example' };
+
 test('cards show plain text and offer Submit only when approval can work', () => {
-  const review = renderCard(view());
+  const review = renderCard(view(), CHAT);
   assert.match(review.text, /^📝 Ready for review: Platform \*Engineer\* at Acme <b>/);
   assert.deepEqual(review.keyboard[0]!.map((button) => button.callbackData), [`a:${REQUEST_ID}`, `x:${REQUEST_ID}`]);
   assert.equal(review.keyboard[1]![0]!.url, 'https://jobs.lever.co/acme/1/apply');
 
-  const blocked = renderCard(view({ canApprove: false, approveBlockedReason: 'Submitting for you is turned off for this site. Open the form to submit.' }));
+  const blocked = renderCard(view({ canApprove: false, approveBlockedReason: 'Submitting for you is turned off for this site. Open the form to submit.' }), CHAT);
   assert.match(blocked.text, /turned off for this site/);
   assert.ok(!blocked.keyboard.flat().some((button) => button.callbackData?.startsWith('a:')));
 
+  const answer = (length: number) => [{ question: 'Why us?', answer: `${'x'.repeat(length)} THE END` }];
+  const long = renderCard(view({ aiAnswers: answer(3000) }), CHAT);
+  assert.match(long.text, /THE END/, 'AI answers are never cut');
+  assert.ok(long.keyboard.flat().some((button) => button.callbackData?.startsWith('a:')));
+  const tooLong = renderCard(view({ aiAnswers: answer(5000) }), CHAT);
+  assert.ok(!tooLong.keyboard.flat().some((button) => button.callbackData?.startsWith('a:')), 'what does not fit in one message cannot be approved here');
+  assert.match(tooLong.text, /submit it in JobPilot/);
+
   const email = renderCard(view({ state: 'EMAIL_APPLY', formUrl: null, fill: null, email: { to: 'jobs@acme.io', subject: 'Application: X', body: 'b',
-    gmailUrl: 'https://mail.google.com/mail/?view=cm&to=jobs%40acme.io', mailtoUrl: 'mailto:jobs@acme.io' } }));
+    gmailUrl: 'https://mail.google.com/mail/?view=cm&to=jobs%40acme.io', mailtoUrl: 'mailto:jobs@acme.io' } }), CHAT);
   assert.match(email.text, /To: jobs@acme\.io/);
   assert.equal(email.keyboard[0]![0]!.url, 'https://mail.google.com/mail/?view=cm&to=jobs%40acme.io');
   assert.ok(email.keyboard.flat().every((button) => !button.url || button.url.startsWith('https://')), 'Telegram URL buttons must be https');
 
-  const needs = renderCard(view({ state: 'NEEDS_YOU', fill: { total: 3, filled: 1, verified: 1, aiDrafted: 0, needsYou: ['Visa status', 'Salary'] } }));
+  const needs = renderCard(view({ state: 'NEEDS_YOU', fill: { total: 3, filled: 1, verified: 1, aiDrafted: 0, needsYou: ['Visa status', 'Salary'] } }), CHAT);
   assert.match(needs.text, /Needs your answer: Visa status; Salary/);
-  assert.deepEqual(renderCard(view({ state: 'SUBMITTED', message: 'Submitted.' })).keyboard, []);
+  assert.deepEqual(renderCard(view({ state: 'SUBMITTED', message: 'Submitted.' }), CHAT).keyboard, []);
 });
 
 test('notifications go to the linked chat once, respect the screenshot switch, and survive Telegram errors', async () => {
@@ -236,7 +254,7 @@ test('notifications go to the linked chat once, respect the screenshot switch, a
     };
     let failWith: TelegramApiError | null = null;
     const api = fakeTelegram({ fail: () => failWith });
-    const notifier = new TelegramNotifier({ api, links: ctx.links, remoteApply: remote as never });
+    const notifier = new TelegramNotifier({ api, links: ctx.links, remoteApply: remote as never, appOrigin: 'https://jobpilot.example' });
 
     failWith = new TelegramApiError('sendPhoto', 429, 'Too Many Requests', 3);
     assert.equal(await notifier.deliverPending(), 0);
@@ -251,6 +269,14 @@ test('notifications go to the linked chat once, respect the screenshot switch, a
     await ctx.links.setScreenshots('501', false);
     await notifier.deliverPending();
     assert.equal(api.sent.at(-1)!.kind, 'message', 'screenshots off: text only');
+    assert.ok(!api.sent.at(-1)!.keyboard!.flat().some((button) => button.callbackData?.startsWith('a:')), 'no Submit without the picture');
+    assert.match(api.sent.at(-1)!.text!, /jobpilot\.example\/instant-apply\/sessions\/s/);
+
+    marked.length = 0;
+    await ctx.links.setScreenshots('501', true);
+    const refusing = { ...api, sendPhoto: async () => { throw new TelegramApiError('sendDocument', 400, 'file is too big', null); } };
+    await new TelegramNotifier({ api: refusing, links: ctx.links, remoteApply: remote as never, appOrigin: 'https://jobpilot.example' }).deliverPending();
+    assert.match(api.sent.at(-1)!.text!, /submit it in JobPilot/, 'a refused picture still reaches the user, without Submit');
 
     marked.length = 0;
     failWith = new TelegramApiError('sendMessage', 403, 'Forbidden: bot was blocked by the user', null);

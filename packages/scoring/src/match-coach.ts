@@ -14,6 +14,7 @@
  * At most one open suggestion per user, at most one new one a week, and an open one expires after 14 days.
  */
 import { randomUUID } from 'node:crypto';
+import { agentAllowedSql, recordAgentRun } from '../../agents/src/agent-service.ts';
 import type { DatabasePort } from '../../persistence/src/database-port.ts';
 import type { ApiPersistence } from '../../persistence/src/api-persistence.ts';
 import { ScoringError, type SavedSearch, type ScoringService } from './scoring-service.ts';
@@ -49,11 +50,15 @@ export class MatchCoach {
       [now.toISOString(), new Date(now.getTime() - 14 * DAY).toISOString()])).changes;
     const users = await this.database.query<{ userId: string; tenantId: string }>(`SELECT DISTINCT s.user_id AS "userId", s.tenant_id AS "tenantId"
       FROM saved_searches s JOIN users u ON u.id = s.user_id AND u.suspended_at IS NULL
-      WHERE s.active = 1 AND NOT EXISTS (SELECT 1 FROM match_suggestions m WHERE m.user_id = s.user_id AND m.tenant_id = s.tenant_id
+      WHERE s.active = 1 AND ${agentAllowedSql('coach', 's.user_id')} AND NOT EXISTS (SELECT 1 FROM match_suggestions m WHERE m.user_id = s.user_id AND m.tenant_id = s.tenant_id
         AND (m.status = 'PENDING' OR m.created_at >= $1))
       LIMIT $2`, [new Date(now.getTime() - 7 * DAY).toISOString(), limit]);
     let offered = 0;
-    for (const user of users) if (await this.offer(user.userId, user.tenantId)) offered++;
+    for (const user of users) {
+      if (!await this.offer(user.userId, user.tenantId)) continue;
+      offered++;
+      await recordAgentRun(this.database, 'coach', user.userId, 'Suggested a search change');
+    }
     return { checked: users.length, offered, expired };
   }
 

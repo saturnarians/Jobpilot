@@ -74,7 +74,7 @@ export class RetentionService {
     const now = this.now();
     const firstCohort = new Date(mondayOf(now).getTime() - (weeks - 1) * 7 * DAY);
     const since = new Date(Math.min(firstCohort.getTime(), now.getTime() - 30 * DAY)).toISOString();
-    const users = await this.database.query<{ id: string; createdAt: string }>(`SELECT id, created_at AS "createdAt" FROM users WHERE role <> 'ADMIN'`);
+    const users = await this.database.query<{ id: string; createdAt: string }>(`SELECT id, created_at AS "createdAt" FROM users WHERE role = 'USER'`);
     const signedUp = new Map(users.map((user) => [user.id, Date.parse(user.createdAt)]));
 
     // One row per user per active day, since the earliest date any figure needs.

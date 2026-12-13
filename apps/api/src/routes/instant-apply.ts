@@ -32,12 +32,13 @@ export async function instantApplyRoutes(ctx: AuthedContext): Promise<unknown> {
     return send(response, 200, { data: session });
   }
 
-  const instantSessionAction = url.pathname.match(/^\/api\/v1\/instant-apply\/sessions\/([0-9a-f-]{36})\/(cancel|retry)$/i);
+  const instantSessionAction = url.pathname.match(/^\/api\/v1\/instant-apply\/sessions\/([0-9a-f-]{36})\/(cancel|retry|accept)$/i);
   if (instantSessionAction && method === 'POST') {
     if (!tenantId) return send(response, 403, { error: { code: 'AUTH_REQUIRED', message: 'Instant Apply requires an authenticated tenant session.' } });
     if (instantSessionAction[2] === 'retry' && !await rateLimit(response, `instant-apply-retry:${tenantId}:${userId}`, 3, 60_000)) return;
     const session = instantSessionAction[2] === 'cancel'
       ? await instantApply.cancelSession(instantSessionAction[1], userId, tenantId)
+      : instantSessionAction[2] === 'accept' ? await instantApply.acceptPage(instantSessionAction[1], userId, tenantId)
       : await instantApply.retrySession(instantSessionAction[1], userId, tenantId);
     if (instantSessionAction[2] === 'retry' && enableInlineTestWorker) setImmediate(() => { void instantApply.processPending().catch(() => console.error('Instant Apply worker failed to claim work.')); });
     return send(response, 200, { data: session });
@@ -70,7 +71,7 @@ export async function instantApplyRoutes(ctx: AuthedContext): Promise<unknown> {
       sourceFactIds: assessments.filter((item) => item.status === 'HAVE' && item.factId).map((item) => item.factId!) ,
       sourceCvDocumentId: null }; // CV bytes are not parsed by this feature; do not claim they were used.
     if (instantSessionPrep[2] === 'tailored-cv') {
-      const cv = await draftWithModelOrTemplate('TAILORED_CV', job, assessments, facts, () => draftTailoredCv(job, assessments, facts));
+      const cv = await draftWithModelOrTemplate('TAILORED_CV', job, assessments, facts, () => draftTailoredCv(job, assessments, facts), userId);
       return send(response, 201, { data: await saveMaterial(userId, tenantId, link, 'TAILORED_CV', cv.content, cv, provenance) });
     }
     if (instantSessionPrep[2] === 'screening-answers') {
@@ -86,7 +87,7 @@ export async function instantApplyRoutes(ctx: AuthedContext): Promise<unknown> {
     const letter = await draftWithModelOrTemplate('COVER_LETTER', job, assessments, facts, () => {
       const draft = draftApplicationMaterials(job, facts.filter((fact) => linked.has(fact.id)));
       return { ...draft, content: draft.coverLetter };
-    });
+    }, userId);
     return send(response, 201, { data: await saveMaterial(userId, tenantId, link, 'COVER_LETTER', letter.content, letter, provenance) });
   }
 

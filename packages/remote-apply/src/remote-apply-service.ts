@@ -131,9 +131,9 @@ export class RemoteApplyService {
     return row ? publicRequest(row) : null;
   }
 
-  async list(userId: string, tenantId: string, limit = 10): Promise<RemoteApplyRequest[]> {
-    const rows = await this.database.query<Row>(`SELECT ${COLUMNS} FROM remote_apply_requests WHERE user_id=$1 AND tenant_id=$2 ORDER BY created_at DESC LIMIT $3`,
-      [userId, tenantId, Math.max(1, Math.min(50, Math.trunc(limit) || 10))]);
+  async list(userId: string, tenantId: string, limit = 10, sessionId: string | null = null): Promise<RemoteApplyRequest[]> {
+    const rows = await this.database.query<Row>(`SELECT ${COLUMNS} FROM remote_apply_requests WHERE user_id=$1 AND tenant_id=$2 ${sessionId ? 'AND session_id=$4' : ''} ORDER BY created_at DESC LIMIT $3`,
+      [userId, tenantId, Math.max(1, Math.min(50, Math.trunc(limit) || 10)), ...(sessionId ? [sessionId] : [])]);
     return rows.map(publicRequest);
   }
 
@@ -213,9 +213,10 @@ export class RemoteApplyService {
   }
 
   /** Moves every working request one step. Returns how many changed state. */
-  async advance(limit = 50): Promise<number> {
+  async advance(limit = 1000): Promise<number> {
+    // High on purpose: waiting rows stay at the front of this list, so a low limit would let them block everyone behind.
     const rows = await this.database.query<Row>(`SELECT ${COLUMNS} FROM remote_apply_requests WHERE state IN ('RECEIVED','EXTRACTING','FILLING','SUBMITTING')
-      ORDER BY updated_at LIMIT $1`, [Math.max(1, Math.min(200, limit))]);
+      ORDER BY updated_at LIMIT $1`, [limit]);
     let changed = 0;
     for (const row of rows) {
       try { if (await this.advanceOne(row)) changed += 1; }
@@ -296,6 +297,9 @@ export class RemoteApplyService {
   private async afterExtraction(row: Row): Promise<boolean> {
     if (!row.sessionId) return this.transition(row.id, 'EXTRACTING', 'FAILED', { message: 'The job page was removed. Send the link again.' });
     const session = await this.deps.instantApply.getSession(row.sessionId, row.userId, row.tenantId);
+    if (session?.errorCode === 'NOT_A_JOB') {
+      return this.transition(row.id, 'EXTRACTING', 'FAILED', { message: `${session.errorMessage} If it is a job, open it in JobPilot and choose "It is a job, use it anyway".` });
+    }
     if (!session || session.status === 'FAILED' || session.status === 'CANCELLED') {
       return this.transition(row.id, 'EXTRACTING', 'FAILED', { message: 'JobPilot could not read this job page. Nothing was submitted.' });
     }
@@ -386,6 +390,7 @@ export class RemoteApplyService {
   /** Null when the reviewed fill can be approved; otherwise the reason, in the user's words. */
   private async approvalBlocker(userId: string, tenantId: string, reviewed: RehearsalRecord, drafts: Array<{ answers: unknown[] }> = []): Promise<string | null> {
     if (!reviewed.approvable) return 'Only a complete fill can be submitted for you. Open the form and finish it yourself.';
+    if (!reviewed.hasScreenshot) return 'JobPilot has no picture of this fill to show you. Open the form and submit it yourself.';
     // AI answers can be approved here only when the review can show every one of them to the user.
     const aiFilled = reviewed.fields.filter((field) => field.draftedByAi && field.filled).length;
     if (aiFilled && drafts.reduce((count, draft) => count + draft.answers.length, 0) < aiFilled) {

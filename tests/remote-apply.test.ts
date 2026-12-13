@@ -37,7 +37,7 @@ function fakeForm() {
   return { state, open };
 }
 
-async function setup(options: { mode?: 'MANUAL' | 'APPROVAL_REQUIRED' | 'AUTONOMOUS'; submitFlag?: boolean; profiles?: number; description?: string;
+async function setup(options: { mode?: 'MANUAL' | 'APPROVAL_REQUIRED' | 'AUTONOMOUS'; submitFlag?: boolean; profiles?: number; description?: string; notAJob?: string;
   prefill?: Partial<PrefillServiceDependencies>; remote?: Partial<RemoteApplyDependencies> } = {}) {
   const store = new SqliteStore(':memory:');
   const auth = new AuthService(store);
@@ -58,7 +58,7 @@ async function setup(options: { mode?: 'MANUAL' | 'APPROVAL_REQUIRED' | 'AUTONOM
   });
   const instantApply = new InstantApplyService(store, {
     validateUrl: async (value) => new URL(value),
-    extract: async (sourceUrl) => ({ method: 'JSON_LD', contentHash: 'hash', job: { title: 'Platform Engineer', company: 'Acme', location: 'Remote',
+    extract: async (sourceUrl) => ({ notAJob: options.notAJob, method: 'JSON_LD', contentHash: 'hash', job: { title: 'Platform Engineer', company: 'Acme', location: 'Remote',
       description: options.description ?? 'Build things.', employmentType: 'FULL_TIME', datePosted: null, requirements: [], sourceUrl, finalUrl: sourceUrl } }),
   });
   const selected = new Map<string, string>();
@@ -119,6 +119,23 @@ test('a job link is filled, reviewed and, once approved, submitted exactly once'
     assert.equal(submitRun?.approvedFrom, request.rehearsalId ?? done?.rehearsalId);
     assert.equal(submitRun?.submitted, 1);
     await assert.rejects(ctx.remote.skip(ctx.ada.userId, ctx.ada.tenantId, request.id), (error: RemoteApplyError) => error.code === 'CONFLICT');
+
+    // The same link sent again later is a new request, but the same application is never sent twice.
+    const again = (await ctx.create()).request;
+    await ctx.settle();
+    await assert.rejects(ctx.remote.approve(ctx.ada.userId, ctx.ada.tenantId, again.id), /already submitted/);
+    assert.equal(ctx.form.state.clicks, 1);
+  } finally { ctx.store.close(); }
+});
+
+test('a link that is not a job says so and how to overrule it', async () => {
+  const ctx = await setup({ notAJob: 'This looks like a product page, not a job.' });
+  try {
+    const { request } = await ctx.create();
+    await ctx.settle();
+    const done = await ctx.remote.get(ctx.ada.userId, ctx.ada.tenantId, request.id);
+    assert.equal(done?.state, 'FAILED');
+    assert.match(done!.message!, /product page[\s\S]*use it anyway/);
   } finally { ctx.store.close(); }
 });
 

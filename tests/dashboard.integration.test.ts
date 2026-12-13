@@ -15,6 +15,7 @@ test('dashboard: page and API for a new user, with next actions first', async (t
   const cookie = await signUp(api.base, 'lin@example.com');
   const response = await fetch(`${api.base}/api/v1/dashboard`, { headers: { cookie } });
   assert.equal(response.status, 200);
+  assert.ok(response.headers.getSetCookie().some((value) => value.startsWith(`${cookie};`) && /Max-Age=60\d{4}/.test(value)), 'the same session, extended to 7 days');
   const { data } = await response.json();
   assert.equal(data.account.email, 'lin@example.com');
   assert.equal(data.account.role, 'USER');

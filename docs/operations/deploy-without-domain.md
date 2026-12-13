@@ -91,7 +91,7 @@ Then:
 2. Make yourself admin:
    ```bash
    docker compose -f deploy/compose.production.yml --env-file deploy/.env.production exec api \
-     node --experimental-strip-types apps/admin-cli/src/main.ts users role you@example.com ADMIN
+     node --experimental-strip-types apps/admin-cli/src/main.ts users role you@example.com SUPERADMIN
    ```
 
 ## What production mode changes
