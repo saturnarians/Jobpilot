@@ -72,7 +72,7 @@ export class MatchStatsService {
     const since = new Date(now.getTime() - days * DAY).toISOString();
     const users = await this.database.query<{ id: string; searching: number }>(`SELECT u.id,
         CASE WHEN EXISTS (SELECT 1 FROM saved_searches s WHERE s.user_id = u.id AND s.active = 1) THEN 1 ELSE 0 END AS searching
-      FROM users u WHERE u.role <> 'ADMIN' AND u.suspended_at IS NULL`);
+      FROM users u WHERE u.role = 'USER' AND u.suspended_at IS NULL`);
     // Queued by a scoring pass: it carries the search that found it, or it moved past DISMISSED. (A search deleted
     // later sets saved_search_id to NULL; such a match still counts unless it was also dismissed.)
     const rows = await this.database.query<{ userId: string; count: number }>(`SELECT user_id AS "userId", COUNT(*) AS count FROM application_queue

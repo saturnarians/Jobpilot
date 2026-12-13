@@ -140,7 +140,7 @@ test('screenshots are removed after the retention window', async () => {
   } finally { ctx.store.close(); }
 });
 
-test('parallel lanes run several browsers at once and share them fairly between users', async () => {
+for (const lanes of [1, 2]) test(`${lanes} browser lane(s) at once, shared fairly between users`, async () => {
   let open = 0;
   let maxOpen = 0;
   const order: string[] = [];
@@ -166,8 +166,8 @@ test('parallel lanes run several browsers at once and share them fairly between 
     await add('31111111-1111-4111-8111-111111111111', ctx.first, 'first-b');
     await add('41111111-1111-4111-8111-111111111111', ctx.first, 'first-c');
     await add('51111111-1111-4111-8111-111111111111', ctx.second, 'second-a');
-    await ctx.service.processPending(2);
-    assert.equal(maxOpen, 2, 'two browsers at once, never more');
+    await ctx.service.processPending(lanes);
+    assert.equal(maxOpen, lanes, 'never more browsers than lanes');
     assert.match(order[0], /first-a/);
     assert.match(order[1], /second-a/, 'the second user does not wait behind the first user\'s batch');
     assert.equal(order.length, 4);

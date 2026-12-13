@@ -22,13 +22,14 @@ export async function prefillRoutes(ctx: AuthedContext): Promise<unknown> {
     }
     if (method === 'GET') {
       const run = await prefill.latest(userId, tenantId, session.id);
-      return send(response, 200, { data: run ? { ...run, review: { wrongFields: await fillAccuracy.reviewFor(userId, tenantId, run.id) } } : null });
+      return send(response, 200, { data: run ? { ...run, hasScreenshot: run.hasScreenshot && !ctx.support, review: { wrongFields: await fillAccuracy.reviewFor(userId, tenantId, run.id) } } : null });
     }
     if (session.status !== 'EXTRACTED') return send(response, 409, { error: { code: 'CONFLICT', message: 'Prefill is available after extraction completes.' } });
     if (!await candidateProfiles.getSessionProfile(userId, tenantId, session.id)) return send(response, 409, { error: { code: 'PROFILE_REQUIRED', message: 'Select a candidate profile for this job before filling a form.' } });
     if (!await rateLimit(response, `prefill:${tenantId}:${userId}`, 5, 60 * 60_000)) return;
     if (!await withinPlan(response, userId, tenantId, 'rehearsal')) return;
     const body = await readJson(request);
+    if (ctx.support && body.mode === 'SUBMIT') return send(response, 403, { error: { code: 'SUPPORT_NOT_ALLOWED', message: 'Only the account owner can submit an application.' } });
     try {
       const idempotencyKey = request.headers['idempotency-key'];
       const result = await prefill.request({ userId, tenantId, sessionId: session.id, sourceUrl: session.sourceUrl,

@@ -33,9 +33,10 @@ Form filling covers the portals the server has enabled (`JOBPILOT_PREFILL_ADAPTE
 | `JOBPILOT_AUTO_PREPARE_PER_USER_PER_DAY` | 20 | Shared with bulk *Prepare selected*. A single *Prepare* click is not capped, only rate-limited. |
 | `JOBPILOT_AUTO_FILL_PER_USER_PER_DAY` | 10 | Also bound by the plan's monthly form fills. At the plan limit the pipeline pauses fills; it does not fail them. |
 | `JOBPILOT_WORKER_CONCURRENCY` | 2 | Job pages read at once. Light and network-bound. |
+| `JOBPILOT_SCORING_CONCURRENCY` | 4 (1 with Ollama or llama.cpp) | Users scored at once. Each lane mostly waits for AI answers. |
 | `JOBPILOT_PREFILL_CONCURRENCY` | 1 | Chrome browsers at once, about 300–500 MB of RAM each. `pnpm doctor` warns when the machine is too small. |
 
-Days are UTC. Browsers are shared fairly: the user with the fewest fills running goes next, so one user's batch of 50 cannot hold up everyone else.
+Days are UTC. Users take turns for page readers and browsers, so one user's batch of 50 cannot hold up everyone else. A slow AI answer delays only the user it is for, and a user whose scoring fails is retried after 5 minutes while the others continue.
 
 ## Worker
 
@@ -43,7 +44,8 @@ The worker runs continuously (`pnpm worker`, or the `worker` service in producti
 
 - N page readers.
 - A browser pool.
-- A scheduler that scores due users and advances opted-in queues, one user at a time.
+- N scoring lanes, one user each.
+- A scheduler that advances opted-in queues. It never waits for AI, a web page or a browser.
 
 `pnpm worker --once` runs through the steps once and exits:
 

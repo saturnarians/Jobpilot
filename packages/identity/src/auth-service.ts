@@ -3,12 +3,16 @@ import { LEGAL_VERSION } from '../../legal/src/legal.ts';
 import type { DatabasePort, QueryExecutor } from '../../persistence/src/database-port.ts';
 
 const SESSION_TTL_MS = 1000 * 60 * 60 * 24 * 7;
+/** Renewing never carries a session past this long after the real sign-in. */
+const SESSION_MAX_MS = 1000 * 60 * 60 * 24 * 14;
 const ACCOUNT_TOKEN_TTL_MS = 1000 * 60 * 60;
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 type IdentityErrorCode = 'VALIDATION' | 'AUTH_INVALID' | 'EMAIL_TAKEN' | 'SESSION_INVALID' | 'TOKEN_INVALID' | 'ACCOUNT_SUSPENDED';
-export type Role = 'USER' | 'ADMIN';
-export const ROLES: readonly Role[] = ['USER', 'ADMIN'];
+export type Role = 'USER' | 'ADMIN' | 'SUPERADMIN';
+/** Lowest to highest; each role can do everything the ones before it can. */
+export const ROLES: readonly Role[] = ['USER', 'ADMIN', 'SUPERADMIN'];
+export const roleAtLeast = (role: Role, minimum: Role): boolean => ROLES.indexOf(role) >= ROLES.indexOf(minimum);
 export class IdentityError extends Error {
   readonly code: IdentityErrorCode;
   constructor(code: IdentityErrorCode) { super(code); this.code = code; this.name = 'IdentityError'; }
@@ -175,6 +179,18 @@ export class AuthService {
     return { userId: session.userId, tenantId: session.tenantId, expiresAt: session.expiresAt, role: session.role };
   }
 
+  /** Keeps an active user signed in. Same token, unlike renewSession, so requests in flight from other tabs keep working. */
+  async extendSession(token: string): Promise<string | null> {
+    const hash = hashToken(token);
+    const now = new Date().toISOString();
+    const row = await this.database.queryOne<{ authenticatedAt: string }>(
+      'SELECT COALESCE(authenticated_at, created_at) AS "authenticatedAt" FROM sessions WHERE token_hash = $1 AND expires_at > $2', [hash, now]);
+    if (!row) return null;
+    const expiresAt = sessionExpiry(row.authenticatedAt);
+    await this.database.execute('UPDATE sessions SET expires_at = $1 WHERE token_hash = $2', [expiresAt, hash]);
+    return expiresAt;
+  }
+
   async renewSession(token: string | undefined): Promise<LoginResult | null> {
     if (!token || token.length > 256) return null;
     const hash = hashToken(token);
@@ -211,11 +227,15 @@ export class AuthService {
   }
 }
 
+function sessionExpiry(authenticatedAt: string): string {
+  return new Date(Math.min(Date.now() + SESSION_TTL_MS, Date.parse(authenticatedAt) + SESSION_MAX_MS)).toISOString();
+}
+
 /** Issues a JobPilot session. Exported for other sign-in methods (Google); callers must have authenticated the user. */
 export async function createSession(database: QueryExecutor, userId: string, tenantId: string, authenticatedAt?: string): Promise<LoginResult> {
   const token = randomBytes(32).toString('base64url');
   const now = new Date().toISOString();
-  const expiresAt = new Date(Date.now() + SESSION_TTL_MS).toISOString();
+  const expiresAt = sessionExpiry(authenticatedAt ?? now);
   await database.execute('INSERT INTO sessions (token_hash, user_id, tenant_id, expires_at, created_at, authenticated_at) VALUES ($1, $2, $3, $4, $5, $6)',
     [hashToken(token), userId, tenantId, expiresAt, now, authenticatedAt ?? now]);
   return { token, expiresAt, userId, tenantId };
@@ -266,7 +286,7 @@ function verifyPassword(password: string, stored: string): boolean {
   const expected = Buffer.from(expectedHex, 'hex');
   return actual.length === expected.length && timingSafeEqual(actual, expected);
 }
-function hashToken(token: string): string { return createHash('sha256').update(token).digest('hex'); }
+export function hashToken(token: string): string { return createHash('sha256').update(token).digest('hex'); }
 function requireToken(value: unknown): string {
   if (typeof value !== 'string' || value.length < 32 || value.length > 256) throw new IdentityError('TOKEN_INVALID');
   return value;

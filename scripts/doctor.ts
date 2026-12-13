@@ -117,6 +117,7 @@ await check('Pipeline', async () => {
   };
   const extraction = lanes('JOBPILOT_WORKER_CONCURRENCY', 2, 16);
   const browsers = lanes('JOBPILOT_PREFILL_CONCURRENCY', 1, 8);
+  lanes('JOBPILOT_SCORING_CONCURRENCY', 4, 16);
   // Each Chrome needs roughly 300-500 MB; warn before a small VPS runs out of memory.
   const { totalmem } = await import('node:os');
   const needMb = browsers * 500 + 400;

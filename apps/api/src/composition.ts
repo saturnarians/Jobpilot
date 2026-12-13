@@ -17,6 +17,8 @@ import { CandidateProfileService } from '../../../packages/candidate-profiles/sr
 import { InstantApplyService } from '../../../packages/instant-apply/src/instant-apply-service.ts';
 import { GoogleSignInService } from '../../../packages/identity/src/google-sign-in-service.ts';
 import { GoogleOidcProvider } from '../../../packages/identity/src/oidc-provider.ts';
+import { AgentService } from '../../../packages/agents/src/agent-service.ts';
+import { SupportAccessService } from '../../../packages/identity/src/support-access-service.ts';
 import { UserAdminService } from '../../../packages/identity/src/user-admin-service.ts';
 import { ExtensionAuthService } from '../../../packages/identity/src/extension-auth-service.ts';
 import { emailSenderFromEnv } from '../../../packages/email/src/email-sender.ts';
@@ -41,6 +43,8 @@ export const service = new ApplicationService(store);
 export const auth = new AuthService(store);
 export const extensionAuth = new ExtensionAuthService(store);
 export const userAdmin = new UserAdminService(store);
+export const supportAccess = new SupportAccessService(store, userAdmin);
+export const agents = new AgentService(store, userAdmin);
 /** Null when Google sign-in is not configured; the login page then shows email and password only. */
 export const googleSignIn = googleSignInFromEnv();
 export const cvStorage = new CvStorageService(store);

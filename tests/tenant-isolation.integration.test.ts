@@ -14,6 +14,7 @@ const ROUTES: Array<[method: string, path: string, body?: unknown]> = [
   ['GET', '/api/v1/instant-apply/sessions/{session}'],
   ['POST', '/api/v1/instant-apply/sessions/{session}/cancel', {}],
   ['POST', '/api/v1/instant-apply/sessions/{session}/retry', {}],
+  ['POST', '/api/v1/instant-apply/sessions/{session}/accept', {}],
   ['POST', '/api/v1/instant-apply/sessions/{session}/match', {}],
   ['POST', '/api/v1/instant-apply/sessions/{session}/draft-materials', {}],
   ['POST', '/api/v1/instant-apply/sessions/{session}/tailored-cv', {}],

@@ -66,6 +66,17 @@ test('role, suspend and unsuspend are applied and audited with the operator as a
   assert.equal(audit[1]!.details.reason, 'abuse report #12');
 });
 
+test('the only admin can become superadmin; the last superadmin cannot step down; admins list shows both', async () => {
+  assert.equal((await cli('users', 'role', 'ada@example.com', 'superadmin')).code, 0);
+  assert.equal((await cli('users', 'role', 'grace@example.com', 'admin')).code, 0);
+  await assert.rejects(cli('users', 'role', 'ada@example.com', 'ADMIN'), /last active superadmin/);
+  await assert.rejects(cli('users', 'suspend', 'ada@example.com', '--reason', 'x'), /last active superadmin/);
+  await assert.rejects(cli('users', 'delete', 'ada@example.com', '--confirm', 'ada@example.com'), /Demote this admin/);
+  const admins = JSON.parse((await cli('admins', 'list', '--json')).output) as Array<{ email: string; role: string }>;
+  assert.deepEqual(admins.map(({ email, role }) => [email, role]), [['ada@example.com', 'SUPERADMIN'], ['grace@example.com', 'ADMIN']]);
+  assert.equal((await cli('users', 'role', 'grace@example.com', 'USER')).code, 0, 'an admin can go while a superadmin remains');
+});
+
 test('set-plan explains that billing is off when Paystack is not configured', async () => {
   await assert.rejects(cli('users', 'set-plan', 'grace@example.com', 'PRO', '--reason', 'beta tester'), /Billing is off/);
   await assert.rejects(cli('users', 'set-plan', 'grace@example.com', 'GOLD', '--reason', 'x'), /FREE or PRO/);

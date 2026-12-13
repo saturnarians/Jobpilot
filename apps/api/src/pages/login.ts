@@ -15,7 +15,7 @@ const GOOGLE_ERRORS: Record<string, string> = {
   suspended: 'This account is suspended. Contact support if you think this is a mistake.',
 };
 
-export function renderLoginPage(returnTo = '/launch', options: LoginPageOptions = {}): { html: string; nonce: string } {
+export function renderLoginPage(returnTo: string | null, options: LoginPageOptions = {}): { html: string; nonce: string } {
   const safeReturnTo = safeReturnToPath(returnTo);
   const errorMessage = options.error ? GOOGLE_ERRORS[options.error] ?? GOOGLE_ERRORS.google : '';
   const google = options.googleEnabled

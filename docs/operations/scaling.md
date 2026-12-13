@@ -18,7 +18,7 @@ The usual bottleneck is **not** web traffic. It's Chromium (each form-filling br
 | Step | Do it when (signal from monitoring) | What it costs you |
 |---|---|---|
 | **1. A bigger server** (more RAM/CPU) | `HostMemoryLow`, `HostCpuBusy`, or `JobPilotQueueBacklog` on `prefill` while memory is tight | Minutes of downtime; nothing new to learn or run |
-| **2. More worker lanes** (`JOBPILOT_PREFILL_CONCURRENCY`, `JOBPILOT_WORKER_CONCURRENCY`) | Queue backlog with spare RAM | Nothing; `pnpm doctor` checks the RAM |
+| **2. More worker lanes** (`JOBPILOT_PREFILL_CONCURRENCY`, `JOBPILOT_WORKER_CONCURRENCY`, `JOBPILOT_SCORING_CONCURRENCY`) | Queue backlog with spare RAM | Nothing; `pnpm doctor` checks the RAM |
 | **3. PostgreSQL** | SQLite busy/lock errors, database latency over 500 ms in `pnpm admin status`, wanting managed backups or point-in-time recovery, or needing step 4 | Port the remaining migrations (the PostgreSQL adapter and CI job exist: docs/operations/postgres-migration-plan.md); a database to run or pay for |
 | **4. A second API instance + load balancing** | API CPU sustained above 70%, p95 latency over 1 s on light modules, or needing zero-downtime deploys | Needs step 3 first (SQLite can't be shared across instances or hosts). Caddy does the balancing. |
 | **5. Workers on other machines** | One machine can't hold enough browsers | Needs step 3; the leases already make several workers safe |

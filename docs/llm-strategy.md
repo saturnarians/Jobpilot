@@ -52,6 +52,10 @@ These are planning estimates, not a commitment to use Gemini. The free tier is n
 5. Add outcome-message extraction only after Gmail/Outlook adapters, consent, minimization, and labeled evaluation fixtures exist.
 6. Enable in an opt-in pilot, monitor cost and correction/false-positive rates, and allow immediate disablement by configuration.
 
+## Checking pasted links
+
+A pasted link without schema.org `JobPosting` data is checked before it becomes a job. With a model configured, the model says whether the page is one job, a list of jobs or something else (`packages/extraction/src/page-kind.ts`): one call per pasted link, from the shared daily limit. With no model, no answer or no budget left, fixed rules decide (`notAJobReason`). The user can overrule a refusal. JobPilot's own listed jobs are never checked.
+
 ## Providers (2026-12)
 
 One setting chooses the model; the grounding rules, validation and template fallback are the same for all of them.

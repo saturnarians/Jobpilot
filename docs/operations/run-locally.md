@@ -49,7 +49,7 @@ Walk through it:
 
 1. **http://localhost:3000/signup**: create an account. Dev mode sends no email; the page shows a **"verify now"** link.
 2. Sign in and open **/dashboard**.
-3. Make yourself admin: `pnpm admin users role you@example.com ADMIN`, then `pnpm admin users list` and `pnpm admin audit`.
+3. Make yourself admin: `pnpm admin users role you@example.com SUPERADMIN`, then `pnpm admin users list` and `pnpm admin audit`.
 4. **/resume**: fill your profile. **/launch**: paste a job posting URL. **/account**: plan, export, delete.
 5. Sign out, then try **Forgot password?** on the login page. It also has a dev link.
 6. **Real jobs:** in a third terminal, run `python3 -m venv .venv && source .venv/bin/activate &&

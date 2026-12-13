@@ -183,7 +183,9 @@ export class PrefillRehearsalService {
          status,mode,submit_consented_at AS "submitConsentedAt"
          FROM prefill_rehearsals p WHERE status='QUEUED' OR (status='RUNNING' AND lease_until<=$1)
          -- Fair share: the user with the fewest browsers running goes first, so one user's batch cannot starve the rest.
-         ORDER BY (SELECT COUNT(*) FROM prefill_rehearsals r WHERE r.user_id=p.user_id AND r.status='RUNNING' AND r.lease_until>$1), created_at
+         ORDER BY (SELECT COUNT(*) FROM prefill_rehearsals r WHERE r.user_id=p.user_id AND r.status='RUNNING' AND r.lease_until>$1),
+           -- Then users take turns, which also works with a single browser.
+           COALESCE((SELECT MAX(r.updated_at) FROM prefill_rehearsals r WHERE r.user_id=p.user_id AND r.attempts>0), ''), created_at
          LIMIT 1 FOR UPDATE`, [nowIso]);
       if (!row) return null;
       if (row.status === 'RUNNING' && row.mode === 'SUBMIT') {
