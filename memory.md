@@ -1015,3 +1015,9 @@ This work is being continued in `/mnt/data/jobpilot-git-work`, cloned from the e
 ## 2026-12-13 — live check of form links; unreviewed boards enabled
 - Read-only WebFetch of live postings (sandbox can't run a browser against job sites). Personio form is /job/<id>/apply, not the posting page: adapter fixed, evidence now 'observed'. Recruitee /o/x/c/new, JazzHR posting page, Workable /apply confirmed as forms; Breezy and Jobvite /apply confirmed as the Apply link targets. SmartRecruiters (expired posting), Teamtailor, BambooHR need a real browser: pnpm eval:forms --from-db 24.
 - Chris accepted the legal basis for Breezy, BambooHR, Recruitee: providers enabled, basis text records it, sources bold / agbl / bunq added (feeds answered). 334 sources.
+
+## 2026-12-13 — unfamiliar sites; live portal check
+- No live browser reachable (Claude in Chrome offline, no connected computer, sandbox proxy blocks job sites). Built and fixture-tested instead.
+- Generic adapter: embedded known-portal iframe (Greenhouse /embed/job_app?for&token → /<board>/jobs/<id>) is opened as that portal (one distinct, enabled only); captions from nearby div/span when no label/aria; radio/checkbox labels carry their question; role=combobox typeaheads pick an option only on a single unambiguous match (stagehand-options.ts holds the click), unchosen typed text reads back as empty.
+- In-page scripts exported as IN_PAGE_SCRIPTS; syntax test checks the finished strings.
+- eval:forms --every-portal [N]: N postings per portal + PASS/FAIL/STOPPED/NOT TESTED table (portalVerdicts in fill-eval.ts). Chris runs it on Fedora and sends the table back.

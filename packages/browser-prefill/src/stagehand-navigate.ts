@@ -1,7 +1,8 @@
 /**
  * Page navigation for the Stagehand session (docs/features/remote-apply.md §Smart navigation): from a job posting to its
  * application form, and from one step of a multi-page form to the next. Kept out of stagehand-session.ts, which has no
- * click at all, so that every click JobPilot makes lives in this file or in stagehand-submit.ts.
+ * click at all, so that every click JobPilot makes lives in this file, stagehand-options.ts (typeahead options) or
+ * stagehand-submit.ts.
  *
  * Neither operation may send an application:
  * - An Apply *link* is followed by loading its address (no click). An Apply *button* is clicked only when it is not a

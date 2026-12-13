@@ -7,6 +7,8 @@ import { autopilotFlagsFromEnv } from '../packages/browser-prefill/src/autopilot
 
 const CASES: Array<[portal: string, posting: string, form: string]> = [
   ['greenhouse-rehearsal', 'https://job-boards.greenhouse.io/acme/jobs/4012345?gh_src=x', 'https://job-boards.greenhouse.io/acme/jobs/4012345'],
+  // The documented embed a company careers page puts in an iframe.
+  ['greenhouse-rehearsal', 'https://boards.greenhouse.io/embed/job_app?for=acme&token=4012345&b=https%3A%2F%2Facme.com', 'https://boards.greenhouse.io/acme/jobs/4012345'],
   ['lever-rehearsal', 'https://jobs.lever.co/acme/0F1E2D3C-4B5A-6978-8A9B-0C1D2E3F4A5B', 'https://jobs.lever.co/acme/0f1e2d3c-4b5a-6978-8a9b-0c1d2e3f4a5b/apply'],
   ['lever-rehearsal', 'https://jobs.eu.lever.co/acme/0f1e2d3c-4b5a-6978-8a9b-0c1d2e3f4a5b/apply', 'https://jobs.eu.lever.co/acme/0f1e2d3c-4b5a-6978-8a9b-0c1d2e3f4a5b/apply'],
   ['ashby-rehearsal', 'https://jobs.ashbyhq.com/acme/0f1e2d3c-4b5a-6978-8a9b-0c1d2e3f4a5b', 'https://jobs.ashbyhq.com/acme/0f1e2d3c-4b5a-6978-8a9b-0c1d2e3f4a5b/application'],
@@ -80,4 +82,11 @@ test('the operator submit list accepts every portal, read from the environment a
   assert.deepEqual([...flags.submitAdapters].sort(), ['generic-rehearsal', 'smartrecruiters-rehearsal', 'workable-rehearsal']);
   assert.equal(flags.submitAiAnswers, false);
   assert.equal(autopilotFlagsFromEnv({ JOBPILOT_AUTOPILOT_SUBMIT_AI_ANSWERS: 'true' }).submitAiAnswers, true);
+});
+
+test('a Greenhouse embed needs a board name and a numeric job id', () => {
+  for (const url of ['https://boards.greenhouse.io/embed/job_app?for=acme', 'https://boards.greenhouse.io/embed/job_app?for=../x&token=1',
+    'https://boards.greenhouse.io/embed/job_app?for=acme&token=12a', 'https://boards.greenhouse.io/embed/job_board?for=acme']) {
+    assert.equal(resolveAtsTarget(url), null, url);
+  }
 });

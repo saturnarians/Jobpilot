@@ -140,6 +140,26 @@ answer that cites no fact is dropped. Sensitive questions (salary, visa, demogra
 - **Automatic submit** (Autonomous mode) never sends unread AI answers unless the operator sets
   `JOBPILOT_AUTOPILOT_SUBMIT_AI_ANSWERS=true`; the terms and privacy policy then say so.
 
+## 3d. Sites JobPilot has never seen
+
+Any public HTTPS page that is not a known portal goes to the generic adapter, which reads the page the way a person
+would. What it does on an unfamiliar site:
+
+- **Embedded portal forms.** Many company careers pages show a Greenhouse (or other portal) form in an iframe. When the
+  page holds exactly one such frame and that portal is switched on, JobPilot opens the portal's own form page and fills
+  it as that portal (its adapter, its submit rules). The page's own inputs (a job search box) are not touched.
+- **Captions without `<label>`.** A field captioned by a nearby `<div>` or `<span>` gets that text as its label: the
+  closest text before it, stopping at another field so one field never takes another's caption.
+- **Questions on choices.** Radio buttons and checkboxes show their question ("Will you need visa sponsorship?: Yes").
+  They are still never ticked: those answers are yours.
+- **Typeahead fields** (location, school, country pickers). After typing, JobPilot picks an option only if exactly one
+  option reads the same as the value, or the list shows a single option containing it. Otherwise the field is left for
+  you, and the typed text does not count as an answer.
+- **Apply links and buttons, multi-page forms**: section 3a. **Field mapping by AI** (optional): docs/features/ai-form-fill.md.
+
+Still not handled, and left for you: forms inside an iframe from an unknown host, closed shadow DOM, drag-and-drop-only
+uploads, sign-in walls and verification checks.
+
 ## 3c. Checking it on live postings (your machine)
 
 This repository's CI and the cloud sandbox cannot reach job sites, so the live check runs on your computer:
@@ -148,9 +168,21 @@ This repository's CI and the cloud sandbox cannot reach job sites, so the live c
 sudo dnf install chromium                      # once
 export JOBPILOT_CHROME_PATH=/usr/bin/chromium-browser
 pnpm collect                                    # fetch current postings from all enabled sources
+pnpm eval:forms --every-portal                  # live check: 2 postings per portal, a PASS/FAIL line for each portal
 pnpm eval:forms --from-db 24                    # 24 recent postings across every portal; made-up applicant; never submits
 pnpm eval:forms --urls my-links.txt --generic   # your own list, including company career pages
 ```
+
+`--every-portal` ends with a **Portal check** table (also at the top of `report.md`), one line per portal:
+
+| Verdict | Meaning |
+|---|---|
+| PASS | a form was reached, the email field was filled and read back, and no filled value failed to stick |
+| FAIL | says what to fix: no form found, email not filled, values that did not stick, fields without a readable label |
+| STOPPED | every form stopped at a verification check or a sign-in, which JobPilot hands to you by design |
+| NOT TESTED | no collected posting on that portal: add one to a `--urls` file |
+
+Send the table (and `report.md` if anything fails) back and each FAIL becomes a fix and a fixture test.
 
 `eval:forms` follows Apply links but never clicks Next with the made-up applicant. Its report lists, per posting,
 which fields were filled and checked, what was blocked (sign-in, verification checks) and a screenshot. Then the first
@@ -265,6 +297,10 @@ client process. Move to the SDK when a remote (HTTP + OAuth) MCP server is neede
 `tests/telegram.test.ts` (linking, bot, buttons, inbox, notifier, client, config), `tests/mcp-server.test.ts`
 (protocol, tools, client, end-to-end with a real API and MCP process) and `tests/remote-apply-api.integration.test.ts`
 (tokens, scopes, webhook). `tests/tenant-isolation.integration.test.ts` covers the new id routes.
+
+`tests/unfamiliar-sites.browser.integration.test.ts` (real Chrome) covers div captions, radio questions, typeaheads
+(one match chosen, two matches left for you) and a careers page embedding Greenhouse. `tests/fill-accuracy.test.ts`
+covers the Portal check verdicts.
 
 Not verified: a live Telegram bot and live Workable forms (no real postings or bot token in CI). Capture Workable's
 confirmation page before listing `workable-rehearsal` for submit.

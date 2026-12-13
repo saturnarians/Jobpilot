@@ -112,6 +112,11 @@ export interface BrowserSession {
    * submit button and returns what the page showed afterwards. Never called in REHEARSAL mode.
    */
   submit?(options?: { strict?: boolean; reachedLastStep?: boolean }): Promise<SubmitEvidence>;
+  /**
+   * Optional: addresses of iframes on the page that point at a known portal (a company careers page embedding a
+   * Greenhouse form). Read only, no click. Each address is re-checked with resolveAtsTarget before it is opened.
+   */
+  embeddedForms?(): Promise<string[]>;
   /** Optional: from a posting page to its application form (follows the single Apply link or button). */
   openApplication?(): Promise<NavigationResult>;
   /** Optional: to the next page of a multi-page form (the single Next/Continue button; native submission is cancelled). */
@@ -293,6 +298,22 @@ export async function runPrefillRehearsal(input: RehearsalInput, openSession: ()
 
     const challenged = await blockedByChallenge();
     if (challenged) return challenged;
+
+    // Unfamiliar sites: a careers page that embeds a known portal's form is filled as that portal, on the portal's own
+    // page (its adapter, its submit rules), not through the frame. Only one distinct embedded form is followed.
+    if (generic && session.embeddedForms) {
+      const embedded = [...new Map((await session.embeddedForms()).map((src) => resolveAtsTarget(src))
+        .filter((found): found is AtsTarget => Boolean(found) && input.enabledAdapters.has(found!.adapterId))
+        .map((found) => [found.formUrl, found])).values()];
+      if (embedded.length === 1) {
+        target = embedded[0]!;
+        generic = false;
+        const opened = await session.open(target.formUrl);
+        if (resolveAtsTarget(opened.finalUrl)?.adapterId !== target.adapterId) return offSite();
+        const again = await blockedByChallenge();
+        if (again) return again;
+      }
+    }
 
     let fields = await session.listFields();
     // Smart page detection: a posting page with no form, but one Apply link or button, leads to the form.

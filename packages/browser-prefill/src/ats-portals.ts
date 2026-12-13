@@ -36,9 +36,16 @@ const match = (path: string, pattern: string) => path.match(new RegExp(`^${patte
 
 export const ATS_PORTALS: readonly AtsPortal[] = Object.freeze([
   {
-    // <host>/<board>/jobs/<id>; the form is on the posting page.
+    // <host>/<board>/jobs/<id>; the form is on the posting page. Company sites embed the same form in an iframe at
+    // /embed/job_app?for=<board>&token=<id> (Greenhouse's documented embed); that is opened as the board's own page.
     id: 'greenhouse-rehearsal', name: 'Greenhouse', hosts: ['boards.greenhouse.io', 'job-boards.greenhouse.io'], evidence: 'documented',
-    form: (path) => match(path, `/(${SLUG})/jobs/(\\d+)`) ? { path: path.replace(/\/$/, '') } : null,
+    form: (path, url) => {
+      if (match(path, '/embed/job_app')) {
+        const board = url.searchParams.get('for') ?? '', token = url.searchParams.get('token') ?? '';
+        return new RegExp(`^${SLUG}$`).test(board) && /^\d{1,20}$/.test(token) ? { path: `/${board}/jobs/${token}` } : null;
+      }
+      return match(path, `/(${SLUG})/jobs/(\\d+)`) ? { path: path.replace(/\/$/, '') } : null;
+    },
   },
   {
     // jobs.lever.co/<company>/<posting-id>[/apply]; the form is on /apply. EU accounts use jobs.eu.lever.co.
@@ -123,3 +130,12 @@ export const NAMED_PORTALS = (() => {
   const names = ATS_PORTALS.map((portal) => portal.name);
   return `${names.slice(0, -1).join(', ')} and ${names.at(-1)}`;
 })();
+
+/**
+ * Hosts and company-subdomain suffixes of every portal, for in-page scripts that look for a portal's form embedded in
+ * another site (an iframe). Matching there is only a hint: the address is always re-checked with resolvePrefillTarget.
+ */
+export const PORTAL_HOST_HINTS: { hosts: string[]; suffixes: string[] } = {
+  hosts: ATS_PORTALS.flatMap((portal) => portal.hosts ?? []),
+  suffixes: ATS_PORTALS.flatMap((portal) => portal.tenantOf ?? []),
+};
