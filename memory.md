@@ -1062,5 +1062,13 @@ This work is being continued in `/mnt/data/jobpilot-git-work`, cloned from the e
 
 - `packages/step-chooser` picks a button only when the fixed rules find no single one, from a list code already made safe. Agent id `navigator`, 50 picks a day.
 - It runs on the key saved under "Your own AI key" (`ownKeyConfig`), never on the platform model. The first version had its own `decision_keys` table, Account section and a Jev adapter: replaced before release so users save one key. Jev was left out because it only picks from options and cannot write drafts.
-- Migration 036 is skipped on purpose: local databases that ran the first version recorded it. New migrations start at 039.
+- Migration 036 is skipped on purpose: local databases that ran the first version recorded it. 039 is source suggestions; new migrations start at 040.
 - Extension Fill and continue, then LinkedIn fill, are the next parts of docs/superpowers/specs/2026-12-14-*.
+
+## 2026-12-14 — Pasted links become job sources (migration 039)
+
+- boardFromJobUrl (packages/contracts/src/job-board-link.ts) maps a pasted link to a board: Greenhouse (incl. embed ?for=), Lever US/EU, Ashby, SmartRecruiters (case kept), Personio .de, Breezy, BambooHR, Recruitee. Other https sites → host only. LinkedIn/Indeed/Glassdoor (any country), Workday, social and short links → never suggested.
+- SourceSuggestions (packages/persistence/src/source-suggestions.ts): job_source_suggestions keyed by board or host; no user, tenant or full URL stored. Called after a new intake (/launch, extension) and a new remote-apply request (Telegram, MCP); suggestQuietly never fails the request. Cap 5,000 rows; NOT_FOUND/FAILED re-checked only when pasted again after 30 days.
+- Collector (suggestions.py): each full pass checks up to 10 due suggestions, most-pasted first, one feed request each; ADDED boards built by build_source (shared with load_registry) and collected with the registry. Providers with "auto_add_suggestions": false (Breezy, BambooHR, Recruitee) → NEEDS_REVIEW, never fetched until approved. A rejection during a check wins.
+- Admin: pnpm admin sources suggestions | approve <key> | reject <key> (audited; rejecting an ADDED source disables it and hides its jobs).
+- Correction to an earlier chat answer: Workday links cannot become sources (no third-party terms, reviewed 2026-12-06).

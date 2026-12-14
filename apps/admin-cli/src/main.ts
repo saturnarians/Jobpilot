@@ -20,6 +20,8 @@
  *   pnpm admin pipeline run <email|id> [--json]
  *   pnpm admin accuracy [--days 30] [--json]
  *   pnpm admin sources health [--json]
+ *   pnpm admin sources suggestions [--status NEEDS_REVIEW] [--limit N] [--json]   boards behind pasted job links
+ *   pnpm admin sources approve|reject <key> [--reason "..."]
  *   pnpm admin audit [--limit 50] [--json]
  *   pnpm admin status [--json]                  every module, queue and heartbeat (exit 1 when anything is DOWN)
  *   pnpm admin retention [--weeks 8] [--json]   active users and signup cohorts
@@ -32,6 +34,7 @@ import { userInfo } from 'node:os';
 import { pathToFileURL } from 'node:url';
 import { parseArgs } from 'node:util';
 import { SqliteStore } from '../../../packages/persistence/src/sqlite-store.ts';
+import { SourceSuggestions, SuggestionError, SUGGESTION_STATUSES, type SuggestionStatus } from '../../../packages/persistence/src/source-suggestions.ts';
 import { ApiPersistence } from '../../../packages/persistence/src/api-persistence.ts';
 import { UserAdminError, UserAdminService, type UserSummary } from '../../../packages/identity/src/user-admin-service.ts';
 import { BillingError } from '../../../packages/billing/src/billing-service.ts';
@@ -69,6 +72,9 @@ const USAGE = `Usage: pnpm admin <command>
   pipeline run <email|id> [--json]
   accuracy [--days N] [--json]
   sources health [--json]
+  sources suggestions [--status STATUS] [--limit N] [--json]
+  sources approve <key> [--reason TEXT]
+  sources reject <key> [--reason TEXT]
   audit [--limit N] [--json]
   status [--json]
   retention [--weeks N] [--json]
@@ -82,7 +88,7 @@ export async function run(argv: string[], out: (line: string) => void = (line) =
     options: {
       json: { type: 'boolean', default: false }, search: { type: 'string' }, limit: { type: 'string' },
       reason: { type: 'string' }, out: { type: 'string' }, confirm: { type: 'string' }, help: { type: 'boolean', short: 'h', default: false },
-      title: { type: 'string' }, company: { type: 'string' }, 'min-score': { type: 'string' }, days: { type: 'string' }, weeks: { type: 'string' },
+      title: { type: 'string' }, company: { type: 'string' }, status: { type: 'string' }, 'min-score': { type: 'string' }, days: { type: 'string' }, weeks: { type: 'string' },
     },
   });
   if (values.help || positionals.length === 0) { out(USAGE); return positionals.length === 0 && !values.help ? 2 : 0; }
@@ -236,6 +242,28 @@ export async function run(argv: string[], out: (line: string) => void = (line) =
         status: String(source.status ?? '-'), lastFetchedAt: String(source.lastFetchedAt ?? '-'), lastError: String(source.lastError ?? '') }))) : 'No job sources configured.');
       return 0;
     }
+    if (area === 'sources' && command === 'suggestions') {
+      const status = values.status?.toUpperCase();
+      if (status !== undefined && !(SUGGESTION_STATUSES as readonly string[]).includes(status)) throw new UsageError(`--status must be one of ${SUGGESTION_STATUSES.join(', ')}.`);
+      const suggestions = new SourceSuggestions(store);
+      const items = await suggestions.list({ status: status as SuggestionStatus | undefined, limit });
+      const counts = await suggestions.counts();
+      print({ counts, suggestions: items }, () => {
+        const summary = Object.entries(counts).map(([name, total]) => `${name} ${total}`).join(', ') || 'none yet';
+        return `Suggested sources: ${summary}\n\n` + (items.length ? table(items.map((item) => ({ key: item.key, status: item.status,
+          pasted: String(item.timesSuggested), jobs: item.jobsFound === null ? '-' : String(item.jobsFound), lastPasted: item.lastSuggestedAt.slice(0, 10),
+          note: item.note ?? '' }))) : 'No suggestions match.');
+      });
+      return 0;
+    }
+    if (area === 'sources' && (command === 'approve' || command === 'reject') && reference) {
+      const suggestions = new SourceSuggestions(store);
+      const item = command === 'approve' ? await suggestions.approve(reference, actor, values.reason) : await suggestions.reject(reference, actor, values.reason);
+      await new UserAdminService(store).record(actor, `source.suggestion.${command}`, null, { key: item.key, reason: values.reason ?? null });
+      out(command === 'approve' ? `${item.key} approved. The collector checks it on its next pass and adds it if it has jobs.`
+        : `${item.key} rejected.${item.sourceId ? ' It is no longer collected, and its jobs have left the listing.' : ''}`);
+      return 0;
+    }
     if (area === 'status') {
       const generator = generatorFromEnv();
       const report = await new SystemStatus(store, () => ({
@@ -323,7 +351,7 @@ function safeUsername(): string {
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   run(process.argv.slice(2)).then((code) => { process.exitCode = code; }).catch((error: unknown) => {
-    const known = error instanceof UsageError || error instanceof UserAdminError || error instanceof BillingError
+    const known = error instanceof UsageError || error instanceof UserAdminError || error instanceof BillingError || error instanceof SuggestionError
       || (error instanceof TypeError && 'code' in error && String(error.code).startsWith('ERR_PARSE_ARGS'));
     process.stderr.write(`${known ? (error as Error).message : 'Unexpected error; nothing further was changed.'}\n`);
     if (!known) console.error(error);

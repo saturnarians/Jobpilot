@@ -2,6 +2,7 @@
  * Composition root for the API process: every service is constructed here once, and route modules import
  * what they need. Startup checks for production configuration also live here.
  */
+import { SourceSuggestions } from '../../../packages/persistence/src/source-suggestions.ts';
 import { MatchCoach } from '../../../packages/scoring/src/match-coach.ts';
 import { isAbsolute } from 'node:path';
 import { ApplicationService } from '../../../packages/applications/src/application-service.ts';
@@ -43,6 +44,8 @@ import { createRemoteApplyRuntime } from '../../../packages/composition/src/remo
 
 export const store = new SqliteStore();
 export const persistence = new ApiPersistence(store);
+/** Boards behind pasted job links, which can become sources for everyone (docs/features/job-sources.md). */
+export const sourceSuggestions = new SourceSuggestions(store);
 export const service = new ApplicationService(store);
 export const auth = new AuthService(store);
 export const extensionAuth = new ExtensionAuthService(store);

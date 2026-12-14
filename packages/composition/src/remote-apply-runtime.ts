@@ -3,6 +3,7 @@
  * MCP-facing routes) and the worker (which advances requests, handles Telegram updates and sends notifications).
  */
 import type { DatabasePort } from '../../persistence/src/database-port.ts';
+import { SourceSuggestions } from '../../persistence/src/source-suggestions.ts';
 import { RemoteApplyService } from '../../remote-apply/src/remote-apply-service.ts';
 import type { InstantApplyService } from '../../instant-apply/src/instant-apply-service.ts';
 import type { CandidateProfileService } from '../../candidate-profiles/src/candidate-profile-service.ts';
@@ -54,12 +55,14 @@ export function createRemoteApplyRuntime(store: DatabasePort, deps: {
   /** Tests pass a fake Telegram. */
   telegramApi?: TelegramPort;
 }, env: Record<string, string | undefined> = process.env) {
+  const suggestions = new SourceSuggestions(store);
   const remoteApply = new RemoteApplyService(store, {
     instantApply: deps.instantApply, candidateProfiles: deps.candidateProfiles, prefill: deps.prefill, billing: deps.billing,
     // The same operator switches as autopilot submit: JOBPILOT_AUTOPILOT_SUBMIT=true and the portal listed.
     submitEnabledFor: (adapterId) => { const flags = autopilotFlagsFromEnv(env); return flags.submit && flags.submitAdapters.has(adapterId); },
     userAllowsApprovedSubmit: async (userId, tenantId) => (await deps.executionSettings.getPreference(userId, tenantId)).mode !== 'MANUAL',
     onError: deps.onError,
+    suggestSource: (sourceUrl) => suggestions.suggestQuietly(sourceUrl),
     drafts: (() => {
       const persistence = new ApiPersistence(store);
       return {

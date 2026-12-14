@@ -47,42 +47,52 @@ def load_registry(path: Path = DEFAULT_REGISTRY) -> list[RegistrySource]:
     seen: set[str] = set()
     sources: list[RegistrySource] = []
     for entry in document["sources"]:
-        provider = entry["provider"]
-        rules = providers[provider]
-        board = entry.get("board")
-        region = entry.get("region")
-        source_id = entry.get("id") or (f"{provider}-{board}" if board else provider)
-        if source_id in seen:
-            raise ValueError(f"Duplicate source id {source_id} in {path}.")
-        seen.add(source_id)
-        company = entry.get("company")
-        url = feed_url(provider, board)
-        hosts = allowed_hosts(provider, board)
-        if provider == "lever" and region == "eu":  # Lever's EU instance serves the same API on another host.
-            url = url.replace("https://api.lever.co/", "https://api.eu.lever.co/")
-            hosts = ("api.eu.lever.co",)
-        policy = SourcePolicy(
-            source_id=source_id,
-            name=company or rules["name"],
-            feed_url=url,
-            permission_basis=rules["permission_basis"],
-            attribution=rules["attribution"].format(company=company or rules["name"]),
-            allowed_hosts=hosts,
-            terms_url=rules["terms_url"],
-            terms_reviewed_at=rules["terms_reviewed_at"],
-            enabled=bool(entry.get("enabled", True)) and bool(rules.get("enabled", True)),
-            max_requests_per_run=int(rules.get("max_requests_per_run", 1)),
-            min_interval_seconds=int(rules["min_interval_seconds"]),
-            max_response_bytes=int(rules.get("max_response_bytes", 2_000_000)),
-            max_records_per_response=int(rules.get("max_records_per_response", 500)),
-            retention_days=int(rules.get("retention_days", 30)),
-            provider=provider,
-            company=company,
-            board=board,
-        )
-        policy.validate()
-        sources.append(RegistrySource(policy=policy, board=board, region=region))
+        source = build_source(providers, entry["provider"], entry.get("board"), entry.get("region"),
+                              company=entry.get("company"), source_id=entry.get("id"), enabled=bool(entry.get("enabled", True)))
+        if source.policy.source_id in seen:
+            raise ValueError(f"Duplicate source id {source.policy.source_id} in {path}.")
+        seen.add(source.policy.source_id)
+        sources.append(source)
     return sources
+
+
+def load_providers(path: Path = DEFAULT_REGISTRY) -> dict[str, dict[str, Any]]:
+    """Each provider's terms and limits, as recorded in the registry."""
+    return json.loads(path.read_text(encoding="utf-8"))["providers"]
+
+
+def build_source(providers: dict[str, dict[str, Any]], provider: str, board: str | None, region: str | None, *,
+                 company: str | None = None, source_id: str | None = None, enabled: bool = True) -> RegistrySource:
+    """One validated source. Registry entries and suggested boards (suggestions.py) are built the same way, so a
+    suggested board gets exactly the provider's terms, host allowlist and limits."""
+    rules = providers[provider]
+    source_id = source_id or (f"{provider}-{board}" if board else provider)
+    url = feed_url(provider, board)
+    hosts = allowed_hosts(provider, board)
+    if provider == "lever" and region == "eu":  # Lever's EU instance serves the same API on another host.
+        url = url.replace("https://api.lever.co/", "https://api.eu.lever.co/")
+        hosts = ("api.eu.lever.co",)
+    policy = SourcePolicy(
+        source_id=source_id,
+        name=company or rules["name"],
+        feed_url=url,
+        permission_basis=rules["permission_basis"],
+        attribution=rules["attribution"].format(company=company or rules["name"]),
+        allowed_hosts=hosts,
+        terms_url=rules["terms_url"],
+        terms_reviewed_at=rules["terms_reviewed_at"],
+        enabled=enabled and bool(rules.get("enabled", True)),
+        max_requests_per_run=int(rules.get("max_requests_per_run", 1)),
+        min_interval_seconds=int(rules["min_interval_seconds"]),
+        max_response_bytes=int(rules.get("max_response_bytes", 2_000_000)),
+        max_records_per_response=int(rules.get("max_records_per_response", 500)),
+        retention_days=int(rules.get("retention_days", 30)),
+        provider=provider,
+        company=company,
+        board=board,
+    )
+    policy.validate()
+    return RegistrySource(policy=policy, board=board, region=region)
 
 
 def is_due(store: JobStore, policy: SourcePolicy, now: datetime) -> bool:
@@ -261,11 +271,21 @@ def main(argv: list[str] | None = None) -> int:
     heartbeat_url = read_heartbeat_url(os.environ.get("JOBPILOT_HEARTBEAT_URL_COLLECTOR"))
     instance = f"collector:{uuid.uuid4()}"
     started_at = datetime.now(timezone.utc).isoformat(timespec="seconds")
+    # Boards suggested by pasted links (suggestions.py) join a full pass; `--only` runs exactly what was named.
+    from .suggestions import added_sources, check_suggestions
+    providers = load_providers(args.registry)
+    registry_ids = {source.policy.source_id for source in load_registry(args.registry)}
     while True:
         store = JobStore(db_path, root / "packages" / "persistence" / "migrations")
         try:
-            totals = collect_pass(store, sources)
-            store.record_heartbeat(instance, started_at, {"lastPass": totals, "loopSeconds": args.loop})
+            suggested: list[RegistrySource] = []
+            checked: dict[str, int] = {}
+            if not args.only:
+                checked = check_suggestions(store, providers, registry_ids)
+                suggested = added_sources(store, providers, registry_ids)
+            totals = collect_pass(store, sources + suggested)
+            totals["suggestedSources"] = len(suggested)
+            store.record_heartbeat(instance, started_at, {"lastPass": totals, "suggestionsChecked": checked, "loopSeconds": args.loop})
         finally:
             store.close()
         ping_heartbeat(heartbeat_url)

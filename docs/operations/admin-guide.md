@@ -134,6 +134,7 @@ The quickest way is the **Admin page**: open `/admin`, or click *Admin* on your 
 | How many matches do users get, and is the coach helping? | `pnpm admin matches --days 7` | `GET /api/v1/admin/matches` |
 | How well does form filling work? | `pnpm admin accuracy --days 30` | `GET /api/v1/admin/accuracy` |
 | Are job sources healthy? | `pnpm admin sources health` | `GET /api/v1/admin/job-sources/health` |
+| Which boards did pasted links suggest, and which need my decision? | `pnpm admin sources suggestions --status NEEDS_REVIEW`, then `approve` or `reject` ([job sources](../features/job-sources.md#sources-suggested-by-pasted-links)) | – |
 | Who changed what? | `pnpm admin audit --limit 50` | `GET /api/v1/admin/audit-log` |
 
 All reports show totals only; none show another user's CV, answers or applications. Seeing those takes support access, with a reason the user can read.

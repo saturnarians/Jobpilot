@@ -101,7 +101,7 @@ Meanwhile users are protected at runtime: the collector skips past failing sourc
 **Testing the alert:** Actions → job-sources → Run workflow → tick *alert test*. This adds a deliberately
 non-existent board. Run it twice to open the issue, then once without the box ticked to close it.
 
-**Adding companies:**
+**Adding companies:** most arrive by themselves from pasted links (next section). By hand:
 
 1. Put candidate board names (the part after `boards.greenhouse.io/`, `jobs.lever.co/` or `jobs.ashbyhq.com/`) in
    `services/collector/sources/discover-candidates.txt`, one per line.
@@ -109,6 +109,72 @@ non-existent board. Run it twice to open the issue, then once without the box ti
 3. Add the hits to the registry and remove the candidates file.
 
 You can also run `python -m jobpilot_collector.collect_all --discover FILE` yourself.
+
+## Sources suggested by pasted links
+
+When a user pastes a job link (the `/launch` page, the extension, Telegram or an AI assistant), JobPilot looks at
+which company board it belongs to. If it is a board the collector can read, the whole board can become a source,
+so **everyone** gets that company's jobs, not only the person who pasted one.
+
+```mermaid
+flowchart LR
+  P[User pastes a job link] --> R{Which board?}
+  R -->|Greenhouse, Lever, Ashby,<br/>SmartRecruiters, Personio| C[Collector checks the<br/>public feed]
+  R -->|Breezy, BambooHR, Recruitee| Q[Operator review]
+  R -->|Any other site| Q
+  R -->|LinkedIn, Indeed, Glassdoor,<br/>Workday, social links| X[Never suggested]
+  Q -->|approve a board| C
+  C -->|has jobs| A[Added: collected for everyone]
+  C -->|no jobs| E[Checked again weekly]
+  C -->|404| N[Not found]
+```
+
+**How it works**
+
+1. The API reads the board from the link (`packages/contracts/src/job-board-link.ts`) and records it in
+   `job_source_suggestions` (migration 039). This never slows down or fails the user's own request.
+2. Each collector pass checks up to 10 suggested boards, most-pasted first
+   (`services/collector/jobpilot_collector/suggestions.py`). The check is the same single request a normal fetch makes,
+   parsed and validated the same way.
+3. A board with jobs is **added**. It is built exactly like a registry entry: the provider's terms, attribution, host
+   allowlist, cooldown and size limits all apply. From then on, every full pass collects it.
+
+**What is never fetched without an operator**
+
+- **Providers without documented terms** (Breezy, BambooHR, Recruitee; `"auto_add_suggestions": false` in the registry).
+  The operator accepted these for the boards in the registry, not for any board a user pastes.
+- **Any other site.** Only its host is recorded. To collect it, JobPilot first needs a reader for it
+  (`providers.py` and a registry provider with its terms); approving the host alone does nothing.
+- **Never suggested at all:** LinkedIn, Indeed and Glassdoor (their terms forbid collection), Workday (no third-party
+  terms, see above), and social or short links (Telegram, WhatsApp, X, bit.ly).
+
+**Privacy.** A suggestion stores the board or host only, never who pasted it or the full link.
+
+**Limits.** At most 5,000 suggestions are kept (after that, only existing ones are counted again). A board the
+provider says does not exist is checked again only if someone pastes it more than 30 days later. A check that keeps
+failing stops after 5 attempts.
+
+**Operator commands** (on the server):
+
+```bash
+pnpm admin sources suggestions                         # what was suggested, review items first
+pnpm admin sources suggestions --status NEEDS_REVIEW
+pnpm admin sources approve recruitee::acme --reason "read their careers terms"   # checked on the next pass
+pnpm admin sources reject ashby::someco --reason "recruitment agency reposts"    # stops collection, hides its jobs now
+```
+
+Both decisions are written to the audit log. A rejection is final: pasting the board again does not undo it.
+
+**Trade-offs**
+
+- The catalogue grows where users are actually looking, including companies the hand-picked registry misses.
+- Added boards have names derived from the board slug ("acme-labs" → "Acme Labs"); the attribution link always
+  opens the real posting.
+- More sources mean longer passes. Each board still respects its 6-hour cooldown, and requests to one host stay
+  1 second apart.
+- An added board is not in `registry.json`, so the weekly `job-sources` health check does not cover it yet. The
+  collector still switches it off on HTTP 401/403 and expires its jobs like any other source. To keep one
+  permanently, add it to the registry; the registry entry then takes over.
 
 ## Trade-offs
 
