@@ -233,15 +233,33 @@ const PORTAL_FRAMES = `
   const portalFrames = () => [...document.querySelectorAll('iframe[src]')].map((frame) => frame.src).filter((src) => {
     try { const host = new URL(src).hostname.toLowerCase(); return hints.hosts.includes(host) || hints.suffixes.some((suffix) => host.endsWith('.' + suffix)); }
     catch { return false; }
-  });`;
+  });
+  // Greenhouse and Ashby draw their frame from a script after the page loads (slowly, or not at all when the script is
+  // blocked). Their documented embeds already name the job on the page: ?gh_jid=<id> or ?ashby_jid=<id> (or
+  // data-jid) in the careers page, and the board in the embed script's address. The addresses built here are only
+  // candidates: resolveAtsTarget re-checks every part before anything is opened.
+  const pendingEmbeds = () => {
+    const found = [];
+    const query = new URLSearchParams(location.search);
+    const scripts = [...document.querySelectorAll('script[src]')].map((script) => { try { return new URL(script.src); } catch { return null; } }).filter(Boolean);
+    const ghJob = query.get('gh_jid');
+    const ghBoard = scripts.find((src) => /^(job-)?boards\\.greenhouse\\.io$/.test(src.hostname) && src.pathname.startsWith('/embed/job_board'))?.searchParams.get('for');
+    if (ghJob && ghBoard) found.push('https://boards.greenhouse.io/embed/job_app?for=' + encodeURIComponent(ghBoard) + '&token=' + encodeURIComponent(ghJob));
+    const ashbyJob = document.getElementById('ashby_embed')?.getAttribute('data-jid') || query.get('ashby_jid');
+    const ashbyBase = [window.__ashbyBaseJobBoardUrl, window.__Ashby && window.__Ashby.settings && window.__Ashby.settings.ashbyBaseJobBoardUrl,
+      ...scripts.filter((src) => src.hostname === 'jobs.ashbyhq.com' && src.pathname.endsWith('/embed')).map((src) => src.origin + src.pathname.slice(0, -'/embed'.length))]
+      .find((base) => typeof base === 'string' && /^https:\\/\\/jobs\\.ashbyhq\\.com\\/[^/?#]+$/.test(base));
+    if (ashbyJob && ashbyBase) found.push(ashbyBase + '/' + encodeURIComponent(ashbyJob));
+    return found;
+  };`;
 // True once the page shows a usable form control, a password field, a challenge widget or a known portal's embedded
 // form (anything listFields, detectChallenge or embeddedForms would act on). Hidden inputs do not count.
 const FORM_READY_SCRIPT = `(() => {${PORTAL_FRAMES}
   const usable = [...document.querySelectorAll('input:not([type=hidden]), textarea, select')].some((element) => element.getClientRects().length);
-  return usable || portalFrames().length > 0 || Boolean(document.querySelector('iframe[src*="hcaptcha"], iframe[src*="recaptcha"], iframe[src*="challenges.cloudflare"], .cf-turnstile, .h-captcha, iframe[src*="captcha-delivery"]'));
+  return usable || portalFrames().length > 0 || pendingEmbeds().length > 0 || Boolean(document.querySelector('iframe[src*="hcaptcha"], iframe[src*="recaptcha"], iframe[src*="challenges.cloudflare"], .cf-turnstile, .h-captcha, iframe[src*="captcha-delivery"]'));
 })()`;
 const EMBEDDED_FORMS_SCRIPT = `(() => {${PORTAL_FRAMES}
-  return [...new Set(portalFrames())].slice(0, 10);
+  return [...new Set([...portalFrames(), ...pendingEmbeds()])].slice(0, 10);
 })()`;
 
 // For evaluation logs only: what made detectChallenge() see a check (frame hosts and sizes, widget classes and modes).

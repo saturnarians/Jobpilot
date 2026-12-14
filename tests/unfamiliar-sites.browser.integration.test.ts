@@ -47,6 +47,16 @@ const ROUTES: Record<string, string> = {
   // A company careers page embedding a Greenhouse form, with its own search box that must not be filled.
   '/careers': page(`<h1>Careers at Acme</h1><input type="search" placeholder="Search jobs">
     <iframe id="grnhse_iframe" src="https://boards.greenhouse.io/embed/job_app?for=acme&token=4012345" width="600" height="400"></iframe>`),
+  // Ashby's documented embed before its script has drawn the frame: the job in ?ashby_jid, the board in the settings.
+  '/careers-ashby': page(`<h1>Careers</h1><div id="ashby_embed"></div>
+    <script>window.__ashbyBaseJobBoardUrl = "https://jobs.ashbyhq.com/acme";</script>`),
+  // Ashby with its frame drawn (the frame's address is the job page plus ?embed=js).
+  '/careers-ashby-frame': page(`<h1>Careers</h1><iframe id="ashby_embed_iframe" src="https://jobs.ashbyhq.com/acme/0c7a1b52-3f1e-4d9a-9a7e-2b4c6d8e0f11?embed=js"></iframe>`),
+  // Greenhouse's job-board embed before its script has run: ?gh_jid=<id> in the page, the board in the script address.
+  '/careers-gh': page(`<h1>Careers</h1><div id="grnhse_app"></div>
+    <script async src="https://boards.greenhouse.io/embed/job_board/js?for=acme" onerror="void 0"></script>`),
+  '/acme/0c7a1b52-3f1e-4d9a-9a7e-2b4c6d8e0f11/application': page(`<form method="post" action="/done"><label>Name <input name="_systemfield_name" required></label>
+    <label>Email <input type="email" name="_systemfield_email" required></label><button type="submit">Submit Application</button></form>`),
   // Stands in for the Greenhouse board's own page (the harness serves https://boards.greenhouse.io/... from here).
   '/acme/jobs/4012345': page(`<form method="post" action="/done"><label>First Name <input name="first_name" required></label>
     <label>Email <input type="email" name="email" required></label><button type="submit">Submit application</button></form>`),
@@ -124,6 +134,28 @@ test('a careers page embedding a Greenhouse form is filled as Greenhouse, on the
 
 test('an embedded portal that is switched off is not followed', browser, async () => {
   const { result, opened } = await run('/careers', ['generic-rehearsal']);
+  assert.equal(opened.length, 1);
+  assert.equal(result.adapterId, 'generic-rehearsal');
+});
+
+test('a careers page with Ashby\'s embed is filled on Ashby\'s own form, even before the frame is drawn', browser, async () => {
+  for (const start of ['/careers-ashby?ashby_jid=0c7a1b52-3f1e-4d9a-9a7e-2b4c6d8e0f11', '/careers-ashby-frame']) {
+    const { result, opened, posts } = await run(start, ['generic-rehearsal', 'ashby-rehearsal']);
+    assert.equal(result.adapterId, 'ashby-rehearsal', `${start}: ${result.reason}`);
+    assert.equal(opened[1], 'https://jobs.ashbyhq.com/acme/0c7a1b52-3f1e-4d9a-9a7e-2b4c6d8e0f11/application');
+    assert.deepEqual(result.fields.map((field) => [field.label.split(' ')[0], field.verified]), [['Name', true], ['Email', true]]);
+    assert.deepEqual(posts, []);
+  }
+});
+
+test('a careers page with Greenhouse\'s job-board embed and ?gh_jid is filled on the board\'s page', browser, async () => {
+  const { result, opened } = await run('/careers-gh?gh_jid=4012345', ['generic-rehearsal', 'greenhouse-rehearsal']);
+  assert.equal(result.adapterId, 'greenhouse-rehearsal', result.reason);
+  assert.equal(opened[1], 'https://boards.greenhouse.io/acme/jobs/4012345');
+});
+
+test('a job id the page makes up is re-checked and not followed', browser, async () => {
+  const { result, opened } = await run('/careers-ashby?ashby_jid=..%2F..%2Fadmin', ['generic-rehearsal', 'ashby-rehearsal']);
   assert.equal(opened.length, 1);
   assert.equal(result.adapterId, 'generic-rehearsal');
 });
