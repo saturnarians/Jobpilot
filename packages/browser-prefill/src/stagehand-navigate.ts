@@ -13,10 +13,13 @@
  * - A JavaScript form could send the application from its own Next handler. While a click is being followed, everything
  *   the page tries to send (fetch, XMLHttpRequest, beacons, WebSocket) is refused; see NETWORK_HOLD_SCRIPT. If it
  *   tried, the walk stops and the user finishes the form. Without that script on the page, nothing is clicked.
+ * - When the rules find no single button, the user's own decision model may pick one (docs/features/step-chooser.md), but
+ *   only from buttons that passed UNSAFE below, and only if the picked one is still there with the same text.
  * - As a last check, a confirmation that appears after a click is reported as "Submission not yet confirmed" (never
  *   "nothing was submitted") and is never retried.
  */
 import { classifySubmission } from './prefill-rehearsal.ts';
+import type { StepChooser, StepQuestion } from '../../step-chooser/src/decision-model.ts';
 
 interface PageLike {
   evaluate<R = unknown>(expression: string): Promise<R>;
@@ -98,6 +101,59 @@ const NEXT_SCRIPT = `(() => {${SHARED}
   return 1;
 })()`;
 
+// Never offered to the decision model, whatever it would answer: sending, paying, deleting, accounts, going back, files.
+const UNSAFE = `/submit|send|finish|complete|confirm|review and|\\b(pay|buy|purchase|checkout|order|donate|subscribe)\\b|delete|remove|discard|withdraw|cancel|close|reset|clear|\\bsign[ -]?(in|on|up|out)\\b|\\blog[ -]?(in|on|out|off)\\b|register|account|password|linkedin|indeed|google|facebook|\\b(back|previous|upload|attach|browse|share|print|accept|agree|decline|reject)\\b|envoyer|soumettre|enviar|absenden|abschicken|senden|invia|verzenden/i`;
+
+/** The safe buttons (for a posting also links) the model may pick from, each tagged with its number. */
+const optionsScript = (goal: StepQuestion['goal']) => `(() => {${SHARED}
+  const UNSAFE = ${UNSAFE};
+  const heading = (node) => { const found = node && [...node.querySelectorAll('h1, h2, h3, h4')].find(visible); return found ? text(found).slice(0, 120) : ''; };
+  for (const old of document.querySelectorAll('[data-jobpilot-choice]')) old.removeAttribute('data-jobpilot-choice');
+  const buttons = [...document.querySelectorAll('button, [role=button], input[type=button], input[type=submit]')].filter(visible);
+  const title = heading(document);
+  let found;
+  if (${JSON.stringify(goal)} === 'next') {
+    // A page with a sending button is the last one: the rest is the user's or the approved submit's.
+    if (buttons.some((element) => SENDS.test(text(element)))) return { heading: title, labels: [] };
+    found = buttons.filter((element) => !/apply/i.test(text(element)));
+  } else {
+    const sends = (element) => element.type === 'submit' && Boolean(element.form);
+    found = [...document.querySelectorAll('a[href]')].filter(visible).filter((element) => /^https?:/i.test(element.href) && element.href.split('#')[0] !== location.href.split('#')[0])
+      .concat(buttons.filter((element) => !sends(element))).filter((element) => /\\b(apply|application|interested|candidate|candidacy|join)\\b/i.test(text(element)));
+  }
+  const labels = [];
+  for (const element of found) {
+    const label = text(element);
+    if (!label || label.length > 80 || UNSAFE.test(label) || labels.length === 30) continue;
+    const near = heading(element.closest('li, article, section, tr'));
+    element.setAttribute('data-jobpilot-choice', String(labels.length));
+    labels.push({ label, shown: near && near !== title ? label + ' (under: ' + near + ')' : label });
+  }
+  return { heading: title, labels };
+})()`;
+
+/** Re-checks the picked element just before it is used: still visible and still saying the same thing. */
+const pickScript = (index: number, label: string, nav: string) => `(() => {${SHARED}
+  const element = document.querySelector('[data-jobpilot-choice="${index}"]');
+  if (!element || !visible(element) || text(element) !== ${JSON.stringify(label).replace(/</g, '\\u003c')}) return { kind: 'none' };
+  if (element.tagName === 'A') return { kind: 'link', href: element.href };
+  element.setAttribute('data-jobpilot-nav', '${nav}');
+  return { kind: 'button' };
+})()`;
+
+type Entry = { kind: 'link'; href: string } | { kind: 'button' } | { kind: 'none'; reason?: string };
+
+async function askModel(page: PageLike, goal: StepQuestion['goal'], choose: StepChooser | undefined, questions: string[]): Promise<{ entry: Entry; label: string } | null> {
+  if (!choose) return null;
+  const { heading, labels } = await page.evaluate<{ heading: string; labels: Array<{ label: string; shown: string }> }>(optionsScript(goal));
+  if (!labels.length) return null;
+  const index = await choose({ goal, heading, options: labels.map((item) => item.shown), questions });
+  const picked = index === null ? undefined : labels[index];
+  if (!picked) return null;
+  const entry = await page.evaluate<Entry>(pickScript(index!, picked.label, goal));
+  return entry.kind === 'none' ? null : { entry, label: picked.label };
+}
+
 const SIGNATURE_SCRIPT = `(() => [...document.querySelectorAll('input:not([type=hidden]):not([readonly]), textarea, select')]
   .filter((element) => element.getClientRects().length).map((element) => element.name + '|' + element.id + '|' + element.type).join(','))()`;
 const PAGE_TEXT_SCRIPT = `(() => (document.body ? document.body.innerText : '').slice(0, 20000))()`;
@@ -114,6 +170,8 @@ export interface NavigationResult {
   /** A confirmation appeared after the click: the site may have sent the application. Never retried. */
   confirmationAppeared: boolean;
   reason?: string;
+  /** Set when the user's decision model chose the button or link, with its text. */
+  pickedByAi?: string;
 }
 
 const stayed = (reason: string): NavigationResult => ({ moved: false, blockedSubmit: false, heldRequest: false, confirmationAppeared: false, reason });
@@ -144,9 +202,11 @@ async function snapshot(page: PageLike) {
 }
 
 /** From a posting page to its form: follows the single Apply link, or clicks the single non-submit Apply button. */
-export async function openApplication(page: PageLike, options: { waitMs?: number; timeoutMs?: number } = {}): Promise<NavigationResult> {
-  const entry = await page.evaluate<{ kind: 'link'; href: string } | { kind: 'button' } | { kind: 'none'; reason: string }>(APPLY_ENTRY_SCRIPT);
-  if (entry.kind === 'none') return stayed(entry.reason);
+export async function openApplication(page: PageLike, options: { waitMs?: number; timeoutMs?: number; choose?: StepChooser } = {}): Promise<NavigationResult> {
+  let entry = await page.evaluate<Entry>(APPLY_ENTRY_SCRIPT);
+  const picked = entry.kind === 'none' ? await askModel(page, 'apply', options.choose, []) : null;
+  if (picked) entry = picked.entry;
+  if (entry.kind === 'none') return stayed(entry.reason ?? 'no apply button');
   const before = await snapshot(page);
   if (entry.kind === 'link') {
     await page.goto(entry.href, { timeout: options.timeoutMs ?? 30_000 } as never);
@@ -155,16 +215,17 @@ export async function openApplication(page: PageLike, options: { waitMs?: number
     if (!await page.evaluate<boolean>(HOLD_SCRIPT)) return stayed('sending could not be blocked');
     await page.locator('[data-jobpilot-nav="apply"]').click();
   }
-  return afterClick(page, before, options.waitMs ?? 15_000);
+  return { ...await afterClick(page, before, options.waitMs ?? 15_000), pickedByAi: picked?.label };
 }
 
-/** One step forward in a multi-page form. Only when there is exactly one Next/Continue button that does not submit. */
-export async function nextStep(page: PageLike, options: { waitMs?: number } = {}): Promise<NavigationResult> {
+/** One step forward in a multi-page form: the only Next/Continue button that does not submit, or the model's safe pick. */
+export async function nextStep(page: PageLike, options: { waitMs?: number; choose?: StepChooser; questions?: string[] } = {}): Promise<NavigationResult> {
   const found = await page.evaluate<number>(NEXT_SCRIPT);
-  if (found !== 1) return stayed(found ? 'several next buttons' : 'no next button');
+  const picked = found === 1 ? null : await askModel(page, 'next', options.choose, options.questions ?? []);
+  if (found !== 1 && !picked) return stayed(found ? 'several next buttons' : 'no next button');
   await page.evaluate(SUBMIT_GUARD_SCRIPT);
   const before = await snapshot(page);
   if (!await page.evaluate<boolean>(HOLD_SCRIPT)) return stayed('sending could not be blocked');
   await page.locator('[data-jobpilot-nav="next"]').click();
-  return afterClick(page, before, options.waitMs ?? 10_000);
+  return { ...await afterClick(page, before, options.waitMs ?? 10_000), pickedByAi: picked?.label };
 }

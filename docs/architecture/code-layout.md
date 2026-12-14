@@ -24,7 +24,7 @@
 
 ## Packages (domain modules)
 
-Each package is one bounded context with its own `src/`: `identity`, `candidate-profiles`, `resume`, `application-answers`, `matching`, `generation`, `documents`, `instant-apply`, `browser-prefill`, `applications`, `outcomes`, `execution`, `automation`, `billing`, `account`, `storage`, `security`, `persistence`, `extraction`, `contracts`, `remote-apply` (job links from chat apps and AI clients), `telegram` (bot, linking, inbox).
+Each package is one bounded context with its own `src/`: `identity`, `candidate-profiles`, `resume`, `application-answers`, `matching`, `generation`, `documents`, `instant-apply`, `browser-prefill`, `applications`, `outcomes`, `execution`, `automation`, `billing`, `account`, `storage`, `security`, `persistence`, `extraction`, `contracts`, `remote-apply` (job links from chat apps and AI clients), `telegram` (bot, linking, inbox), `step-chooser` (users' own decision model).
 
 `packages/composition` holds wiring shared by more than one app (the prefill rehearsal service and remote apply, used by the API and the worker).
 

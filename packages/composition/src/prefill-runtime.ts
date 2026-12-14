@@ -15,6 +15,7 @@ import { openStagehandSession, stagehandOptionsFromEnv } from '../../browser-pre
 import { ResumeService } from '../../resume/src/resume-service.ts';
 import { resumeFillFields } from '../../resume/src/resume.ts';
 import { SecretBox } from '../../security/src/secret-box.ts';
+import { DecisionKeyService } from '../../step-chooser/src/decision-key-service.ts';
 import { createAiFieldMapper } from '../../browser-prefill/src/ai-field-map.ts';
 import { aiFromEnv } from './ai-runtime.ts';
 import { InstantApplyService } from '../../instant-apply/src/instant-apply-service.ts';
@@ -36,7 +37,9 @@ export function createPrefillRuntime(store: DatabasePort, env: Record<string, st
   const candidateProfiles = new CandidateProfileService(store);
   const executionSettings = new ExecutionSettingsService(store);
   const cvStorage = new CvStorageService(store);
-  const applicationAnswers = new ApplicationAnswersService(store, SecretBox.fromEnv(env));
+  const secretBox = SecretBox.fromEnv(env);
+  const applicationAnswers = new ApplicationAnswersService(store, secretBox);
+  const decisionKeys = new DecisionKeyService(store, secretBox);
   const resumes = new ResumeService(store);
   const useFixture = env.NODE_ENV === 'test' && env.JOBPILOT_TEST_PREFILL_FIXTURE === '1';
   // Drafting open questions during a fill sends confirmed fact values to the model, so it needs its own switch
@@ -81,10 +84,10 @@ export function createPrefillRuntime(store: DatabasePort, env: Record<string, st
       const answers = await applicationAnswers.forPlanning(userId, tenantId);
       const draftAnswers = draftModel ? await createOpenQuestionDrafter({ config: draftModel, candidateProfiles, sessions, resumes, persistence },
         { sessionId, userId, tenantId, profile: { profileId: profile.profileId, version: profile.version } }) : undefined;
-      return { facts, materials: { coverLetter, resumePath: cv?.path }, answers, cleanup: cv?.cleanup, draftAnswers };
+      return { facts, materials: { coverLetter, resumePath: cv?.path }, answers, cleanup: cv?.cleanup, draftAnswers, chooseStep: await decisionKeys.chooserFor(userId, tenantId) };
     },
   });
-  return { service, resumes, applicationAnswers, candidateProfiles, executionSettings };
+  return { service, resumes, applicationAnswers, decisionKeys, candidateProfiles, executionSettings };
 }
 
 /** Test-only in-memory form, so integration tests never launch a browser. */

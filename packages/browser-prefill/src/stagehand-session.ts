@@ -409,9 +409,9 @@ export async function openStagehandSession(options: StagehandSessionOptions = {}
           return e && e.getAttribute ? e.getAttribute('data-jobpilot-ref') : null; })()`) as string | null;
       } : undefined,
       submit: options.allowSubmit ? (submitOptions?: { strict?: boolean; reachedLastStep?: boolean }) => submitForm(page as never, submitOptions) : undefined,
-      openApplication: options.navigate === false ? undefined : () => openApplication(page as never, { timeoutMs: timeout }),
+      openApplication: options.navigate === false ? undefined : (choose) => openApplication(page as never, { timeoutMs: timeout, choose }),
       submitButton: () => findSubmitButton(page as never),
-      nextStep: options.navigate === false || options.navigate === 'entry' ? undefined : () => nextStep(page as never),
+      nextStep: options.navigate === false || options.navigate === 'entry' ? undefined : (choose, questions) => nextStep(page as never, { choose, questions }),
       async screenshot() { return await page.screenshot({ fullPage: true } as never); },
       async joinScreenshots(shots) {
         // The fill is over: the same tab draws its pictures under each other, so the review shows every page.

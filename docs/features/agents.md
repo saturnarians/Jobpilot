@@ -9,6 +9,7 @@ An agent is a part of JobPilot that acts for a user without a click. Each run is
 | `preparer` | Reads the job page for matches (searches with automatic preparation on) |
 | `filler` | Starts form fills for review (searches with automatic filling on) |
 | `assistant` | AI assistants the user connected with an access token ([remote-apply.md](remote-apply.md)): search jobs, send job links |
+| `navigator` | Asks the user's own decision model for the next button on a form ([step-chooser.md](step-chooser.md)) |
 
 **Why one user per run:** agents serve everyone, but a run only ever holds one person's data, so a mistake can't put one person's CV in another's application, and every record has one owner.
 

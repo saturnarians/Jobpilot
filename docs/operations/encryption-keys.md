@@ -1,6 +1,6 @@
 # Data encryption key: backup, rotation and loss
 
-**Applies to:** `JOBPILOT_DATA_ENCRYPTION_KEY`, which encrypts sensitive application answers (EEO, salary, visa sponsorship, work authorization, notice period, relocation) in `application_answers`. JobPilot stores no external logins or session cookies, so this key protects profile answers only.
+**Applies to:** `JOBPILOT_DATA_ENCRYPTION_KEY`, which encrypts sensitive application answers (EEO, salary, visa sponsorship, work authorization, notice period, relocation) in `application_answers`. JobPilot stores no external logins or session cookies, so this key protects those answers and users' own decision-model keys (`decision_keys`, [step-chooser.md](../features/step-chooser.md)).
 **Code:** `packages/security/src/secret-box.ts` (AES-256-GCM, per-value IV, AAD bound to user, tenant and category; ciphertext format `enc:v1:<key id>:<data>`), `scripts/rotate-data-key.ts`.
 **Must be done before launch:** steps 1 and 2 below, plus one practice rotation (step 3) on a staging copy, recorded in `memory.md`.
 
@@ -32,7 +32,7 @@ Rotate yearly, when someone with key access leaves, or right away if the key may
    JOBPILOT_DATA_ENCRYPTION_KEY=<new> JOBPILOT_DATA_ENCRYPTION_KEY_PREVIOUS=<old> pnpm data-key:rotate --dry-run
    JOBPILOT_DATA_ENCRYPTION_KEY=<new> JOBPILOT_DATA_ENCRYPTION_KEY_PREVIOUS=<old> pnpm data-key:rotate
    ```
-   The script prints `total`, `rotated`, `alreadyCurrent`, `unreadable`. It exits with status 1 if anything is `unreadable`; it never changes or deletes a value it cannot decrypt. It is safe to re-run.
+   The script prints `total`, `rotated`, `alreadyCurrent`, `unreadable`, and the same under `decisionKeys`. It exits with status 1 if anything is `unreadable`; it never changes or deletes a value it cannot decrypt. It is safe to re-run.
 4. Run it once more and confirm `rotated: 0` and `unreadable: 0`.
 5. Remove `JOBPILOT_DATA_ENCRYPTION_KEY_PREVIOUS` and redeploy.
 6. Keep the old key's backup until the next database backup that contains only new-key values has aged past your backup retention, then destroy it. Older database backups still need the old key to restore their sensitive answers.

@@ -13,6 +13,7 @@
 | Job tracker and history | JobPilot database | `applications`, `application_events`, `saved_jobs`, `application_outcomes`, `prefill_rehearsals` | Implemented |
 | Billing and subscription | JobPilot database (Paystack customer and subscription codes, plan state); card data stays with Paystack | `billing_accounts`, `billing_checkouts`, `billing_events` (`docs/features/billing.md`) | Implemented, off until configured |
 | Telegram link (chat id, Telegram user id, screenshot preference) and personal access tokens (SHA-256 hashes) | JobPilot database | `telegram_links`, `api_tokens` (`docs/features/remote-apply.md`) | Implemented; no Telegram or Gmail login is stored |
+| The user's own key for a decision model | JobPilot database, **encrypted** and never shown again | `decision_keys` (`docs/features/step-chooser.md`) | Implemented; an AI service key, not a login to a job site |
 | External logins and cookies (LinkedIn, Workday, Indeed, Greenhouse, Gmail accounts) | **User's browser only** | none, by design; a test fails if a credential or cookie table or column appears | Enforced. Email applications get a Gmail compose link, never a send |
 
 ## How a fill works

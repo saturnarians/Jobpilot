@@ -9,8 +9,8 @@ import { readFileSync } from 'node:fs';
 import { renderMarkdown } from './markdown.ts';
 
 /** Bump when the meaning of either document changes; recorded on each account at sign-up. */
-export const LEGAL_VERSION = '2026-12-13';
-const EFFECTIVE = '13 December 2026';
+export const LEGAL_VERSION = '2026-12-14';
+const EFFECTIVE = '14 December 2026';
 
 export interface Operator {
   name: string;
@@ -55,6 +55,7 @@ export function processorsFromEnv(env: Record<string, string | undefined> = proc
     list.push(`**AI drafting and scoring:** ${host}. ${AI_USE}`);
   } else if (ai === 'ollama' || ai === 'llamacpp') list.push('**AI drafting and scoring:** a model running on the operator\'s own machine; nothing is sent to an outside AI company.');
   if (env.JOBPILOT_PREFILL_AI_MODEL?.trim()) list.push(`**Form-field locating:** ${env.JOBPILOT_PREFILL_AI_MODEL.split('/')[0]}. Receives the structure of an application form and the names of your facts (such as "email"), never their values.`);
+  if (env.JOBPILOT_DATA_ENCRYPTION_KEY?.trim()) list.push('**Choosing the next step on a form:** the AI service you pick yourself (TypeSafe, OpenAI or Google). Only if you add your own key on the Account page: it receives the button texts, heading and questions of the form, with your details blanked out. We store your key encrypted and never show it again.');
   if (env.SMTP_HOST?.trim()) list.push(`**Email:** the mail service at ${env.SMTP_HOST.trim()}. Receives your email address and the account emails we send you (verification, password reset).`);
   else if (env.EMAIL_DELIVERY_URL?.trim()) list.push('**Email:** the email delivery service configured by the operator. Receives your email address and the account emails we send you.');
   if (env.GOOGLE_OAUTH_CLIENT_ID?.trim()) list.push('**Sign in with Google:** Google. Only if you choose it: Google tells us your email address and that it is verified. We keep no Google tokens.');

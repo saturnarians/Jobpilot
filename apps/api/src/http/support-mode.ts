@@ -15,9 +15,9 @@ const REFUSED: ReadonlyArray<[methods: RegExp, path: RegExp]> = [
   [/^PUT$/, /^\/api\/v1\/saved-searches\/[^/]+\/automation$/],
   // These can show sensitive answers as they were typed into a form.
   [/./, /^\/api\/v1\/instant-apply\/sessions\/[^/]+\/(quick-fill|prefill-rehearsals\/[^/]+\/screenshot)$/i],
-  // Approving submits an application; tokens and Telegram links would outlive the visit.
+  // Approving submits an application; tokens, Telegram links and AI keys would outlive the visit.
   [/./, /^\/api\/v1\/remote-apply\/requests\/[^/]+\/(approve|screenshot)$/i],
-  [/./, /^\/api\/v1\/(api-tokens|telegram)(\/|$)/],
+  [/./, /^\/api\/v1\/(api-tokens|telegram|decision-model)(\/|$)/],
   [/./, /^\/api\/v1\/(admin|extension)\//],
 ];
 export const refusedInSupport = (method: string, path: string): boolean => REFUSED.some(([methods, pattern]) => methods.test(method) && pattern.test(path));

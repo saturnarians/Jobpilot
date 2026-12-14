@@ -36,6 +36,7 @@ import { applicationRoutes } from './routes/applications.ts';
 import { NEXT, type AuthedContext, type PublicContext } from './routes/context.ts';
 import { sendError } from './http/errors.ts';
 import { agentRoutes } from './routes/agents.ts';
+import { decisionModelRoutes } from './routes/decision-model.ts';
 import { refusedInSupport, SUPPORT_HEADER } from './http/support-mode.ts';
 
 const server = createServer(async (request, response) => {
@@ -162,6 +163,7 @@ const server = createServer(async (request, response) => {
     if ((await accountRoutes(authed)) !== NEXT) return;
     if ((await dashboardRoutes(authed)) !== NEXT) return;
     if ((await agentRoutes(authed)) !== NEXT) return;
+    if ((await decisionModelRoutes(authed)) !== NEXT) return;
     if ((await resumeRoutes(authed)) !== NEXT) return;
     if ((await autopilotRoutes(authed)) !== NEXT) return;
     if ((await prefillRoutes(authed)) !== NEXT) return;

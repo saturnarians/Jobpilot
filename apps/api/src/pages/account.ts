@@ -23,6 +23,14 @@ export function renderAccountPage(): { html: string; nonce: string } {
 <label><input type="checkbox" id="scope-write" checked> Send job links</label></fieldset>
 <button id="token-create" type="button">Create token</button>
 <div id="token-new" hidden><p>Copy it now; it will not be shown again:</p><p><code id="token-value"></code></p></div></section>
+<section id="decision" hidden><h2>Decision model</h2>
+<p class="muted">Optional. When a form has no obvious Next button, an AI service of your choice picks one from a list JobPilot has already checked. It can never pick a submit button. The service receives the button texts, the page heading and the form's questions, never your answers. You pay the service directly; JobPilot asks at most 50 times a day.</p>
+<p id="decision-state"></p>
+<div id="decision-form"><label for="decision-service">Service</label><select id="decision-service"></select>
+<label for="decision-key">Your key for that service</label><input id="decision-key" type="password" autocomplete="off" spellcheck="false">
+<label for="decision-model">Model (optional)</label><input id="decision-model" maxlength="100" autocomplete="off" spellcheck="false">
+<button id="decision-save" type="button">Test and save</button> <button id="decision-remove" type="button" hidden>Remove key</button></div>
+<p id="decision-result" role="status" aria-live="polite"></p></section>
 <section id="data" hidden><h2>Your data</h2>
 <p class="muted">Download everything JobPilot holds about you: account, resume, facts, CVs, drafts, saved answers and application history. Logins for job sites are not included because JobPilot never stores them.</p>
 <a class="button" href="/api/v1/account/export" download>Download my data (JSON)</a>
@@ -53,9 +61,18 @@ if(!token.revokedAt){const button=el('button','Revoke',{type:'button'});button.a
 document.getElementById('tokens').hidden=false;}catch(error){}}
 document.getElementById('token-create').addEventListener('click',async()=>{const scopes=[['scope-jobs','jobs:read'],['scope-read','applications:read'],['scope-write','applications:write']].filter(([id])=>document.getElementById(id).checked).map(([,scope])=>scope);
 try{const data=await api('/api/v1/api-tokens',{method:'POST',body:JSON.stringify({name:document.getElementById('token-name').value,scopes})});document.getElementById('token-value').textContent=data.token;document.getElementById('token-new').hidden=false;document.getElementById('token-name').value='';await loadTokens();}catch(error){statusNode.textContent=error.message;}});
+function showDecision(info){const saved=info.saved;const select=document.getElementById('decision-service');select.replaceChildren(...info.services.map((service)=>el('option',service.name,{value:service.id})));if(saved)select.value=saved.service;
+const hint=()=>{document.getElementById('decision-model').placeholder=info.services.find((service)=>service.id===select.value).defaultModel;};select.onchange=hint;hint();
+const name=saved&&info.services.find((service)=>service.id===saved.service)?.name;
+document.getElementById('decision-state').textContent=!info.available?'Not available: the operator has not set up encryption for stored keys.':!saved?'No key. JobPilot uses its fixed rules only.':saved.readable?'Using '+name+', model '+saved.model+', key ending '+saved.last4+'.':'The saved key can no longer be read. Add it again.';
+document.getElementById('decision-form').hidden=!info.available;document.getElementById('decision-remove').hidden=!saved;document.getElementById('decision').hidden=false;}
+async function loadDecision(){try{showDecision(await api('/api/v1/decision-model'));}catch(error){}}
+document.getElementById('decision-save').addEventListener('click',async()=>{const result=document.getElementById('decision-result');const button=document.getElementById('decision-save');const key=document.getElementById('decision-key');button.disabled=true;result.textContent='Testing your key…';
+try{showDecision(await api('/api/v1/decision-model',{method:'PUT',body:JSON.stringify({service:document.getElementById('decision-service').value,key:key.value,model:document.getElementById('decision-model').value})}));key.value='';result.textContent='The key works and is saved.';}catch(error){result.textContent=error.message;}button.disabled=false;});
+document.getElementById('decision-remove').addEventListener('click',async()=>{const result=document.getElementById('decision-result');try{showDecision(await api('/api/v1/decision-model',{method:'DELETE'}));result.textContent='Key removed.';}catch(error){result.textContent=error.message;}});
 document.getElementById('upgrade').addEventListener('click',async()=>{statusNode.textContent='Opening Paystack…';try{const data=await api('/api/v1/billing/checkout',{method:'POST',body:'{}'});const target=new URL(data.authorizationUrl);if(target.protocol!=='https:'||!/(^|\\.)paystack\\.(com|co)$/.test(target.hostname))throw new Error('Unexpected checkout address.');location.assign(target.toString());}catch(error){statusNode.textContent=error.message;}});
 document.getElementById('cancel').addEventListener('click',async()=>{if(!confirm('Stop renewing Pro? You keep Pro until the end of the paid period.'))return;try{await api('/api/v1/billing/cancel',{method:'POST',body:'{}'});statusNode.textContent='Renewal stopped.';await load();}catch(error){statusNode.textContent=error.message;}});
 document.getElementById('delete').addEventListener('click',async()=>{const password=document.getElementById('delete-password').value;const confirmText=document.getElementById('delete-confirm').value.trim();if(confirmText!=='DELETE MY ACCOUNT'){statusNode.textContent='Type DELETE MY ACCOUNT to confirm.';return;}try{await api('/api/v1/account/delete',{method:'POST',body:JSON.stringify({password,confirm:confirmText})});location.assign('/login');}catch(error){statusNode.textContent=error.message;}});
-load();loadVisits();loadTelegram();loadTokens();`;
+load();loadVisits();loadTelegram();loadTokens();loadDecision();`;
   return page(body, script);
 }

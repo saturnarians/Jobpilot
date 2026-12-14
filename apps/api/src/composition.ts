@@ -106,7 +106,7 @@ export const instantApply = new InstantApplyService(store, useInstantApplyTestFi
 // Shared with `pnpm worker`; outside tests the API only queues rehearsals and the worker runs them.
 // Encryption at rest for sensitive answers; null (and sensitive defaults off) without a key. No external logins are stored.
 export const secretBox = SecretBox.fromEnv();
-export const { service: prefill, resumes, applicationAnswers } = createPrefillRuntime(store);
+export const { service: prefill, resumes, applicationAnswers, decisionKeys } = createPrefillRuntime(store);
 // Billing (Paystack, off unless configured) and account export/deletion; shared with apps/admin-cli.
 export const { billing, accountData } = createAccountRuntime(store, { applicationAnswers, cvStorage });
 // Fit scores, saved searches, recommendations and the queue (docs/features/recommendations.md). Shares the drafting model and its budget.
