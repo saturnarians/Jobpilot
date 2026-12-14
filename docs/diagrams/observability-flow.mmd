@@ -1,0 +1,75 @@
+---
+title: How we observe JobPilot
+---
+flowchart LR
+  subgraph app ["JobPilot server"]
+    api["API and web pages<br/><small>apps/api/src/server.ts</small>"]
+    worker["Worker: scores, reads pages, fills forms<br/><small>apps/worker/src/main.ts</small>"]
+    collector["Job collector<br/><small>services/collector/jobpilot_collector/collect_all.py</small>"]
+    backup["Backup<br/><small>deploy/backup/backup.sh</small>"]
+    db[("SQLite: heartbeats, queues,<br/>activity days<br/><small>packages/observability/src/heartbeats.ts</small>")]
+    worker -->|heartbeat| db
+    collector -->|heartbeat| db
+    backup -->|heartbeat| db
+    db --> api
+  end
+
+  subgraph stack ["Monitoring on the same server: deploy/monitoring/compose.yml"]
+    node["node-exporter<br/>disk, memory, CPU"]
+    prom["Prometheus: collects every 30 s,<br/>checks alert rules<br/><small>deploy/monitoring/prometheus/alerts.yml</small>"]
+    graf["Grafana: JobPilot overview<br/><small>deploy/monitoring/grafana/dashboards/jobpilot-overview.json</small>"]
+    am["Alertmanager<br/><small>set up by deploy/monitoring/init.sh</small>"]
+    prom --> graf
+    prom -->|rule fires| am
+  end
+
+  subgraph outside ["Outside the server"]
+    ping["healthchecks.io<br/>or Uptime Kuma"]
+    sentry["Sentry or GlitchTip (optional)<br/><small>packages/observability/src/errors.ts</small>"]
+    posthog["PostHog session replay (optional)<br/><small>apps/api/src/http/replay.ts</small>"]
+  end
+
+  api -->|"/metrics, with token<br/>packages/observability/src/metrics.ts"| prom
+  node --> prom
+
+  worker -->|ping each minute| ping
+  collector -->|ping each pass| ping
+  backup -->|ping each run| ping
+
+  api -->|"errors, no user data"| sentry
+  worker -->|"errors, no user data"| sentry
+  browser["User's browser"] -->|"masked, only<br/>with consent"| posthog
+
+  db -->|pnpm admin| reports
+  api -->|/admin| reports["/admin and pnpm admin:<br/>status, retention, matches<br/><small>packages/observability/src/status.ts<br/>packages/observability/src/retention.ts<br/>packages/observability/src/matches.ts</small>"]
+
+  am --> alert["Telegram or email alert"]
+  ping -->|pings stop| alert
+  alert --> person(["Admin or developer"])
+  graf --> person
+  reports --> person
+  sentry --> person
+  posthog --> person
+  person --> act["Find the failing module,<br/>fix it, confirm it is resolved<br/><small>docs/operations/monitoring.md</small>"]
+
+  click api href "https://github.com/saturnarians/Jobpilot/blob/main/apps/api/src/server.ts" _blank
+  click worker href "https://github.com/saturnarians/Jobpilot/blob/main/apps/worker/src/main.ts" _blank
+  click collector href "https://github.com/saturnarians/Jobpilot/blob/main/services/collector/jobpilot_collector/collect_all.py" _blank
+  click backup href "https://github.com/saturnarians/Jobpilot/blob/main/deploy/backup/backup.sh" _blank
+  click db href "https://github.com/saturnarians/Jobpilot/blob/main/packages/observability/src/heartbeats.ts" _blank
+  click prom href "https://github.com/saturnarians/Jobpilot/blob/main/deploy/monitoring/prometheus/alerts.yml" _blank
+  click graf href "https://github.com/saturnarians/Jobpilot/blob/main/deploy/monitoring/grafana/dashboards/jobpilot-overview.json" _blank
+  click am href "https://github.com/saturnarians/Jobpilot/blob/main/deploy/monitoring/init.sh" _blank
+  click sentry href "https://github.com/saturnarians/Jobpilot/blob/main/packages/observability/src/errors.ts" _blank
+  click posthog href "https://github.com/saturnarians/Jobpilot/blob/main/apps/api/src/http/replay.ts" _blank
+  click reports href "https://github.com/saturnarians/Jobpilot/blob/main/packages/observability/src/status.ts" _blank
+  click act href "https://github.com/saturnarians/Jobpilot/blob/main/docs/operations/monitoring.md" _blank
+
+  classDef source fill:#e0ecff,stroke:#2f5fb3,color:#10264d
+  classDef tool fill:#e6f5ea,stroke:#2f7d4a,color:#12351f
+  classDef warn fill:#fde4e1,stroke:#b3402f,color:#4d150e
+  classDef human fill:#fff3d6,stroke:#b07a10,color:#4a3305
+  class api,worker,collector,backup,db,browser source
+  class node,prom,graf,am,ping,sentry,posthog,reports tool
+  class alert warn
+  class person,act human
