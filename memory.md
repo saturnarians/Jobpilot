@@ -1042,3 +1042,7 @@ This work is being continued in `/mnt/data/jobpilot-git-work`, cloned from the e
 - The application page has "Your answers" and Submit (prefill-rehearsals accepts approvedFrom). Answers to one sensitive question are encrypted too.
 - Greenhouse jobs: apply_url is the board page, source_url the employer's.
 - Evidence: 42 live postings (made-up applicant, never submitted); submit proven on fixtures only.
+
+## 2026-12-14 — embedded portal forms: Ashby, Lever, Workable checked
+- Vendor docs: Ashby embeds an iframe jobs.ashbyhq.com/<org>/<job>?embed=js (already resolved on main); Lever and Workable widgets only link out (Apply-link following covers them); Workable iframes only on custom domains (not handled).
+- Added pendingEmbeds(): before the frame exists, build candidates from ?gh_jid + Greenhouse job_board script, and ?ashby_jid / data-jid + Ashby base URL. Re-checked by resolveAtsTarget; hostile ids refused. 3 real-Chrome tests; mutation check fails them.

@@ -161,6 +161,19 @@ would. What it does on an unfamiliar site:
 - **Embedded portal forms.** Many company careers pages show a Greenhouse (or other portal) form in an iframe. When the
   page holds exactly one such frame and that portal is switched on, JobPilot opens the portal's own form page and fills
   it as that portal (its adapter, its submit rules). The page's own inputs (a job search box) are not touched.
+  How each portal does it (checked against the vendors' docs, 2026-12-14):
+
+  | Portal | On a company's own page | What JobPilot does |
+  |---|---|---|
+  | Greenhouse | iframe `/embed/job_app?for=<board>&token=<id>`, or the job-board script plus `?gh_jid=<id>` | opens the board's form page |
+  | Ashby | script draws an iframe `jobs.ashbyhq.com/<org>/<job>?embed=js`; the job is `?ashby_jid=` or `data-jid` | opens `/<org>/<job>/application` |
+  | Lever | no iframe: the embed lists jobs that link to `jobs.lever.co` | follows the single Apply link (3a) |
+  | Workable | the widget lists jobs that link to `apply.workable.com` | follows the single Apply link (3a) |
+
+  Greenhouse and Ashby draw their frame from a script, which can be slow or blocked; the job is then read from the
+  page address and the embed script's address instead. Every built address is re-checked before it is opened, so a
+  job id the page makes up is refused. Not handled: a Workable custom domain (Workable's page on the company's own
+  address) is filled as an unknown site.
 - **Captions without `<label>`.** A field captioned by a nearby `<div>` or `<span>` gets that text as its label: the
   closest text before it, stopping at another field so one field never takes another's caption.
 - **Questions on choices.** Radio buttons and checkboxes show their question ("Will you need visa sponsorship?: Yes").
