@@ -1043,6 +1043,8 @@ This work is being continued in `/mnt/data/jobpilot-git-work`, cloned from the e
 - Greenhouse jobs: apply_url is the board page, source_url the employer's.
 - Evidence: 42 live postings (made-up applicant, never submitted); submit proven on fixtures only.
 
+## 2026-12-14 — options matched by meaning (job type, workplace, reach, country)
+- Chris: JobPilot is for global, remote and local roles; full-time, part-time, contract. Added option-meanings.ts: phrase groups per kind (longest phrase first, negation and two-group options mean nothing, hybrid wins in workplace), countries via Intl.DisplayNames + aliases (codes only in capitals). pickOption uses it on raw option text; select-from-profile now uses pickOption (was exact). Extension copy kept in step; parity test also caught the extension missing the "Austin, United States" rule (fixed).
 ## 2026-12-14 — embedded portal forms: Ashby, Lever, Workable checked
 - Vendor docs: Ashby embeds an iframe jobs.ashbyhq.com/<org>/<job>?embed=js (already resolved on main); Lever and Workable widgets only link out (Apply-link following covers them); Workable iframes only on custom domains (not handled).
 - Added pendingEmbeds(): before the frame exists, build candidates from ?gh_jid + Greenhouse job_board script, and ?ashby_jid / data-jid + Ashby base URL. Re-checked by resolveAtsTarget; hostile ids refused. 3 real-Chrome tests; mutation check fails them.
