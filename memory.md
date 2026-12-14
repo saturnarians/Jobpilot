@@ -1042,3 +1042,11 @@ This work is being continued in `/mnt/data/jobpilot-git-work`, cloned from the e
 - The application page has "Your answers" and Submit (prefill-rehearsals accepts approvedFrom). Answers to one sensitive question are encrypted too.
 - Greenhouse jobs: apply_url is the board page, source_url the employer's.
 - Evidence: 42 live postings (made-up applicant, never submitted); submit proven on fixtures only.
+
+## 2026-12-14 — Pasted links become job sources (migration 036)
+
+- boardFromJobUrl (packages/contracts/src/job-board-link.ts) maps a pasted link to a board: Greenhouse (incl. embed ?for=), Lever US/EU, Ashby, SmartRecruiters (case kept), Personio .de, Breezy, BambooHR, Recruitee. Other https sites → host only. LinkedIn/Indeed/Glassdoor (any country), Workday, social and short links → never suggested.
+- SourceSuggestions (packages/persistence/src/source-suggestions.ts): job_source_suggestions keyed by board or host; no user, tenant or full URL stored. Called after a new intake (/launch, extension) and a new remote-apply request (Telegram, MCP); suggestQuietly never fails the request. Cap 5,000 rows; NOT_FOUND/FAILED re-checked only when pasted again after 30 days.
+- Collector (suggestions.py): each full pass checks up to 10 due suggestions, most-pasted first, one feed request each; ADDED boards built by build_source (shared with load_registry) and collected with the registry. Providers with "auto_add_suggestions": false (Breezy, BambooHR, Recruitee) → NEEDS_REVIEW, never fetched until approved. A rejection during a check wins.
+- Admin: pnpm admin sources suggestions | approve <key> | reject <key> (audited; rejecting an ADDED source disables it and hides its jobs).
+- Correction to an earlier chat answer: Workday links cannot become sources (no third-party terms, reviewed 2026-12-06).

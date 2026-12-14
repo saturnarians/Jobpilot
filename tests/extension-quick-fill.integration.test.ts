@@ -82,6 +82,13 @@ test('one-click quick-fill: picks the only profile, returns confirmed values, dr
       snapshot: { title: 'Backend Engineer', description: 'Payments APIs', siteName: 'Acme', visibleText: 'Backend Engineer at Acme. Build payments APIs in TypeScript.', structuredData: [] } } });
     assert.equal(intake.status, 202, JSON.stringify(intake.data));
     const sessionId = intake.data.data.sessionId;
+    // The pasted link was recorded as a suggested source: the host only, waiting for an operator (no known board).
+    const { SqliteStore } = await import('../packages/persistence/src/sqlite-store.ts');
+    const reader = new SqliteStore(join(directory, 'jobpilot.sqlite'));
+    try {
+      assert.deepEqual(reader.db.prepare('SELECT key, status, times_suggested AS times FROM job_source_suggestions').all().map((row: unknown) => ({ ...(row as object) })),
+        [{ key: 'host:example.com', status: 'NEEDS_REVIEW', times: 1 }]);
+    } finally { reader.close(); }
     for (let attempt = 0; attempt < 40; attempt++) {
       if ((await call(`/api/v1/instant-apply/sessions/${sessionId}`, { origin: EXTENSION_ORIGIN, token })).data.data.status === 'EXTRACTED') break;
       await delay(100);
