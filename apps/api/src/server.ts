@@ -22,6 +22,7 @@ import { instantApplyRoutes, instantApplyHandoffRoutes } from './routes/instant-
 import { executionRoutes } from './routes/execution.ts';
 import { profileRoutes, profileEvidenceRoutes } from './routes/profile.ts';
 import { accountRoutes } from './routes/account.ts';
+import { ownAiRoutes } from './routes/own-ai.ts';
 import { resumeRoutes } from './routes/resume.ts';
 import { autopilotRoutes } from './routes/autopilot.ts';
 import { prefillRoutes } from './routes/prefill.ts';
@@ -160,6 +161,7 @@ const server = createServer(async (request, response) => {
     if ((await profileRoutes(authed)) !== NEXT) return;
     if ((await billingRoutes(authed)) !== NEXT) return;
     if ((await accountRoutes(authed)) !== NEXT) return;
+    if ((await ownAiRoutes(authed)) !== NEXT) return;
     if ((await dashboardRoutes(authed)) !== NEXT) return;
     if ((await agentRoutes(authed)) !== NEXT) return;
     if ((await resumeRoutes(authed)) !== NEXT) return;

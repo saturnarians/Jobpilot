@@ -163,3 +163,32 @@ test('matches: totals per user as text or JSON, and the window is checked', asyn
   assert.equal(report.distribution.length, 5);
   await assert.rejects(cli('matches', '--days', '91'), /1 to 90/);
 });
+
+test('sources suggestions: list the boards behind pasted links, approve one that needs review, reject a site; both audited', async () => {
+  const { SourceSuggestions } = await import('../packages/persistence/src/source-suggestions.ts');
+  const store = new SqliteStore();
+  try {
+    const suggestions = new SourceSuggestions(store);
+    await suggestions.suggest('https://acme.recruitee.com/o/engineer');
+    await suggestions.suggest('https://careers.example.org/jobs/1');
+    store.db.prepare("UPDATE job_source_suggestions SET status='NEEDS_REVIEW', next_check_at=NULL WHERE key='recruitee::acme'").run();
+  } finally { store.close(); }
+
+  const listed = await cli('sources', 'suggestions');
+  assert.equal(listed.code, 0);
+  assert.match(listed.output, /Suggested sources: NEEDS_REVIEW 2/);
+  assert.match(listed.output, /recruitee::acme/);
+  await assert.rejects(cli('sources', 'suggestions', '--status', 'nope'), /--status must be one of/);
+
+  const approved = await cli('sources', 'approve', 'recruitee::acme', '--reason', 'read their terms');
+  assert.match(approved.output, /approved\. The collector checks it/);
+  await assert.rejects(cli('sources', 'approve', 'host:careers.example.org'), /no job board JobPilot can read/);
+  const rejected = await cli('sources', 'reject', 'host:careers.example.org', '--reason', 'agency reposts');
+  assert.match(rejected.output, /host:careers\.example\.org rejected\./);
+
+  const json = JSON.parse((await cli('sources', 'suggestions', '--json')).output) as { counts: Record<string, number> };
+  assert.deepEqual(json.counts, { APPROVED: 1, REJECTED: 1 });
+  const audit = (await cli('audit', '--json')).output;
+  assert.match(audit, /source\.suggestion\.approve/);
+  assert.match(audit, /source\.suggestion\.reject/);
+});

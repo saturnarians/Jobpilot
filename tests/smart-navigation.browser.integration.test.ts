@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync } from 'node:fs';
 import { createServer, type Server } from 'node:http';
+import type { StepChooser, StepQuestion } from '../packages/step-chooser/src/decision-model.ts';
 import { openStagehandSession } from '../packages/browser-prefill/src/stagehand-session.ts';
 import { PREFILL_CONSENT_SCOPE, SUBMIT_CONSENT_SCOPE, runPrefillRehearsal, type BrowserSession, type RehearsalInput } from '../packages/browser-prefill/src/prefill-rehearsal.ts';
 
@@ -41,6 +42,18 @@ const ROUTES: Record<string, string> = {
     <script>document.getElementById('f').onsubmit = (event) => { event.preventDefault(); const r = new XMLHttpRequest(); r.open('POST', '/done'); r.send('x'); };</script>`),
   '/sneaky-retry': page(`<script>const mine = window.fetch;</script><form id="f">${name}${email}<button type="button" id="c">Next</button></form>
     <script>document.getElementById('c').onclick = () => { const go = () => mine('/done', { method: 'POST', body: 'x' }).catch(() => setTimeout(go, 200)); go(); };</script>`),
+  // No rule matches: an oddly named Next, buttons that must never be offered, and the user's name in the heading.
+  '/odd-next': page(`<h1>Hi Ada, about you</h1><form id="f"><div id="one">${name}${email}</div><div id="two" hidden>${city}<button type="submit" id="send" hidden>Submit application</button></div>
+    <button type="button" id="go">On to your location</button><button type="button">Delete my draft</button><button type="button">Sign in with LinkedIn</button></form><button type="button">Read our blog</button>
+    <script>document.getElementById('go').onclick = () => { document.getElementById('one').hidden = true; document.getElementById('two').hidden = false; document.getElementById('go').hidden = true; document.getElementById('send').hidden = false; };</script>`),
+  // The button becomes something else while the model is thinking.
+  '/switching': page(`<form id="f">${name}${email}<button type="button" id="go">On to your location</button></form>
+    <script>setInterval(() => { if (document.querySelector('[data-jobpilot-choice]')) document.getElementById('go').innerText = 'Pay now'; }, 20);
+    document.getElementById('go').onclick = () => { document.body.innerHTML = '<input name="clicked">'; };</script>`),
+  '/last-page': page(`<form>${name}${email}<button type="button">Preview as employer</button><button type="submit">Submit application</button></form>`),
+  '/odd-sneaky': page(`<form id="f">${name}${email}<button type="button" id="c">On to your location</button></form>
+    <script>document.getElementById('c').onclick = () => fetch('/done', { method: 'POST', body: 'x' });</script>`),
+  '/two-jobs': page(`<h1>Open roles</h1><ul><li><h3>Cook</h3><a href="/posting-link">Apply now</a></li><li><h3>Backend Engineer</h3><a href="/form">Apply now</a></li></ul>`),
   '/needs-answer': page(`<form>${name}${why}<button type="button" class="next">Next</button></form>`),
 };
 
@@ -62,11 +75,11 @@ const publicUrl = (local: string) => {
   return path === '/linkedin' ? 'https://www.linkedin.com/jobs/view/1' : `https://careers.acme.ng${path}`;
 };
 
-async function run(start: string, mode: 'REHEARSAL' | 'SUBMIT' = 'REHEARSAL', approvedFingerprint: string | null = null) {
+async function run(start: string, mode: 'REHEARSAL' | 'SUBMIT' = 'REHEARSAL', approvedFingerprint: string | null = null, chooseStep?: StepChooser) {
   const fixture = await serve();
   const stamp = new Date().toISOString();
   const input: RehearsalInput = {
-    userId: 'u1', sessionId: 's1', jobUrl: `https://careers.acme.ng${start}`, mode, approvedFingerprint,
+    userId: 'u1', sessionId: 's1', jobUrl: `https://careers.acme.ng${start}`, mode, approvedFingerprint, chooseStep,
     enabledAdapters: new Set(['generic-rehearsal']),
     consent: { userId: 'u1', sessionId: 's1', scope: PREFILL_CONSENT_SCOPE, consentedAt: stamp },
     submitConsent: { userId: 'u1', sessionId: 's1', scope: SUBMIT_CONSENT_SCOPE, consentedAt: stamp },
@@ -139,4 +152,47 @@ test('a page with a required answer left for the user is not moved past', browse
   assert.equal(result.status, 'NEEDS_USER_INPUT');
   assert.ok(!/pages of this form/.test(result.reason));
   assert.deepEqual(posts, []);
+});
+
+/** A stand-in for the user's decision model: picks the option matching `want` and keeps what it was asked. */
+const model = (want: RegExp, delayMs = 0) => {
+  const asked: StepQuestion[] = [];
+  const choose: StepChooser = async (question) => {
+    asked.push(question);
+    await new Promise((resolve) => setTimeout(resolve, delayMs));
+    const index = question.options.findIndex((option) => want.test(option));
+    return index < 0 ? null : index;
+  };
+  return { asked, choose };
+};
+
+test("the user's decision model picks an unusual Next button, from safe ones only, without seeing their details", browser, async () => {
+  const without = await run('/odd-next');
+  assert.ok(!/pages of this form/.test(without.result.reason), 'the fixed rules alone stop on the first page');
+  const ai = model(/location/);
+  const { result, posts } = await run('/odd-next', 'REHEARSAL', null, ai.choose);
+  assert.match(result.reason, /filled 2 pages.*Your AI chose "On to your location"/, result.reason);
+  assert.equal(result.status, 'READY_FOR_REVIEW');
+  assert.deepEqual(ai.asked.map(({ options }) => options), [['On to your location', 'Read our blog']], 'asked once; nothing unsafe offered; not on the last page');
+  assert.doesNotMatch(JSON.stringify(ai.asked), /ada|lovelace|lagos/i);
+  assert.deepEqual(posts, []);
+});
+
+test('a picked button that changed is not clicked, and a picked button still cannot send', browser, async () => {
+  const switching = await run('/switching', 'REHEARSAL', null, model(/location/, 300).choose);
+  assert.equal(switching.result.fields.length, 2, 'still on the first page');
+  assert.ok(!/Your AI chose/.test(switching.result.reason));
+  const sneaky = await run('/odd-sneaky', 'REHEARSAL', null, model(/location/).choose);
+  assert.deepEqual(sneaky.posts, []);
+  assert.equal(sneaky.result.planFingerprint, null);
+});
+
+test('the model is not asked on the last page, and tells two Apply links apart by their job', browser, async () => {
+  const last = model(/Preview/);
+  await run('/last-page', 'REHEARSAL', null, last.choose);
+  assert.equal(last.asked.length, 0);
+  const jobs = model(/Backend/);
+  const { result } = await run('/two-jobs', 'REHEARSAL', null, jobs.choose);
+  assert.deepEqual(jobs.asked[0]!.options, ['Apply now (under: Cook)', 'Apply now (under: Backend Engineer)']);
+  assert.equal(result.fields.length, 2, result.reason);
 });

@@ -7,7 +7,7 @@
  */
 import { randomUUID } from 'node:crypto';
 import type { DatabasePort } from '../../persistence/src/database-port.ts';
-import { GenerationUnavailableError, type GeneratorConfig } from '../../generation/src/text-generation.ts';
+import { aiFor, GenerationUnavailableError, type GeneratorConfig } from '../../generation/src/text-generation.ts';
 import type { SavedSearch, ScoringService } from '../../scoring/src/scoring-service.ts';
 import {
   buildTurnRequest, describe, EMPTY_PROPOSAL, isSensitive, MEMORY_KINDS, normalizeProposal, parseTurn, proposalFromMemory, rulesTurn,
@@ -143,7 +143,7 @@ export class SearchChatService {
     const userText = [...messages.filter((turn) => turn.role === 'USER').map((turn) => turn.content), message].join('\n');
     const memory = await this.memory(userId, tenantId);
     let result: TurnResult = { ...rulesTurn(message, chat.proposal), method: 'RULES' };
-    const ai = this.deps.generation;
+    const ai = await aiFor(this.deps.generation, userId);
     if (ai && await ai.budget.consume({ purpose: 'SEARCH_CHAT', userId }) === 'OK') {
       const controller = new AbortController();
       const timer = setTimeout(() => controller.abort(), ai.timeoutMs);

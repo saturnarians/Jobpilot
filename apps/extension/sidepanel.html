@@ -14,7 +14,14 @@
     </header>
 
     <button id="apply" type="button">Apply with JobPilot</button>
-    <p class="muted">Sends this job to your JobPilot, opens its form if needed and fills it with your confirmed details. It never submits: you check and submit.</p>
+    <button id="continue" class="secondary" type="button">Fill and continue</button>
+    <button id="stop" class="secondary" type="button" hidden>Stop</button>
+    <p class="muted"><strong>Apply</strong> fills this page. <strong>Fill and continue</strong> also presses Next, page by page, and stops at anything that needs you and at the last page. Pressing Next can save each page on the employer's site. JobPilot never submits by itself: on the last page you review, then tap Submit here.</p>
+
+    <div id="review" class="review" hidden>
+      <p id="review-text"></p>
+      <button id="submit" type="button">Submit</button>
+    </div>
 
     <div id="status" class="status" role="status" aria-live="polite"></div>
     <ul id="results"></ul>

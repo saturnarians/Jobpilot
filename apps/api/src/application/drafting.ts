@@ -3,7 +3,7 @@ import { type ServerResponse } from 'node:http';
 import { randomUUID } from 'node:crypto';
 import { GenerationPolicyError } from '../../../../packages/persistence/src/api-persistence.ts';
 import { assessRequirements, draftScreeningAnswers, linkedEvidence, SENSITIVE_QUESTION, type RequirementAnswer } from '../../../../packages/matching/src/matching.ts';
-import { generateGroundedMaterial, generateScreeningAnswers, GenerationUnavailableError, type GenerationPurpose } from '../../../../packages/generation/src/text-generation.ts';
+import { aiFor, generateGroundedMaterial, generateScreeningAnswers, GenerationUnavailableError, type GenerationPurpose } from '../../../../packages/generation/src/text-generation.ts';
 import { CandidateProfileError } from '../../../../packages/candidate-profiles/src/candidate-profile-service.ts';
 import { BillingError } from '../../../../packages/billing/src/billing-service.ts';
 import { resumeEvidence } from '../../../../packages/resume/src/resume.ts';
@@ -28,11 +28,13 @@ export function readMatchPreferences(body: Record<string, unknown>) {
 export async function draftWithModelOrTemplate<T extends { content: string; claims: unknown[]; warnings: string[] }>(purpose: GenerationPurpose,
   job: { title: string; company: string; description?: string | null }, assessments: ReturnType<typeof assessRequirements>,
   facts: Parameters<typeof linkedEvidence>[1], template: () => T, forUser: string | null = null) {
-  if (!textGeneration) return { ...template(), generator: { kind: 'TEMPLATE' as const } };
+  // The user's own key when they saved one, else the platform's model; neither: the template, without a warning.
+  const ai = await aiFor(textGeneration, forUser);
+  if (!ai) return { ...template(), generator: { kind: 'TEMPLATE' as const } };
   const evidence = linkedEvidence(assessments, facts)
     .map(({ requirement, fact }) => ({ requirement, fact: { id: fact.id, key: fact.key, value: fact.value, verified: Boolean(fact.verified) } }));
   try {
-    return await generateGroundedMaterial(textGeneration, purpose, job, evidence, forUser);
+    return await generateGroundedMaterial(ai, purpose, job, evidence, forUser);
   } catch (error) {
     const fallbackReason = error instanceof GenerationUnavailableError ? error.reason : 'PROVIDER_ERROR';
     const fallback = template();
@@ -58,12 +60,13 @@ export async function withinPlan(response: ServerResponse, userId: string, tenan
 export async function draftScreeningWithModelOrTemplate(userId: string, tenantId: string, job: { title: string; company: string; description?: string | null },
   questions: string[], assessments: ReturnType<typeof assessRequirements>, facts: Parameters<typeof linkedEvidence>[1]) {
   const template = () => draftScreeningAnswers(questions, assessments, facts);
-  if (!textGeneration) return { ...template(), generator: { kind: 'TEMPLATE' as const } };
+  const ai = await aiFor(textGeneration, userId);
+  if (!ai) return { ...template(), generator: { kind: 'TEMPLATE' as const } };
   const linked = [...new Map(linkedEvidence(assessments, facts).map(({ fact }) => [fact.id, { id: fact.id, key: fact.key, value: fact.value, verified: Boolean(fact.verified) }])).values()];
   const resume = (await resumes.get(userId, tenantId))?.resume;
   const evidence = [...linked, ...(resume ? resumeEvidence(resume).map((item) => ({ ...item, verified: true })) : [])];
   try {
-    return await generateScreeningAnswers(textGeneration, job, questions, evidence, (question) => SENSITIVE_QUESTION.test(question), userId);
+    return await generateScreeningAnswers(ai, job, questions, evidence, (question) => SENSITIVE_QUESTION.test(question), userId);
   } catch (error) {
     const fallbackReason = error instanceof GenerationUnavailableError ? error.reason : 'PROVIDER_ERROR';
     const fallback = template();

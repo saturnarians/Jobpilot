@@ -1,6 +1,6 @@
 /** Routes: instant-apply. Each function returns NEXT when the request is not one of its routes. */
 import { draftApplicationMaterials, draftTailoredCv, scoreJob } from '../../../../packages/matching/src/matching.ts';
-import { persistence, service, candidateProfiles, instantApply, enableInlineTestWorker } from '../composition.ts';
+import { persistence, service, candidateProfiles, instantApply, enableInlineTestWorker, sourceSuggestions } from '../composition.ts';
 import { rateLimit, cleanText, send, readJson } from '../http/http.ts';
 import { assessSessionRequirements, readMatchPreferences, draftWithModelOrTemplate, withinPlan, draftScreeningWithModelOrTemplate, saveMaterial } from '../application/drafting.ts';
 import { buildFillFields, quickFill } from '../application/quick-fill.ts';
@@ -21,6 +21,8 @@ export async function instantApplyRoutes(ctx: AuthedContext): Promise<unknown> {
     }
     const intake = await instantApply.createIntake(userId, tenantId, sourceUrl, idempotencyKey, '1', body.snapshot);
     if (intake.created && enableInlineTestWorker) setImmediate(() => { void instantApply.processPending().catch(() => console.error('Instant Apply worker failed to claim work.')); });
+    // A link the user pasted (launcher, extension) can bring its whole company board in for everyone. Best effort.
+    if (intake.created) await sourceSuggestions.suggestQuietly(sourceUrl);
     return send(response, 202, { data: { sessionId: intake.session.id, status: intake.session.status, created: intake.created } });
   }
 

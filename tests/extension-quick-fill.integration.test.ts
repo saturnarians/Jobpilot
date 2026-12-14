@@ -7,6 +7,7 @@ import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
+import { autopilotFlagsFromEnv } from '../packages/browser-prefill/src/autopilot.ts';
 
 const EXTENSION_ID = 'abcdefghijklmnopabcdefghijklmnop';
 const EXTENSION_ORIGIN = `chrome-extension://${EXTENSION_ID}`;
@@ -82,6 +83,13 @@ test('one-click quick-fill: picks the only profile, returns confirmed values, dr
       snapshot: { title: 'Backend Engineer', description: 'Payments APIs', siteName: 'Acme', visibleText: 'Backend Engineer at Acme. Build payments APIs in TypeScript.', structuredData: [] } } });
     assert.equal(intake.status, 202, JSON.stringify(intake.data));
     const sessionId = intake.data.data.sessionId;
+    // The pasted link was recorded as a suggested source: the host only, waiting for an operator (no known board).
+    const { SqliteStore } = await import('../packages/persistence/src/sqlite-store.ts');
+    const reader = new SqliteStore(join(directory, 'jobpilot.sqlite'));
+    try {
+      assert.deepEqual(reader.db.prepare('SELECT key, status, times_suggested AS times FROM job_source_suggestions').all().map((row: unknown) => ({ ...(row as object) })),
+        [{ key: 'host:example.com', status: 'NEEDS_REVIEW', times: 1 }]);
+    } finally { reader.close(); }
     for (let attempt = 0; attempt < 40; attempt++) {
       if ((await call(`/api/v1/instant-apply/sessions/${sessionId}`, { origin: EXTENSION_ORIGIN, token })).data.data.status === 'EXTRACTED') break;
       await delay(100);
@@ -92,6 +100,9 @@ test('one-click quick-fill: picks the only profile, returns confirmed values, dr
     assert.equal(first.status, 200, JSON.stringify(first.data));
     assert.equal(first.data.data.profileAutoSelected, true);
     assert.equal(first.data.data.automatedSubmission, false);
+    // The extension unlocks gender, ethnicity, veteran and disability answers only on this flag (off unless the
+    // operator set JOBPILOT_AUTOPILOT_SENSITIVE_DEFAULTS and an encryption key; this server inherits the test env).
+    assert.equal(first.data.data.sensitiveAnswers, autopilotFlagsFromEnv(process.env).sensitiveDefaults);
     assert.ok(first.data.data.fields.some((field: any) => field.key === 'email' && field.value === 'ada@example.test'));
     assert.equal(first.data.data.draftsSkipped, 'NOT_REQUESTED');
     assert.equal((await quick(sessionId, {})).data.data.profileAutoSelected, false, 'chosen once, then kept');

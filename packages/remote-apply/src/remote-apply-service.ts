@@ -88,6 +88,11 @@ export interface RemoteApplyDependencies {
   };
   /** Unexpected errors while advancing (for the error reporter); never contains URLs or field values from here. */
   onError?: (error: unknown) => void;
+  /**
+   * Records the job board behind a new link so it can become a source for everyone (docs/features/job-sources.md).
+   * Must never throw: suggesting is best effort and never fails the user's request.
+   */
+  suggestSource?: (sourceUrl: string) => Promise<void>;
   now?: () => Date;
 }
 
@@ -108,7 +113,7 @@ export class RemoteApplyService {
     if (input.channel === 'telegram' && !chatId) throw new RemoteApplyError('A Telegram request needs its chat.', 'VALIDATION');
     const now = this.now();
     const nowIso = now.toISOString();
-    return this.database.transaction(async (tx) => {
+    const result = await this.database.transaction(async (tx) => {
       // The same link while an earlier request for it is still open: answer with that one instead of filling twice.
       const open = await tx.queryOne<Row>(`SELECT ${COLUMNS} FROM remote_apply_requests WHERE user_id=$1 AND tenant_id=$2 AND source_url=$3
         AND state IN ('RECEIVED','EXTRACTING','FILLING','REVIEW','SUBMITTING') ORDER BY created_at DESC LIMIT 1`, [userId, tenantId, sourceUrl]);
@@ -124,6 +129,9 @@ export class RemoteApplyService {
       const row = await tx.queryOne<Row>(`SELECT ${COLUMNS} FROM remote_apply_requests WHERE id=$1`, [id]);
       return { request: publicRequest(row!), created: true };
     });
+    // After the transaction: the suggestion writes in its own one.
+    if (result.created) await this.deps.suggestSource?.(sourceUrl);
+    return result;
   }
 
   async get(userId: string, tenantId: string, id: string): Promise<RemoteApplyRequest | null> {

@@ -13,13 +13,20 @@ test('the side panel has one action button, and settings hold the rest', () => {
   for (const file of ['sidepanel.html', 'popup.html']) {
     const html = readFileSync(new URL(`../apps/extension/${file}`, import.meta.url), 'utf8');
     const outside = html.replace(/<details[\s\S]*?<\/details>/, '');
-    assert.deepEqual([...outside.matchAll(/<button[^>]*id="([^"]+)"/g)].map((match) => match[1]), ['apply'], `${file}: only Apply outside Settings`);
-    assert.match(html, /never submits/i);
+    assert.deepEqual([...outside.matchAll(/<button[^>]*id="([^"]+)"/g)].map((match) => match[1]), ['apply', 'continue', 'stop', 'submit'], `${file}: Apply, Fill and continue, Stop, and the review's Submit`);
+    assert.match(html, /never submits by itself/i);
+    assert.match(html, /<div id="review"[^>]*hidden/, 'the Submit button is hidden until a review is shown');
     assert.doesNotMatch(html, /id="(capture|send|fill|connect|consent)"/, 'the old multi-step buttons are gone');
   }
   const client = readFileSync(new URL('../apps/extension/popup.js', import.meta.url), 'utf8');
   assert.match(client, /'instant_apply:quick_fill'/);
-  assert.doesNotMatch(client, /\.submit\(|requestSubmit|\.click\(\)/, 'the extension never submits or clicks the employer page');
+  assert.doesNotMatch(client, /\.submit\(|requestSubmit|\.click\(\)/, 'the panel itself never submits or clicks the employer page');
+  // The only press of Submit: jobpilotPress('submit', …), inside submitReviewed, which runs from the review's button.
+  assert.equal(client.match(/jobpilotPress\('submit'/g)?.length, 1);
+  assert.match(client, /submitButton\.addEventListener\('click'[\s\S]*?submitReviewed\(\)/);
+  const page = readFileSync(new URL('../apps/extension/fill-form.js', import.meta.url), 'utf8');
+  const clicks = [...page.matchAll(/function (\w+)[^]*?(?=\nfunction |\nasync function |$)/g)].filter((match) => /\.click\(\)/.test(match[0])).map((match) => match[1]);
+  assert.deepEqual(clicks.sort(), ['jobpilotChoose', 'jobpilotPress'], 'page clicks: choosing your answers, and jobpilotPress');
   assert.match(client, /chrome\.permissions\.request\(\{ origins: neededOrigins\(origin\) \}\)/, 'one prompt for server and job sites, inside the click');
 });
 

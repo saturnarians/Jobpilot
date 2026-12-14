@@ -11,6 +11,7 @@ import { createHash } from 'node:crypto';
 import { planFields, type FormField, type PlanFact, type PlanMaterials, type PlannedField } from './field-plan.ts';
 import { SENSITIVE_QUESTION } from '../../matching/src/matching.ts';
 import { ATS_PORTALS, NAMED_PORTALS, portalForHost, type AtsAdapterId } from './ats-portals.ts';
+import type { StepChooser } from '../../step-chooser/src/decision-model.ts';
 import type { NavigationResult } from './stagehand-navigate.ts';
 import { AUTOPILOT_OFF, type AutopilotFlags } from './autopilot.ts';
 import type { SavedAnswer } from '../../application-answers/src/answers.ts';
@@ -122,9 +123,9 @@ export interface BrowserSession {
    */
   embeddedForms?(): Promise<string[]>;
   /** Optional: from a posting page to its application form (follows the single Apply link or button). */
-  openApplication?(): Promise<NavigationResult>;
+  openApplication?(choose?: StepChooser): Promise<NavigationResult>;
   /** Optional: to the next page of a multi-page form (the single Next/Continue button; native submission is cancelled). */
-  nextStep?(): Promise<NavigationResult>;
+  nextStep?(choose?: StepChooser, questions?: string[]): Promise<NavigationResult>;
   /** Evaluation only: a short description of what looked like a verification check (never used to decide anything). */
   challengeEvidence?(): Promise<string>;
   /** The page's current URL; a script can navigate away after open(). Used to re-check the generic adapter. */
@@ -225,6 +226,18 @@ export interface RehearsalInput {
    * approved material covers. Grounded in the candidate's confirmed facts; see draftOpenQuestions().
    */
   draftAnswers?: AnswerDrafter;
+  /** Optional: the user's own decision model, asked for the next button when the rules find no single one. */
+  chooseStep?: StepChooser;
+}
+
+/** Blanks the user's own details out of page text (a greeting, a "Continue as Ada") before it goes to their decision model. */
+export function withoutUserDetails(choose: StepChooser, details: ReadonlyArray<{ key?: string; value: string }>): StepChooser {
+  const words = [...new Set(details.flatMap(({ key, value }) => [value.trim(), ...(key && /name|email/i.test(key) ? value.split(/[\s@.]+/) : [])]))]
+    .filter((word) => word.length >= 3).sort((a, b) => b.length - a.length).map((word) => word.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'));
+  if (!words.length) return choose;
+  const pattern = new RegExp(words.join('|'), 'gi');
+  const clean = (text: string) => text.replace(pattern, '…');
+  return (question) => choose({ goal: question.goal, heading: clean(question.heading), options: question.options.map(clean), questions: question.questions.map(clean) });
 }
 
 /**
@@ -331,12 +344,15 @@ export async function runPrefillRehearsal(input: RehearsalInput, openSession: ()
       }
     }
 
+    const chooseStep = input.chooseStep && withoutUserDetails(input.chooseStep, [...input.facts, ...(input.answers ?? []).map(({ answer }) => ({ value: answer }))]);
+    const picks: string[] = [];
     let fields = await session.listFields();
     // Smart page detection: a posting page with no form, but one Apply link or button, leads to the form.
     // A lone search, newsletter or "share this job" box is not an application form either.
     if ((fields.length < 2 || !asksAboutApplicant(fields)) && session.openApplication) {
       const before = session.currentUrl ? await session.currentUrl() : target.formUrl;
-      const entry = await session.openApplication();
+      const entry = await session.openApplication(chooseStep);
+      if (entry.pickedByAi) picks.push(entry.pickedByAi);
       if (entry.confirmationAppeared) return await mayHaveSent([]);
       const now = session.currentUrl ? await session.currentUrl() : target.formUrl;
       // Wherever the Apply link led, that address must be one JobPilot fills, even if no form showed up there.
@@ -372,7 +388,8 @@ export async function runPrefillRehearsal(input: RehearsalInput, openSession: ()
       // Move on only from a complete page: a required answer left for the user stops the walk here.
       if (page.some((field) => field.required && field.status === 'NEEDS_USER_INPUT')) break;
       const shot = input.mode === 'SUBMIT' ? null : await screenshotIfSafe();
-      const next = await session.nextStep();
+      const next = await session.nextStep(chooseStep, page.slice(0, 20).map((field) => field.label.slice(0, 120)));
+      if (next.pickedByAi) picks.push(next.pickedByAi);
       if (next.confirmationAppeared) return await mayHaveSent(reports);
       if (!next.moved || next.heldRequest) {
         if (next.blockedSubmit || next.heldRequest) stopNote = ' The form continues on a page JobPilot cannot open without sending it: finish it on the site yourself.';
@@ -401,11 +418,12 @@ export async function runPrefillRehearsal(input: RehearsalInput, openSession: ()
     const draftedCount = reports.filter((item) => item.draftedByAi && item.filled).length;
     const draftNote = draftedCount ? ` ${draftedCount} answer(s) were drafted by AI from your facts: read and edit them before you submit.` : '';
     const stepsNote = step > 1 ? ` JobPilot filled ${step} pages of this form.` : '';
+    const picksNote = picks.length ? ` Your AI chose ${picks.map((label) => `"${label}"`).join(', ')} to move on.` : '';
     // A form that continues past what JobPilot could open is never "ready": the rest is the user's.
     const unfinished = Boolean(stopNote);
     return result(open || unfinished ? 'NEEDS_USER_INPUT' : 'READY_FOR_REVIEW',
       (open ? `${open} required field(s) need your answer before you submit.` : unfinished ? 'Filled what JobPilot could reach.' : 'Filled. Review every field, then submit on the employer site yourself.')
-        + stepsNote + stopNote + draftNote,
+        + stepsNote + picksNote + stopNote + draftNote,
       { adapterId: target.adapterId, formUrl: target.formUrl, fields: reports, screenshot, planFingerprint: unfinished || !everyPageShown ? null : fingerprint });
   } catch {
     return result('FAILED', 'The rehearsal could not finish. Nothing was submitted.', { adapterId: target.adapterId, formUrl: target.formUrl });

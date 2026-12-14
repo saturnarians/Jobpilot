@@ -2,7 +2,7 @@
  * AI second opinion on a pasted link: is this page one job posting? The fixed rules (notAJobReason) miss unusual pages
  * and other languages. Used only when a model is configured; any failure returns null and the rules decide.
  */
-import { type GenerationRequest, type GeneratorConfig } from '../../generation/src/text-generation.ts';
+import { aiFor, type GenerationRequest, type GeneratorConfig } from '../../generation/src/text-generation.ts';
 
 export type PageKind = 'JOB' | 'JOB_LIST' | 'OTHER';
 export interface PageToJudge { title: string | null; url: string; text: string }
@@ -32,8 +32,9 @@ export function createPageJudge(generation: GeneratorConfig | null): ((page: Pag
   if (!generation) return undefined;
   return async (page, forUser) => {
     try {
-      if (await generation.budget.consume({ purpose: 'PAGE_CHECK', userId: forUser ?? null }) !== 'OK') return null;
-      const answer = await generation.generator.generate(buildPageKindRequest(page), AbortSignal.timeout(Math.min(generation.timeoutMs, MAX_WAIT_MS)));
+      const ai = await aiFor(generation, forUser);
+      if (!ai || await ai.budget.consume({ purpose: 'PAGE_CHECK', userId: forUser ?? null }) !== 'OK') return null;
+      const answer = await ai.generator.generate(buildPageKindRequest(page), AbortSignal.timeout(Math.min(ai.timeoutMs, MAX_WAIT_MS)));
       const { kind } = JSON.parse(answer.text) as { kind?: PageKind };
       return kind && KINDS.includes(kind) ? kind : null;
     } catch { return null; }
