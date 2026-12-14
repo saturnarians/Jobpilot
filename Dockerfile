@@ -6,7 +6,7 @@ FROM node:26-bookworm-slim AS production-deps
 ENV PNPM_HOME="/pnpm" PATH="/pnpm:$PATH"
 WORKDIR /app
 RUN apt-get update && apt-get install -y --no-install-recommends python3 make g++ ca-certificates && rm -rf /var/lib/apt/lists/*
-RUN corepack enable && corepack prepare pnpm@10.18.3 --activate
+RUN npm install -g pnpm@10.18.3
 COPY package.json pnpm-workspace.yaml pnpm-lock.yaml ./
 RUN pnpm install --frozen-lockfile --prod
 
@@ -15,7 +15,7 @@ RUN pnpm install --frozen-lockfile --prod
 FROM node:26-bookworm-slim AS theme-build
 ENV PNPM_HOME="/pnpm" PATH="/pnpm:$PATH"
 WORKDIR /app
-RUN corepack enable && corepack prepare pnpm@10.18.3 --activate
+RUN npm install -g pnpm@10.18.3
 COPY package.json pnpm-workspace.yaml pnpm-lock.yaml ./
 RUN pnpm install --frozen-lockfile --ignore-scripts
 COPY apps/api/src/pages ./apps/api/src/pages
@@ -60,7 +60,7 @@ FROM node:26-bookworm-slim AS development
 ENV PNPM_HOME="/pnpm" PATH="/pnpm:$PATH" NODE_ENV=development
 WORKDIR /app
 RUN apt-get update && apt-get install -y --no-install-recommends python3 make g++ ca-certificates && rm -rf /var/lib/apt/lists/*
-RUN corepack enable && corepack prepare pnpm@10.18.3 --activate
+RUN npm install -g pnpm@10.18.3
 COPY package.json pnpm-workspace.yaml pnpm-lock.yaml tsconfig.json ./
 COPY apps ./apps
 COPY packages ./packages
