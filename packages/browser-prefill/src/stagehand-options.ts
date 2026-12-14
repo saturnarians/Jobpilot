@@ -8,6 +8,7 @@
  * These clicks answer a question, they never send a form: they go to the control itself or to one of its own options.
  * They live in this file so stagehand-session.ts keeps having no click at all (tests/browser-prefill.test.ts).
  */
+import { sameMeaning } from './option-meanings.ts';
 interface PageLike {
   evaluate<Arg = undefined>(expression: string | ((arg: Arg) => unknown), arg?: Arg): Promise<unknown>;
   locator(selector: string): { click(): Promise<unknown>; fill(value: string): Promise<unknown> };
@@ -19,7 +20,8 @@ const normalize = (text: string) => squash(text).replace(/ \+\d[\d -]*$/, '').to
 
 /**
  * Index of the one option that fits, or -1. "Austin, United States" fits "Austin, Texas, United States" if no other
- * Austin does; "Yes" fits "Yes, I am authorised" if it is the only option starting with yes.
+ * Austin does; "Yes" fits "Yes, I am authorised" if it is the only option starting with yes; "Full-time" fits
+ * "Full time (40h)" and "Nigeria" fits "NG" when no other option means the same.
  */
 export function pickOption(options: string[], value: string): number {
   const want = normalize(value);
@@ -27,6 +29,10 @@ export function pickOption(options: string[], value: string): number {
   const exact = only((option) => option === want);
   if (exact >= 0) return exact;
   if (want === 'yes' || want === 'no') return only((option) => new RegExp(`^${want}\\b`).test(option));
+  // "Full-time" = "Full time" = "FULL_TIME"; "Nigeria" = "NG"; "Remote" = "Work from home" (option-meanings.ts).
+  // On the options as written: a code counts only in capitals ("NG"), which lower-casing would lose.
+  const meant = options.flatMap((option, index) => sameMeaning(option, value) ? [index] : []);
+  if (meant.length === 1) return meant[0]!;
   // Typing "Lagos" left one place, "Lagos, Lagos State, Nigeria".
   if (!want.includes(',')) return options.length === 1 && normalize(options[0]).startsWith(`${want},`) ? 0 : -1;
   const ends = (text: string) => { const parts = text.split(',').map((part) => part.trim()); return `${parts[0]}|${parts[parts.length - 1]}`; };

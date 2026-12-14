@@ -1042,3 +1042,6 @@ This work is being continued in `/mnt/data/jobpilot-git-work`, cloned from the e
 - The application page has "Your answers" and Submit (prefill-rehearsals accepts approvedFrom). Answers to one sensitive question are encrypted too.
 - Greenhouse jobs: apply_url is the board page, source_url the employer's.
 - Evidence: 42 live postings (made-up applicant, never submitted); submit proven on fixtures only.
+
+## 2026-12-14 — options matched by meaning (job type, workplace, reach, country)
+- Chris: JobPilot is for global, remote and local roles; full-time, part-time, contract. Added option-meanings.ts: phrase groups per kind (longest phrase first, negation and two-group options mean nothing, hybrid wins in workplace), countries via Intl.DisplayNames + aliases (codes only in capitals). pickOption uses it on raw option text; select-from-profile now uses pickOption (was exact). Extension copy kept in step; parity test also caught the extension missing the "Austin, United States" rule (fixed).

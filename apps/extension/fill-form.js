@@ -148,7 +148,7 @@ function jobpilotFill(fields) {
     }
     var value = field.value;
     if (element.tagName === 'SELECT') {
-      var option = [...element.options].find(function (item) { return item.text.trim().toLowerCase() === value.trim().toLowerCase(); });
+      var option = element.options[jobpilotPick([...element.options].map(function (item) { return item.text; }), value)];
       if (!option) continue;
       value = option.value;
     }
@@ -163,6 +163,95 @@ function jobpilotFill(fields) {
     needsYou: workday ? jobpilotCustomControlsLeft() : 0, left: left.slice(0, 40) };
 }
 
+// ---- Option meanings: a copy of packages/browser-prefill/src/option-meanings.ts (tests/option-meanings.test.ts
+// runs both on the same cases). "Full-time" = "Full time"; "Nigeria" = "NG"; "Remote" = "Work from home".
+var JOBPILOT_MEANING_GROUPS = {
+  employment: {
+    'full-time': ['full time', 'fulltime'],
+    'part-time': ['part time', 'parttime'],
+    contract: ['contract', 'contractor', 'contracting', 'freelance', 'freelancer', 'fixed term', 'temporary'],
+    internship: ['internship', 'intern', 'trainee'],
+  },
+  workplace: {
+    remote: ['remote', 'fully remote', 'remote first', '100 remote', 'work from home', 'wfh', 'home based', 'distributed'],
+    hybrid: ['hybrid', 'partly remote', 'partially remote', 'part remote'],
+    onsite: ['on site', 'onsite', 'in office', 'office based', 'in person', 'on premises'],
+  },
+  reach: {
+    worldwide: ['worldwide', 'global', 'anywhere', 'any location', 'international'],
+    local: ['local', 'local only', 'local candidates'],
+  },
+};
+var JOBPILOT_COUNTRY_ALIASES = {
+  usa: 'US', 'united states of america': 'US', america: 'US', 'u s a': 'US', 'u s': 'US',
+  uk: 'GB', 'great britain': 'GB', britain: 'GB', 'united kingdom of great britain and northern ireland': 'GB',
+  uae: 'AE', holland: 'NL', 'the netherlands': 'NL', 'czech republic': 'CZ', turkey: 'TR', 'ivory coast': 'CI',
+  'cote d ivoire': 'CI', 'korea republic of': 'KR', 'republic of korea': 'KR', 'russian federation': 'RU', 'viet nam': 'VN',
+  'democratic republic of the congo': 'CD', 'dr congo': 'CD', 'republic of the congo': 'CG', 'iran islamic republic of': 'IR',
+  'syrian arab republic': 'SY', 'lao people s democratic republic': 'LA', 'tanzania united republic of': 'TZ',
+  'united republic of tanzania': 'TZ', 'bolivia plurinational state of': 'BO', 'venezuela bolivarian republic of': 'VE',
+  macedonia: 'MK', burma: 'MM', myanmar: 'MM', swaziland: 'SZ', 'cabo verde': 'CV', palestine: 'PS', 'hong kong': 'HK',
+  macau: 'MO', macao: 'MO', 'federal republic of nigeria': 'NG',
+};
+function jobpilotMeaningText(text) {
+  return String(text == null ? '' : text).normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/\s\+\d[\d -]*$/, '')
+    .toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+}
+function jobpilotMeanings(text) {
+  var rest = ' ' + jobpilotMeaningText(text) + ' ';
+  var out = {};
+  if (/ (no|not|non) /.test(rest)) return out;
+  var phrases = [];
+  Object.keys(JOBPILOT_MEANING_GROUPS).forEach(function (kind) {
+    Object.keys(JOBPILOT_MEANING_GROUPS[kind]).forEach(function (group) {
+      JOBPILOT_MEANING_GROUPS[kind][group].forEach(function (phrase) { phrases.push({ kind: kind, group: group, phrase: phrase }); });
+    });
+  });
+  phrases.sort(function (a, b) { return b.phrase.length - a.phrase.length; });
+  var found = {};
+  phrases.forEach(function (item) {
+    if (rest.indexOf(' ' + item.phrase + ' ') < 0) return;
+    rest = rest.split(' ' + item.phrase + ' ').join(' # ');
+    (found[item.kind] = found[item.kind] || {})[item.group] = true;
+  });
+  if (found.workplace && found.workplace.hybrid) found.workplace = { hybrid: true };
+  Object.keys(found).forEach(function (kind) { var groups = Object.keys(found[kind]); if (groups.length === 1) out[kind] = groups[0]; });
+  return out;
+}
+var jobpilotCountryIndex = null;
+function jobpilotCountryOf(text) {
+  if (!jobpilotCountryIndex) {
+    var index = {};
+    var names = new Intl.DisplayNames('en', { type: 'region' });
+    for (var a = 65; a <= 90; a++) for (var b = 65; b <= 90; b++) {
+      var code = String.fromCharCode(a, b), name;
+      try { name = names.of(code); } catch (error) { name = undefined; }
+      if (!name || name === code) continue;
+      index[code] = code;
+      index[jobpilotMeaningText(name)] = code;
+      var short = jobpilotMeaningText(name.replace(/\s*[(-].*$/, ''));
+      if (short && !(short in index)) index[short] = code;
+    }
+    Object.keys(JOBPILOT_COUNTRY_ALIASES).forEach(function (alias) { index[alias] = JOBPILOT_COUNTRY_ALIASES[alias]; });
+    delete index.congo;
+    jobpilotCountryIndex = index;
+  }
+  var raw = String(text == null ? '' : text).trim().replace(/\s\+\d[\d -]*$/, '');
+  if (/^[A-Z]{2}$/.test(raw)) return Object.prototype.hasOwnProperty.call(jobpilotCountryIndex, raw) ? raw : null;
+  var key = jobpilotMeaningText(raw);
+  return key.length > 2 && Object.prototype.hasOwnProperty.call(jobpilotCountryIndex, key) ? jobpilotCountryIndex[key] : null;
+}
+function jobpilotSameMeaning(option, answer) {
+  var country = jobpilotCountryOf(answer);
+  if (country) return jobpilotCountryOf(option) === country;
+  var want = jobpilotMeanings(answer);
+  var kinds = Object.keys(want);
+  if (!kinds.length) return false;
+  var have = jobpilotMeanings(option);
+  var shared = kinds.filter(function (kind) { return kind in have; });
+  return shared.length > 0 && shared.every(function (kind) { return have[kind] === want[kind]; });
+}
+
 /** A dropdown that keeps only an option chosen from its list. */
 function jobpilotIsMenu(element) { return element.getAttribute('role') === 'combobox' && element.tagName !== 'SELECT' || element.getAttribute('aria-haspopup') === 'listbox'; }
 
@@ -174,7 +263,13 @@ function jobpilotPick(options, answer) {
   var exact = only(function (option) { return option === want; });
   if (exact >= 0) return exact;
   if (want === 'yes' || want === 'no') return only(function (option) { return new RegExp('^' + want + '\\b').test(option); });
-  return options.length === 1 && norm(options[0]).startsWith(want + ',') ? 0 : -1;
+  var matches = [];
+  options.forEach(function (option, i) { if (jobpilotSameMeaning(option, answer)) matches.push(i); });
+  if (matches.length === 1) return matches[0];
+  if (want.indexOf(',') < 0) return options.length === 1 && norm(options[0]).startsWith(want + ',') ? 0 : -1;
+  // "Austin, United States" fits "Austin, Texas, United States" when no other Austin does.
+  var ends = function (text) { var parts = text.split(',').map(function (part) { return part.trim(); }); return parts[0] + '|' + parts[parts.length - 1]; };
+  return only(function (option) { return ends(option) === ends(want); });
 }
 
 /** The user's answer to exactly this question, else (never for a box to tick) the fact or default it asks for. */
