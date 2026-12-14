@@ -17,7 +17,7 @@ async function fakeClamd(reply: (bytes: Buffer) => string | null): Promise<{ por
     let buffer = Buffer.alloc(0);
     let command: string | null = null;
     const body: Buffer[] = [];
-    socket.on('data', (data) => {
+    socket.on('data', (data: Buffer) => {
       buffer = Buffer.concat([buffer, data]);
       if (command === null) {
         const end = buffer.indexOf(0);

@@ -52,7 +52,7 @@ export class ClamdScanner implements VirusScanner {
       };
       socket.setTimeout(this.timeoutMs, () => finish(new ScannerUnavailableError('timed out')));
       socket.once('error', (error) => finish(new ScannerUnavailableError(error.message)));
-      socket.on('data', (data) => {
+      socket.on('data', (data: Buffer) => {
         parts.push(data);
         const reply = Buffer.concat(parts);
         const end = reply.indexOf(0);
