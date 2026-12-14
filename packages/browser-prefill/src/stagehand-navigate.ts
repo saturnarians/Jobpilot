@@ -112,7 +112,7 @@ const optionsScript = (goal: StepQuestion['goal']) => `(() => {${SHARED}
   const buttons = [...document.querySelectorAll('button, [role=button], input[type=button], input[type=submit]')].filter(visible);
   const title = heading(document);
   let found;
-  if (${JSON.stringify(goal)} === 'next') {
+  if (${goal === 'next'}) {
     // A page with a sending button is the last one: the rest is the user's or the approved submit's.
     if (buttons.some((element) => SENDS.test(text(element)))) return { heading: title, labels: [] };
     found = buttons.filter((element) => !/apply/i.test(text(element)));
