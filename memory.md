@@ -1043,7 +1043,7 @@ This work is being continued in `/mnt/data/jobpilot-git-work`, cloned from the e
 - Greenhouse jobs: apply_url is the board page, source_url the employer's.
 - Evidence: 42 live postings (made-up applicant, never submitted); submit proven on fixtures only.
 
-## 2026-12-14 — Bring your own AI key (migration 036)
+## 2026-12-14 — Bring your own AI key (migration 037)
 - Chris chose server-side own keys (option B) over keys kept in the extension: one place, works for web, extension, Telegram, MCP and the worker.
 - `packages/own-ai/src/own-ai-service.ts`: OwnAiKeyService (fixed provider list + operator JOBPILOT_OWN_AI_EXTRA_PROVIDERS, never user URLs; test call before save; SecretBox enc bound to tenant+user; last4 only; REJECTED on 401/403), OwnKeyCallBudget (`own:<userId>` in ai_call_usage, JOBPILOT_OWN_AI_DAILY_CALLS default 1000), RejectionWatchingGenerator.
 - `GeneratorConfig.forUser` + `aiFor(config, userId)`; every call site (drafting, screening, scoring x2, search chat, outreach x2, field map, page check, aiToday, status page) resolves once per call. `withOwnKeys` keeps the config non-null without a platform model. No cache, so changes apply at once in API and worker.

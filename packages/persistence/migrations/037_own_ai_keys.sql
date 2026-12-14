@@ -22,4 +22,4 @@ CREATE TABLE IF NOT EXISTS own_ai_keys (
 );
 CREATE INDEX IF NOT EXISTS own_ai_keys_tenant_idx ON own_ai_keys(tenant_id, user_id);
 
-INSERT OR IGNORE INTO schema_migrations(version,applied_at) VALUES (36,CURRENT_TIMESTAMP);
+INSERT OR IGNORE INTO schema_migrations(version,applied_at) VALUES (37,CURRENT_TIMESTAMP);

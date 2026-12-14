@@ -25,7 +25,7 @@ The operator can add more OpenAI-compatible providers with `JOBPILOT_OWN_AI_EXTR
 
 1. The user picks a provider, types the model name, pastes the key and ticks the data-use statement (their facts and job details go to that provider under their own account; version `own-ai-2026-12-14`, stored with the key).
 2. JobPilot makes **one real test call** (a tiny structured request). Only if it succeeds is the key saved. Refused key → "refused this key"; wrong or unsupported model → "did not accept model …"; outage or rate limit → "could not reach". Provider responses are never echoed (they can repeat the prompt or the key).
-3. The key is encrypted with `SecretBox` (AES-256-GCM, bound to `own-ai-key:<tenant>:<user>`), stored in `own_ai_keys` (migration 036), and never returned: the page shows the provider, model and last four characters only.
+3. The key is encrypted with `SecretBox` (AES-256-GCM, bound to `own-ai-key:<tenant>:<user>`), stored in `own_ai_keys` (migration 037), and never returned: the page shows the provider, model and last four characters only.
 
 Saving is limited to 10 times an hour per user. Each save's test call counts toward the user's own-key cap.
 
