@@ -1042,3 +1042,13 @@ This work is being continued in `/mnt/data/jobpilot-git-work`, cloned from the e
 - The application page has "Your answers" and Submit (prefill-rehearsals accepts approvedFrom). Answers to one sensitive question are encrypted too.
 - Greenhouse jobs: apply_url is the board page, source_url the employer's.
 - Evidence: 42 live postings (made-up applicant, never submitted); submit proven on fixtures only.
+
+## 2026-12-14 — Bring your own AI key (migration 036)
+- Chris chose server-side own keys (option B) over keys kept in the extension: one place, works for web, extension, Telegram, MCP and the worker.
+- `packages/own-ai/src/own-ai-service.ts`: OwnAiKeyService (fixed provider list + operator JOBPILOT_OWN_AI_EXTRA_PROVIDERS, never user URLs; test call before save; SecretBox enc bound to tenant+user; last4 only; REJECTED on 401/403), OwnKeyCallBudget (`own:<userId>` in ai_call_usage, JOBPILOT_OWN_AI_DAILY_CALLS default 1000), RejectionWatchingGenerator.
+- `GeneratorConfig.forUser` + `aiFor(config, userId)`; every call site (drafting, screening, scoring x2, search chat, outreach x2, field map, page check, aiToday, status page) resolves once per call. `withOwnKeys` keeps the config non-null without a platform model. No cache, so changes apply at once in API and worker.
+- `GenerationUnavailableError.status` carries the provider's HTTP status.
+- Routes GET/PUT/DELETE /api/v1/own-ai (session only, rate-limited saves, refused in support access); account page section; privacy processor line; LEGAL_VERSION 2026-12-14; export hides api_key columns; deletion removes own: usage; data-key:rotate covers own keys.
+- Tests: tests/own-ai.test.ts (10), tests/own-ai-api.integration.test.ts (2, mutation-checked: dropping aiFor in search chat fails it), support-access and legal tests extended.
+- Not verified: live calls to OpenAI, Gemini, Groq, OpenRouter with real keys (sandbox has no provider access). Example model names on the page are hints; the save test is the real check.
+

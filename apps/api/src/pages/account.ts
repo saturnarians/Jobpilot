@@ -1,4 +1,4 @@
-/** Account page: plan and usage, billing, Telegram, access tokens, data export and account deletion. */
+/** Account page: plan and usage, billing, own AI key, Telegram, access tokens, data export and account deletion. */
 import { page } from './layout.ts';
 
 /** Account page: plan and usage, upgrade or cancel through Paystack, data export and account deletion. */
@@ -8,6 +8,15 @@ export function renderAccountPage(): { html: string; nonce: string } {
 <section id="billing" hidden><h2>Plan</h2><dl id="plan"></dl>
 <button id="upgrade" type="button" hidden>Upgrade to Pro</button> <button id="cancel" type="button" hidden>Cancel renewal</button>
 <p class="muted">Payments are handled on Paystack's secure page. JobPilot never sees your card.</p></section>
+<section id="own-ai" hidden><h2>Your own AI key</h2>
+<p class="muted">Use your own AI provider account for JobPilot's AI work: fit scores, drafts, screening answers, form filling, outreach and search chat, in the web app, the Chrome extension and Telegram. Your provider bills you directly, and JobPilot's shared daily AI limit no longer applies to you, only a safety cap of <span id="own-ai-cap"></span> calls a day. The key is encrypted, never shown again, and only its last four characters are kept readable. JobPilot tests the key before saving it.</p>
+<p id="own-ai-state" role="status"></p>
+<label for="own-ai-provider">Provider</label><select id="own-ai-provider"></select>
+<p class="muted"><a id="own-ai-keylink" target="_blank" rel="noopener noreferrer" hidden>Get a key from this provider</a></p>
+<label for="own-ai-model">Model</label><input id="own-ai-model" maxlength="200" autocomplete="off" spellcheck="false">
+<label for="own-ai-key">API key</label><input id="own-ai-key" type="password" maxlength="400" autocomplete="off" spellcheck="false">
+<label class="check"><input type="checkbox" id="own-ai-accept"> I agree that my profile facts, CV details and the details of the jobs JobPilot works on for me are sent to this provider under my own account and its terms.</label>
+<button id="own-ai-save" type="button">Test and save</button> <button id="own-ai-remove" type="button" class="secondary" hidden>Remove my key</button></section>
 <section id="telegram" hidden><h2>Telegram</h2>
 <p class="muted">Send job links to the JobPilot bot on Telegram. JobPilot fills each form and sends it back for review; nothing is submitted until you tap Submit. Reviews can include a screenshot of the filled form, which shows your details to Telegram.</p>
 <p id="telegram-state"></p>
@@ -53,9 +62,26 @@ if(!token.revokedAt){const button=el('button','Revoke',{type:'button'});button.a
 document.getElementById('tokens').hidden=false;}catch(error){}}
 document.getElementById('token-create').addEventListener('click',async()=>{const scopes=[['scope-jobs','jobs:read'],['scope-read','applications:read'],['scope-write','applications:write']].filter(([id])=>document.getElementById(id).checked).map(([,scope])=>scope);
 try{const data=await api('/api/v1/api-tokens',{method:'POST',body:JSON.stringify({name:document.getElementById('token-name').value,scopes})});document.getElementById('token-value').textContent=data.token;document.getElementById('token-new').hidden=false;document.getElementById('token-name').value='';await loadTokens();}catch(error){statusNode.textContent=error.message;}});
+let ownAiProviders=[];
+function ownAiPick(){const provider=ownAiProviders.find((item)=>item.id===document.getElementById('own-ai-provider').value);const link=document.getElementById('own-ai-keylink');
+document.getElementById('own-ai-model').placeholder=provider&&provider.exampleModel?'e.g. '+provider.exampleModel:'';if(provider&&provider.keyUrl){link.href=provider.keyUrl;link.hidden=false;}else{link.removeAttribute('href');link.hidden=true;}}
+function renderOwnAi(info){const section=document.getElementById('own-ai');section.hidden=!info.available&&!info.key;if(section.hidden)return;
+document.getElementById('own-ai-cap').textContent=String(info.dailyCalls);ownAiProviders=info.providers;const select=document.getElementById('own-ai-provider');const chosen=info.key?info.key.provider:select.value;
+select.replaceChildren(...info.providers.map((item)=>el('option',item.label,{value:item.id})));if(chosen&&info.providers.some((item)=>item.id===chosen))select.value=chosen;
+if(info.key&&!document.getElementById('own-ai-model').value)document.getElementById('own-ai-model').value=info.key.model;ownAiPick();
+const state=document.getElementById('own-ai-state');const key=info.key;
+state.textContent=!key?'Not set: JobPilot uses its own AI model for you, within your daily share.':key.status==='REJECTED'?key.providerLabel+' refused your key ending '+key.keyEnding+' on '+new Date(key.rejectedAt).toLocaleString()+'. JobPilot is using its own AI for you until you save a working key.':'Using '+key.providerLabel+' ('+key.model+') with the key ending '+key.keyEnding+'. '+key.callsToday+' of '+info.dailyCalls+' calls used today.';
+document.getElementById('own-ai-remove').hidden=!key;document.getElementById('own-ai-save').disabled=!info.available;document.getElementById('own-ai-save').textContent=key?'Test and replace':'Test and save';}
+async function loadOwnAi(){try{renderOwnAi(await api('/api/v1/own-ai'));}catch(error){}}
+document.getElementById('own-ai-provider').addEventListener('change',ownAiPick);
+document.getElementById('own-ai-save').addEventListener('click',async()=>{const button=document.getElementById('own-ai-save');const keyInput=document.getElementById('own-ai-key');button.disabled=true;statusNode.textContent='Testing your key with one short request…';
+try{const info=await api('/api/v1/own-ai',{method:'PUT',body:JSON.stringify({provider:document.getElementById('own-ai-provider').value,model:document.getElementById('own-ai-model').value,apiKey:keyInput.value,acceptDataUse:document.getElementById('own-ai-accept').checked})});
+keyInput.value='';statusNode.textContent='Saved. JobPilot now uses your key for your AI work.';renderOwnAi(info);}catch(error){statusNode.textContent=error.message;}finally{button.disabled=false;}});
+document.getElementById('own-ai-remove').addEventListener('click',async()=>{if(!confirm('Remove your AI key? JobPilot goes back to its own AI model, within your daily share.'))return;
+try{renderOwnAi(await api('/api/v1/own-ai',{method:'DELETE'}));statusNode.textContent='Your AI key was removed.';}catch(error){statusNode.textContent=error.message;}});
 document.getElementById('upgrade').addEventListener('click',async()=>{statusNode.textContent='Opening Paystack…';try{const data=await api('/api/v1/billing/checkout',{method:'POST',body:'{}'});const target=new URL(data.authorizationUrl);if(target.protocol!=='https:'||!/(^|\\.)paystack\\.(com|co)$/.test(target.hostname))throw new Error('Unexpected checkout address.');location.assign(target.toString());}catch(error){statusNode.textContent=error.message;}});
 document.getElementById('cancel').addEventListener('click',async()=>{if(!confirm('Stop renewing Pro? You keep Pro until the end of the paid period.'))return;try{await api('/api/v1/billing/cancel',{method:'POST',body:'{}'});statusNode.textContent='Renewal stopped.';await load();}catch(error){statusNode.textContent=error.message;}});
 document.getElementById('delete').addEventListener('click',async()=>{const password=document.getElementById('delete-password').value;const confirmText=document.getElementById('delete-confirm').value.trim();if(confirmText!=='DELETE MY ACCOUNT'){statusNode.textContent='Type DELETE MY ACCOUNT to confirm.';return;}try{await api('/api/v1/account/delete',{method:'POST',body:JSON.stringify({password,confirm:confirmText})});location.assign('/login');}catch(error){statusNode.textContent=error.message;}});
-load();loadVisits();loadTelegram();loadTokens();`;
+load();loadVisits();loadOwnAi();loadTelegram();loadTokens();`;
   return page(body, script);
 }

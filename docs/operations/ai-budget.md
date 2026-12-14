@@ -12,6 +12,8 @@ Every call to the AI model first asks the budget. The budget caps your model bil
 
 Days are UTC: everything resets at midnight UTC.
 
+Users who saved their own AI key (docs/features/own-ai-key.md) are outside both limits: their calls go to their own provider and count only toward `JOBPILOT_OWN_AI_DAILY_CALLS` (default 1,000 a day, row `own:<userId>`). `JOBPILOT_AI_SCORES_PER_USER_PER_DAY` still applies to them.
+
 The count lives in the database (`ai_call_usage`, migration 033), so:
 
 - **The API and the worker share it.** Before, each process (and each feature inside it) had its own in-memory 200, so the real ceiling was a multiple of the setting.

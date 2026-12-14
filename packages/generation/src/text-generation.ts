@@ -31,9 +31,12 @@ export interface TextGenerationPort {
 export type GenerationFailure = 'NOT_CONFIGURED' | 'BUDGET_EXHAUSTED' | 'TIMEOUT' | 'PROVIDER_ERROR' | 'INVALID_OUTPUT' | 'NO_GROUNDED_CONTENT';
 export class GenerationUnavailableError extends Error {
   readonly reason: GenerationFailure;
-  constructor(reason: GenerationFailure, message: string) {
+  /** The provider's HTTP status for PROVIDER_ERROR, so a rejected key (401/403) can be told from an outage. */
+  readonly status: number | null;
+  constructor(reason: GenerationFailure, message: string, status: number | null = null) {
     super(message);
     this.reason = reason;
+    this.status = status;
   }
 }
 
@@ -69,7 +72,7 @@ export class GeminiTextGenerator implements TextGenerationPort {
       }),
       signal,
     });
-    if (!response.ok) throw new GenerationUnavailableError('PROVIDER_ERROR', `Gemini returned HTTP ${response.status}.`);
+    if (!response.ok) throw new GenerationUnavailableError('PROVIDER_ERROR', `Gemini returned HTTP ${response.status}.`, response.status);
     const body = await response.json() as {
       candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>;
       usageMetadata?: { promptTokenCount?: number; candidatesTokenCount?: number };
@@ -131,7 +134,7 @@ export class OpenAiCompatibleTextGenerator implements TextGenerationPort {
       signal,
     });
     // Provider bodies can echo prompts; only the status leaves this function.
-    if (!response.ok) throw new GenerationUnavailableError('PROVIDER_ERROR', `${this.flavor} returned HTTP ${response.status}.`);
+    if (!response.ok) throw new GenerationUnavailableError('PROVIDER_ERROR', `${this.flavor} returned HTTP ${response.status}.`, response.status);
     const result = await response.json() as {
       choices?: Array<{ message?: { content?: string | null; refusal?: string | null } }>;
       usage?: { prompt_tokens?: number; completion_tokens?: number };
@@ -255,7 +258,27 @@ export function aiLimitsFromEnv(env: Record<string, string | undefined> = proces
   };
 }
 
-export interface GeneratorConfig { generator: TextGenerationPort; budget: CallBudget; timeoutMs: number }
+export interface GeneratorConfig {
+  generator: TextGenerationPort;
+  budget: CallBudget;
+  timeoutMs: number;
+  /**
+   * Set on the process-wide config when users may bring their own AI key (docs/features/own-ai-key.md): the model and
+   * budget to use for one user, or for background work with no user. Use aiFor() rather than calling it directly.
+   * A config returned by forUser never has forUser itself.
+   */
+  forUser?: (userId: string | null) => Promise<GeneratorConfig | null>;
+}
+
+/**
+ * The model, budget and timeout to use for this user's call: their own key when they saved one, else the platform's.
+ * Null when neither is available (callers use their non-AI fallback). Resolve once per call, then use only the result:
+ * its budget and generator belong together, so a call is always counted against the key that pays for it.
+ */
+export async function aiFor(config: GeneratorConfig | null, userId: string | null | undefined): Promise<GeneratorConfig | null> {
+  if (!config) return null;
+  return config.forUser ? config.forUser(userId ?? null) : config;
+}
 
 export const LLM_PROVIDERS = ['gemini', 'openai', 'ollama', 'llamacpp', 'openai-compatible'] as const;
 export type LlmProvider = typeof LLM_PROVIDERS[number];
@@ -409,9 +432,11 @@ export interface GeneratedMaterial {
   generator: { kind: 'MODEL'; model: string; promptVersion: string; inputTokens: number | null; outputTokens: number | null; rejectedItems: number };
 }
 
-export async function generateGroundedMaterial(config: GeneratorConfig, purpose: GenerationPurpose, job: GenerationJob, evidence: GenerationEvidence[],
+export async function generateGroundedMaterial(configured: GeneratorConfig, purpose: GenerationPurpose, job: GenerationJob, evidence: GenerationEvidence[],
   forUser: string | null = null): Promise<GeneratedMaterial> {
   if (!evidence.length) throw new GenerationUnavailableError('NO_GROUNDED_CONTENT', 'No linked facts to write from.');
+  const config = await aiFor(configured, forUser);
+  if (!config) throw new GenerationUnavailableError('NOT_CONFIGURED', 'No AI model is available for this account.');
   const decision = await config.budget.consume({ purpose: 'DRAFTING', userId: forUser });
   if (decision !== 'OK') throw budgetRefusal(decision);
   const request = buildRequest(purpose, job, evidence);
@@ -459,10 +484,12 @@ export interface ScreeningResult {
   generator: GeneratedMaterial['generator'];
 }
 
-export async function generateScreeningAnswers(config: GeneratorConfig, job: GenerationJob, questions: string[], evidence: GenerationFact[],
+export async function generateScreeningAnswers(configured: GeneratorConfig, job: GenerationJob, questions: string[], evidence: GenerationFact[],
   isSensitive: (question: string) => boolean, forUser: string | null = null): Promise<ScreeningResult> {
   const askable = questions.map((question, index) => ({ question, index })).filter((item) => !isSensitive(item.question));
   if (!askable.length || !evidence.length) throw new GenerationUnavailableError('NO_GROUNDED_CONTENT', 'Nothing the model may answer from your facts.');
+  const config = await aiFor(configured, forUser);
+  if (!config) throw new GenerationUnavailableError('NOT_CONFIGURED', 'No AI model is available for this account.');
   const decision = await config.budget.consume({ purpose: 'SCREENING', userId: forUser });
   if (decision !== 'OK') throw budgetRefusal(decision);
   const allowed = new Map(evidence.map((fact) => [fact.id, fact]));

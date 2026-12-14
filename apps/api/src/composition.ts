@@ -10,6 +10,8 @@ import { SqliteStore } from '../../../packages/persistence/src/sqlite-store.ts';
 import { ApiPersistence } from '../../../packages/persistence/src/api-persistence.ts';
 import { CvStorageService } from '../../../packages/storage/src/cv-storage.ts';
 import { aiFromEnv } from '../../../packages/composition/src/ai-runtime.ts';
+import { aiFor } from '../../../packages/generation/src/text-generation.ts';
+import { OwnAiKeyService, ownAiOptionsFromEnv } from '../../../packages/own-ai/src/own-ai-service.ts';
 import { OutcomeService } from '../../../packages/outcomes/src/outcome-service.ts';
 import { createHash } from 'node:crypto';
 import { ExecutionSettingsService } from '../../../packages/execution/src/execution-settings.ts';
@@ -57,13 +59,17 @@ export const executionSettings = new ExecutionSettingsService(store);
 export const candidateProfiles = new CandidateProfileService(store);
 // Optional AI drafting; null unless explicitly configured (see docs/llm-strategy.md). Templates are the fallback.
 // Shared, database-backed daily budget: one count with the worker, kept across restarts (docs/operations/ai-budget.md).
-export const textGeneration = aiFromEnv(store);
+// Users may also bring their own AI key (JOBPILOT_OWN_AI_KEYS=true; docs/features/own-ai-key.md): textGeneration then
+// routes each user's calls to their key or to the platform model.
+export const ownAiKeys = new OwnAiKeyService(store, ownAiOptionsFromEnv());
+export const textGeneration = aiFromEnv(store, process.env, ownAiKeys);
 /**
  * Whether an AI call would go through for this user right now (lists show "AI is paused for today" before anyone
- * clicks): OK, USER_LIMIT (their share is used), DAILY_LIMIT (everyone's is) or OFF (no model configured).
+ * clicks): OK, USER_LIMIT (their share, or their own key's daily cap, is used), DAILY_LIMIT (everyone's is) or OFF.
  */
 export async function aiToday(userId: string): Promise<'OK' | 'USER_LIMIT' | 'DAILY_LIMIT' | 'OFF'> {
-  return textGeneration ? textGeneration.budget.standing(userId) : 'OFF';
+  const ai = await aiFor(textGeneration, userId);
+  return ai ? ai.budget.standing(userId) : 'OFF';
 }
 
 // The fixture adapter is available only to explicit NODE_ENV=test integration runs.
@@ -158,7 +164,7 @@ export const emailSender = emailSenderFromEnv(process.env, isProduction);
 // Monitoring (docs/operations/monitoring.md): per-module status, retention, Prometheus metrics, error reports.
 export const systemStatus = new SystemStatus(store, async () => ({
   // The shared count in the database (API and worker together), not just this process.
-  ai: textGeneration ? { configured: true, ...await textGeneration.budget.usage() } : null,
+  ai: await (async () => { const platform = await aiFor(textGeneration, null); return platform ? { configured: true, ...await platform.budget.usage() } : null; })(),
   email: Boolean(emailSender),
   search: outreach.searchAvailable,
   scanner: cvStorage.scanner,
