@@ -1,10 +1,17 @@
-/** Account page: plan and usage, billing, Telegram, access tokens, data export and account deletion. */
+/** Account page: how much JobPilot does, plan and usage, billing, Telegram, access tokens, data export and account deletion. */
 import { page } from './layout.ts';
 
 /** Account page: plan and usage, upgrade or cancel through Paystack, data export and account deletion. */
 export function renderAccountPage(): { html: string; nonce: string } {
   const body = `<div class="eyebrow">JobPilot · Account</div><h1>Account, billing and your data</h1>
 <div id="status" role="status" aria-live="polite">Loading…</div>
+<section id="mode" hidden><h2>How much should JobPilot do?</h2>
+<fieldset id="mode-choices" class="choices"><legend class="visually-hidden">How much should JobPilot do?</legend>
+<label class="choice"><input type="radio" name="mode" value="MANUAL"><span><strong>I submit everything myself</strong><span class="muted">JobPilot finds jobs, drafts and fills forms. It never presses Submit.</span></span></label>
+<label class="choice"><input type="radio" name="mode" value="APPROVAL_REQUIRED"><span><strong>Ask me before submitting</strong><span class="muted">JobPilot fills the form and shows it to you. It submits only after you check that form and press Submit.</span></span></label>
+<label class="choice"><input type="radio" name="mode" value="AUTONOMOUS"><span><strong>Let me skip the review</strong><span class="muted">On supported sites, each job gets a box you can tick to fill and submit in one go, without showing you the form first. Jobs you do not tick still wait for you.</span></span></label></fieldset>
+<p id="mode-note" class="muted"></p>
+<button id="mode-save" type="button">Save choice</button> <span id="mode-result" role="status"></span></section>
 <section id="billing" hidden><h2>Plan</h2><dl id="plan"></dl>
 <button id="upgrade" type="button" hidden>Upgrade to Pro</button> <button id="cancel" type="button" hidden>Cancel renewal</button>
 <p class="muted">Payments are handled on Paystack's secure page. JobPilot never sees your card.</p></section>
@@ -18,9 +25,9 @@ export function renderAccountPage(): { html: string; nonce: string } {
 <ul id="token-list"></ul>
 <label for="token-name">Token name</label><input id="token-name" maxlength="60" placeholder="Claude Desktop on my laptop" autocomplete="off">
 <fieldset><legend>Allowed to</legend>
-<label><input type="checkbox" id="scope-jobs" checked> Search jobs</label>
-<label><input type="checkbox" id="scope-read" checked> See my applications</label>
-<label><input type="checkbox" id="scope-write" checked> Send job links</label></fieldset>
+<label class="check"><input type="checkbox" id="scope-jobs" checked> Search jobs</label>
+<label class="check"><input type="checkbox" id="scope-read" checked> See my applications</label>
+<label class="check"><input type="checkbox" id="scope-write" checked> Send job links</label></fieldset>
 <button id="token-create" type="button">Create token</button>
 <div id="token-new" hidden><p>Copy it now; it will not be shown again:</p><p><code id="token-value"></code></p></div></section>
 <section id="data" hidden><h2>Your data</h2>
@@ -30,8 +37,7 @@ export function renderAccountPage(): { html: string; nonce: string } {
 <h3>Delete account</h3><p class="muted">This permanently deletes your account, resume, CVs, drafts, answers and history, and stops any subscription. It cannot be undone.</p>
 <label for="delete-password">Password (if you sign in with Google: your account email)</label><input id="delete-password" type="password" autocomplete="current-password">
 <label for="delete-confirm">Type DELETE MY ACCOUNT</label><input id="delete-confirm" autocomplete="off">
-<button id="delete" type="button">Delete my account permanently</button></section>
-<p><a href="/dashboard">Dashboard</a> · <a href="/resume">Resume</a> · <a href="/launch">Analyse a job</a></p>`;
+<button id="delete" type="button">Delete my account permanently</button></section>`;
   const script = `const statusNode=document.getElementById('status');
 function el(tag,text,attributes){const node=document.createElement(tag);if(text)node.textContent=text;for(const name in (attributes||{}))node.setAttribute(name,attributes[name]);return node;}
 async function api(path,options){const response=await fetch(path,Object.assign({headers:{'content-type':'application/json'}},options||{}));const result=await response.json().catch(()=>({}));if(!response.ok){const error=new Error(result.error?.message||'Request failed.');error.status=response.status;throw error;}return result.data;}
@@ -39,6 +45,14 @@ async function load(){try{const info=await api('/api/v1/billing');const plan=doc
 for(const [label,value] of [['Plan',info.plan==='SELF_HOSTED'?'Self-hosted (no limits)':info.plan],['Status',info.status],['Renews or ends',info.currentPeriodEnd?new Date(info.currentPeriodEnd).toLocaleDateString():'—'],['Form rehearsals this month',info.usage.rehearsals+' of '+limit(info.limits.rehearsalsPerMonth)],['Drafts this month',info.usage.drafts+' of '+limit(info.limits.draftsPerMonth)]])plan.append(el('dt',label),el('dd',value));
 document.getElementById('upgrade').hidden=!(info.billingEnabled&&info.plan==='FREE');document.getElementById('cancel').hidden=!info.canCancel;document.getElementById('billing').hidden=false;document.getElementById('data').hidden=false;
 statusNode.textContent=new URLSearchParams(location.search).get('billing')==='returned'?'Thanks. Your plan updates as soon as Paystack confirms the payment.':'';}catch(error){if(error.status===401){location.replace('/login');return;}statusNode.textContent=error.message;}}
+const modeInputs=[...document.querySelectorAll('#mode input')];
+async function loadMode(){try{const info=await api('/api/v1/autopilot');for(const input of modeInputs){input.checked=input.value===info.executionMode;input.disabled=input.value==='AUTONOMOUS'&&!info.submitAvailable&&!input.checked;}
+document.getElementById('mode-note').textContent=info.submitAvailable?'JobPilot can submit on some sites only. Everywhere else you submit on the employer’s site.':'Submitting is turned off on this server, so for now you always submit on the employer’s site, whatever you choose here.';
+document.getElementById('mode').hidden=false;if(location.hash==='#mode')document.getElementById('mode').scrollIntoView();}catch(error){if(error.status!==401)statusNode.textContent=error.message;}}
+document.getElementById('mode-save').addEventListener('click',async()=>{const result=document.getElementById('mode-result');const button=document.getElementById('mode-save');const chosen=modeInputs.find((input)=>input.checked);if(!chosen)return;button.disabled=true;result.textContent='Saving…';
+try{await api('/api/v1/execution-preference',{method:'PATCH',body:JSON.stringify({mode:chosen.value})});await loadMode();result.textContent='Saved.';}catch(error){await loadMode();result.textContent=error.message;}button.disabled=false;});
+for(const input of modeInputs)input.addEventListener('change',()=>{document.getElementById('mode-result').textContent='Not saved yet.';});
+async function loadAdminLink(){try{document.getElementById('admin-link').hidden=(await api('/api/v1/auth/me')).role==='USER';}catch{}}
 async function loadVisits(){const list=document.getElementById('visits');try{const visits=await api('/api/v1/account/support-access');
 list.replaceChildren(...(visits.length?visits.map((visit)=>el('li',new Date(visit.startedAt).toLocaleString()+' to '+new Date(visit.endedAt).toLocaleTimeString()+': '+visit.reason)):[el('li','No one has opened your account.')]));}catch{list.replaceChildren(el('li','Could not load this list.'));}}
 async function loadTelegram(){try{const info=await api('/api/v1/telegram');const section=document.getElementById('telegram');section.hidden=!info.available&&!info.linked;
@@ -56,6 +70,6 @@ try{const data=await api('/api/v1/api-tokens',{method:'POST',body:JSON.stringify
 document.getElementById('upgrade').addEventListener('click',async()=>{statusNode.textContent='Opening Paystack…';try{const data=await api('/api/v1/billing/checkout',{method:'POST',body:'{}'});const target=new URL(data.authorizationUrl);if(target.protocol!=='https:'||!/(^|\\.)paystack\\.(com|co)$/.test(target.hostname))throw new Error('Unexpected checkout address.');location.assign(target.toString());}catch(error){statusNode.textContent=error.message;}});
 document.getElementById('cancel').addEventListener('click',async()=>{if(!confirm('Stop renewing Pro? You keep Pro until the end of the paid period.'))return;try{await api('/api/v1/billing/cancel',{method:'POST',body:'{}'});statusNode.textContent='Renewal stopped.';await load();}catch(error){statusNode.textContent=error.message;}});
 document.getElementById('delete').addEventListener('click',async()=>{const password=document.getElementById('delete-password').value;const confirmText=document.getElementById('delete-confirm').value.trim();if(confirmText!=='DELETE MY ACCOUNT'){statusNode.textContent='Type DELETE MY ACCOUNT to confirm.';return;}try{await api('/api/v1/account/delete',{method:'POST',body:JSON.stringify({password,confirm:confirmText})});location.assign('/login');}catch(error){statusNode.textContent=error.message;}});
-load();loadVisits();loadTelegram();loadTokens();`;
-  return page(body, script);
+load();loadMode();loadAdminLink();loadVisits();loadTelegram();loadTokens();`;
+  return page(body, script, 'Account', '/account');
 }

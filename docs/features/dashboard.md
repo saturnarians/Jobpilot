@@ -16,6 +16,10 @@ Status: implemented (PR C). One page that answers "what needs me, and how am I d
 - **applications**: total, count by status, and the 10 most recent.
 - **prefill**: the latest run per Instant Apply session (site host, result, link back to the session).
 
+The page has the signed-in sidebar (`layout.ts`, also on `/account`), the queue and recent applications in the main
+column, and two cards at the side: **Autopilot** (the person's execution mode, from `GET /api/v1/autopilot`, with a link
+to change it) and **Your progress** (submitted applications out of all of them, and counts by group).
+
 The page renders with `textContent` only (no HTML from data), under the same nonce-based CSP as the other pages.
 It composes existing services in `apps/api/src/application/dashboard.ts` and owns no tables.
 

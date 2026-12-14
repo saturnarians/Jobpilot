@@ -22,7 +22,7 @@ test('pages link the hashed stylesheet; it is served cached, revalidatable, and 
   assert.equal(css.headers.get('content-type'), 'text/css; charset=utf-8');
   assert.equal(css.headers.get('cache-control'), 'public, max-age=31536000, immutable');
   const body = await css.text();
-  assert.ok(body.lastIndexOf('--jp-color-accent: #ff7a00') > body.indexOf('--jp-color-accent: #b28aff'));
+  assert.ok(body.lastIndexOf('--jp-color-accent: #ff7a00') > body.indexOf('--jp-color-accent: #1259d6'));
 
   const stale = await fetch(`${api.base}/assets/jobpilot.css?v=old`);
   assert.equal(stale.headers.get('cache-control'), 'no-cache', 'an outdated version is never cached as immutable');

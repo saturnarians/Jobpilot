@@ -43,7 +43,7 @@ test('stylesheet order: tokens, page styles in a layer, Tailwind, then the opera
   const full = buildThemeStylesheet(override, new URL(`file://${tailwind}`));
   assert.ok(plain.css.startsWith('@layer theme, base, components, utilities;'));
   const at = (text: string) => full.css.indexOf(text);
-  assert.ok(at('--jp-color-accent: #b28aff') < at('@layer components {'));
+  assert.ok(at('--jp-color-accent: #1259d6') < at('@layer components {'));
   assert.ok(at('@layer components {') < at('.bg-jp-accent'));
   assert.ok(at('.bg-jp-accent') < at('--jp-color-accent: #ff7a00'), 'override comes last, un-layered, so it wins');
   assert.notEqual(full.hash, plain.hash, 'any change produces a new cache-busting URL');
@@ -70,7 +70,7 @@ test('Tailwind compiles the shared theme: utilities read the same variables, opa
   const rule = (selector: string) => new RegExp(`\\.${selector} \\{[^}]*var\\(--jp-`).test(css);
   for (const selector of ['bg-jp-accent', 'text-jp-on-accent', 'rounded-jp-card', 'shadow-jp-card', 'font-jp', 'max-w-jp-page']) assert.ok(rule(selector), `${selector} uses a token`);
   assert.match(css, /color-mix\(in oklab, var\(--jp-color-danger\) 50%, transparent\)/);
-  assert.match(css, /--jp-color-accent: #b28aff/, 'tokens are included');
+  assert.match(css, /--jp-color-accent: #1259d6/, 'tokens are included');
 
   // The pages build has no reset (preflight), which would restyle the existing pages.
   execFileSync(join(root, 'node_modules/.bin/tailwindcss'), ['-i', join(root, 'packages/theme/tailwind-pages.css'), '-o', join(directory, 'pages.css')], { cwd: root, stdio: 'pipe' });

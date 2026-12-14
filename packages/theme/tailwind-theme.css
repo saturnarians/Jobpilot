@@ -35,4 +35,5 @@
   --shadow-jp-card: var(--jp-shadow-card);
   --font-jp: var(--jp-font-sans);
   --container-jp-page: var(--jp-page-width);
+  --container-jp-app: var(--jp-app-width);
 }

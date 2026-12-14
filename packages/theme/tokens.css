@@ -5,41 +5,42 @@
  * these inside :root (docs/features/theme.md).
  */
 :root {
-  color-scheme: dark;
+  color-scheme: light;
 
   /* Page */
-  --jp-color-bg: #100d18;
-  --jp-color-bg-glow: #35204f;           /* radial highlight behind the page */
-  --jp-color-surface: #ffffff0b;         /* card and panel fill */
-  --jp-color-border: #ffffff20;
+  --jp-color-bg: #f4f7fc;
+  --jp-color-bg-glow: #dbe8ff;           /* radial highlight behind the page */
+  --jp-color-surface: #ffffff;         /* card and panel fill */
+  --jp-color-border: #dde4ef;
 
   /* Text */
-  --jp-color-text: #f7f3ff;              /* headings, strong text */
-  --jp-color-text-body: #c8c0d4;         /* paragraphs */
-  --jp-color-text-muted: #a79db4;        /* hints, secondary text */
-  --jp-color-label: #bda7dc;             /* definition-list labels */
+  --jp-color-text: #0f172a;              /* headings, strong text */
+  --jp-color-text-body: #334155;         /* paragraphs */
+  --jp-color-text-muted: #55627a;        /* hints, secondary text */
+  --jp-color-label: #475569;             /* definition-list labels */
 
   /* Form fields */
-  --jp-color-field: #171220;
-  --jp-color-field-border: #665879;
-  --jp-color-field-text: #ffffff;
+  --jp-color-field: #ffffff;
+  --jp-color-field-border: #7f8da6;
+  --jp-color-field-text: #0f172a;
 
   /* Brand */
-  --jp-color-accent: #b28aff;            /* buttons, highlights */
-  --jp-color-accent-soft: #c6a8ff;       /* links, eyebrow text */
-  --jp-color-on-accent: #1a1026;         /* text on accent buttons */
-  --jp-color-focus: #ffffff;             /* keyboard focus ring */
+  --jp-color-accent: #1259d6;            /* buttons, highlights */
+  --jp-color-accent-soft: #114fc0;       /* links, eyebrow text */
+  --jp-color-on-accent: #ffffff;         /* text on accent buttons */
+  --jp-color-focus: #0f172a;             /* keyboard focus ring */
 
   /* Status */
-  --jp-color-success: #8ee6a8;
-  --jp-color-warning: #ffb38a;
-  --jp-color-danger: #ff5d7a;
+  --jp-color-success: #116a39;
+  --jp-color-warning: #8f4505;
+  --jp-color-danger: #b42318;
 
   /* Shape and type */
   --jp-radius: 12px;
   --jp-radius-sm: 10px;
-  --jp-radius-card: 24px;
-  --jp-shadow-card: 0 24px 90px #00000088;
+  --jp-radius-card: 16px;
+  --jp-shadow-card: 0 6px 24px #1e3a6b14;
   --jp-font-sans: Inter, ui-sans-serif, system-ui, sans-serif;
   --jp-page-width: 760px;
+  --jp-app-width: 1320px;                /* signed-in pages with the sidebar */
 }
