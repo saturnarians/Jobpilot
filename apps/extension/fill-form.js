@@ -1,6 +1,7 @@
 // Injected into the page the user is looking at, only after they click "Apply with JobPilot" in the side panel.
-// It fills empty, visible fields and chooses answers the user saved (options, radio buttons, yes/no buttons). It never
-// presses Next, Submit or any other button: the user checks every field and submits themselves.
+// It fills empty, visible fields and chooses answers the user saved (options, radio buttons, yes/no buttons).
+// Buttons on the employer's page are pressed only by jobpilotPress: Next during "Fill and continue" (one clear Next
+// button, nothing required left empty), and Submit only when the user taps Submit in the JobPilot panel.
 
 // `var` and function declarations: the file is injected again on every click, and `const` would throw on redeclaration.
 // A label naming one of these is about someone or something else ("First name", "Company phone", "Referee email").
@@ -57,8 +58,24 @@ function jobpilotVisible(element) { return Boolean(element.getClientRects().leng
 /**
  * Pages JobPilot never fills, whatever facts match:
  * - sign-in and create-account pages (a visible password field): your login is yours to type;
- * - equal-opportunity steps (Workday "Voluntary Disclosures", "Self Identify"): those answers are always yours.
+ * - equal-opportunity steps (Workday "Voluntary Disclosures", "Self Identify"): filled only from answers the user
+ *   saved and allowed (the server sends them only with the sensitive-answers setting on); see jobpilotBlockingGuard.
  */
+/** Saved equal-opportunity answers the server sent (only with the user's sensitive-answers setting on). */
+var JOBPILOT_EEO_KEYS = ['gender', 'ethnicity', 'veteran', 'disability'];
+function jobpilotHasEeoAnswers(fields) {
+  return (fields || []).some(function (field) { return JOBPILOT_EEO_KEYS.includes(String(field.key || '').toLowerCase()) && String(field.value || '').trim(); });
+}
+/**
+ * The guard that stops this fill. An equal-opportunity page is filled only when the server said the user's
+ * sensitive-answers setting is on (options.eeo, from quick-fill's sensitiveAnswers) and sent their saved answers:
+ * a field merely named "gender" never unlocks it.
+ */
+function jobpilotBlockingGuard(fields, options) {
+  var guard = jobpilotPageGuard();
+  return guard === 'EQUAL_OPPORTUNITY' && options && options.eeo === true && jobpilotHasEeoAnswers(fields) ? null : guard;
+}
+
 function jobpilotPageGuard() {
   var password = [...document.querySelectorAll('input[type=password]')].some(jobpilotVisible);
   if (password) return 'SIGN_IN';
@@ -125,9 +142,9 @@ function jobpilotProbe() {
   return { origin: location.origin, emptyFields: fields, jobPosting: posting, guard: jobpilotPageGuard(), workday: jobpilotIsWorkdayHost(location.hostname) };
 }
 
-function jobpilotFill(fields) {
+function jobpilotFill(fields, options) {
   var workday = jobpilotIsWorkdayHost(location.hostname);
-  var guard = jobpilotPageGuard();
+  var guard = jobpilotBlockingGuard(fields, options);
   // Fields still empty after this pass, kept by index so drafts can be filled into exactly these elements.
   window.jobpilotPending = [];
   if (guard) return { origin: location.origin, filled: [], embeddedForms: [], skipped: guard, workday: workday, needsYou: 0, left: [] };
@@ -219,8 +236,8 @@ function jobpilotChoiceGroups() {
  * Second pass, after jobpilotFill: chooses the user's answers where typing is not enough. Only unanswered questions,
  * only when exactly one option fits; everything else is left for the user. Returns what was chosen.
  */
-async function jobpilotChoose(fields) {
-  if (jobpilotPageGuard()) return [];
+async function jobpilotChoose(fields, options) {
+  if (jobpilotBlockingGuard(fields, options)) return [];
   var done = [];
   for (var group of jobpilotChoiceGroups()) {
     var answer = group.done ? null : jobpilotAnswer(group.question, fields, group.tick);
@@ -278,4 +295,97 @@ function jobpilotFillDrafts(drafts) {
     done++;
   }
   return done;
+}
+
+// ---- Fill and continue: Next, and Submit after the user's tap ---------------------------------------------------
+
+var JOBPILOT_NEXT = /^(next|next step|next page|continue|save (and|&) continue|save (and|&) next|proceed|review|review (my |your )?application|continue to (review|next step))$/i;
+var JOBPILOT_SUBMIT = /^(submit|submit (my |your |this )?application|send|send (my |your )?application|apply|apply now|complete|complete (my )?application|finish|finish application)$/i;
+// Never pressed by JobPilot, whatever else the text says.
+var JOBPILOT_NEVER = /\b(pay|purchase|buy|checkout|delete|remove|withdraw|sign ?in|sign ?up|log ?in|log ?out|register|create( an)? account|cancel|back|previous|upload|add another|apply with|linkedin|indeed|google|draft|save for later)\b/i;
+
+function jobpilotButtonText(element) {
+  return String(element.innerText || element.value || element.getAttribute('aria-label') || '').replace(/\s+/g, ' ').trim();
+}
+function jobpilotButtons() {
+  return [...document.querySelectorAll('button, input[type=submit], input[type=button], [role=button]')]
+    .filter(function (element) { return jobpilotVisible(element) && !element.disabled && element.getAttribute('aria-disabled') !== 'true'; });
+}
+/** "next", "submit", "unknown-submit" (a form's submit button with no readable text) or null. */
+function jobpilotButtonKind(element) {
+  var text = jobpilotButtonText(element);
+  if (!text) return element.type === 'submit' ? 'unknown-submit' : null;
+  if (text.length > 40 || JOBPILOT_NEVER.test(text)) return null;
+  if (JOBPILOT_SUBMIT.test(text)) return 'submit';
+  if (JOBPILOT_NEXT.test(text)) return 'next';
+  return element.type === 'submit' && element.form ? 'unknown-submit' : null;
+}
+
+/** Required fields still empty on this page (labels), including Workday's dropdown buttons marked required. */
+function jobpilotRequiredLeft() {
+  var left = [];
+  var required = function (element) { return element.required || element.getAttribute('aria-required') === 'true' || /\*\s*$/.test(jobpilotLabelOf(element)); };
+  for (var element of document.querySelectorAll('input, textarea, select')) {
+    if (!jobpilotFillable(element) || element.type === 'radio' || element.type === 'checkbox' || element.value || !required(element)) continue;
+    left.push(jobpilotQuestionText(element) || element.name || 'a field');
+  }
+  for (var group of jobpilotChoiceGroups()) {
+    var first = group.choices[0];
+    var needed = group.choices.some(function (one) { return one.required || one.getAttribute('aria-required') === 'true'; })
+      || (first.closest('fieldset, [role=radiogroup], [role=group]') || {}).getAttribute?.('aria-required') === 'true' || /\*\s*$/.test(group.question);
+    if (needed && !group.done) left.push(group.question);
+  }
+  for (var menu of document.querySelectorAll('button[aria-haspopup="listbox"]')) {
+    var shown = (menu.innerText || '').trim();
+    if (jobpilotVisible(menu) && (!shown || /^select one$/i.test(shown)) && (menu.getAttribute('aria-required') === 'true' || /\*/.test(jobpilotQuestionText(menu) || menu.getAttribute('aria-label') || ''))) {
+      left.push(jobpilotQuestionText(menu) || menu.getAttribute('aria-label') || 'a dropdown');
+    }
+  }
+  return left.map(function (label) { return String(label).replace(/\s+/g, ' ').replace(/[*\s]+$/, '').trim().slice(0, 120); }).slice(0, 10);
+}
+
+/** What changes when the page moves on: the address, headings and field labels. */
+function jobpilotSignature() {
+  var headings = [...document.querySelectorAll('h1, h2, h3, legend, [data-automation-id="pageHeader"]')].filter(jobpilotVisible).map(function (node) { return node.innerText; }).join('|');
+  var labels = [...document.querySelectorAll('input, textarea, select, button[aria-haspopup="listbox"]')].filter(jobpilotVisible).map(function (node) { return jobpilotLabelOf(node); }).join('|');
+  return (location.href + '#' + headings + '#' + labels).slice(0, 4000);
+}
+
+/** Read-only: this frame's step buttons and what still needs the user. Changes nothing. */
+function jobpilotSteps(fields, options) {
+  var next = [], submit = [], unknown = 0;
+  for (var element of jobpilotButtons()) {
+    var kind = jobpilotButtonKind(element);
+    if (kind === 'next' && !next.includes(jobpilotButtonText(element))) next.push(jobpilotButtonText(element));
+    if (kind === 'submit' && !submit.includes(jobpilotButtonText(element))) submit.push(jobpilotButtonText(element));
+    if (kind === 'unknown-submit') unknown++;
+  }
+  var challenge = Boolean(document.querySelector('iframe[src*="recaptcha"], iframe[src*="hcaptcha"], iframe[src*="challenges.cloudflare"], .cf-turnstile, .h-captcha'));
+  var drafted = [...document.querySelectorAll('input, textarea')].filter(function (element) { return element.title && element.title.indexOf('Drafted by JobPilot AI') === 0 && jobpilotVisible(element); }).length;
+  return { origin: location.origin, url: location.href, next: next, submit: submit, unknownSubmit: unknown, guard: jobpilotBlockingGuard(fields, options) || (challenge ? 'CHALLENGE' : null),
+    requiredLeft: jobpilotRequiredLeft(), drafted: drafted, signature: jobpilotSignature(), text: (document.body.innerText || '').slice(0, 20000) };
+}
+
+/**
+ * Presses the one button of `kind` whose text is exactly `label`, after checking the page again. Next is pressed only
+ * when the page shows no Submit button; Submit only when it is the only Submit button. Returns true when pressed.
+ */
+function jobpilotPress(kind, label) {
+  if (kind !== 'next' && kind !== 'submit') return false;
+  var buttons = jobpilotButtons();
+  var kinds = buttons.map(jobpilotButtonKind);
+  if (kind === 'next' && kinds.some(function (one) { return one === 'submit' || one === 'unknown-submit'; })) return false;
+  var labels = new Set(buttons.filter(function (_, i) { return kinds[i] === kind; }).map(jobpilotButtonText));
+  if (labels.size !== 1 || !labels.has(label)) return false;
+  var target = buttons.find(function (element, i) { return kinds[i] === kind && jobpilotButtonText(element) === label; });
+  target.click();
+  return true;
+}
+
+/** True when the page now says the application arrived, in words that were not on it before. */
+function jobpilotConfirmation(before) {
+  var now = String(document.body.innerText || '');
+  var said = /(thank you for (applying|your application)|application (has been |was )?(submitted|received|sent)|we('ve| have) received your application|successfully (applied|submitted))/i;
+  var match = now.match(said);
+  return Boolean(match) && String(before || '').toLowerCase().indexOf(match[0].toLowerCase()) < 0;
 }

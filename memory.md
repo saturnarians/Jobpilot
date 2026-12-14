@@ -1042,3 +1042,8 @@ This work is being continued in `/mnt/data/jobpilot-git-work`, cloned from the e
 - The application page has "Your answers" and Submit (prefill-rehearsals accepts approvedFrom). Answers to one sensitive question are encrypted too.
 - Greenhouse jobs: apply_url is the board page, source_url the employer's.
 - Evidence: 42 live postings (made-up applicant, never submitted); submit proven on fixtures only.
+
+## 2026-12-14 — extension: Fill and continue, Submit on tap, EEO from saved answers
+- Chris chose (over the morning's approved design): extension presses employer Submit only on his tap in the panel after review; EEO pages filled from his saved answers (server sends them only with sensitive defaults + encryption key).
+- fill-form.js: jobpilotSteps/Press/RequiredLeft/Signature/Confirmation, jobpilotBlockingGuard. apply-flow.js decideStep (pure). popup.js split into prepare/fillPage; continueFlow; submitReviewed re-checks page, presses once, never retries.
+- Real-Chrome 4-page fixture test; mutation checks on the no-Next-beside-Submit rule and the EEO guard fail the tests.

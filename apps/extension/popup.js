@@ -4,8 +4,11 @@
 //   3. opens the application form when the posting has none (Lever /apply, Ashby /application);
 //   4. fills empty fields with your confirmed facts and approved drafts;
 //   5. if you switched it on in Settings, AI drafts the open questions that are left, outlined for you to read;
-//   6. lists what is still yours to answer. It never clicks the employer's buttons and never submits.
-import { applicationFormUrl, hasForm, sameQuestion } from './apply-flow.js';
+//   6. lists what is still yours to answer.
+// "Fill and continue" repeats this page by page, pressing a Next button only when it is the single clear way on and no
+// required field is empty, and stops at the last page. The employer's Submit is pressed only when you tap Submit in
+// this panel after reviewing; JobPilot checks the page is unchanged first and never presses it twice.
+import { MAX_PAGES, applicationFormUrl, decideStep, hasEeoAnswers, hasForm, sameQuestion } from './apply-flow.js';
 import { readSettings, saveSetting } from './settings.js';
 
 const $ = (id) => document.getElementById(id);
@@ -18,6 +21,11 @@ const status = $('status');
 const results = $('results');
 const sessionLink = $('session-link');
 const sessionHref = $('session-href');
+const continueButton = $('continue');
+const stopButton = $('stop');
+const reviewBox = $('review');
+const reviewText = $('review-text');
+const submitButton = $('submit');
 
 // Production/staging origins must be reviewed and added here before distribution.
 // This branch intentionally allows only local development origins.
@@ -33,7 +41,7 @@ const ATS_ORIGINS = (chrome.runtime.getManifest().optional_host_permissions || [
 const NO_TAB_ACCESS = 'JobPilot can only read this tab after you click its toolbar icon here. Click the JobPilot icon on this page (twice if the panel closes), then click Apply again.';
 
 // Kept in panel memory so the click handler can start Chrome's prompts synchronously (they need the click's gesture).
-const state = { credential: null, hostsGranted: false, pendingAuthorization: null, running: false };
+const state = { credential: null, hostsGranted: false, pendingAuthorization: null, running: false, stopRequested: false, review: null };
 
 function randomBase64Url(byteLength = 32) {
   return toBase64Url(crypto.getRandomValues(new Uint8Array(byteLength)));
@@ -236,7 +244,7 @@ function row(text, className = '') {
 
 const SKIPPED = {
   SIGN_IN: 'This is a sign-in or create-account page. JobPilot never fills logins: sign in yourself, then click Apply on the application form.',
-  EQUAL_OPPORTUNITY: 'This step asks equal-opportunity questions (gender, ethnicity, disability, veteran status). Those answers are always yours, so JobPilot leaves this step alone.',
+  EQUAL_OPPORTUNITY: 'This step asks equal-opportunity questions (gender, ethnicity, disability, veteran status). JobPilot fills it only from answers you saved in JobPilot with sensitive answers switched on; you have none, so this step is yours.',
 };
 const DRAFT_SKIPS = {
   DISABLED: 'AI drafting is turned off on this JobPilot server (JOBPILOT_PREFILL_AI_DRAFTS).',
@@ -247,7 +255,8 @@ const DRAFT_SKIPS = {
   NOTHING_TO_DRAFT: 'Your confirmed facts did not support an answer to the open questions, so they are left for you.',
 };
 
-async function applyOnce(credential) {
+/** Everything before filling: the job in JobPilot, the form open, your details for it. Null when this page is not fillable. */
+async function prepare(credential) {
   results.replaceChildren();
   sessionLink.hidden = true;
   let [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
@@ -257,14 +266,14 @@ async function applyOnce(credential) {
 
   let probe = await inPage(tab.id, () => jobpilotProbe());
   const guard = probe.map((frame) => frame.guard).find(Boolean);
-  if (guard) { say(SKIPPED[guard]); return; }
+  if (guard === 'SIGN_IN') { say(SKIPPED.SIGN_IN); return null; }
 
   let sessionId = await knownSession(pageUrl) ?? await sendJob(credential, tab, pageUrl);
   sessionHref.href = `${credential.apiOrigin}/instant-apply/sessions/${encodeURIComponent(sessionId)}`;
   sessionLink.hidden = false;
 
   // The posting has no form: open the employer's application page in this tab (a navigation, not a click on their site).
-  const formUrl = hasForm(probe) ? null : applicationFormUrl(pageUrl.toString());
+  const formUrl = hasForm(probe) || guard ? null : applicationFormUrl(pageUrl.toString());
   if (formUrl) {
     say('Opening the application form…');
     await chrome.tabs.update(tab.id, { url: formUrl });
@@ -278,7 +287,7 @@ async function applyOnce(credential) {
     await rememberSession(pageUrl, sessionId);
   }
 
-  say('Filling the form with your confirmed details…');
+  say('Getting your confirmed details…');
   let prepared = await api(credential, `/api/v1/instant-apply/sessions/${encodeURIComponent(sessionId)}/quick-fill`, { method: 'POST', body: {} });
   if (prepared.status === 404) {
     // JobPilot no longer has the job we remembered (deleted or another account): send this page again.
@@ -289,9 +298,20 @@ async function applyOnce(credential) {
   }
   if (!prepared.ok) throw new Error(prepared.error?.message || 'Could not load your details for this job.');
   if (prepared.data.profileAutoSelected) row('Used your candidate profile for this job.');
-  const frames = await inPage(tab.id, (fields) => jobpilotFill(fields), [prepared.data.fields]);
+  // Gender, ethnicity, veteran and disability answers are used only with your sensitive-answers setting on (the server
+  // says so); without it, a profile detail with one of those names is never typed into the form.
+  const options = { eeo: prepared.data.sensitiveAnswers === true };
+  const fields = options.eeo ? prepared.data.fields : prepared.data.fields.filter((field) => !hasEeoAnswers([field]));
+  if (guard === 'EQUAL_OPPORTUNITY' && !(options.eeo && hasEeoAnswers(fields))) { say(SKIPPED.EQUAL_OPPORTUNITY); return null; }
+  return { tab, sessionId, fields, options };
+}
+
+/** Fills the page now open with your details, your saved choices and (if switched on) AI drafts. Reports each one. */
+async function fillPage(credential, { tab, sessionId, fields, options }) {
+  say('Filling this page with your confirmed details…');
+  const frames = await inPage(tab.id, (list, opts) => jobpilotFill(list, opts), [fields, options]);
   // Dropdowns, radio buttons and yes/no buttons: chosen from your own answers, never guessed.
-  const choices = await inPage(tab.id, (fields) => jobpilotChoose(fields).then((chosen) => ({ chosen, needsYou: jobpilotCustomControlsLeft() })), [prepared.data.fields]);
+  const choices = await inPage(tab.id, (list, opts) => jobpilotChoose(list, opts).then((chosen) => ({ chosen, needsYou: jobpilotCustomControlsLeft() })), [fields, options]);
   const filled = [...frames.flatMap((frame) => frame.filled), ...choices.flatMap((frame) => frame.chosen)];
 
   // Open questions still empty: drafted only when you switched it on, never for sensitive questions.
@@ -336,15 +356,124 @@ async function applyOnce(credential) {
     button.addEventListener('click', () => chrome.tabs.create({ url: src }));
     item.append(button);
   }
-  const workday = frames.some((frame) => frame.workday) ? ' On Workday, click Apply on each step, then press Save and Continue yourself.' : '';
-  const embedded = frames.some((frame) => frame.embeddedForms.length);
-  if (!filled.length && !drafted && !embedded && !frames.some((frame) => frame.left.length)) {
+  return { filled: filled.length, drafted, left: frames.some((frame) => frame.left.length), embedded: frames.some((frame) => frame.embeddedForms.length), workday: frames.some((frame) => frame.workday) };
+}
+
+async function applyOnce(credential) {
+  const context = await prepare(credential);
+  if (!context) return;
+  const page = await fillPage(credential, context);
+  const workday = page.workday ? ' On Workday, click Fill and continue to move through the steps, or press Save and Continue yourself.' : '';
+  if (!page.filled && !page.drafted && !page.embedded && !page.left) {
     say('Job saved to JobPilot. This page has no form: open the application form, then click Apply again.');
     return;
   }
-  say((filled.length || drafted
-    ? `Filled ${filled.length} field(s)${drafted ? ` and drafted ${drafted}` : ''}. Check every field, then submit it yourself.`
+  say((page.filled || page.drafted
+    ? `Filled ${page.filled} field(s)${page.drafted ? ` and drafted ${page.drafted}` : ''}. Check every field, then submit it yourself.`
     : 'Nothing on this page matched your confirmed details.') + workday);
+}
+
+// ---- Fill and continue -------------------------------------------------------------------------------------------
+
+const STOPS = {
+  SIGN_IN: SKIPPED.SIGN_IN,
+  EQUAL_OPPORTUNITY: SKIPPED.EQUAL_OPPORTUNITY,
+  CHALLENGE: 'The site shows a human check. Complete it yourself, then click Fill and continue again.',
+  REQUIRED: 'Stopped: a required field needs your answer. Fill it in, then click Fill and continue again.',
+  DRAFTS: 'Stopped: AI drafted answers on this page. Read and edit each one, then click Fill and continue again.',
+  NO_BUTTON: 'Stopped: no Next or Submit button was found on this page.',
+  SEVERAL_FORMS: 'Stopped: this page has more than one form. Continue yourself.',
+  NEXT_UNCLEAR: 'Stopped: there is more than one way forward on this page. Press the right button yourself.',
+  SUBMIT_UNCLEAR: 'Stopped at the last page: its Submit button is not clear. Check the page and submit it yourself.',
+  TOO_MANY_PAGES: `Stopped after ${MAX_PAGES} pages. Click Fill and continue again to keep going.`,
+  UNCHANGED: 'Stopped: the page did not move on after Next. Look for an error message on the form.',
+  STOPPED: 'Stopped, as you asked.',
+};
+
+async function stepsNow(tabId, fields, options) {
+  const frames = await inPage(tabId, (list, opts) => jobpilotSteps(list, opts), [fields, options]).catch(() => []);
+  return frames;
+}
+
+/** Waits for the page to move on after Next (new address, headings or fields), through reloads. */
+async function waitForNewPage(tabId, fields, options, before) {
+  for (let waited = 0; waited < 15_000; waited += 400) {
+    await pause(400);
+    if (state.stopRequested) return false;
+    const frames = await stepsNow(tabId, fields, options);
+    if (frames.length && !frames.some((frame) => frame.signature === before.get(frame.frameId))) {
+      await pause(600); // let the new step finish drawing its fields
+      return true;
+    }
+  }
+  return false;
+}
+
+async function continueFlow(credential) {
+  hideReview();
+  const context = await prepare(credential);
+  if (!context) return;
+  let moved = 0;
+  while (true) {
+    if (state.stopRequested) { say(STOPS.STOPPED); return; }
+    const page = await fillPage(credential, context);
+    if (state.stopRequested) { say(STOPS.STOPPED); return; }
+    const frames = await stepsNow(context.tab.id, context.fields, context.options);
+    const decision = decideStep(frames, moved, page.drafted);
+    if (decision.action === 'stop') {
+      for (const label of decision.left || []) row(`Your answer: ${label}`, 'you');
+      say(STOPS[decision.reason] || 'Stopped. Continue yourself.');
+      return;
+    }
+    if (decision.action === 'review') { showReview(context, decision, frames); return; }
+    say(`Page ${moved + 1} filled. Pressing “${decision.label}”…`);
+    const before = new Map(frames.map((frame) => [frame.frameId, frame.signature]));
+    const [pressed] = await chrome.scripting.executeScript({ target: { tabId: context.tab.id, frameIds: [decision.frameId ?? 0] },
+      func: (label) => jobpilotPress('next', label), args: [decision.label] });
+    if (!pressed?.result) { say(STOPS.NEXT_UNCLEAR); return; }
+    moved++;
+    if (!await waitForNewPage(context.tab.id, context.fields, context.options, before)) { say(state.stopRequested ? STOPS.STOPPED : STOPS.UNCHANGED); return; }
+    row(`→ Page ${moved + 1}`);
+  }
+}
+
+// ---- Review and Submit (your tap) --------------------------------------------------------------------------------
+
+function hideReview() { state.review = null; reviewBox.hidden = true; }
+function showReview(context, decision, frames) {
+  const host = new URL(decision.url || context.tab.url).hostname;
+  state.review = { tabId: context.tab.id, frameId: decision.frameId ?? 0, url: decision.url, label: decision.label, fields: context.fields, options: context.options,
+    textBefore: frames.map((frame) => frame.text || '').join('\n') };
+  reviewText.textContent = `Last page reached. Check every page of the form above in the tab. Submit sends this application to ${host} now; it cannot be taken back.`;
+  submitButton.textContent = `Submit (presses “${decision.label}”)`;
+  reviewBox.hidden = false;
+  say('Ready for your review.');
+}
+
+async function submitReviewed() {
+  const review = state.review;
+  if (!review) return;
+  hideReview();
+  const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+  if (tab?.id !== review.tabId) { say('Open the tab you reviewed, then click Fill and continue again.'); return; }
+  // The page must still be the one you reviewed: same address, same single Submit button, nothing required empty.
+  const frames = await stepsNow(review.tabId, review.fields, review.options);
+  const now = decideStep(frames, 0, 0);
+  if (now.action !== 'review' || now.label !== review.label || now.url !== review.url) {
+    say('The page changed since your review, so nothing was sent. Click Fill and continue again.');
+    return;
+  }
+  const [pressed] = await chrome.scripting.executeScript({ target: { tabId: review.tabId, frameIds: [review.frameId] },
+    func: (label) => jobpilotPress('submit', label), args: [review.label] });
+  if (!pressed?.result) { say('The Submit button changed, so nothing was sent. Check the page and submit it yourself.'); return; }
+  say('Submit pressed. Waiting for the employer’s confirmation…');
+  for (let waited = 0; waited < 15_000; waited += 500) {
+    await pause(500);
+    const seen = await inPage(review.tabId, (before) => ({ confirmed: jobpilotConfirmation(before) }), [review.textBefore]).catch(() => []);
+    if (seen.some((frame) => frame.confirmed)) { say('Sent: the page confirms your application.'); row('✓ Application submitted', ''); return; }
+  }
+  // Never pressed twice: a second press could send a duplicate.
+  say('Submit was pressed, but no confirmation appeared. Check the page (and your email) before doing anything else; do not submit again.');
 }
 
 function setConnected(credential) {
@@ -354,8 +483,27 @@ function setConnected(credential) {
 }
 
 // Chrome shows its permission prompt and sign-in window only during the click, so both start before anything awaits.
-applyButton.addEventListener('click', () => {
+applyButton.addEventListener('click', () => start(applyOnce));
+continueButton.addEventListener('click', () => start(continueFlow));
+stopButton.addEventListener('click', () => { state.stopRequested = true; say('Stopping after this step…'); });
+submitButton.addEventListener('click', () => {
+  if (state.running || !state.review) return;
+  state.running = true;
+  setBusy(true);
+  void submitReviewed().catch((error) => say(error instanceof Error ? error.message : 'Could not submit.')).finally(() => { state.running = false; setBusy(false); });
+});
+// Switching tab stops a running Fill and continue.
+chrome.tabs.onActivated.addListener(() => { if (state.running) state.stopRequested = true; hideReview(); });
+
+function setBusy(busy) {
+  applyButton.disabled = busy;
+  continueButton.disabled = busy;
+  stopButton.hidden = !busy;
+}
+
+function start(flow) {
   if (state.running) return;
+  hideReview();
   let origin;
   try { origin = getApiOrigin(); } catch (error) { say(error.message); return; }
   const auth = !state.credential ? state.pendingAuthorization : null;
@@ -365,7 +513,8 @@ applyButton.addEventListener('click', () => {
   // Handled below after the permission answer; this stops an early sign-in failure from surfacing as unhandled.
   signIn?.catch(() => undefined);
   state.running = true;
-  applyButton.disabled = true;
+  state.stopRequested = false;
+  setBusy(true);
   void (async () => {
     try {
       if (!await hosts) throw new Error('JobPilot needs access to your JobPilot server and the supported job sites to apply.');
@@ -377,16 +526,16 @@ applyButton.addEventListener('click', () => {
         state.pendingAuthorization = null;
         setConnected(credential);
       }
-      await applyOnce(credential);
+      await flow(credential);
     } catch (error) {
       say(error instanceof Error ? error.message : 'Could not apply on this page.');
     } finally {
       if (!state.credential && !state.pendingAuthorization) void prepareAuthorization().catch(() => undefined);
       state.running = false;
-      applyButton.disabled = false;
+      setBusy(false);
     }
   })();
-});
+}
 
 aiDrafts.addEventListener('change', () => { void saveSetting('aiDrafts', aiDrafts.checked); });
 apiOriginInput.addEventListener('change', () => {
