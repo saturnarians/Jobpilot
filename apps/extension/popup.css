@@ -28,3 +28,6 @@ footer { border-top: 1px solid #ffffff20; margin-top: 18px; padding-top: 12px; }
 #apply{font-size:15px;padding:14px}#results{list-style:none;padding:0;margin:8px 0;font-size:12px}#results li{padding:6px 0;border-bottom:1px solid #ffffff14}
 #results li.draft{color:#f5c26b}#results li.you{color:#ffb4b4}#results button{margin-top:6px}
 details{margin-top:18px;border-top:1px solid #ffffff20;padding-top:10px}summary{cursor:pointer;color:#b9afc7;font-size:12px}a{color:#c6a8ff}
+
+.review{margin:10px 0;padding:10px;border:1px solid #c6a8ff;border-radius:9px;font-size:12px}
+.review p{margin:0 0 8px}

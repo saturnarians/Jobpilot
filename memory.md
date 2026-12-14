@@ -1072,3 +1072,8 @@ This work is being continued in `/mnt/data/jobpilot-git-work`, cloned from the e
 - Collector (suggestions.py): each full pass checks up to 10 due suggestions, most-pasted first, one feed request each; ADDED boards built by build_source (shared with load_registry) and collected with the registry. Providers with "auto_add_suggestions": false (Breezy, BambooHR, Recruitee) → NEEDS_REVIEW, never fetched until approved. A rejection during a check wins.
 - Admin: pnpm admin sources suggestions | approve <key> | reject <key> (audited; rejecting an ADDED source disables it and hides its jobs).
 - Correction to an earlier chat answer: Workday links cannot become sources (no third-party terms, reviewed 2026-12-06).
+
+## 2026-12-14 — extension: Fill and continue, Submit on tap, EEO from saved answers
+- Chris chose (over the morning's approved design): extension presses employer Submit only on his tap in the panel after review; EEO pages filled from his saved answers (server sends them only with sensitive defaults + encryption key).
+- fill-form.js: jobpilotSteps/Press/RequiredLeft/Signature/Confirmation, jobpilotBlockingGuard. apply-flow.js decideStep (pure). popup.js split into prepare/fillPage; continueFlow; submitReviewed re-checks page, presses once, never retries.
+- Real-Chrome 4-page fixture test; mutation checks on the no-Next-beside-Submit rule and the EEO guard fail the tests.
