@@ -1,0 +1,61 @@
+---
+title: How an admin uses JobPilot
+---
+flowchart TD
+  start([Admin]) --> where{"Where are<br/>they working?"}
+  where -->|In the browser| login["Sign in and open /admin<br/><small>apps/api/src/pages/admin.ts<br/>apps/api/src/routes/admin.ts</small>"]
+  where -->|On the server| cli["Run pnpm admin commands<br/><small>apps/admin-cli/src/main.ts</small>"]
+
+  login --> task{"What do they<br/>need to do?"}
+
+  task -->|Check the system| reports["Read the reports: health, queues,<br/>job sources, fill accuracy,<br/>matches, retention<br/><small>packages/observability/src/status.ts</small>"]
+  reports --> bad{"Something<br/>wrong?"}
+  bad -->|No| done([Done])
+  bad -->|Yes| fix["Follow the monitoring guide<br/>and fix it on the server<br/><small>docs/operations/monitoring.md</small>"]
+  fix --> reports
+
+  task -->|Control agents| agents["Switch an agent on or off for everyone,<br/>or block it for one user<br/><small>packages/agents/src/agent-service.ts</small>"]
+
+  task -->|Help a user| open["Open an account: user's email,<br/>a reason, admin's own password<br/><small>packages/identity/src/support-access-service.ts</small>"]
+  open --> rank{"Is that account<br/>below theirs?"}
+  rank -->|No| refused["Refused"]
+  rank -->|Yes| inside["This tab works as the user<br/>for up to 30 minutes, under a banner"]
+  inside --> limits["Can view and edit, but never consent,<br/>submit, pay, export or delete.<br/>Only a superadmin can read<br/>sensitive answers<br/><small>apps/api/src/http/support-mode.ts</small>"]
+  limits --> leave["Leave the account, or time runs out"]
+  leave --> seen["The user sees the visit<br/>and its reason on /account<br/><small>apps/api/src/pages/account.ts</small>"]
+
+  task -->|"Manage admins<br/>(superadmin only)"| admins["Add or remove an admin,<br/>confirmed with their password<br/><small>packages/identity/src/user-admin-service.ts</small>"]
+
+  cli --> clitask{"Which job?"}
+  clitask -->|Accounts| users["List, verify, suspend, change role<br/>or plan, export, delete<br/><small>packages/identity/src/user-admin-service.ts<br/>packages/account/src/account-data-service.ts</small>"]
+  clitask -->|Applications| apps["List applications, mark one<br/>applied or failed<br/><small>packages/applications/src/application-service.ts</small>"]
+  clitask -->|Run work now| run["Run one user's recommendations<br/>or pipeline<br/><small>packages/scoring/src/pipeline-service.ts</small>"]
+  clitask -->|Same reports| reports
+
+  agents --> audit
+  admins --> audit
+  inside --> audit
+  users --> audit[("Audit log: who, what, why<br/><small>recordAudit in<br/>packages/identity/src/user-admin-service.ts</small>")]
+
+  click login href "https://github.com/saturnarians/Jobpilot/blob/main/apps/api/src/routes/admin.ts" _blank
+  click cli href "https://github.com/saturnarians/Jobpilot/blob/main/apps/admin-cli/src/main.ts" _blank
+  click reports href "https://github.com/saturnarians/Jobpilot/blob/main/packages/observability/src/status.ts" _blank
+  click fix href "https://github.com/saturnarians/Jobpilot/blob/main/docs/operations/monitoring.md" _blank
+  click agents href "https://github.com/saturnarians/Jobpilot/blob/main/packages/agents/src/agent-service.ts" _blank
+  click open href "https://github.com/saturnarians/Jobpilot/blob/main/packages/identity/src/support-access-service.ts" _blank
+  click limits href "https://github.com/saturnarians/Jobpilot/blob/main/apps/api/src/http/support-mode.ts" _blank
+  click seen href "https://github.com/saturnarians/Jobpilot/blob/main/apps/api/src/pages/account.ts" _blank
+  click admins href "https://github.com/saturnarians/Jobpilot/blob/main/packages/identity/src/user-admin-service.ts" _blank
+  click users href "https://github.com/saturnarians/Jobpilot/blob/main/packages/account/src/account-data-service.ts" _blank
+  click apps href "https://github.com/saturnarians/Jobpilot/blob/main/packages/applications/src/application-service.ts" _blank
+  click run href "https://github.com/saturnarians/Jobpilot/blob/main/packages/scoring/src/pipeline-service.ts" _blank
+  click audit href "https://github.com/saturnarians/Jobpilot/blob/main/packages/identity/src/user-admin-service.ts" _blank
+
+  classDef admin fill:#e0ecff,stroke:#2f5fb3,color:#10264d
+  classDef system fill:#e6f5ea,stroke:#2f7d4a,color:#12351f
+  classDef decide fill:#fff3d6,stroke:#b07a10,color:#4a3305
+  classDef stop fill:#fde4e1,stroke:#b3402f,color:#4d150e
+  class start,login,cli,reports,fix,agents,open,leave,admins,users,apps,run,done admin
+  class inside,limits,seen,audit system
+  class where,task,bad,rank,clitask decide
+  class refused stop

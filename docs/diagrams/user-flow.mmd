@@ -1,0 +1,72 @@
+---
+title: How a user uses JobPilot
+---
+flowchart TD
+  start([New user]) --> signup["Sign up with email or Google<br/>and accept the terms<br/><small>packages/identity/src/auth-service.ts</small>"]
+  signup --> setup["Add CV and resume, confirm facts,<br/>save answers to common questions<br/><small>packages/resume/src/resume-service.ts<br/>packages/application-answers/src/answers-service.ts</small>"]
+  setup --> how{"How do they<br/>bring in a job?"}
+
+  subgraph find ["Find or send a job"]
+    search["Save a search<br/>Jobs page or search chat<br/><small>apps/api/src/pages/jobs.ts</small>"]
+    score["Worker scores new jobs 1-10<br/>against the resume<br/><small>packages/scoring/src/scoring-service.ts</small>"]
+    queue["Good matches join the queue<br/>on the dashboard<br/><small>packages/scoring/src/pipeline-service.ts</small>"]
+    link["Send a job link<br/>web, Telegram or AI assistant<br/><small>packages/telegram/src/telegram-bot.ts<br/>apps/mcp/src/mcp-server.ts</small>"]
+    ext["Open the job in their own Chrome<br/>and click Apply with JobPilot<br/><small>apps/extension/sidepanel.js</small>"]
+    search --> score --> queue
+  end
+
+  how -->|Let JobPilot look| search
+  how -->|Has a link| link
+  how -->|Is on the job page| ext
+
+  queue --> prepare["Prepare: JobPilot reads the job page<br/>(needs the user's consent)<br/><small>packages/instant-apply/src/instant-apply-service.ts</small>"]
+  prepare --> ready["Ready: draft and check<br/>CV highlights and cover letter<br/><small>packages/generation/src/text-generation.ts</small>"]
+  link --> read["JobPilot reads the job page<br/><small>packages/remote-apply/src/remote-apply-service.ts<br/>packages/extraction/src/public-job-fetch.ts</small>"]
+  read --> kind{"What does the<br/>job need?"}
+  ready --> kind
+
+  kind -->|Public form| fill["JobPilot's browser fills the form<br/>with confirmed facts and CV<br/><small>packages/browser-prefill/src/prefill-service.ts</small>"]
+  kind -->|Email application| mail["Email draft opens in Gmail;<br/>the user attaches the CV and sends it<br/><small>packages/remote-apply/src/email-apply.ts</small>"]
+  kind -->|Sign-in or bot check| ext
+
+  fill --> needs{"Anything left<br/>for the user?"}
+  needs -->|Yes| answer["User answers the open questions<br/>or finishes on the employer's site"]
+  needs -->|No| review
+  answer --> review{"User reviews<br/>every field"}
+  ext --> extfill["Extension fills empty fields<br/>and lists what is left<br/><small>apps/extension/fill-form.js</small>"]
+  extfill --> self
+
+  review -->|Wrong| answer
+  review -->|"Good, and submit is<br/>switched on for this site"| tap["User taps Submit<br/>web or Telegram<br/><small>packages/browser-prefill/src/stagehand-submit.ts</small>"]
+  review -->|Good, otherwise| self["User submits on<br/>the employer's site"]
+
+  tap --> result{"Confirmation<br/>page seen?"}
+  result -->|Yes| track
+  result -->|Not sure| check["Not confirmed: the user checks<br/>their email. Never sent twice"]
+  check --> track
+  self --> track
+  mail --> track["Track applications<br/>and outcomes on the dashboard<br/><small>apps/api/src/application/dashboard.ts<br/>packages/outcomes/src/outcome-service.ts</small>"]
+  track --> how
+
+  click signup href "https://github.com/saturnarians/Jobpilot/blob/main/packages/identity/src/auth-service.ts" _blank
+  click setup href "https://github.com/saturnarians/Jobpilot/blob/main/packages/resume/src/resume-service.ts" _blank
+  click search href "https://github.com/saturnarians/Jobpilot/blob/main/apps/api/src/pages/jobs.ts" _blank
+  click score href "https://github.com/saturnarians/Jobpilot/blob/main/packages/scoring/src/scoring-service.ts" _blank
+  click queue href "https://github.com/saturnarians/Jobpilot/blob/main/packages/scoring/src/pipeline-service.ts" _blank
+  click link href "https://github.com/saturnarians/Jobpilot/blob/main/packages/telegram/src/telegram-bot.ts" _blank
+  click ext href "https://github.com/saturnarians/Jobpilot/blob/main/apps/extension/sidepanel.js" _blank
+  click prepare href "https://github.com/saturnarians/Jobpilot/blob/main/packages/instant-apply/src/instant-apply-service.ts" _blank
+  click ready href "https://github.com/saturnarians/Jobpilot/blob/main/packages/generation/src/text-generation.ts" _blank
+  click read href "https://github.com/saturnarians/Jobpilot/blob/main/packages/remote-apply/src/remote-apply-service.ts" _blank
+  click fill href "https://github.com/saturnarians/Jobpilot/blob/main/packages/browser-prefill/src/prefill-service.ts" _blank
+  click mail href "https://github.com/saturnarians/Jobpilot/blob/main/packages/remote-apply/src/email-apply.ts" _blank
+  click extfill href "https://github.com/saturnarians/Jobpilot/blob/main/apps/extension/fill-form.js" _blank
+  click tap href "https://github.com/saturnarians/Jobpilot/blob/main/packages/browser-prefill/src/stagehand-submit.ts" _blank
+  click track href "https://github.com/saturnarians/Jobpilot/blob/main/apps/api/src/application/dashboard.ts" _blank
+
+  classDef user fill:#e0ecff,stroke:#2f5fb3,color:#10264d
+  classDef system fill:#e6f5ea,stroke:#2f7d4a,color:#12351f
+  classDef decide fill:#fff3d6,stroke:#b07a10,color:#4a3305
+  class start,signup,setup,search,link,ext,ready,mail,answer,tap,self,check,track user
+  class score,queue,prepare,read,fill,extfill system
+  class how,kind,needs,review,result decide
