@@ -6,7 +6,7 @@ Off by default. The operator turns it on with `JOBPILOT_OWN_AI_KEYS=true`; it al
 
 ## What it covers
 
-Every call that goes through the model: fit scores, tailored CV and cover-letter drafts, screening answers, open-question drafts while filling, AI form mapping, warm-intro contacts and notes, search chat and the pasted-link check. Operator switches still apply: `JOBPILOT_PREFILL_AI_DRAFTS`, `JOBPILOT_PREFILL_AI_MAPPING`, `JOBPILOT_AI_SCORES_PER_USER_PER_DAY` and the user's own generation consent work exactly as they do for the platform model.
+Every call that goes through the model: fit scores, tailored CV and cover-letter drafts, screening answers, open-question drafts while filling, AI form mapping, warm-intro contacts and notes, search chat, the pasted-link check, and picking the next button on a form ([step-chooser.md](step-chooser.md); that one runs only on the user's own key). Operator switches still apply: `JOBPILOT_PREFILL_AI_DRAFTS`, `JOBPILOT_PREFILL_AI_MAPPING`, `JOBPILOT_AI_SCORES_PER_USER_PER_DAY` and the user's own generation consent work exactly as they do for the platform model.
 
 ## Providers
 

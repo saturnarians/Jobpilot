@@ -10,7 +10,7 @@ export interface GenerationFact { id: string; key: string; value: string; verifi
 export interface GenerationEvidence { requirement: string; fact: GenerationFact }
 export interface GenerationJob { title: string; company: string; description?: string | null; requirements?: string[] }
 
-export type GenerationPurpose = 'TAILORED_CV' | 'COVER_LETTER' | 'SCREENING_ANSWERS' | 'JOB_FIT' | 'FIELD_MAP' | 'CONTACT_FIND' | 'OUTREACH' | 'SEARCH_CHAT' | 'PAGE_KIND';
+export type GenerationPurpose = 'TAILORED_CV' | 'COVER_LETTER' | 'SCREENING_ANSWERS' | 'JOB_FIT' | 'FIELD_MAP' | 'CONTACT_FIND' | 'OUTREACH' | 'SEARCH_CHAT' | 'PAGE_KIND' | 'STEP_CHOICE';
 export interface GenerationRequest {
   purpose: GenerationPurpose;
   /** Prompt + output schema version, recorded with every material so outputs stay reproducible. */
@@ -179,7 +179,7 @@ export function isLocalOrPrivateHost(hostname: string): boolean {
 // with a fair share per user. DailyCallBudget below is the in-memory version for tests and one-off tools.
 
 /** What a model call is for, so usage can be broken down and explained. */
-export const AI_PURPOSES = ['SCORING', 'DRAFTING', 'SCREENING', 'FORM_MAPPING', 'CONTACTS', 'OUTREACH', 'SEARCH_CHAT', 'PAGE_CHECK'] as const;
+export const AI_PURPOSES = ['SCORING', 'DRAFTING', 'SCREENING', 'FORM_MAPPING', 'CONTACTS', 'OUTREACH', 'SEARCH_CHAT', 'PAGE_CHECK', 'STEP_CHOICE'] as const;
 export type AiPurpose = typeof AI_PURPOSES[number];
 /** Who a call is for. Calls without a user (background tools) count toward the daily total only. */
 export interface AiCallScope { purpose: AiPurpose; userId?: string | null }

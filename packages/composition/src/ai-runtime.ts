@@ -30,6 +30,16 @@ const NO_PLATFORM_MODEL: TextGenerationPort = {
   },
 };
 
+/** The user's own key as a ready config, or null without a working one. Never the platform model. */
+export async function ownKeyConfig(store: DatabasePort, ownKeys: OwnAiKeyService, userId: string): Promise<GeneratorConfig | null> {
+  const settings = await ownKeys.activeSettings(userId);
+  return settings && {
+    generator: new RejectionWatchingGenerator(ownKeys.generator(settings), () => ownKeys.markRejected(userId)),
+    budget: new OwnKeyCallBudget(store, userId, ownKeys.dailyCalls),
+    timeoutMs: OWN_AI_TIMEOUT_MS,
+  };
+}
+
 /**
  * Adds per-user routing to the platform config. The result is never null, so features that check "is AI configured"
  * stay on for users with their own key even when the operator runs no platform model.
@@ -39,14 +49,7 @@ const NO_PLATFORM_MODEL: TextGenerationPort = {
  */
 export function withOwnKeys(platform: GeneratorConfig | null, store: DatabasePort, ownKeys: OwnAiKeyService): GeneratorConfig {
   async function forUser(userId: string | null): Promise<GeneratorConfig | null> {
-    if (!userId) return platform;
-    const settings = await ownKeys.activeSettings(userId);
-    if (!settings) return platform;
-    return {
-      generator: new RejectionWatchingGenerator(ownKeys.generator(settings), () => ownKeys.markRejected(userId)),
-      budget: new OwnKeyCallBudget(store, userId, ownKeys.dailyCalls),
-      timeoutMs: OWN_AI_TIMEOUT_MS,
-    };
+    return (userId && await ownKeyConfig(store, ownKeys, userId)) || platform;
   }
   const base = platform ?? { generator: NO_PLATFORM_MODEL, budget: new DailyCallBudget(0), timeoutMs: OWN_AI_TIMEOUT_MS };
   return { generator: base.generator, budget: base.budget, timeoutMs: base.timeoutMs, forUser };

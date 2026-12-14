@@ -1052,3 +1052,9 @@ This work is being continued in `/mnt/data/jobpilot-git-work`, cloned from the e
 - Tests: tests/own-ai.test.ts (10), tests/own-ai-api.integration.test.ts (2, mutation-checked: dropping aiFor in search chat fails it), support-access and legal tests extended.
 - Not verified: live calls to OpenAI, Gemini, Groq, OpenRouter with real keys (sandbox has no provider access). Example model names on the page are hints; the save test is the real check.
 
+## 2026-12-14 — Step chooser (migration 038)
+
+- `packages/step-chooser` picks a button only when the fixed rules find no single one, from a list code already made safe. Agent id `navigator`, 50 picks a day.
+- It runs on the key saved under "Your own AI key" (`ownKeyConfig`), never on the platform model. The first version had its own `decision_keys` table, Account section and a Jev adapter: replaced before release so users save one key. Jev was left out because it only picks from options and cannot write drafts.
+- Migration 036 is skipped on purpose: local databases that ran the first version recorded it. New migrations start at 039.
+- Extension Fill and continue, then LinkedIn fill, are the next parts of docs/superpowers/specs/2026-12-14-*.

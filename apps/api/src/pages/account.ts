@@ -9,13 +9,13 @@ export function renderAccountPage(): { html: string; nonce: string } {
 <button id="upgrade" type="button" hidden>Upgrade to Pro</button> <button id="cancel" type="button" hidden>Cancel renewal</button>
 <p class="muted">Payments are handled on Paystack's secure page. JobPilot never sees your card.</p></section>
 <section id="own-ai" hidden><h2>Your own AI key</h2>
-<p class="muted">Use your own AI provider account for JobPilot's AI work: fit scores, drafts, screening answers, form filling, outreach and search chat, in the web app, the Chrome extension and Telegram. Your provider bills you directly, and JobPilot's shared daily AI limit no longer applies to you, only a safety cap of <span id="own-ai-cap"></span> calls a day. The key is encrypted, never shown again, and only its last four characters are kept readable. JobPilot tests the key before saving it.</p>
+<p class="muted">Use your own AI provider account for JobPilot's AI work: fit scores, drafts, screening answers, form filling (including finding the next button on a form), outreach and search chat, in the web app, the Chrome extension and Telegram. Your provider bills you directly, and JobPilot's shared daily AI limit no longer applies to you, only a safety cap of <span id="own-ai-cap"></span> calls a day. The key is encrypted, never shown again, and only its last four characters are kept readable. JobPilot tests the key before saving it.</p>
 <p id="own-ai-state" role="status"></p>
 <label for="own-ai-provider">Provider</label><select id="own-ai-provider"></select>
 <p class="muted"><a id="own-ai-keylink" target="_blank" rel="noopener noreferrer" hidden>Get a key from this provider</a></p>
 <label for="own-ai-model">Model</label><input id="own-ai-model" maxlength="200" autocomplete="off" spellcheck="false">
 <label for="own-ai-key">API key</label><input id="own-ai-key" type="password" maxlength="400" autocomplete="off" spellcheck="false">
-<label class="check"><input type="checkbox" id="own-ai-accept"> I agree that my profile facts, CV details and the details of the jobs JobPilot works on for me are sent to this provider under my own account and its terms.</label>
+<label class="check"><input type="checkbox" id="own-ai-accept"> I agree that my profile facts, CV details and the details of the jobs and application forms JobPilot works on for me are sent to this provider under my own account and its terms.</label>
 <button id="own-ai-save" type="button">Test and save</button> <button id="own-ai-remove" type="button" class="secondary" hidden>Remove my key</button></section>
 <section id="telegram" hidden><h2>Telegram</h2>
 <p class="muted">Send job links to the JobPilot bot on Telegram. JobPilot fills each form and sends it back for review; nothing is submitted until you tap Submit. Reviews can include a screenshot of the filled form, which shows your details to Telegram.</p>

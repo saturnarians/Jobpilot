@@ -16,7 +16,9 @@ import { ResumeService } from '../../resume/src/resume-service.ts';
 import { resumeFillFields } from '../../resume/src/resume.ts';
 import { SecretBox } from '../../security/src/secret-box.ts';
 import { createAiFieldMapper } from '../../browser-prefill/src/ai-field-map.ts';
-import { aiFromEnv } from './ai-runtime.ts';
+import { aiFromEnv, ownKeyConfig } from './ai-runtime.ts';
+import { OwnAiKeyService, ownAiOptionsFromEnv } from '../../own-ai/src/own-ai-service.ts';
+import { stepChooserFor } from '../../step-chooser/src/step-chooser.ts';
 import { InstantApplyService } from '../../instant-apply/src/instant-apply-service.ts';
 import { createOpenQuestionDrafter } from './open-question-drafter.ts';
 import { validateJobUrl } from '../../extraction/src/public-job-fetch.ts';
@@ -37,6 +39,7 @@ export function createPrefillRuntime(store: DatabasePort, env: Record<string, st
   const executionSettings = new ExecutionSettingsService(store);
   const cvStorage = new CvStorageService(store);
   const applicationAnswers = new ApplicationAnswersService(store, SecretBox.fromEnv(env));
+  const ownAiKeys = new OwnAiKeyService(store, ownAiOptionsFromEnv(env));
   const resumes = new ResumeService(store);
   const useFixture = env.NODE_ENV === 'test' && env.JOBPILOT_TEST_PREFILL_FIXTURE === '1';
   // Drafting open questions during a fill sends confirmed fact values to the model, so it needs its own switch
@@ -81,7 +84,8 @@ export function createPrefillRuntime(store: DatabasePort, env: Record<string, st
       const answers = await applicationAnswers.forPlanning(userId, tenantId);
       const draftAnswers = draftModel ? await createOpenQuestionDrafter({ config: draftModel, candidateProfiles, sessions, resumes, persistence },
         { sessionId, userId, tenantId, profile: { profileId: profile.profileId, version: profile.version } }) : undefined;
-      return { facts, materials: { coverLetter, resumePath: cv?.path }, answers, cleanup: cv?.cleanup, draftAnswers };
+      return { facts, materials: { coverLetter, resumePath: cv?.path }, answers, cleanup: cv?.cleanup, draftAnswers,
+        chooseStep: await stepChooserFor(store, (id) => ownKeyConfig(store, ownAiKeys, id), userId, tenantId) };
     },
   });
   return { service, resumes, applicationAnswers, candidateProfiles, executionSettings };
