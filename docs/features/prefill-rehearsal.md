@@ -18,16 +18,19 @@
 
 The extension's click-to-fill (PR #21) fills the form in the candidate's own browser. The server-side rehearsal fills a copy of the public form in a browser JobPilot controls, so it can run in the background and produce a review report before the candidate opens the form. The candidate still submits on the employer site. Submitting from the server stays behind IA-5: a per-portal authorization review, a trusted confirmation signal and `SUBMISSION_UNKNOWN` handling (docs/automation-safety.md §7, §13).
 
-Structural guarantee: the `BrowserSession` port has no click, key-press or submit operation, and a test fails if the Stagehand adapter gains one. The integration test serves a form and asserts it received zero POSTs.
+Structural guarantee: the `BrowserSession` port has no click, key-press or submit operation, and a test fails if the Stagehand adapter gains one. Clicks live in three files of their own: `stagehand-options.ts` answers questions (dropdown and menu options, radio buttons, checkboxes, yes/no buttons), `stagehand-navigate.ts` follows Apply and Next, and `stagehand-submit.ts` presses Submit after approval (ADR-0003). The integration test serves a form and asserts it received zero POSTs.
 
 ## 3. Rules the planner enforces
 
 - Only **confirmed** facts are used; an unconfirmed match becomes `NEEDS_USER_INPUT`.
 - Sensitive questions (salary, visa, eligibility, demographics, health, criminal record…) use the same `SENSITIVE_QUESTION` rule as screening-answer drafting and are always the candidate's.
-- Passwords are never filled. Checkboxes and radios (declarations, consents) are never ticked.
+- Passwords are never filled.
+- Radio buttons, yes/no buttons, menus and checkboxes are one field per question, with the site's own options. They are chosen only from the user's answers ("Your answers" on the application page, `application_answers`), and only when exactly one option fits.
+- A general default ("Sponsorship: No") never ticks a box and never answers a question that turns it around ("Can you work here without sponsorship?"). Those need the user's answer to that exact question.
 - Uploads only use an approved CV export; the cover-letter field only uses approved letter text.
 - Existing values are never overwritten. Hidden fields (honeypots) are not listed.
-- Every filled value is read back; a value the page changed or cleared becomes `NEEDS_USER_INPUT`.
+- A dropdown option is chosen only when exactly one fits your fact ("Lagos, Nigeria", not just "Lagos"); otherwise it is cleared and left for you.
+- Every filled value is read back once the whole form is done, because some pages (Greenhouse) wipe early fields when they finish loading. A lost value is written once more; if it is still missing it becomes `NEEDS_USER_INPUT`.
 
 ## 4. When it stops
 

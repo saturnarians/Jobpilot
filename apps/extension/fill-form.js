@@ -1,5 +1,6 @@
 // Injected into the page the user is looking at, only after they click "Apply with JobPilot" in the side panel.
-// It fills empty, visible fields and never submits or clicks anything: the user checks every field and submits themselves.
+// It fills empty, visible fields and chooses answers the user saved (options, radio buttons, yes/no buttons). It never
+// presses Next, Submit or any other button: the user checks every field and submits themselves.
 
 // `var` and function declarations: the file is injected again on every click, and `const` would throw on redeclaration.
 // A label naming one of these is about someone or something else ("First name", "Company phone", "Referee email").
@@ -12,7 +13,8 @@ function jobpilotWords(text) {
 // Labels also split camelCase ids ("coverLetter"), keeping the whole word too ("LinkedIn" stays "linkedin").
 // HTML autocomplete tokens "given-name"/"family-name" are the applicant's own first/last name (same as field-plan.ts).
 function jobpilotAutocomplete(text) {
-  return String(text || '').replace(/\bgiven[-_ ]name\b/gi, 'first name').replace(/\bfamily[-_ ]name\b/gi, 'last name').replace(/\badditional[-_ ]name\b/gi, 'middle name').replace(/\blegal[-_ ]name\b/gi, 'full legal name');
+  return String(text || '').replace(/\bgiven[-_ ]name\b/gi, 'first name').replace(/\bfamily[-_ ]name\b/gi, 'last name').replace(/\badditional[-_ ]name\b/gi, 'middle name').replace(/\blegal[-_ ]name\b/gi, 'full legal name')
+    .replace(/_systemfield_name\b|^\s*(?:your )?name(?=\s*(?:$|[*✱:(]|name\b|type\b|enter\b))/gi, 'full name');
 }
 
 function jobpilotLabelWords(text) {
@@ -27,6 +29,8 @@ function jobpilotMatch(labelText, fields) {
   for (var i = 0; i < fields.length; i++) {
     var key = jobpilotWords(fields[i].key);
     if (!key.length || !key.every(function (word) { return label.includes(word); })) continue;
+    // "Can you work here without sponsorship?" turns the general answer upside down (TURNED_AROUND in answers.ts).
+    if (key.length < 4 && /sponsor|authori[sz]ed/.test(fields[i].key) && /\b(without|not (need|requir\w*)|no need|don'?t (need|require))\b/i.test(labelText)) continue;
     if (label.some(function (word) { return JOBPILOT_QUALIFIERS.includes(word) && !key.includes(word); })) continue;
     if (key.length > bestSize) { best = fields[i]; bestSize = key.length; }
   }
@@ -78,7 +82,7 @@ function jobpilotIsEmbeddedForm(src, pageOrigin) {
 }
 
 // Same list as SENSITIVE_QUESTION in packages/matching/src/matching.ts: these answers are always the user's.
-var JOBPILOT_SENSITIVE = /salary|compensation|\bpay\b|\brate\b|visa|sponsor|right to work|work permit|citizen|nationality|disab|gender|\bsex\b|race|ethnic|religio|\bage\b|date of birth|criminal|convict|health|medical|pregnan|marital|\bunion\b|veteran/i;
+var JOBPILOT_SENSITIVE = /salary|compensation|\bpay\b|\brate\b|visa|sponsor|right to work|\bpermit\b|(authori[sz]ed|eligible|authori[sz]ation) to work|citizen|nationality|disab|gender|\bsex\b|race|ethnic|religio|\bage\b|date of birth|criminal|convict|health|medical|pregnan|marital|\bunion\b|veteran/i;
 var JOBPILOT_QUESTION_START = /^(why|what|how|describe|tell us|tell me|explain|share|give an example|walk us|in a few|briefly|please (describe|tell|explain|share)|anything else|is there anything)\b/i;
 var JOBPILOT_SKIP_TYPES = ['hidden', 'password', 'file', 'submit', 'button', 'reset', 'image', 'checkbox', 'radio'];
 
@@ -130,7 +134,7 @@ function jobpilotFill(fields) {
   var filled = [];
   var left = [];
   for (var element of document.querySelectorAll('input, textarea, select')) {
-    if (!jobpilotFillable(element)) continue;
+    if (!jobpilotFillable(element) || jobpilotIsMenu(element)) continue; // menus keep nothing that is only typed: see jobpilotChoose
     if (element.value) continue; // never overwrite what the user or the site already entered
     var label = jobpilotLabelOf(element);
     var field = jobpilotMatch(label, fields);
@@ -157,6 +161,103 @@ function jobpilotFill(fields) {
     .map(function (frame) { return frame.src; });
   return { origin: location.origin, filled: filled, embeddedForms: [...new Set(embedded)].slice(0, 3), skipped: null, workday: workday,
     needsYou: workday ? jobpilotCustomControlsLeft() : 0, left: left.slice(0, 40) };
+}
+
+/** A dropdown that keeps only an option chosen from its list. */
+function jobpilotIsMenu(element) { return element.getAttribute('role') === 'combobox' && element.tagName !== 'SELECT' || element.getAttribute('aria-haspopup') === 'listbox'; }
+
+/** The one option that fits the answer, or -1 (same rules as pickOption in stagehand-options.ts). */
+function jobpilotPick(options, answer) {
+  var norm = function (text) { return String(text || '').replace(/\s+/g, ' ').trim().replace(/ \+\d[\d -]*$/, '').toLowerCase(); };
+  var want = norm(answer);
+  var only = function (fits) { var found = []; options.forEach(function (option, i) { if (fits(norm(option))) found.push(i); }); return found.length === 1 ? found[0] : -1; };
+  var exact = only(function (option) { return option === want; });
+  if (exact >= 0) return exact;
+  if (want === 'yes' || want === 'no') return only(function (option) { return new RegExp('^' + want + '\\b').test(option); });
+  return options.length === 1 && norm(options[0]).startsWith(want + ',') ? 0 : -1;
+}
+
+/** The user's answer to exactly this question, else (never for a box to tick) the fact or default it asks for. */
+function jobpilotAnswer(question, fields, tick) {
+  var text = ' ' + jobpilotWords(question).join(' ') + ' ';
+  var own = fields.filter(function (field) { var key = jobpilotWords(field.key).join(' '); return key.length >= 10 && key.split(' ').length > 2 && text.includes(' ' + key + ' '); })
+    .sort(function (a, b) { return b.key.length - a.key.length; })[0];
+  if (own) return own;
+  if (tick || /\b(i|you) (hereby )?(agree|consent|acknowledge|confirm|accept|certify|understand|have read)\b/i.test(question)) return null;
+  return jobpilotMatch(question, fields);
+}
+
+/** Questions answered by choosing: radio buttons, checkboxes and yes/no button pairs, one entry per question. */
+function jobpilotChoiceGroups() {
+  var groups = []; var seen = new Set();
+  var textOf = function (choice) { return ([...(choice.labels || [])].map(function (label) { return label.innerText; }).join(' ') || choice.getAttribute('aria-label') || choice.innerText || choice.value || '').trim(); };
+  var titleOf = function (box) {
+    if (!box) return '';
+    var title = box.querySelector('legend') || [...box.querySelectorAll('label')].find(function (label) { return !label.control && !label.querySelector('input'); });
+    return ((title && title.innerText) || (box.getAttribute('aria-labelledby') || '').split(/\s+/).map(function (id) { return document.getElementById(id)?.innerText || ''; }).join(' ') || box.getAttribute('aria-label') || '').trim();
+  };
+  for (var box of document.querySelectorAll('[class*="application-form-field-entry"], fieldset, [role=group], [role=radiogroup]')) {
+    var buttons = [...box.querySelectorAll('button')].filter(function (button) { return /^(yes|no)$/i.test(button.innerText.trim()); });
+    if (buttons.length !== 2 || seen.has(buttons[0]) || !jobpilotVisible(box)) continue;
+    buttons.concat([...box.querySelectorAll('input[type=checkbox]')]).forEach(function (one) { seen.add(one); });
+    groups.push({ question: titleOf(box), choices: buttons, texts: buttons.map(textOf), tick: false, done: buttons.some(function (b) { return b.getAttribute('aria-pressed') === 'true' || /(^|[^a-z])_?(selected|active|checked)/i.test(b.className); }) });
+  }
+  for (var first of document.querySelectorAll('input[type=radio], input[type=checkbox]')) {
+    if (seen.has(first) || first.disabled || !(jobpilotVisible(first) || [...(first.labels || [])].some(jobpilotVisible))) continue;
+    var set = first.closest('fieldset, [role=radiogroup], [role=group]');
+    var choices = first.name ? [...document.getElementsByName(first.name)].filter(function (peer) { return peer.type === first.type && peer.form === first.form && !peer.disabled; }) : [];
+    if (choices.length < 2 && set && titleOf(set)) choices = [...set.querySelectorAll('input[type=' + first.type + ']')].filter(function (peer) { return !seen.has(peer); });
+    if (!choices.length) choices = [first];
+    choices.forEach(function (one) { seen.add(one); });
+    var lone = choices.length === 1;
+    groups.push({ question: lone ? (titleOf(set) + ' ' + textOf(first)).trim() : titleOf(set), choices: choices, texts: lone ? ['Yes'] : choices.map(textOf), tick: first.type === 'checkbox', done: choices.some(function (one) { return one.checked; }) });
+  }
+  return groups.filter(function (group) { return group.question; });
+}
+
+/**
+ * Second pass, after jobpilotFill: chooses the user's answers where typing is not enough. Only unanswered questions,
+ * only when exactly one option fits; everything else is left for the user. Returns what was chosen.
+ */
+async function jobpilotChoose(fields) {
+  if (jobpilotPageGuard()) return [];
+  var done = [];
+  for (var group of jobpilotChoiceGroups()) {
+    var answer = group.done ? null : jobpilotAnswer(group.question, fields, group.tick);
+    if (!answer) continue;
+    var picks = (group.tick ? answer.value.split('\n') : [answer.value]).map(function (value) { return jobpilotPick(group.texts, value); });
+    if (picks.includes(-1)) continue;
+    picks.forEach(function (index) { group.choices[index].click(); });
+    done.push({ label: group.question.slice(0, 80), key: answer.key });
+  }
+  var wait = function (ms) { return new Promise(function (resolve) { setTimeout(resolve, ms); }); };
+  for (var menu of document.querySelectorAll('input[role=combobox], button[aria-haspopup=listbox], [role=combobox]:not(input):not(select)')) {
+    var typed = menu.tagName === 'INPUT';
+    if (!jobpilotVisible(menu) || menu.disabled || !menu.closest('form, [role=form], main')) continue;
+    var widget = typed ? (menu.closest('[class*="control"]') || menu.parentElement) : menu;
+    var shown = (menu.value || widget.innerText || '').trim();
+    if (shown && !/^(-+|(please )?(select|choose)\b.*|start typing.*|search.*)$/i.test(shown)) continue;
+    var question = jobpilotQuestionText(menu) || jobpilotLabelOf(menu);
+    var fact = jobpilotAnswer(question, fields, false);
+    if (!fact) continue;
+    var before = new Set([...document.querySelectorAll('[role=option]')].filter(jobpilotVisible));
+    menu.focus();
+    // React selects open on mousedown, others on click.
+    menu.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true, button: 0 }));
+    menu.click();
+    if (typed) { Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(menu, fact.value); menu.dispatchEvent(new Event('input', { bubbles: true })); }
+    var chosen = null;
+    for (var tries = 0; tries < 15 && !chosen; tries++) {
+      await wait(200);
+      var list = document.getElementById(menu.getAttribute('aria-controls') || menu.getAttribute('aria-owns') || '');
+      var options = [...(list || document).querySelectorAll('[role=option]')].filter(function (option) { return jobpilotVisible(option) && (list || !before.has(option)); });
+      chosen = options[jobpilotPick(options.map(function (option) { return option.innerText; }), fact.value)] || null;
+    }
+    if (chosen) { chosen.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true, button: 0 })); chosen.click(); done.push({ label: question.slice(0, 80), key: fact.key }); }
+    else if (typed) jobpilotSetValue(menu, '');
+    else menu.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+  }
+  return done;
 }
 
 /**

@@ -116,12 +116,12 @@ test('the eval runs rehearsals with the made-up applicant, reports per field, an
   const urls = parseUrlList('# a comment\nhttps://jobs.lever.co/acme/0f1e2d3c-4b5a-6978-8a9b-0c1d2e3f4a5b\n\nhttps://jobs.lever.co/acme/0f1e2d3c-4b5a-6978-8a9b-0c1d2e3f4a5b\nhttps://www.linkedin.com/jobs/view/1');
   assert.equal(urls.length, 2, 'duplicates and comments dropped');
   const report = await runEval(urls, {
-    openSession: async () => new FakeSession([field('0', 'Full name', { required: true }), field('1', 'Email'), field('2', 'Phone', { required: true }), field('3', 'Gender')]),
+    openSession: async () => new FakeSession([field('0', 'Full name', { required: true }), field('1', 'Email'), field('2', 'Phone', { required: true }), field('3', 'Date of birth')]),
     enabledAdapters: new Set(['lever-rehearsal']), isPublicUrl: async () => true,
     saveScreenshot: async (index, site) => { saved.push(`${index}-${site}`); return `${index}.png`; },
   });
   assert.equal(report.cases.length, 2);
-  assert.equal(report.cases[0].status, 'NEEDS_USER_INPUT', 'phone did not stick, gender is left for the user');
+  assert.equal(report.cases[0].status, 'NEEDS_USER_INPUT', 'phone did not stick, the date of birth is left for the user');
   assert.equal(report.cases[1].status, 'BLOCKED', 'LinkedIn is never filled');
   assert.deepEqual(saved, ['0-jobs.lever.co']);
   const fields = report.cases[0].fields;

@@ -48,6 +48,10 @@ a restart). The second fill must be the same as the one the user looked at, or t
    token: an assistant cannot prove that the user agreed. Nor an admin in support access.
 6c. What can be approved (amended 2026-12-13): only a fill with a picture of every page, and in Telegram only when the
    card shows that picture and every AI answer in full.
+6d. Choices (amended 2026-12-13, owner's decision): JobPilot may click options, radio buttons, checkboxes and yes/no buttons
+   to enter an answer the user gave, including consents, in a review and in a submit run. Never a guess, a general default
+   for a box to tick, or an AI answer. Optional questions left blank no longer hold back a submit. The application page
+   offers the questions left and the Submit button for every application, not only those sent from Telegram.
 7. Outcomes are unchanged: `SUBMITTED` only on a recognised confirmation page, `SUBMISSION_UNKNOWN` otherwise, never
    retried; a process that dies during a submit run records `SUBMISSION_UNKNOWN`.
 

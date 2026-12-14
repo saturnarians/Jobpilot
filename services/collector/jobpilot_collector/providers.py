@@ -12,7 +12,7 @@ import html
 import re
 from datetime import datetime, timezone
 from typing import Any, Callable
-from urllib.parse import quote
+from urllib.parse import quote, urlsplit
 
 MAX_DESCRIPTION = 30_000
 
@@ -129,9 +129,11 @@ def _greenhouse(payload: Any, company: str | None, board: str | None = None) -> 
     for job in jobs:
         location = _location((job.get("location") or {}).get("name") if isinstance(job.get("location"), dict) else None)
         url = _text(job.get("absolute_url"))
-        if board and not (url or "").startswith("https://") and _text(job.get("id")):
-            # Some employers link to a plain-http careers page; Greenhouse's own job page is always https.
-            url = f"https://job-boards.greenhouse.io/{quote(board, safe='')}/jobs/{_text(job.get('id'))}"
+        # The apply link is Greenhouse's own page: JobPilot fills that form, while an employer's careers page is often a
+        # wrapper (or a plain-http or bot-checked one). It redirects to the employer's page where the employer wants that.
+        own = f"https://job-boards.greenhouse.io/{quote(board, safe='')}/jobs/{_text(job.get('id'))}" if board and _text(job.get("id")) else None
+        if own and not (url or "").startswith("https://"):
+            url = own
         out.append({
             "id": _text(job.get("id")),
             "title": _text(job.get("title")),
@@ -140,7 +142,7 @@ def _greenhouse(payload: Any, company: str | None, board: str | None = None) -> 
             "work_mode": _mode_from_location(location),
             # Greenhouse returns HTML that is itself HTML-escaped (&lt;p&gt;…), hence the double unescape.
             "description": _html_to_text(html.unescape(_text(job.get("content")) or "")),
-            "apply_url": url,
+            "apply_url": url if not own or (urlsplit(url).hostname or "").endswith(".greenhouse.io") else own,
             "source_url": url,
             "posted_at": _iso(job.get("first_published") or job.get("updated_at")),
         })

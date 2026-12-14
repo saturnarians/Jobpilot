@@ -102,6 +102,10 @@ export interface BrowserSession {
   selectOption(ref: string, value: string): Promise<void>;
   upload(ref: string, path: string): Promise<void>;
   readValue(ref: string): Promise<string>;
+  /** Optional: what a dropdown offers, so the user can answer it in JobPilot. Chooses nothing. */
+  readOptions?(ref: string): Promise<string[]>;
+  /** Evaluation only: the text of the button submit() would press ('' when unclear). Clicks nothing. */
+  submitButton?(): Promise<string>;
   /**
    * Optional AI fallback: find the form field that asks for `description` (a fact key, never a value).
    * Returns a ref from listFields(), or null.
@@ -137,7 +141,7 @@ export interface SubmitEvidence {
 }
 
 // A confirmation page, not a button click, is the only proof of submission (docs/automation-safety.md §7).
-const CONFIRMATION_TEXT = /thank(s| you) for (applying|your application|your interest|submitting)|application (was |has been )?(successfully )?(submitted|received|sent)|we('ve| have) received your application/i;
+const CONFIRMATION_TEXT = /thank(s| you) for (applying|your application|your interest|submitting)|application (was |has been )?(successfully )?(submitted|received|sent)|we('ve| have) received your application|(danke|vielen dank) für (deine|ihre|die) bewerbung|bewerbung (wurde )?(erfolgreich )?(gesendet|übermittelt|eingegangen|versendet)|merci (pour|d'avoir) (votre candidature|postulé)|candidature (a (bien )?été )?(envoyée|reçue)|gracias por (tu|su) (solicitud|candidatura|postulación)|solicitud (ha sido )?(enviada|recibida)|bedankt voor je sollicitatie/i;
 const CONFIRMATION_PATH = /\/(thanks|thank-you|thankyou|thank_you|confirmation|submitted|success)(\/|$)/i;
 /**
  * CONFIRMED only on a confirmation signal that appeared because of the submit: confirmation wording that was not on
@@ -280,10 +284,19 @@ export async function runPrefillRehearsal(input: RehearsalInput, openSession: ()
 
   const session = await openSession();
   try {
-    const { finalUrl } = await session.open(target.formUrl);
-    // A redirect off the portal (login wall, another site) is not a form we support.
+    /** Opens a portal's form, at its redirect-free address when the usual one leads to the employer's own site. */
+    const openForm = async (form: AtsTarget) => {
+      const opened = await session.open(form.formUrl);
+      if (resolvePrefillTarget(opened.finalUrl, allowGeneric)?.adapterId === form.adapterId) return opened.finalUrl;
+      const url = new URL(form.formUrl);
+      const direct = portalForHost(url.hostname)?.direct?.(url.pathname);
+      return direct ? (await session.open(direct)).finalUrl : opened.finalUrl;
+    };
+    const finalUrl = await openForm(target);
     const landed = resolvePrefillTarget(finalUrl, allowGeneric);
-    if (!landed || landed.adapterId !== target.adapterId || (generic && !await isPublic(finalUrl))) return offSite();
+    // A redirect (login wall, another site) is followed only to a site JobPilot fills, under that site's own rules.
+    if (!landed || !input.enabledAdapters.has(landed.adapterId) || (landed.adapterId === 'generic-rehearsal' && !await isPublic(finalUrl))) return offSite();
+    if (landed.adapterId !== target.adapterId) { target = landed; generic = landed.adapterId === 'generic-rehearsal'; }
     const stillSafe = async () => !generic || !session.currentUrl || await isPublic(await session.currentUrl());
     const screenshotIfSafe = async () => await stillSafe() ? await session.screenshot() : null;
     const blockedByChallenge = async (): Promise<RehearsalResult | null> => {
@@ -292,7 +305,7 @@ export async function runPrefillRehearsal(input: RehearsalInput, openSession: ()
       if (challenge === 'NONE') return null;
       // Never solve or bypass: hand over to the candidate.
       // JobPilot never holds external logins: sign-in portals are filled by the extension in the user's own Chrome.
-      return result('BLOCKED', challenge === 'LOGIN_REQUIRED' ? 'The portal asks you to sign in. Sign in in your own Chrome and use the JobPilot extension to fill it.' : 'The portal shows a verification check. Continue yourself.',
+      return result('BLOCKED', challenge === 'LOGIN_REQUIRED' ? 'The portal asks you to sign in. Sign in in your own Chrome and use the JobPilot extension to fill it.' : 'The site shows a verification check, which JobPilot never solves. Open it in your own Chrome and fill it with the JobPilot extension.',
         { adapterId: target!.adapterId, formUrl: target!.formUrl, screenshot: await screenshotIfSafe() });
     };
     // Something JobPilot clicked may have sent the form (a JavaScript Next button). Reported, never hidden or retried.
@@ -312,8 +325,7 @@ export async function runPrefillRehearsal(input: RehearsalInput, openSession: ()
       if (embedded.length === 1) {
         target = embedded[0]!;
         generic = false;
-        const opened = await session.open(target.formUrl);
-        if (resolveAtsTarget(opened.finalUrl)?.adapterId !== target.adapterId) return offSite();
+        if (resolveAtsTarget(await openForm(target))?.adapterId !== target.adapterId) return offSite();
         const again = await blockedByChallenge();
         if (again) return again;
       }
@@ -321,12 +333,14 @@ export async function runPrefillRehearsal(input: RehearsalInput, openSession: ()
 
     let fields = await session.listFields();
     // Smart page detection: a posting page with no form, but one Apply link or button, leads to the form.
-    if (!fields.length && session.openApplication) {
+    // A lone search, newsletter or "share this job" box is not an application form either.
+    if ((fields.length < 2 || !asksAboutApplicant(fields)) && session.openApplication) {
+      const before = session.currentUrl ? await session.currentUrl() : target.formUrl;
       const entry = await session.openApplication();
       if (entry.confirmationAppeared) return await mayHaveSent([]);
       const now = session.currentUrl ? await session.currentUrl() : target.formUrl;
       // Wherever the Apply link led, that address must be one JobPilot fills, even if no form showed up there.
-      if (now !== target.formUrl && !resolvePrefillTarget(now, allowGeneric)) return offSite();
+      if (now !== before && now !== target.formUrl && !resolvePrefillTarget(now, allowGeneric)) return offSite();
       if (entry.moved) {
         // The form may live on another site (a company page linking to Greenhouse): that site must be one JobPilot fills.
         const moved = resolvePrefillTarget(now, allowGeneric);
@@ -339,7 +353,10 @@ export async function runPrefillRehearsal(input: RehearsalInput, openSession: ()
         fields = await session.listFields();
       }
     }
-    if (!fields.length) return result('FAILED', generic ? 'No application form was found on this page. If the form opens after an Apply button, paste the form\'s own link.' : 'No application form was found on the page.',
+    // Jobvite shows the employer's privacy terms before its form; accepting them is the applicant's decision.
+    if (fields.length === 1 && fields[0].kind === 'select') return result('BLOCKED', 'The site asks you to accept its terms before it shows the form. Open it in your own Chrome, then fill it with the JobPilot extension.',
+      { adapterId: target.adapterId, formUrl: target.formUrl, screenshot: await screenshotIfSafe() });
+    if (!fields.length || (generic && !asksAboutApplicant(fields))) return result('FAILED', generic ? 'No application form was found on this page. If the form opens after an Apply button, paste the form\'s own link.' : 'No application form was found on the page.',
       { adapterId: target.adapterId, formUrl: target.formUrl, screenshot: await screenshotIfSafe() });
 
     const flags = input.flags ?? AUTOPILOT_OFF;
@@ -397,6 +414,10 @@ export async function runPrefillRehearsal(input: RehearsalInput, openSession: ()
   }
 }
 
+/** False for a page whose only boxes are for searching or for a newsletter (job boards show them on every posting). */
+const asksAboutApplicant = (fields: FormField[]) => fields.some((field) => field.kind !== 'email' && field.kind !== 'checkbox' && !/search|newsletter|subscribe/i.test(field.label));
+const MAX_READ_MENUS = 20;
+
 /** Plans and fills the fields of one page, reading every value back. */
 async function fillPage(session: BrowserSession, fields: FormField[], input: RehearsalInput, flags: AutopilotFlags): Promise<FieldReport[]> {
   const plan = planFields(fields, input.facts, input.materials, { answers: input.answers, flags });
@@ -404,24 +425,50 @@ async function fillPage(session: BrowserSession, fields: FormField[], input: Reh
   for (const ref of await mapWithAi(fields, plan, input)) locatedByAi.add(ref);
   // Last, so facts and saved answers always win over a generated answer.
   const drafted = await draftOpenQuestions(fields, plan, input);
-  const reports: FieldReport[] = [];
-  for (const field of plan) {
-    const report: FieldReport = { ...field, filled: false, verified: false, locatedByAi: locatedByAi.has(field.ref), draftedByAi: drafted.has(field.ref) };
-    if (field.status === 'PLANNED' && field.value !== undefined) {
-      try {
-        if (field.action === 'FILL') await session.fill(field.ref, field.value);
-        else if (field.action === 'SELECT') await session.selectOption(field.ref, field.value);
-        else if (field.action === 'UPLOAD') await session.upload(field.ref, field.value);
-        report.filled = true;
-        // Read back: a site script can reformat or clear a value, and a click is not proof of anything.
-        const actual = await session.readValue(field.ref);
-        report.verified = field.action === 'UPLOAD' ? actual.length > 0 : actual.trim() === field.value.trim();
-        if (!report.verified) { report.status = 'NEEDS_USER_INPUT'; report.reason = 'The value did not stick; check this field yourself.'; }
-      } catch {
-        report.status = 'NEEDS_USER_INPUT'; report.reason = 'Could not fill this field; fill it yourself.';
-      }
+  const reports = plan.map((field): FieldReport => ({ ...field, filled: false, verified: false, locatedByAi: locatedByAi.has(field.ref), draftedByAi: drafted.has(field.ref) }));
+  const toFill = reports.filter((report) => report.status === 'PLANNED' && report.value !== undefined);
+  const write = async (report: FieldReport) => {
+    try {
+      if (report.action === 'FILL') await session.fill(report.ref, report.value!);
+      else if (report.action === 'SELECT') await session.selectOption(report.ref, report.value!);
+      else if (report.action === 'UPLOAD') await session.upload(report.ref, report.value!);
+      report.filled = true;
+    } catch { /* stays unfilled, or keeps what the first pass wrote; the read-back below decides */ }
+  };
+  // Read back: a site script can reformat or clear a value, and a click is not proof of anything.
+  const holds = async (report: FieldReport) => {
+    const actual = report.filled ? await session.readValue(report.ref).catch(() => '') : '';
+    return report.action === 'UPLOAD' ? actual.length > 0 : actual.trim() === report.value!.trim();
+  };
+  for (const report of toFill) await write(report);
+  // Pages that finish starting up after the first fields were typed (Greenhouse) wipe them, and dropdowns do not open
+  // until then. So everything is checked once the whole form is done, what is missing is written again, and only
+  // what the form holds at the very end counts.
+  for (let pass = 0; pass < 10; pass++) {
+    let lost = false;
+    for (const report of toFill) {
+      if (await holds(report) || (pass && !report.filled)) continue;
+      // Empty again means wiped; a value the site wrote its own way is not going to change by waiting.
+      lost ||= report.filled && !await session.readValue(report.ref).catch(() => '');
+      await write(report);
     }
-    reports.push(report);
+    if (!lost) break;
+    // Something wiped a value, so the page is still starting up: give it a moment before checking again.
+    await new Promise((resolve) => setTimeout(resolve, 1000));
+  }
+  for (const report of toFill) {
+    report.verified = await holds(report);
+    if (report.verified) continue;
+    report.status = 'NEEDS_USER_INPUT';
+    report.reason = report.filled ? 'The value did not stick; check this field yourself.' : 'Could not fill this field; fill it yourself.';
+  }
+  // So the user can answer an open dropdown in JobPilot, show what it offers.
+  if (session.readOptions && input.mode !== 'SUBMIT') {
+    const menus = reports.filter((report, index) => report.required && report.status === 'NEEDS_USER_INPUT' && fields[index].combobox).slice(0, MAX_READ_MENUS);
+    for (const report of menus) {
+      const options = await session.readOptions(report.ref).catch(() => []);
+      if (options.length) report.options = options.slice(0, 100);
+    }
   }
   return reports;
 }
@@ -444,7 +491,8 @@ async function maybeSubmit(session: BrowserSession, input: RehearsalInput, flags
   if (reports.some((item) => item.draftedByAi && item.filled) && (input.approvedFingerprint || !flags.submitAiAnswers)) {
     return notSubmitted('some answers were drafted by AI and need your review.');
   }
-  const pending = reports.filter((item) => item.status === 'NEEDS_USER_INPUT' || (item.required && !item.verified && item.status !== 'ALREADY_FILLED'));
+  // Optional questions left blank do not hold the form back; a value the form lost does.
+  const pending = reports.filter((item) => (item.status === 'NEEDS_USER_INPUT' && (item.required || item.filled)) || (item.required && !item.verified && item.status !== 'ALREADY_FILLED'));
   if (pending.length) return notSubmitted(`${pending.length} field(s) still need your answer.`);
   // Approved submit: only what the user looked at is sent. Any difference (the employer edited the form, a fact or
   // file changed, a field filled differently) stops before the click and asks for a fresh review.
@@ -471,7 +519,11 @@ async function maybeSubmit(session: BrowserSession, input: RehearsalInput, flags
       { ...base, screenshot: await session.screenshot().catch(() => null) });
   }
   const screenshot = await session.screenshot().catch(() => null);
-  return classifySubmission(evidence, target.formUrl) === 'CONFIRMED'
+  const confirmed = classifySubmission(evidence, target.formUrl) === 'CONFIRMED';
+  if (!confirmed && await session.detectChallenge().catch(() => 'NONE') === 'VISIBLE_CHALLENGE') {
+    return result('SUBMISSION_UNKNOWN', `The site asked for a verification check after Submit, so your application was probably not sent. Finish it yourself at ${target.formUrl}`, { ...base, screenshot });
+  }
+  return confirmed
     ? result('SUBMITTED', 'Submitted. The portal showed a confirmation page.', { ...base, screenshot, submitted: true })
     : result('SUBMISSION_UNKNOWN', `Submission not yet confirmed: no confirmation page appeared. Check your email or the portal; if there is no confirmation, submit it yourself at ${target.formUrl}`, { ...base, screenshot });
 }
@@ -561,7 +613,7 @@ async function draftOpenQuestions(fields: FormField[], plan: PlannedField[], inp
   if (!input.draftAnswers) return drafted;
   const open = plan.map((planned, index) => ({ planned, index, field: fields[index] })).filter(({ planned, field }) =>
     field && !planned.source && (planned.status === 'SKIPPED' || planned.status === 'NEEDS_USER_INPUT')
-    && planned.reason.includes('None of your facts') && isOpenQuestion(field.label, field.kind)).slice(0, MAX_DRAFT_QUESTIONS);
+    && planned.reason.includes('None of your facts') && !field.combobox && isOpenQuestion(field.label, field.kind)).slice(0, MAX_DRAFT_QUESTIONS);
   if (!open.length) return drafted;
   let answers: Awaited<ReturnType<AnswerDrafter>>;
   try { answers = await input.draftAnswers(open.map(({ field }) => field.label.slice(0, 500))); } catch { return drafted; }

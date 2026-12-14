@@ -22,7 +22,14 @@ const CATEGORY_PATTERNS: Array<[AnswerCategory, RegExp]> = [
   ['EEO_DISABILITY', /disab/i],
 ];
 
+/**
+ * "Can you work here without sponsorship?" turns a yes/no default upside down: "No, I need no sponsorship" would read as
+ * "No, I cannot". Such a question belongs to no category, so only the user's answer to that very question is used.
+ */
+const TURNED_AROUND = /\b(without|not (need|requir\w*)|no need|don'?t (need|require))\b/i;
+
 export function categorizeQuestion(label: string): AnswerCategory | null {
+  if (/sponsor|visa|permit|authori[sz]/i.test(label) && TURNED_AROUND.test(label)) return null;
   return CATEGORY_PATTERNS.find(([, pattern]) => pattern.test(label))?.[0] ?? null;
 }
 

@@ -17,6 +17,8 @@ export type RehearsalRecordStatus = 'QUEUED' | 'RUNNING' | RehearsalStatus;
 export interface StoredFieldReport {
   label: string; kind: FieldReport['kind']; required: boolean; status: FieldReport['status'];
   filled: boolean; verified: boolean; locatedByAi: boolean; source: FieldReport['source'] | null; reason: string;
+  /** The question as the user reads it, and the answers it offers (absent on older reports and free-text questions). */
+  question?: string; options?: string[];
   /** Absent on reports stored before AI drafting existed. */
   draftedByAi?: boolean;
 }
@@ -298,7 +300,8 @@ export class PrefillRehearsalService {
       }, this.deps.openSession);
       status = run.status; reason = run.reason; submitted = run.submitted; fingerprint = run.planFingerprint;
       fields = run.fields.map((field) => ({ label: field.label, kind: field.kind, required: field.required, status: field.status, filled: field.filled,
-        verified: field.verified, locatedByAi: field.locatedByAi, draftedByAi: field.draftedByAi, source: field.source ?? null, reason: field.reason }));
+        verified: field.verified, locatedByAi: field.locatedByAi, draftedByAi: field.draftedByAi, source: field.source ?? null, reason: field.reason,
+        ...(field.status === 'NEEDS_USER_INPUT' ? { question: field.question, options: field.options } : {}) }));
       if (run.screenshot && run.screenshot.length <= MAX_SCREENSHOT_BYTES) shot = Buffer.from(run.screenshot).toString('base64');
     } catch {
       // loadInputs can fail when the profile was unpinned or a CV was deleted; report it without detail.

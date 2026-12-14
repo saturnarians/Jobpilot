@@ -8,6 +8,8 @@
 import { runPrefillRehearsal, resolvePrefillTarget, PREFILL_CONSENT_SCOPE, type BrowserSession, type FieldMapper, type PrefillAdapterId, type FieldReport } from './prefill-rehearsal.ts';
 import { summarize, portalOf, siteOf, type AccuracyStats } from './fill-accuracy.ts';
 import type { PlanFact } from './field-plan.ts';
+import { AUTOPILOT_OFF } from './autopilot.ts';
+import type { SavedAnswer } from '../../application-answers/src/answers.ts';
 import type { AnswerDrafter } from './prefill-rehearsal.ts';
 
 /** Clearly fake, so a report can show values safely and no real person is ever entered into a form. */
@@ -17,6 +19,12 @@ export const EVAL_PERSONA: PlanFact[] = [
   ['linkedin', 'https://www.linkedin.com/in/example-eval'], ['github', 'https://github.com/example-eval'], ['website', 'https://example.com'],
   ['current company', 'Example Labs'], ['current title', 'Software Engineer'],
 ].map(([key, value]) => ({ key, value, verified: true }));
+
+/** What a user who saved answers to the usual questions would have: the same made-up person, so choices get tested too. */
+export const EVAL_ANSWERS: SavedAnswer[] = ([
+  ['WORK_AUTHORIZATION', 'Yes'], ['VISA_SPONSORSHIP', 'No'], ['SALARY', '50000'], ['NOTICE_PERIOD', '1 month'], ['RELOCATION', 'Yes'],
+  ['EEO_GENDER', 'Decline to self-identify'], ['EEO_RACE_ETHNICITY', 'Decline to self-identify'], ['EEO_VETERAN', 'I am not a protected veteran'], ['EEO_DISABILITY', 'I do not want to answer'],
+] as const).map(([category, answer]) => ({ question: null, category, answer }));
 
 /**
  * Made-up career facts for `--drafts`: enough for "Why us?" / "Describe a project" answers, and clearly fake.
@@ -33,6 +41,8 @@ export const EVAL_STORY: Array<{ id: string; key: string; value: string; verifie
 export interface EvalCase { url: string; formUrl: string | null; adapter: string; site: string; status: string; reason: string;
   fields: Array<Pick<FieldReport, 'label' | 'kind' | 'required' | 'status' | 'filled' | 'verified' | 'locatedByAi' | 'reason' | 'value'> & { source: string | null; draftedByAi?: boolean }>;
   screenshot: string | null; wrong: number[] | null; durationMs: number;
+  /** The button a submit would press; found, never pressed. */
+  submitButton?: string;
   /** For stopped forms: what looked like a verification check (frame hosts, sizes, widget modes). */
   evidence?: string }
 export interface EvalReport { startedAt: string; persona: string; ai: boolean; drafts?: boolean; cases: EvalCase[]; total: AccuracyStats; byPortal: Array<{ name: string } & AccuracyStats> }
@@ -66,16 +76,18 @@ export async function runEval(urls: string[], deps: EvalDeps): Promise<EvalRepor
     const target = resolvePrefillTarget(url, deps.enabledAdapters.has('generic-rehearsal'));
     // Read the challenge evidence just before the browser closes, for the report only.
     let evidence = '';
+    let submitButton = '';
     const openSession = async () => {
       const session = await deps.openSession();
       // Wrap close in place: copying the session ({...session}) would drop methods of class-based sessions.
       const close = session.close.bind(session);
-      session.close = async () => { if (session.challengeEvidence) evidence = await session.challengeEvidence().catch(() => ''); await close(); };
+      session.close = async () => { submitButton = await session.submitButton?.().catch(() => '') ?? ''; if (session.challengeEvidence) evidence = await session.challengeEvidence().catch(() => ''); await close(); };
       return session;
     };
     const run = await runPrefillRehearsal({
       userId: 'eval', sessionId: 'eval', jobUrl: url, facts: EVAL_PERSONA, materials: { resumePath: deps.resumePath },
       consent: { userId: 'eval', sessionId: 'eval', scope: PREFILL_CONSENT_SCOPE, consentedAt: now().toISOString() },
+      answers: EVAL_ANSWERS, flags: { ...AUTOPILOT_OFF, reuseAnswers: true, sensitiveDefaults: true },
       enabledAdapters: deps.enabledAdapters, isPublicUrl: deps.isPublicUrl, mapFields: deps.mapFields ?? undefined, mode: 'REHEARSAL',
       draftAnswers: deps.draftAnswersFor ? deps.draftAnswersFor(url, siteOf(url)) : undefined,
     }, openSession);
@@ -87,11 +99,11 @@ export async function runEval(urls: string[], deps: EvalDeps): Promise<EvalRepor
         verified: field.verified, locatedByAi: field.locatedByAi, draftedByAi: field.draftedByAi, reason: field.reason, source: field.source ? ('key' in field.source ? field.source.key : 'name' in field.source ? field.source.name : field.source.type === 'AI_DRAFT' ? 'AI draft' : 'saved answer') : null,
         // Persona values are fake, so they are shown to make checking easy. File paths are shortened.
         value: field.action === 'UPLOAD' ? '(CV file)' : field.value })),
-      screenshot, wrong: null, durationMs: Date.now() - started, ...(run.status === 'BLOCKED' && evidence ? { evidence } : {}),
+      screenshot, wrong: null, submitButton, durationMs: Date.now() - started, ...(run.status === 'BLOCKED' && evidence ? { evidence } : {}),
     });
     const left = run.fields.filter((field) => field.status === 'NEEDS_USER_INPUT' && !field.filled).map((field) => `${field.label.slice(0, 40) || '(no label)'} [${field.kind}]`);
     const unstuck = run.fields.filter((field) => field.filled && !field.verified).map((field) => `${field.label.slice(0, 40)} [${field.kind}]`);
-    deps.log?.(`${index + 1}/${urls.length} ${site}: ${run.status} · ${run.fields.filter((field) => field.filled && field.verified).length}/${run.fields.length} filled · ${run.reason}`
+    deps.log?.(`${index + 1}/${urls.length} ${site}: ${run.status} · ${run.fields.filter((field) => field.filled && field.verified).length}/${run.fields.length} filled · ${run.fields.length ? `submit button: ${submitButton || 'NOT FOUND'} · ` : ''}${run.reason}`
       + (unstuck.length ? ` · did not stick: ${unstuck.join(' | ')}` : '') + (left.length ? ` · left: ${left.slice(0, 10).join(' | ')}` : '')
       + (run.status === 'BLOCKED' && evidence ? ` · check: ${evidence}` : ''));
   }
@@ -141,6 +153,7 @@ export function portalVerdicts(report: EvalReport, portals: readonly string[]): 
       const unstuck = item.fields.filter((field) => field.filled && !field.verified).length;
       if (unstuck) out.push(`${unstuck} value(s) did not stick`);
       const unreadable = item.fields.filter((field) => unreadableLabel(field.label)).length;
+      if (item.submitButton === '') out.push('submit button not found');
       if (unreadable) out.push(`${unreadable} field(s) without a readable label`);
       return out;
     };

@@ -98,11 +98,11 @@ const NEXT_SCRIPT = `(() => {${SHARED}
   return 1;
 })()`;
 
-const SIGNATURE_SCRIPT = `(() => [...document.querySelectorAll('input:not([type=hidden]), textarea, select')]
+const SIGNATURE_SCRIPT = `(() => [...document.querySelectorAll('input:not([type=hidden]):not([readonly]), textarea, select')]
   .filter((element) => element.getClientRects().length).map((element) => element.name + '|' + element.id + '|' + element.type).join(','))()`;
 const PAGE_TEXT_SCRIPT = `(() => (document.body ? document.body.innerText : '').slice(0, 20000))()`;
 const BLOCKED_SCRIPT = `(() => window.__jobpilotBlocked || 0)()`;
-const READY_SCRIPT = `(() => [...document.querySelectorAll('input:not([type=hidden]), textarea, select')].some((element) => element.getClientRects().length))()`;
+const READY_SCRIPT = `(() => [...document.querySelectorAll('input:not([type=hidden]):not([readonly]), textarea, select')].some((element) => element.getClientRects().length))()`;
 
 export interface NavigationResult {
   /** The page now shows a different set of form controls (or, for open, a form at all). */
@@ -125,8 +125,10 @@ async function afterClick(page: PageLike, before: { signature: string; text: str
   while (Date.now() < deadline) {
     await wait(300);
     try {
+      const last = signature;
       signature = await page.evaluate<string>(SIGNATURE_SCRIPT);
-      if (signature && signature !== before.signature && await page.evaluate<boolean>(READY_SCRIPT)) break;
+      // Twice the same: a form that slides in (BambooHR) shows its first control well before the rest.
+      if (signature && signature !== before.signature && signature === last && await page.evaluate<boolean>(READY_SCRIPT)) break;
     } catch { /* mid-navigation */ }
   }
   const text = await page.evaluate<string>(PAGE_TEXT_SCRIPT).catch(() => '');

@@ -26,6 +26,8 @@ export interface AtsPortal {
   /** The application form's path and query for a posting or form path, or null when the path is not a posting. */
   form: (path: string, url: URL) => { path: string; query?: Record<string, string> } | null;
   evidence: 'documented' | 'observed';
+  /** The same form at an address that does not redirect to the employer's own site, for a form URL from `form`. */
+  direct?: (formPath: string) => string | null;
   /** Extra signs that a submit reached the portal's confirmation page (on top of the shared ones). */
   confirmation?: { path?: RegExp; text?: RegExp };
 }
@@ -38,6 +40,8 @@ export const ATS_PORTALS: readonly AtsPortal[] = Object.freeze([
   {
     // <host>/<board>/jobs/<id>; the form is on the posting page. Company sites embed the same form in an iframe at
     // /embed/job_app?for=<board>&token=<id> (Greenhouse's documented embed); that is opened as the board's own page.
+    // Employers can make the board page redirect to their own careers site; the documented embed never does.
+    direct: (path) => { const m = match(path, `/(${SLUG})/jobs/(\\d+)`); return m ? `https://job-boards.greenhouse.io/embed/job_app?for=${m[1]}&token=${m[2]}` : null; },
     id: 'greenhouse-rehearsal', name: 'Greenhouse', hosts: ['boards.greenhouse.io', 'job-boards.greenhouse.io'], evidence: 'documented',
     form: (path, url) => {
       if (match(path, '/embed/job_app')) {

@@ -54,18 +54,25 @@ export function autopilotFlagsFromEnv(env: Record<string, string | undefined> = 
 
 /**
  * The saved answer that applies to a form label, if the flags allow it.
- * Sensitive questions only ever use a category default the user set; ordinary questions use an exact
- * remembered question. Nothing is inferred from facts.
+ * Sensitive questions only ever use the user's answer to that question or a category default they set; ordinary
+ * questions use a remembered question. Nothing is inferred from facts.
  */
 export function findSavedAnswer(label: string, sensitive: boolean, answers: SavedAnswer[], flags: AutopilotFlags): SavedAnswer | null {
   if (!answers.length) return null;
   if (sensitive) {
     if (!flags.sensitiveDefaults) return null;
+    const exact = savedQuestion(label, answers);
+    if (exact) return exact; // the user's own answer to this very question beats their general default
     const category = categorizeQuestion(label);
     return category ? answers.find((item) => item.category === category && item.answer.trim()) ?? null : null;
   }
   if (!flags.reuseAnswers) return null;
-  // Page labels also carry field names and ids, so the saved question must appear within the label.
+  return savedQuestion(label, answers);
+}
+
+/** Page labels also carry field names and ids, so the saved question must appear within the label; the longest wins. */
+function savedQuestion(label: string, answers: SavedAnswer[]): SavedAnswer | null {
   const text = ` ${normalizeQuestion(label)} `;
-  return answers.find((item) => item.question && item.question.length >= 10 && text.includes(` ${item.question} `) && item.answer.trim()) ?? null;
+  return answers.filter((item) => item.question && item.question.length >= 10 && text.includes(` ${item.question} `) && item.answer.trim())
+    .sort((a, b) => b.question!.length - a.question!.length)[0] ?? null;
 }

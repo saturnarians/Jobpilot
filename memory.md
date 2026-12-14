@@ -1034,3 +1034,11 @@ This work is being continued in `/mnt/data/jobpilot-git-work`, cloned from the e
 - Next/Apply clicks: NETWORK_HOLD_SCRIPT (addInitScript) refuses fetch/XHR/WebSocket sends while a click is followed; if the page tried, the walk stops and planFingerprint is null. Multi-page reviews stack one screenshot per page (joinScreenshots).
 - Approving: session or linked Telegram only; access tokens and support access are refused; approve_submission removed from MCP. /instant-apply/sessions/:id has the Submit button. Telegram offers Submit only when the card shows the picture and all AI answers; pictures go as files (sendDocument).
 - Agent `assistant` gates access tokens. Password reset removes the Telegram link. Same form is never submitted twice, even from a new session. .env.example submits off.
+
+## 2026-12-13 — Fill and submit on every source (PR #79)
+
+- Reaching the form: invisible hCaptcha frames no longer stop Lever; board pages that redirect to the employer fall back to the Greenhouse embed (`direct` in ats-portals.ts) or continue on the employer's site as generic; full-page bot checks (Cloudflare, DataDome) are named instead of "no form found".
+- Choices: LIST_FIELDS_SCRIPT returns one field per question with `options`; pressChoices/chooseOption answer it from saved answers. Category defaults never tick boxes or answer "without sponsorship" questions (categorizeQuestion returns null).
+- The application page has "Your answers" and Submit (prefill-rehearsals accepts approvedFrom). Answers to one sensitive question are encrypted too.
+- Greenhouse jobs: apply_url is the board page, source_url the employer's.
+- Evidence: 42 live postings (made-up applicant, never submitted); submit proven on fixtures only.

@@ -83,6 +83,18 @@ the real form and that the confirmation page is recognised, then add the adapter
 Workday, iCIMS, Taleo and SuccessFactors are not on this path: they need the user's own sign-in, so the extension fills
 them in the user's Chrome and the user submits.
 
+### Live check of filling, 2026-12-13 (made-up applicant, nothing submitted)
+
+| Source | Result |
+|---|---|
+| Greenhouse, Lever, Ashby, Workable, Recruitee, Personio, Breezy, Teamtailor, JazzHR | form reached, details and choices filled and read back, Submit button recognised |
+| Arbeitnow | follows the link to the employer's form |
+| Jobvite | stops: the employer's privacy terms come before the form, and accepting them is the applicant's decision |
+| SmartRecruiters, BambooHR, Himalayas, Jobicy | stops: the site shows a bot check. The extension fills these in the user's own Chrome |
+
+Pressing Submit was tested only on JobPilot's own test pages, never on an employer's site. A portal can also show a bot
+check after Submit; the run then says the application was probably not sent.
+
 ### Finding jobs on these portals
 
 The collector reads Greenhouse, Lever, Ashby and **SmartRecruiters** company boards through their documented public

@@ -1,6 +1,7 @@
 /** Routes: autopilot. Each function returns NEXT when the request is not one of its routes. */
 import { AnswerError } from '../../../../packages/application-answers/src/answers-service.ts';
 import { autopilotFlagsFromEnv } from '../../../../packages/browser-prefill/src/autopilot.ts';
+import { SENSITIVE_QUESTION } from '../../../../packages/matching/src/matching.ts';
 import { categorizeQuestion } from '../../../../packages/application-answers/src/answers.ts';
 import { executionSettings, secretBox, applicationAnswers, userAdmin } from '../composition.ts';
 import { send, readJson } from '../http/http.ts';
@@ -25,7 +26,7 @@ export async function autopilotRoutes(ctx: AuthedContext): Promise<unknown> {
     const { support } = ctx;
     const hideSensitive = support !== null && support.actorRole !== 'SUPERADMIN';
     // A free-text question can be sensitive too ("What is your expected salary?"), so the category column is not enough.
-    const isSensitive = (answer: { category?: unknown; question?: unknown }) => Boolean(answer.category) || (typeof answer.question === 'string' && categorizeQuestion(answer.question) !== null);
+    const isSensitive = (answer: { category?: unknown; question?: unknown }) => Boolean(answer.category) || (typeof answer.question === 'string' && (categorizeQuestion(answer.question) !== null || SENSITIVE_QUESTION.test(answer.question)));
     const refuse = () => send(response, 403, { error: { code: 'SUPPORT_NOT_ALLOWED', message: 'Sensitive answers can only be changed by the account owner or a superadmin.' } });
     try {
       if (method === 'GET' && !answersRoute[1]) {

@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { AUTOPILOT_OFF, autopilotFlagsFromEnv, findSavedAnswer, type AutopilotFlags } from '../packages/browser-prefill/src/autopilot.ts';
-import { categorizeQuestion, type SavedAnswer } from '../packages/application-answers/src/answers.ts';
+import { categorizeQuestion, normalizeQuestion, type SavedAnswer } from '../packages/application-answers/src/answers.ts';
 import { planFields, type FormField } from '../packages/browser-prefill/src/field-plan.ts';
 import {
   PREFILL_CONSENT_SCOPE, SUBMIT_CONSENT_SCOPE, classifySubmission, runPrefillRehearsal,
@@ -246,4 +246,25 @@ test('saved answers are validated, upserted and tenant-scoped', async () => {
     await answersService.delete(a.userId, a.tenantId, updated.id);
     assert.equal((await answersService.list(a.userId, a.tenantId)).length, 1);
   } finally { store.close(); }
+});
+
+test('a general default never answers a question that turns it around, and never ticks a box', () => {
+  const flags = { ...AUTOPILOT_OFF, reuseAnswers: true, sensitiveDefaults: true };
+  const answers = [{ question: null, category: 'VISA_SPONSORSHIP' as const, answer: 'No' }, { question: null, category: 'WORK_AUTHORIZATION' as const, answer: 'Yes' }];
+  const plan = (label: string, extra = {}, saved: Array<{ question: string | null; category: 'VISA_SPONSORSHIP' | 'WORK_AUTHORIZATION' | null; answer: string }> = answers) =>
+    planFields([{ ref: '0', label, question: label, kind: 'radio', required: true, currentValue: '', options: ['Yes', 'No'].map((text) => ({ value: text, text })), ...extra }], [], {}, { answers: saved, flags })[0];
+  assert.equal(plan('Will you require visa sponsorship?').value, 'No');
+  const turned = 'Are you eligible to work in this country without requiring sponsorship?';
+  assert.equal(plan(turned).status, 'NEEDS_USER_INPUT');
+  assert.equal(plan(turned, {}, [...answers, { question: normalizeQuestion(turned), category: null, answer: 'Yes' }]).value, 'Yes', 'the user\'s answer to that very question is used');
+  const box = { kind: 'checkbox' as const, options: [{ value: 'Yes', text: 'Yes' }] };
+  assert.equal(plan('You may be asked to prove your right to work', box).status, 'NEEDS_USER_INPUT');
+});
+
+test('every question kept out of the categories for being turned around still counts as sensitive', async () => {
+  const { SENSITIVE_QUESTION } = await import('../packages/matching/src/matching.ts');
+  for (const question of ['Can you work here without sponsorship?', 'Are you authorised to work without restriction?', 'Can you start without a permit?', 'Are you eligible to work without a visa?']) {
+    assert.equal(categorizeQuestion(question), null, question);
+    assert.match(question, SENSITIVE_QUESTION);
+  }
 });
