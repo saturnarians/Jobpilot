@@ -1043,6 +1043,37 @@ This work is being continued in `/mnt/data/jobpilot-git-work`, cloned from the e
 - Greenhouse jobs: apply_url is the board page, source_url the employer's.
 - Evidence: 42 live postings (made-up applicant, never submitted); submit proven on fixtures only.
 
+## 2026-12-14 — options matched by meaning (job type, workplace, reach, country)
+- Chris: JobPilot is for global, remote and local roles; full-time, part-time, contract. Added option-meanings.ts: phrase groups per kind (longest phrase first, negation and two-group options mean nothing, hybrid wins in workplace), countries via Intl.DisplayNames + aliases (codes only in capitals). pickOption uses it on raw option text; select-from-profile now uses pickOption (was exact). Extension copy kept in step; parity test also caught the extension missing the "Austin, United States" rule (fixed).
 ## 2026-12-14 — embedded portal forms: Ashby, Lever, Workable checked
 - Vendor docs: Ashby embeds an iframe jobs.ashbyhq.com/<org>/<job>?embed=js (already resolved on main); Lever and Workable widgets only link out (Apply-link following covers them); Workable iframes only on custom domains (not handled).
 - Added pendingEmbeds(): before the frame exists, build candidates from ?gh_jid + Greenhouse job_board script, and ?ashby_jid / data-jid + Ashby base URL. Re-checked by resolveAtsTarget; hostile ids refused. 3 real-Chrome tests; mutation check fails them.
+
+## 2026-12-14 — Bring your own AI key (migration 037)
+- Chris chose server-side own keys (option B) over keys kept in the extension: one place, works for web, extension, Telegram, MCP and the worker.
+- `packages/own-ai/src/own-ai-service.ts`: OwnAiKeyService (fixed provider list + operator JOBPILOT_OWN_AI_EXTRA_PROVIDERS, never user URLs; test call before save; SecretBox enc bound to tenant+user; last4 only; REJECTED on 401/403), OwnKeyCallBudget (`own:<userId>` in ai_call_usage, JOBPILOT_OWN_AI_DAILY_CALLS default 1000), RejectionWatchingGenerator.
+- `GeneratorConfig.forUser` + `aiFor(config, userId)`; every call site (drafting, screening, scoring x2, search chat, outreach x2, field map, page check, aiToday, status page) resolves once per call. `withOwnKeys` keeps the config non-null without a platform model. No cache, so changes apply at once in API and worker.
+- `GenerationUnavailableError.status` carries the provider's HTTP status.
+- Routes GET/PUT/DELETE /api/v1/own-ai (session only, rate-limited saves, refused in support access); account page section; privacy processor line; LEGAL_VERSION 2026-12-14; export hides api_key columns; deletion removes own: usage; data-key:rotate covers own keys.
+- Tests: tests/own-ai.test.ts (10), tests/own-ai-api.integration.test.ts (2, mutation-checked: dropping aiFor in search chat fails it), support-access and legal tests extended.
+- Not verified: live calls to OpenAI, Gemini, Groq, OpenRouter with real keys (sandbox has no provider access). Example model names on the page are hints; the save test is the real check.
+
+## 2026-12-14 — Step chooser (migration 038)
+
+- `packages/step-chooser` picks a button only when the fixed rules find no single one, from a list code already made safe. Agent id `navigator`, 50 picks a day.
+- It runs on the key saved under "Your own AI key" (`ownKeyConfig`), never on the platform model. The first version had its own `decision_keys` table, Account section and a Jev adapter: replaced before release so users save one key. Jev was left out because it only picks from options and cannot write drafts.
+- Migration 036 is skipped on purpose: local databases that ran the first version recorded it. 039 is source suggestions; new migrations start at 040.
+- Extension Fill and continue, then LinkedIn fill, are the next parts of docs/superpowers/specs/2026-12-14-*.
+
+## 2026-12-14 — Pasted links become job sources (migration 039)
+
+- boardFromJobUrl (packages/contracts/src/job-board-link.ts) maps a pasted link to a board: Greenhouse (incl. embed ?for=), Lever US/EU, Ashby, SmartRecruiters (case kept), Personio .de, Breezy, BambooHR, Recruitee. Other https sites → host only. LinkedIn/Indeed/Glassdoor (any country), Workday, social and short links → never suggested.
+- SourceSuggestions (packages/persistence/src/source-suggestions.ts): job_source_suggestions keyed by board or host; no user, tenant or full URL stored. Called after a new intake (/launch, extension) and a new remote-apply request (Telegram, MCP); suggestQuietly never fails the request. Cap 5,000 rows; NOT_FOUND/FAILED re-checked only when pasted again after 30 days.
+- Collector (suggestions.py): each full pass checks up to 10 due suggestions, most-pasted first, one feed request each; ADDED boards built by build_source (shared with load_registry) and collected with the registry. Providers with "auto_add_suggestions": false (Breezy, BambooHR, Recruitee) → NEEDS_REVIEW, never fetched until approved. A rejection during a check wins.
+- Admin: pnpm admin sources suggestions | approve <key> | reject <key> (audited; rejecting an ADDED source disables it and hides its jobs).
+- Correction to an earlier chat answer: Workday links cannot become sources (no third-party terms, reviewed 2026-12-06).
+
+## 2026-12-14 — extension: Fill and continue, Submit on tap, EEO from saved answers
+- Chris chose (over the morning's approved design): extension presses employer Submit only on his tap in the panel after review; EEO pages filled from his saved answers (server sends them only with sensitive defaults + encryption key).
+- fill-form.js: jobpilotSteps/Press/RequiredLeft/Signature/Confirmation, jobpilotBlockingGuard. apply-flow.js decideStep (pure). popup.js split into prepare/fillPage; continueFlow; submitReviewed re-checks page, presses once, never retries.
+- Real-Chrome 4-page fixture test; mutation checks on the no-Next-beside-Submit rule and the EEO guard fail the tests.

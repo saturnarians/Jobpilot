@@ -51,6 +51,9 @@ export interface QuickFillDraft { question: string; answer: string; sources: num
 export interface QuickFillResult {
   instantApplySessionId: string; fields: FillField[]; profileAutoSelected: boolean;
   drafts: QuickFillDraft[]; draftMaterialId: string | null; draftsSkipped: DraftSkip | null; automatedSubmission: false;
+  /** The user's sensitive-answers setting (JOBPILOT_AUTOPILOT_SENSITIVE_DEFAULTS with encryption): the extension fills
+   *  gender, ethnicity, veteran and disability questions, and equal-opportunity pages, only when this is true. */
+  sensitiveAnswers: boolean;
 }
 type QuickFillError = { status: number; error: { code: string; message: string } };
 
@@ -85,7 +88,7 @@ export async function quickFill(userId: string, tenantId: string, sessionId: str
     profileAutoSelected = true;
   }
   const fields = await buildFillFields(userId, tenantId, session.id, profile);
-  const base = { instantApplySessionId: session.id, fields, profileAutoSelected, automatedSubmission: false as const };
+  const base = { instantApplySessionId: session.id, fields, profileAutoSelected, automatedSubmission: false as const, sensitiveAnswers: autopilotFlagsFromEnv().sensitiveDefaults };
   const skip = (draftsSkipped: DraftSkip): QuickFillResult => ({ ...base, drafts: [], draftMaterialId: null, draftsSkipped });
 
   if (body.draftOpenQuestions !== true) return skip('NOT_REQUESTED');

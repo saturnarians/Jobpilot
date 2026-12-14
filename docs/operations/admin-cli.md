@@ -25,6 +25,9 @@ pnpm admin recommendations list <email|id> [--min-score N] [--limit N] [--json]
 pnpm admin pipeline run <email|id> [--json]
 pnpm admin accuracy [--days 30] [--json]
 pnpm admin sources health [--json]
+pnpm admin sources suggestions [--status STATUS] [--limit N] [--json]   # boards behind pasted job links
+pnpm admin sources approve <key> [--reason TEXT]   # a board waiting for review; checked on the next pass
+pnpm admin sources reject <key> [--reason TEXT]    # stops collecting it and hides its jobs now
 pnpm admin audit [--limit 50] [--json]
 ```
 

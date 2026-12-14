@@ -15,7 +15,7 @@ import type { DatabasePort } from '../../persistence/src/database-port.ts';
 const NOT_EXPORTED = new Set(['sessions', 'account_tokens', 'extension_access_tokens', 'extension_authorization_codes', 'billing_checkouts',
   'api_tokens', 'telegram_link_codes']);
 /** Columns never exported from any table. */
-const SECRET_COLUMN = /password|token|code_hash|pkce|nonce|screenshot_base64/i;
+const SECRET_COLUMN = /password|token|code_hash|pkce|nonce|screenshot_base64|api_key/i;
 /** Tables keyed only through a parent row the user owns. */
 const CHILD_TABLES: Array<{ table: string; column: string; parent: string }> = [
   { table: 'instant_apply_outbox', column: 'session_id', parent: 'SELECT id FROM instant_apply_sessions WHERE user_id=$1' },
@@ -85,7 +85,7 @@ export class AccountDataService {
       count += (await tx.execute('DELETE FROM candidate_profile_versions WHERE created_by_user_id=$1', [userId])).changes;
       for (const { table } of tables) count += (await tx.execute(`DELETE FROM ${table} WHERE user_id=$1`, [userId])).changes;
       count += (await tx.execute("DELETE FROM rate_limit_buckets WHERE bucket_key LIKE '%' || $1 || '%'", [userId])).changes;
-      count += (await tx.execute("DELETE FROM ai_call_usage WHERE scope = 'user:' || $1", [userId])).changes;
+      count += (await tx.execute("DELETE FROM ai_call_usage WHERE scope IN ('user:' || $1, 'own:' || $1)", [userId])).changes;
       count += (await tx.execute('DELETE FROM users WHERE id=$1 AND tenant_id=$2', [userId, tenantId])).changes;
       const others = await tx.queryOne<{ n: number }>('SELECT COUNT(*) AS n FROM users WHERE tenant_id=$1', [tenantId]);
       if (!Number(others?.n ?? 0)) count += (await tx.execute('DELETE FROM tenants WHERE id=$1', [tenantId])).changes;

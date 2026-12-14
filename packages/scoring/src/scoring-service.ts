@@ -14,7 +14,7 @@ import { randomUUID } from 'node:crypto';
 import type { DatabasePort } from '../../persistence/src/database-port.ts';
 import type { ApiPersistence } from '../../persistence/src/api-persistence.ts';
 import type { ResumeService } from '../../resume/src/resume-service.ts';
-import { GenerationUnavailableError, type GeneratorConfig } from '../../generation/src/text-generation.ts';
+import { aiFor, GenerationUnavailableError, type GeneratorConfig } from '../../generation/src/text-generation.ts';
 import { aiFitScore, buildScoringProfile, jobHash, rulesScore, rulesToTen, type ScorableJob, type ScoringProfile } from './scoring.ts';
 
 export type WorkMode = '' | 'REMOTE' | 'HYBRID' | 'ONSITE';
@@ -214,7 +214,7 @@ export class ScoringService {
 
     // 2-3. Reuse valid scores; AI for the most promising within both caps; rules estimates for the rest.
     const fresh = await this.scoreAndStore(userId, tenantId, profile, [...candidates.values()].map(({ job }) => job), options.aiPerPass ?? 25, result);
-    const ai = this.deps.generation;
+    const ai = await aiFor(this.deps.generation, userId);
 
     // 4. Queue what clears the bar (never twice; dismissed jobs stay dismissed).
     const now = this.now().toISOString();
@@ -243,7 +243,8 @@ export class ScoringService {
     const stored = new Map((await this.database.query<{ jobId: string; score: number; method: string; rulesScore: number; profileHash: string; jobHash: string }>(
       `SELECT job_id AS "jobId", score, method, rules_score AS "rulesScore", profile_hash AS "profileHash", job_hash AS "jobHash"
        FROM job_scores WHERE user_id = $1 AND tenant_id = $2`, [userId, tenantId])).map((row) => [row.jobId, row]));
-    const ai = this.deps.generation;
+    // This user's own key when they saved one, else the platform's model (docs/features/own-ai-key.md).
+    const ai = await aiFor(this.deps.generation, userId);
     const fresh = new Map<string, { score: number; method: 'AI' | 'RULES' }>();
     const toScore: Array<{ job: ScorableJob; hash: string; rules: number }> = [];
     for (const job of jobs) {

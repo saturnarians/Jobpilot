@@ -4,6 +4,7 @@
  * autopilot flags (off by default) and are never re-run after a crash: they become SUBMISSION_UNKNOWN.
  */
 import { randomUUID } from 'node:crypto';
+import type { StepChooser } from '../../step-chooser/src/decision-model.ts';
 import type { DatabasePort } from '../../persistence/src/database-port.ts';
 import type { PlanFact, PlanMaterials } from './field-plan.ts';
 import { AUTOPILOT_OFF, type AutopilotFlags } from './autopilot.ts';
@@ -42,6 +43,8 @@ export interface RehearsalInputs {
   facts: PlanFact[]; materials: PlanMaterials; answers?: SavedAnswer[]; cleanup?: () => Promise<void>;
   /** Per job, because drafting needs that job's generation consent. Absent: open questions are left for the user. */
   draftAnswers?: AnswerDrafter;
+  /** The user's own decision model (packages/step-chooser), when they saved their own AI key. */
+  chooseStep?: StepChooser;
 }
 export interface PrefillServiceDependencies {
   loadInputs: (task: { sessionId: string; userId: string; tenantId: string }) => Promise<RehearsalInputs>;
@@ -293,7 +296,7 @@ export class PrefillRehearsalService {
         facts: inputs.facts, materials: inputs.materials, enabledAdapters: this.deps.enabledAdapters(), aiLookupLimit: this.deps.aiLookupLimit ?? 0,
         flags: this.flags(), answers: inputs.answers ?? [], mode: task.mode,
         humanChallengeWaitMs: this.deps.humanChallengeWaitMs ?? 0,
-        isPublicUrl: this.deps.isPublicUrl, mapFields: this.deps.mapFields ?? undefined, draftAnswers: inputs.draftAnswers,
+        isPublicUrl: this.deps.isPublicUrl, mapFields: this.deps.mapFields ?? undefined, draftAnswers: inputs.draftAnswers, chooseStep: inputs.chooseStep,
         submitConsent: submitAllowed && task.submitConsentedAt
           ? { userId: task.userId, sessionId: task.sessionId, scope: SUBMIT_CONSENT_SCOPE, consentedAt: task.submitConsentedAt } : null,
         approvedFingerprint: task.approvedFingerprint,

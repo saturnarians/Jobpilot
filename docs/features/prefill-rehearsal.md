@@ -26,6 +26,18 @@ Structural guarantee: the `BrowserSession` port has no click, key-press or submi
 - Sensitive questions (salary, visa, eligibility, demographics, health, criminal record…) use the same `SENSITIVE_QUESTION` rule as screening-answer drafting and are always the candidate's.
 - Passwords are never filled.
 - Radio buttons, yes/no buttons, menus and checkboxes are one field per question, with the site's own options. They are chosen only from the user's answers ("Your answers" on the application page, `application_answers`), and only when exactly one option fits.
+- "Fits" includes options worded differently but meaning the same (`option-meanings.ts`; the extension has a copy,
+  and `tests/option-meanings.test.ts` runs both on the same cases):
+
+  | Kind | Same meaning | Never treated as the same |
+  |---|---|---|
+  | Job type | Full-time = Full time = FULL_TIME · Part-time · Contract = Contractor = Freelance = Fixed-term = Temporary · Internship = Intern = Trainee | Permanent and Full-time (a permanent job can be part-time) |
+  | Where | Remote = Fully remote = Work from home = WFH = Distributed · Hybrid ("Hybrid (2 days in office)" is hybrid) · On-site = Onsite = In office = In person | "Partially remote" and Remote (it is hybrid) |
+  | Reach | Worldwide = Global = Anywhere = International · Local = Local candidates only | |
+  | Country | Nigeria = NG = Nigeria +234 = Federal Republic of Nigeria; USA = United States of America; UK = United Kingdom; Türkiye = Turkey | "no" and Norway (codes count in capitals only); "Congo" (two countries) |
+
+  An option naming two job types ("Full-time or contract") or negating one ("Non-remote") is never taken. Dropdowns
+  filled from profile details use the same rules (before, only the exact wording matched).
 - A general default ("Sponsorship: No") never ticks a box and never answers a question that turns it around ("Can you work here without sponsorship?"). Those need the user's answer to that exact question.
 - Uploads only use an approved CV export; the cover-letter field only uses approved letter text.
 - Existing values are never overwritten. Hidden fields (honeypots) are not listed.

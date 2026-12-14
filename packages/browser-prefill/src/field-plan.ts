@@ -138,8 +138,9 @@ export function planFields(fields: FormField[], facts: PlanFact[], materials: Pl
     if (!fact.verified) return { ...base, status: 'NEEDS_USER_INPUT', source: { type: 'FACT', key: fact.key }, reason: `"${fact.key}" is not confirmed yet; confirm it to use it.` };
 
     if (field.kind === 'select') {
-      const option = field.options?.find((item) => item.text.trim().toLowerCase() === fact.value.trim().toLowerCase());
-      if (!option) return { ...base, status: 'NEEDS_USER_INPUT', source: { type: 'FACT', key: fact.key }, reason: `No option matches your "${fact.key}" exactly.` };
+      const options = field.options ?? [];
+      const option = options[pickOption(options.map((item) => item.text), fact.value)];
+      if (!option) return { ...base, status: 'NEEDS_USER_INPUT', source: { type: 'FACT', key: fact.key }, reason: `No single option matches your "${fact.key}".` };
       return { ...base, status: 'PLANNED', action: 'SELECT', value: option.value, source: { type: 'FACT', key: fact.key }, reason: `From your fact "${fact.key}".` };
     }
     if (field.kind === 'other') return { ...base, status: 'NOT_SUPPORTED', reason: 'This kind of field is not filled automatically.' };
