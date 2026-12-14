@@ -4,7 +4,7 @@
  */
 import { randomUUID } from 'node:crypto';
 import type { DatabasePort } from '../../persistence/src/database-port.ts';
-import type { GeneratorConfig } from '../../generation/src/text-generation.ts';
+import { aiFor, type GeneratorConfig } from '../../generation/src/text-generation.ts';
 import type { ScoringProfile } from '../../scoring/src/scoring.ts';
 import {
   buildOutreachRequest, findContactsInText, findContactsWithModel, mergeContacts, parseOutreach, templateDraft,
@@ -71,7 +71,7 @@ export class OutreachService {
   /** Reads text with rules, then (if a model is configured) with the model, keeping only verified people. */
   private async read(text: string, job: OutreachJob, source: ContactSource, sourceUrl: string | null, forUser: string): Promise<ContactCandidate[]> {
     const rules = findContactsInText(text, source, sourceUrl);
-    const ai = this.deps.generation;
+    const ai = await aiFor(this.deps.generation, forUser);
     if (!ai || await ai.budget.consume({ purpose: 'CONTACTS', userId: forUser }) !== 'OK') return rules;
     const model = await findContactsWithModel(ai.generator, ai.timeoutMs, text, job, source, sourceUrl).catch(() => []);
     return mergeContacts(rules, model);
@@ -182,7 +182,7 @@ export class OutreachService {
     const profile = await this.deps.profile(userId, tenantId);
     let body = templateDraft(profile, job, contact);
     let method: OutreachDraft['method'] = 'TEMPLATE';
-    const ai = this.deps.generation;
+    const ai = await aiFor(this.deps.generation, userId);
     if (ai && await ai.budget.consume({ purpose: 'OUTREACH', userId }) === 'OK') {
       const controller = new AbortController();
       const timer = setTimeout(() => controller.abort(), ai.timeoutMs);

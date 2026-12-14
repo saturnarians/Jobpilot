@@ -18,6 +18,8 @@ const REFUSED: ReadonlyArray<[methods: RegExp, path: RegExp]> = [
   // Approving submits an application; tokens and Telegram links would outlive the visit.
   [/./, /^\/api\/v1\/remote-apply\/requests\/[^/]+\/(approve|screenshot)$/i],
   [/./, /^\/api\/v1\/(api-tokens|telegram)(\/|$)/],
+  // A user's own AI key is their billing relationship with a provider: theirs to add, change or remove.
+  [/./, /^\/api\/v1\/own-ai$/],
   [/./, /^\/api\/v1\/(admin|extension)\//],
 ];
 export const refusedInSupport = (method: string, path: string): boolean => REFUSED.some(([methods, pattern]) => methods.test(method) && pattern.test(path));

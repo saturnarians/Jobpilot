@@ -9,7 +9,7 @@
  * The answer is a suggestion only. rehearsal.ts accepts a pair only if the field was unmatched and the fact exists,
  * and then applies the normal rules (sensitive questions stay with the user, selects need an exact option).
  */
-import { GenerationUnavailableError, type GeneratorConfig, type GenerationRequest } from '../../generation/src/text-generation.ts';
+import { aiFor, GenerationUnavailableError, type GeneratorConfig, type GenerationRequest } from '../../generation/src/text-generation.ts';
 import type { FieldMapper } from './prefill-rehearsal.ts';
 
 export const FIELD_MAP_PROMPT_VERSION = 'field-map-v1';
@@ -62,11 +62,12 @@ export function createAiFieldMapper(config: GeneratorConfig | null): FieldMapper
   return async (fields, factKeys, forUser) => {
     if (!fields.length || !factKeys.length) return [];
     // Out of today's budget (the user's share or everyone's): the rules-only plan stands.
-    if (await config.budget.consume({ purpose: 'FORM_MAPPING', userId: forUser ?? null }) !== 'OK') return [];
+    const ai = await aiFor(config, forUser);
+    if (!ai || await ai.budget.consume({ purpose: 'FORM_MAPPING', userId: forUser ?? null }) !== 'OK') return [];
     const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), config.timeoutMs);
+    const timer = setTimeout(() => controller.abort(), ai.timeoutMs);
     try {
-      const response = await config.generator.generate(buildFieldMapRequest(fields, factKeys), controller.signal);
+      const response = await ai.generator.generate(buildFieldMapRequest(fields, factKeys), controller.signal);
       return parseFieldMap(response.text, new Set(fields.map((field) => field.index)), new Set(factKeys));
     } finally {
       clearTimeout(timer);

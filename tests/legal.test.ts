@@ -30,6 +30,8 @@ test('the outside services listed follow the configuration exactly', () => {
   for (const present of ['OpenAI', 'smtp-relay.brevo.com', 'Sign in with Google', 'Paystack', 'Tavily', 'o1.ingest.sentry.io']) assert.ok(full.includes(present), present);
   assert.ok(!full.includes('key@'), 'no DSN secret in the policy');
   assert.match(processorsFromEnv({ JOBPILOT_LLM_PROVIDER: 'ollama' }).join('\n'), /nothing is sent to an outside AI company/);
+  const own = processorsFromEnv({ JOBPILOT_LLM_PROVIDER: 'ollama', JOBPILOT_OWN_AI_KEYS: 'true' }).join('\n');
+  assert.match(own, /Your own AI provider:.*under your own account/, 'users who add their own key are told who receives their data');
   assert.match(processorsFromEnv({ JOBPILOT_LLM_PROVIDER: 'openai-compatible', JOBPILOT_LLM_BASE_URL: 'https://api.groq.com/openai/v1' }).join('\n'), /api\.groq\.com/);
 });
 
