@@ -11,6 +11,7 @@ import { InstantApplyError } from '../../../../packages/instant-apply/src/instan
 import { UserAdminError } from '../../../../packages/identity/src/user-admin-service.ts';
 import { ExtensionAuthError } from '../../../../packages/identity/src/extension-auth-service.ts';
 import { send } from '../http/http.ts';
+import { logger } from './log.ts';
 
 export function sendError(response: ServerResponse, error: unknown, requestId: string): void {
   if (error instanceof OutcomeError) {
@@ -65,6 +66,6 @@ export function sendError(response: ServerResponse, error: unknown, requestId: s
   if (error instanceof TypeError && error.message.startsWith('Invalid')) return send(response, 400, { error: { code: 'VALIDATION', message: error.message } });
   if (error instanceof Error && error.message === 'BODY_TOO_LARGE') return send(response, 413, { error: { code: 'BODY_TOO_LARGE', message: 'Request body exceeds the allowed size.' } });
   // Log correlation metadata only; exception messages/stacks may contain user or provider data.
-  console.error('Unhandled API error', { requestId, errorName: error instanceof Error ? error.name : 'UnknownError' });
+  logger.error({ requestId, errorName: error instanceof Error ? error.name : 'UnknownError' }, 'Unhandled API error');
   return send(response, 500, { error: { code: 'INTERNAL_ERROR', message: 'Unexpected server error.' } });
 }

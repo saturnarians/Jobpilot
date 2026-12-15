@@ -7,6 +7,7 @@ import { enabledPrefillAdapters } from '../../../../packages/browser-prefill/src
 import { aiToday, candidateProfiles, enableInlineTestWorker, instantApply, matchCoach, pipeline, pipelineCaps, scoring } from '../composition.ts';
 import { boundedInteger, rateLimit, readJson, send } from '../http/http.ts';
 import { NEXT, type AuthedContext } from './context.ts';
+import { logger } from '../http/log.ts';
 
 const QUEUE_STATUSES: QueueStatus[] = ['QUEUED', 'PREPARING', 'READY', 'APPROVED', 'DISMISSED', 'FAILED'];
 
@@ -109,7 +110,7 @@ export async function recommendationRoutes(ctx: AuthedContext): Promise<unknown>
         }
       }
       if (action === 'prepare' && enableInlineTestWorker && results.some((item) => item.ok)) {
-        setImmediate(() => { void instantApply.processPending().catch(() => console.error('Instant Apply worker failed to claim work.')); });
+        setImmediate(() => { void instantApply.processPending().catch(() => logger.error('Instant Apply worker failed to claim work.')); });
       }
       return send(response, 200, { data: { results, succeeded: results.filter((item) => item.ok).length } });
     }
@@ -157,7 +158,7 @@ export async function recommendationRoutes(ctx: AuthedContext): Promise<unknown>
       if (!sourceUrl) return send(response, 409, { error: { code: 'NO_URL', message: 'This job has no page to prepare from.' } });
       // A retry after FAILED needs a new key; otherwise the earlier failed session would be returned.
       const intake = await instantApply.createIntake(userId, tenantId, sourceUrl, `queue:${jobId}:${queued.status === 'FAILED' ? Date.now() : 'first'}`, '1');
-      if (intake.created && enableInlineTestWorker) setImmediate(() => { void instantApply.processPending().catch(() => console.error('Instant Apply worker failed to claim work.')); });
+      if (intake.created && enableInlineTestWorker) setImmediate(() => { void instantApply.processPending().catch(() => logger.error('Instant Apply worker failed to claim work.')); });
       await scoring.markPreparing(userId, tenantId, jobId, intake.session.id);
       return send(response, 202, { data: { jobId, status: 'PREPARING', sessionId: intake.session.id } });
     }

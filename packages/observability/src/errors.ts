@@ -6,16 +6,28 @@
  * replaced by the error type, because a message can contain a URL, an email or page text. What remains is the
  * error type, stack trace (code locations), module and release. JOBPILOT_ERROR_REPORTS_INCLUDE_MESSAGES=true
  * keeps messages, for a self-hosted GlitchTip you control.
+ *
+ * Request tracing (OpenTelemetry, which the Sentry SDK runs on): SENTRY_TRACES_SAMPLE_RATE between 0 and 1, default 0.
+ * One span per API request, named by method and module only (never the URL), so errors link to their request.
  */
-export interface ErrorReporter { capture(error: unknown, module: string): void; flush(): Promise<void> }
+export interface ErrorReporter { capture(error: unknown, module: string): void; trace<T>(name: string, run: () => Promise<T>): Promise<T>; flush(): Promise<void> }
 
-const NOOP: ErrorReporter = { capture() { /* off */ }, async flush() { /* off */ } };
+const NOOP: ErrorReporter = { capture() { /* off */ }, trace: (_name, run) => run(), async flush() { /* off */ } };
+
+export function tracesSampleRate(env: Record<string, string | undefined>): number {
+  const raw = env.SENTRY_TRACES_SAMPLE_RATE?.trim();
+  if (!raw) return 0;
+  const rate = Number(raw);
+  if (!(rate >= 0 && rate <= 1)) throw new Error('SENTRY_TRACES_SAMPLE_RATE must be a number from 0 to 1, such as 0.1.');
+  return rate;
+}
 
 export async function errorReporterFromEnv(service: 'api' | 'worker', env: Record<string, string | undefined> = process.env): Promise<ErrorReporter> {
   const dsn = env.SENTRY_DSN?.trim();
   if (!dsn) return NOOP;
   try { new URL(dsn); } catch { throw new Error('SENTRY_DSN must be the DSN URL from Sentry or GlitchTip.'); }
   const keepMessages = env.JOBPILOT_ERROR_REPORTS_INCLUDE_MESSAGES === 'true';
+  const sampleRate = tracesSampleRate(env);
   const Sentry = await import('@sentry/node');
   Sentry.init({
     dsn,
@@ -28,7 +40,7 @@ export async function errorReporterFromEnv(service: 'api' | 'worker', env: Recor
       graphQL: { document: false, variables: false }, genAI: { inputs: false, outputs: false }, mcp: { inputs: false, outputs: false },
       databaseQueryData: false, queues: false, stackFrameVariables: false,
     },
-    tracesSampleRate: 0,
+    tracesSampleRate: sampleRate,
     maxBreadcrumbs: 0,
     beforeSend(event) {
       const clean = redactEvent(event, keepMessages);
@@ -36,10 +48,16 @@ export async function errorReporterFromEnv(service: 'api' | 'worker', env: Recor
       clean.server_name = service; // not the host name
       return clean;
     },
+    beforeSendTransaction(event) { // edited in place: transaction events hold functions structuredClone rejects
+      delete event.request; delete event.user; delete event.breadcrumbs; delete event.extra;
+      event.server_name = service;
+      return event;
+    },
   });
   Sentry.setTag('service', service);
   return {
     capture(error, module) { Sentry.withScope((scope) => { scope.setTag('module', module); Sentry.captureException(error); }); },
+    trace: (name, run) => sampleRate ? Sentry.startSpan({ name, op: 'http.server', forceTransaction: true }, run) : run(),
     async flush() { await Sentry.flush(2_000); },
   };
 }

@@ -7,6 +7,7 @@ Everything here is open source or free. It answers four questions:
 | **Is it up?** | Outside pings (healthchecks.io or Uptime Kuma) + Prometheus alert `JobPilotApiDown` |
 | **Which module isn't working?** | `pnpm admin status`, `GET /api/v1/admin/status`, Grafana "Modules" panel |
 | **Are the queues moving?** | Same report: waiting, running, stuck and failed per queue; alerts on backlog and stuck work |
+| **What happened to this request?** | `x-request-id` → Grafana Explore: its log lines (Loki) and its trace (Tempo) |
 | **Do users come back?** | `pnpm admin retention`, `GET /api/v1/admin/retention`, Grafana "Users and retention" |
 
 Alerts arrive on **Telegram** and/or **email**, each with what to check first.
@@ -123,13 +124,36 @@ ssh -L 3300:127.0.0.1:3300 -L 9090:127.0.0.1:9090 -L 9093:127.0.0.1:9093 you@ser
 
 Check it works: Prometheus → Status → Targets shows `jobpilot-api` **UP**. Test an alert: `docker compose -f deploy/compose.production.yml stop worker`; within about 5 minutes Telegram says the worker is silent; `start worker` and you get ✅ resolved.
 
-Resources: about 1 GB of RAM in total (Prometheus 512 MB cap, Grafana 256 MB, the rest small). On a 2 GB server, skip Grafana and use Prometheus's own graph page, or use Grafana Cloud's free tier. The trade-off: your metrics leave your server.
+Resources: about 1 GB of RAM in total (Prometheus 512 MB cap, Grafana 256 MB, the rest small), plus about 1 GB more with logs and traces (Loki 384 MB, Tempo 384 MB, Alloy 192 MB caps). On a 2 GB server, skip Grafana and use Prometheus's own graph page, or use Grafana Cloud's free tier. The trade-off: your metrics leave your server. To start without logs and traces, name the services: `docker compose ... up -d prometheus alertmanager grafana node-exporter`.
 
 ### 3. Error reports (optional)
 
 Set `SENTRY_DSN` to a Sentry project (free tier) or a self-hosted [GlitchTip](https://glitchtip.com) (open source, same SDK). Every unhandled API error (HTTP 500) and worker failure is reported with its module. **Private by default:** no request data, users, cookies or breadcrumbs, and error *messages* are replaced by the error type, because a message can contain a URL or an email. Set `JOBPILOT_ERROR_REPORTS_INCLUDE_MESSAGES=true` only for a GlitchTip you host.
 
-### 4. Backups count too
+**Request tracing (optional):** set `SENTRY_TRACES_SAMPLE_RATE` (e.g. `0.1` = 10% of API requests). The Sentry SDK runs on OpenTelemetry; each traced request is one span named by method and module (`GET jobs`), never its URL, with its duration, and a 500 in it links to the error report. Sentry → Performance shows them. Traces count against the free tier's span quota, so keep the rate low.
+
+### 4. Logs and traces (free, on the server)
+
+**Logs.** The API and the worker write one JSON line per event: `{"level":"info","at":"…","service":"api","requestId":"…","event":"request",…}`. Every API request gets one line with its module, status and duration (never its URL); health checks and scrapes are left out. `JOBPILOT_LOG_LEVEL` (`debug`, `info`, `warn`, `error`) sets how much the API writes. Without Loki, search them on the server:
+
+```bash
+docker compose -f deploy/compose.production.yml logs api | grep '"requestId":"<x-request-id from the user>"'
+```
+
+With the monitoring stack running, **Alloy** reads Docker's log files and sends them to **Loki** (kept 14 days). In Grafana → Explore → Loki:
+
+```
+{service="api"} | json | requestId="<x-request-id>"
+{service="worker", level="error"}
+```
+
+Alloy reads the files under `/var/lib/docker/containers` read-only, as root with no capabilities, and never gets the Docker socket (that would let it control every container). On Fedora it runs with `label=disable` because SELinux blocks reading Docker's own directory, and `:Z` must never relabel it. The service label comes from the `labels` logging option in `compose.production.yml`, which applies when the containers are next recreated (`up -d`). Rootless Docker keeps its files under `~/.local/share/docker/containers`: change that mount.
+
+**Traces.** Set `OTEL_EXPORTER_OTLP_ENDPOINT=http://tempo:4318` in `deploy/.env.production` and restart the API. Each API request becomes one span in **Tempo** (kept 3 days), named by method and module (`GET jobs`) with its status and request ID, the same privacy rules as error reports. The trace ID is the request ID without dashes, so a user's `x-request-id` finds both: in Grafana a request log line links to its trace, and a trace links back to its log lines. Exporting is best effort: if Tempo is down, spans are dropped and requests carry on. This needs no Sentry account; the Sentry tracing above is separate and optional.
+
+Disk: Loki stops accepting lines when its disk is over 90% full, so `HostDiskFilling` (under 20% free) warns you first. Back up nothing here: logs and traces are for debugging, and the database backup is what matters.
+
+### 5. Backups count too
 
 The `backup` service ([backups.md](backups.md)) records a heartbeat after every successful run and pings `JOBPILOT_HEARTBEAT_URL_BACKUP`; `JobPilotBackupMissing` fires after 26 hours without one.
 

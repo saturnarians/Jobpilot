@@ -109,7 +109,7 @@ process.once('SIGTERM', stop);
 const sleep = (ms: number) => delay(ms, undefined, { signal: stopController.signal }).catch(() => undefined);
 
 function log(level: 'info' | 'error', event: string, fields: Record<string, string | number> = {}) {
-  process.stdout.write(JSON.stringify({ level, event, workerId, at: new Date().toISOString(), ...fields }) + '\n');
+  process.stdout.write(JSON.stringify({ level, at: new Date().toISOString(), service: 'worker', event, workerId, ...fields }) + '\n');
 }
 // Never log job URLs, page content, credentials, or raw provider error messages.
 const failed = (event: string, error: unknown) => {

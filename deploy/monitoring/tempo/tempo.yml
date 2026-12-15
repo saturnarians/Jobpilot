@@ -1,0 +1,17 @@
+# Tempo: stores request traces. The API sends one span per request to tempo:4318 (OTLP/HTTP) over the production
+# network when OTEL_EXPORTER_OTLP_ENDPOINT=http://tempo:4318 is set (packages/observability/src/traces.ts).
+stream_over_http_enabled: true
+server: { http_listen_port: 3200, log_level: warn }
+distributor:
+  receivers:
+    otlp:
+      protocols:
+        http: { endpoint: "0.0.0.0:4318" }
+storage:
+  trace:
+    backend: local
+    wal: { path: /var/tempo/wal }
+    local: { path: /var/tempo/blocks }
+compactor:
+  compaction: { block_retention: 72h } # 3 days of traces
+usage_report: { reporting_enabled: false }

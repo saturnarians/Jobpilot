@@ -5,6 +5,7 @@ import { renderSignedInPage } from '../pages/signed-in.ts';
 import { IdentityError } from '../../../../packages/identity/src/auth-service.ts';
 import { GoogleSignInError } from '../../../../packages/identity/src/google-sign-in-service.ts';
 import { NEXT, type PublicContext } from './context.ts';
+import { logger } from '../http/log.ts';
 
 const STATE_COOKIE = 'jobpilot_google_state';
 
@@ -48,7 +49,7 @@ export async function googleAuthRoutes(ctx: PublicContext): Promise<unknown> {
       : error instanceof GoogleSignInError && error.code === 'EMAIL_UNVERIFIED' ? 'email_unverified'
       : error instanceof GoogleSignInError || error instanceof IdentityError ? 'google' : null;
     if (code === null) throw error; // Unexpected: the shared error handler logs it with the request id.
-    if (code === 'google') console.warn('Google sign-in rejected', { requestId, reason: (error as GoogleSignInError).code });
+    if (code === 'google') logger.warn({ requestId, reason: (error as GoogleSignInError).code }, 'Google sign-in rejected');
     response.statusCode = 302;
     response.setHeader('cache-control', 'no-store');
     response.setHeader('location', `/login?error=${code}`);

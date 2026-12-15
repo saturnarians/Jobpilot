@@ -7,7 +7,9 @@ import { Heartbeats, LoopTracker, pingHeartbeatUrl, readHeartbeatUrl } from '../
 import { readThresholds, SystemStatus, type ModuleConfig } from '../packages/observability/src/status.ts';
 import { ActivityRecorder, RetentionService } from '../packages/observability/src/retention.ts';
 import { Metrics, metricsAuthorized, moduleOf, readMetricsToken } from '../packages/observability/src/metrics.ts';
-import { redactEvent } from '../packages/observability/src/errors.ts';
+import { redactEvent, tracesSampleRate } from '../packages/observability/src/errors.ts';
+import { createLogger } from '../packages/observability/src/log.ts';
+import { tracerFromEnv, tracesEndpoint } from '../packages/observability/src/traces.ts';
 import { signUp, startApi } from './support/start-api.ts';
 
 const config = (over: Partial<ModuleConfig> = {}): (() => ModuleConfig) => () => ({ ai: null, email: true, search: false, ...over });
@@ -160,6 +162,50 @@ test('error reports carry no request, user or message unless asked', () => {
   assert.deepEqual(redactEvent(event), { message: 'redacted', exception: { values: [{ type: 'TypeError', value: 'TypeError' }] } });
   assert.equal(redactEvent(event, true).exception?.values?.[0].value, 'cannot read https://jobs.example.com/secret');
   assert.equal(event.request.url, 'https://x', 'the original is not changed');
+});
+
+test('log lines have the worker shape: level name, ISO time, service, event, fields', () => {
+  const lines: string[] = [];
+  const logger = createLogger('api', {}, { write: (line: string) => { lines.push(line); } });
+  logger.child({ requestId: 'r-1' }).warn({ status: 500 }, 'Unhandled API error');
+  logger.debug('hidden below the default level');
+  assert.equal(lines.length, 1);
+  const line = JSON.parse(lines[0]!) as Record<string, unknown>;
+  assert.deepEqual(Object.keys(line), ['level', 'at', 'service', 'requestId', 'status', 'event']);
+  assert.equal(line.level, 'warn');
+  assert.equal(line.event, 'Unhandled API error');
+  assert.ok(!Number.isNaN(Date.parse(line.at as string)));
+});
+
+test('traces: off without an endpoint, one OTLP span per request named without the URL', async () => {
+  assert.equal(tracesEndpoint({}), null);
+  assert.equal(tracesEndpoint({ OTEL_EXPORTER_OTLP_ENDPOINT: 'http://tempo:4318/' })?.href, 'http://tempo:4318/v1/traces');
+  for (const bad of ['tempo:4318x', 'ftp://tempo']) assert.throws(() => tracesEndpoint({ OTEL_EXPORTER_OTLP_ENDPOINT: bad }));
+
+  const sent: Array<{ url: string; body: string }> = [];
+  const send = (async (url: URL, init: RequestInit) => { sent.push({ url: url.href, body: init.body as string }); return new Response(null, { status: 200 }); }) as typeof fetch;
+  const tracer = tracerFromEnv('api', { OTEL_EXPORTER_OTLP_ENDPOINT: 'http://tempo:4318' }, send);
+  const requestId = '0f8fad5b-d9cb-469f-a165-70867728950e';
+  tracer.start('GET jobs', requestId)(200);
+  tracer.start('POST auth', '11111111-2222-4333-8444-555555555555')(503);
+  await tracer.flush();
+  await tracer.flush(); // nothing buffered: no second request
+  assert.equal(sent.length, 1);
+  assert.equal(sent[0]!.url, 'http://tempo:4318/v1/traces');
+  const spans = JSON.parse(sent[0]!.body).resourceSpans[0].scopeSpans[0].spans;
+  assert.equal(spans.length, 2);
+  assert.equal(spans[0].traceId, requestId.replaceAll('-', ''));
+  assert.match(spans[0].spanId, /^[0-9a-f]{16}$/);
+  assert.equal(spans[0].name, 'GET jobs');
+  assert.ok(BigInt(spans[0].endTimeUnixNano) >= BigInt(spans[0].startTimeUnixNano));
+  assert.deepEqual([spans[0].status.code, spans[1].status.code], [1, 2], 'a 5xx is an error span');
+  assert.doesNotMatch(sent[0]!.body, /\/api\/|http:\/\/(?!tempo)/, 'no paths or URLs in the spans');
+});
+
+test('trace sample rate is off by default and must be 0 to 1', () => {
+  assert.equal(tracesSampleRate({}), 0);
+  assert.equal(tracesSampleRate({ SENTRY_TRACES_SAMPLE_RATE: '0.25' }), 0.25);
+  for (const bad of ['2', '-1', 'abc']) assert.throws(() => tracesSampleRate({ SENTRY_TRACES_SAMPLE_RATE: bad }));
 });
 
 test('API: /metrics only with the token, admin status and retention only for admins, activity recorded', async (t) => {

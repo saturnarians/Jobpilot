@@ -2,7 +2,7 @@
  * JobPilot API entry point: request setup, CORS, CSRF, authentication, then route modules in order.
  * Routes live in ./routes, HTTP helpers in ./http, services in ./composition.ts.
  */
-import { createServer } from 'node:http';
+import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import { randomUUID } from 'node:crypto';
 import { store, auth, extensionAuth, apiTokens, instantApply, runPrefillWorker, port, isProduction, enableInlineTestWorker, host, metrics, errorReporter, activity, supportAccess, userAdmin, agents } from './composition.ts';
 import { looksLikeApiToken } from '../../../packages/identity/src/api-token-service.ts';
@@ -38,15 +38,28 @@ import { NEXT, type AuthedContext, type PublicContext } from './routes/context.t
 import { sendError } from './http/errors.ts';
 import { agentRoutes } from './routes/agents.ts';
 import { refusedInSupport, SUPPORT_HEADER } from './http/support-mode.ts';
+import { logger } from './http/log.ts';
+import { tracerFromEnv } from '../../../packages/observability/src/traces.ts';
 
-const server = createServer(async (request, response) => {
+const tracer = tracerFromEnv('api');
+
+const handle = async (request: IncomingMessage, response: ServerResponse) => {
   setJsonHeaders(response);
   const requestId = randomUUID();
   response.setHeader('x-request-id', requestId);
   const url = new URL(request.url ?? '/', `http://${request.headers.host ?? 'localhost'}`);
-  // Request rate, status and duration per module (docs/operations/monitoring.md).
+  // Request rate, status and duration per module; one log line and trace span per request (docs/operations/monitoring.md).
+  // Logged by module, never by URL: a path or query can carry IDs or tokens. Health checks and scrapes are left out.
   const startedAt = performance.now();
-  response.once('finish', () => metrics.observe(url.pathname, request.method ?? 'GET', response.statusCode, (performance.now() - startedAt) / 1000));
+  const moduleName = moduleOf(url.pathname);
+  const endSpan = moduleName === 'health' ? undefined : tracer.start(`${request.method ?? 'GET'} ${moduleName}`, requestId);
+  response.once('finish', () => {
+    const seconds = (performance.now() - startedAt) / 1000;
+    metrics.observe(url.pathname, request.method ?? 'GET', response.statusCode, seconds);
+    if (!endSpan) return;
+    endSpan(response.statusCode);
+    logger.info({ requestId, traceId: requestId.replaceAll('-', ''), method: request.method ?? 'GET', module: moduleName, status: response.statusCode, ms: Math.round(seconds * 1000) }, 'request');
+  });
   // Chrome attaches the user's site cookie to extension requests; a bearer token must be the sole credential.
   const sessionToken = readBearerToken(request.headers.authorization) ? undefined : readCookie(request.headers.cookie, COOKIE_NAME);
   const method = request.method ?? 'GET';
@@ -181,26 +194,30 @@ const server = createServer(async (request, response) => {
     return send(response, 404, { error: { code: 'NOT_FOUND', message: 'Route not found.' } });
   } catch (error) {
     sendError(response, error, requestId);
-    if (response.statusCode >= 500) { metrics.error(moduleOf(url.pathname)); errorReporter.capture(error, moduleOf(url.pathname)); }
+    if (response.statusCode >= 500) { metrics.error(moduleName); errorReporter.capture(error, moduleName); }
     return;
   }
-});
+};
+
+// One trace span per request, named by module only: a URL can carry IDs or tokens.
+const server = createServer((request, response) =>
+  errorReporter.trace(`${request.method ?? 'GET'} ${moduleOf(new URL(request.url ?? '/', 'http://x').pathname)}`, () => handle(request, response)));
 
 server.listen(port, host, () => {
-  console.log(`JobPilot API listening on ${host}:${port}`);
+  logger.info({ host, port }, 'JobPilot API listening');
   // A test-only switch lets recovery tests prove that committed outbox work survives process restart.
   if (enableInlineTestWorker) {
     // Resume durable intake work left pending by a previous process.
-    void instantApply.processPending().catch(() => console.error('Instant Apply worker failed to claim work.'));
+    void instantApply.processPending().catch(() => logger.error('Instant Apply worker failed to claim work.'));
     runPrefillWorker();
     const workerPoll = setInterval(() => {
-      void instantApply.processPending().catch(() => console.error('Instant Apply worker failed to claim work.'));
+      void instantApply.processPending().catch(() => logger.error('Instant Apply worker failed to claim work.'));
       runPrefillWorker();
     }, 5_000);
     workerPoll.unref();
   }
-  if (!isProduction) console.log('Local SQLite development persistence enabled. Do not expose this adapter publicly.');
+  if (!isProduction) logger.warn('Local SQLite development persistence enabled. Do not expose this adapter publicly.');
 });
-function shutdown(): void { server.close(() => { store.close(); process.exit(0); }); }
+function shutdown(): void { server.close(() => { store.close(); void tracer.flush().finally(() => process.exit(0)); }); }
 process.on('SIGINT', shutdown);
 process.on('SIGTERM', shutdown);
