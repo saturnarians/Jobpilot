@@ -1,6 +1,6 @@
 # Backup runner (docs/operations/backups.md): restic (encrypted, deduplicated, open source) + sqlite3 for a
 # consistent online copy of the database.
-FROM restic/restic:0.19.1
+FROM restic/restic:0.20.0
 RUN apk add --no-cache sqlite tzdata \
   && mkdir -p /cache /staging \
   && chown 1000:1000 /cache /staging
