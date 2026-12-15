@@ -1,6 +1,6 @@
 # JobPilot Application Execution Modes
 
-**Status:** Accepted product policy; authenticated preference UI and persistence are not implemented.
+**Status:** Accepted product policy. The preference is saved per user and chosen on the Account page (`/account#mode`).
 **Decision:** See [ADR-0001](../adr/0001-hybrid-human-supervised-execution.md).
 
 ## Purpose
@@ -16,6 +16,10 @@ Give candidates a clear choice about how much assistance JobPilot may provide wh
 | `AUTONOMOUS` | Candidate pre-authorizes a bounded workflow | A verified, authorized adapter may execute within explicit scope, budgets, expiry and platform rules |
 
 **Default product preference:** `APPROVAL_REQUIRED`.
+
+On the Account page the modes are called "I submit everything myself", "Ask me before submitting" and "Let me skip the
+review". The last one cannot be chosen while submitting is off on the server (`JOBPILOT_AUTOPILOT_SUBMIT`). When it is
+on, the person still ticks a box for each job, and it works only on the sites in `JOBPILOT_AUTOPILOT_SUBMIT_ADAPTERS`.
 
 **Current runtime reality:** The existing `manual-web` adapter is `USER_GUIDED_ONLY`, `supportsSubmit: false`, and returns the employer application URL. The API does not currently fill or submit employer forms. This document does not change that behavior.
 

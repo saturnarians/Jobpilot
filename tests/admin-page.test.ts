@@ -35,5 +35,5 @@ test('/admin: the page is a shell; only admins get its data, and it shows each r
     assert.ok((await response.json()).data, path);
   }
   const dashboard = await (await fetch(`${api.base}/dashboard`, { headers: { cookie: admin } })).text();
-  assert.match(dashboard, /<a href="\/admin">Admin<\/a>/);
+  assert.match(dashboard, /<a href="\/admin">.*?Admin<\/a>/);
 });

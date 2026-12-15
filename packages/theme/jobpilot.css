@@ -36,8 +36,8 @@ button:disabled { opacity: .6; cursor: wait; }
 :is(button, a.button, a#google):focus-visible { outline: 3px solid var(--jp-color-focus); outline-offset: 2px; }
 
 /* Panels and status */
-#status { margin-top: 22px; padding: 16px; border-radius: var(--jp-radius); background: var(--jp-color-surface); white-space: pre-wrap; }
-#prep-status:not(:empty) { margin-top: 18px; padding: 14px; border-radius: var(--jp-radius); background: var(--jp-color-surface); }
+#status { margin-top: 22px; padding: 16px; border-radius: var(--jp-radius); background: var(--jp-color-bg); white-space: pre-wrap; }
+#prep-status:not(:empty) { margin-top: 18px; padding: 14px; border-radius: var(--jp-radius); background: var(--jp-color-bg); }
 #job, #prepare { padding-top: 12px; border-top: 1px solid var(--jp-color-border); }
 #job { margin-top: 20px; }
 #prepare { margin-top: 28px; }
@@ -63,7 +63,7 @@ ol.cards li.high { border-color: var(--jp-color-accent); }
 }
 a#google {
   display: inline-block; padding: 12px 18px; border-radius: var(--jp-radius); background: #ffffff;
-  color: #1a1026; font-weight: 800; text-decoration: none; /* Google's button colors stay fixed by their guidelines */
+  color: #1a1026; font-weight: 800; text-decoration: none; border: 1px solid #747775; /* Google's button colors stay fixed by their guidelines */
 }
 a#google:focus-visible { outline-color: var(--jp-color-accent); }
 .requirement { margin: 0; color: var(--jp-color-text); }
@@ -108,7 +108,7 @@ ul.searches li details summary { cursor: pointer; color: var(--jp-color-accent-s
 div.chat { list-style: none; padding: 0; margin: 0 0 12px; max-height: 60vh; overflow-y: auto; display: flex; flex-direction: column; gap: 8px; }
 div.chat .msg { padding: 10px 12px; border-radius: var(--jp-radius); border: 1px solid var(--jp-color-border); max-width: 90%; }
 div.chat .msg p { margin: 2px 0 0; white-space: pre-wrap; }
-div.chat .mine { align-self: flex-end; background: var(--jp-color-surface); }
+div.chat .mine { align-self: flex-end; background: var(--jp-color-bg); }
 div.chat .theirs { align-self: flex-start; }
 div.chat .who { font-size: 12px; color: var(--jp-color-text-muted); }
 .suggest { padding: 10px 12px; border: 1px dashed var(--jp-color-border); border-radius: var(--jp-radius); margin-bottom: 12px; }
@@ -149,3 +149,71 @@ table caption { text-align: left; font-size: 14px; color: var(--jp-color-text-mu
 .site-footer button.link { color: inherit; font-size: inherit; }
 /* Shown while an admin works in someone else's account; stays in view so it is never forgotten. */
 .notice.support-bar { position: sticky; top: 0; z-index: 10; border-color: var(--jp-color-warning); border-radius: 0; background: var(--jp-color-field); }
+
+/* Signed-in shell: sidebar and wide content (layout.ts) */
+.shell { display: grid; grid-template-columns: 220px minmax(0, 1fr); width: min(var(--jp-app-width), 100%); margin: 0 auto; }
+.shell main { width: auto; margin: 0; padding: 32px clamp(16px, 3vw, 36px) 72px; border: 0; background: none; box-shadow: none; }
+.shell h1 { font-size: clamp(24px, 3vw, 30px); margin: 4px 0 20px; }
+.shell section { margin: 0 0 20px; padding: 20px; border: 1px solid var(--jp-color-border); border-radius: var(--jp-radius-card); background: var(--jp-color-surface); box-shadow: var(--jp-shadow-card); }
+.shell section > h2 { margin: 0 0 12px; font-size: 18px; }
+.shell #status { margin: 0 0 20px; background: var(--jp-color-surface); }
+.shell #status:empty { display: none; }
+.sidebar { position: sticky; top: 0; align-self: start; padding: 32px 12px; }
+.sidebar .brand { display: block; padding: 0 12px 20px; font-size: 22px; font-weight: 800; color: var(--jp-color-accent); text-decoration: none; }
+.sidebar ul { list-style: none; margin: 0; padding: 0; }
+.sidebar li a { display: flex; gap: 12px; align-items: center; padding: 11px 12px; border-radius: var(--jp-radius-sm); color: var(--jp-color-text-body); font-weight: 600; font-size: 15px; text-decoration: none; white-space: nowrap; }
+.sidebar li a:hover { background: var(--jp-color-surface); }
+.sidebar li a[aria-current] { background: color-mix(in srgb, var(--jp-color-accent) 12%, transparent); color: var(--jp-color-accent-soft); }
+.sidebar svg { flex: none; width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+:is(.sidebar a, .choice input):focus-visible { outline: 3px solid var(--jp-color-focus); outline-offset: 2px; }
+@media (max-width: 860px) {
+  .shell { grid-template-columns: minmax(0, 1fr); }
+  .sidebar { position: static; padding: 12px 16px 0; }
+  .sidebar .brand { padding: 4px 0 8px; }
+  .sidebar ul { display: flex; gap: 4px; overflow-x: auto; padding-bottom: 6px; }
+  .shell main { padding-top: 16px; }
+}
+
+/* Dashboard */
+.dash { display: grid; grid-template-columns: minmax(0, 1fr) 280px; gap: 20px; align-items: start; }
+.pair { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 340px), 1fr)); gap: 0 20px; align-items: start; }
+.dash section { overflow-x: auto; }
+.dash table { font-size: 14px; }
+.dash th { color: var(--jp-color-text-muted); font-weight: 600; font-size: 13px; }
+.dash td { padding: 12px 6px; }
+.dash tbody tr:last-child td { border-bottom: 0; }
+.dash ul.cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr)); gap: 12px; list-style: none; margin: 0; padding: 0; }
+.dash ul.cards li { padding: 14px; border: 1px solid var(--jp-color-border); border-radius: var(--jp-radius); }
+.dash ul.cards p { margin: 8px 0 0; }
+.dash .score { margin: 0; white-space: nowrap; }
+.dash td input[type=checkbox], .dash th input[type=checkbox] { width: 18px; height: 18px; }
+.dash button { padding: 10px 14px; font-size: 14px; }
+.dash-side dl { grid-template-columns: 1fr; gap: 2px; margin: 0; }
+.dash-side dd { margin-bottom: 10px; }
+#mode-card p { margin: 0 0 8px; }
+.progress-ring { position: relative; width: 168px; margin: 4px auto 18px; }
+.progress-ring svg { display: block; transform: rotate(-90deg); }
+.progress-ring circle { fill: none; stroke-width: 9; }
+.progress-ring .track { stroke: var(--jp-color-border); }
+.progress-ring .value { stroke: var(--jp-color-accent); }
+.progress-ring p { position: absolute; inset: 0; margin: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; font-size: 13px; line-height: 1.3; }
+.progress-ring strong { font-size: 34px; line-height: 1.1; color: var(--jp-color-text); }
+.dash-side dl.legend { grid-template-columns: 1fr auto; gap: 10px; }
+.legend dt { font-weight: 500; color: var(--jp-color-text-body); }
+.legend dt::before { content: ""; display: inline-block; width: 9px; height: 9px; margin-right: 10px; border-radius: 50%; background: var(--jp-color-text-muted); }
+.legend dt.dot-ok::before { background: var(--jp-color-success); }
+.legend dt.dot-degraded::before { background: var(--jp-color-warning); }
+.legend dt.dot-active::before { background: var(--jp-color-accent); }
+.legend dd { margin: 0; font-weight: 700; }
+a.button.quiet { display: block; padding: 10px; border-radius: var(--jp-radius-sm); background: color-mix(in srgb, var(--jp-color-accent) 8%, transparent); text-align: center; font-weight: 700; font-size: 14px; text-decoration: none; }
+@media (max-width: 1100px) { .dash { grid-template-columns: minmax(0, 1fr); } .dash-side { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 0 20px; align-items: start; } }
+
+/* Account: how much JobPilot does */
+#tokens fieldset { margin: 16px 0 0; border: 1px solid var(--jp-color-border); border-radius: var(--jp-radius); }
+#tokens fieldset label { margin: 8px 0; }
+fieldset.choices { display: grid; gap: 10px; margin: 0; padding: 0; border: 0; }
+label.choice { display: flex; gap: 12px; align-items: flex-start; margin: 0; padding: 14px; border: 1px solid var(--jp-color-border); border-radius: var(--jp-radius); font-weight: 400; cursor: pointer; }
+label.choice:has(input:checked) { border-color: var(--jp-color-accent); background: color-mix(in srgb, var(--jp-color-accent) 6%, transparent); }
+label.choice:has(input:disabled) { cursor: not-allowed; background: var(--jp-color-bg); }
+label.choice input { flex: none; width: 18px; height: 18px; margin: 2px 0 0; }
+label.choice .muted { display: block; margin-top: 4px; line-height: 1.5; }

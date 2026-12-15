@@ -49,23 +49,24 @@ With Docker (`deploy/compose.production.yml`), mount the file and set the variab
 
 The override can also add rules (`h1 { letter-spacing: -0.02em; }`), not just tokens.
 
-**A light theme** is only tokens:
+**A dark theme** is only tokens. This is the look JobPilot had before the light default:
 
 ```css
 :root {
-  color-scheme: light;
-  --jp-color-bg: #f7f5fb; --jp-color-bg-glow: #e6dcff; --jp-color-surface: #ffffff;
-  --jp-color-border: #1a102620; --jp-color-text: #1a1026; --jp-color-text-body: #3d3450;
-  --jp-color-text-muted: #6b6180; --jp-color-label: #5b3fa0; --jp-color-field: #ffffff;
-  --jp-color-field-border: #c9bfdc; --jp-color-field-text: #1a1026; --jp-color-accent: #6d3fe0;
-  --jp-color-accent-soft: #5b2fd0; --jp-color-on-accent: #ffffff; --jp-color-focus: #1a1026;
-  --jp-shadow-card: 0 18px 60px #1a102618;
+  color-scheme: dark;
+  --jp-color-bg: #100d18; --jp-color-bg-glow: #35204f; --jp-color-surface: #ffffff0b;
+  --jp-color-border: #ffffff20; --jp-color-text: #f7f3ff; --jp-color-text-body: #c8c0d4;
+  --jp-color-text-muted: #a79db4; --jp-color-label: #bda7dc; --jp-color-field: #171220;
+  --jp-color-field-border: #665879; --jp-color-field-text: #ffffff; --jp-color-accent: #b28aff;
+  --jp-color-accent-soft: #c6a8ff; --jp-color-on-accent: #1a1026; --jp-color-focus: #ffffff;
+  --jp-color-success: #8ee6a8; --jp-color-warning: #ffb38a; --jp-color-danger: #ff5d7a;
+  --jp-shadow-card: 0 24px 90px #00000088;
 }
 ```
 
 ## Option 2: change the defaults in the repo
 
-Edit `packages/theme/tokens.css`. Both the page styles and every Tailwind utility follow.
+Edit `packages/theme/tokens.css`. Both the page styles and every Tailwind utility follow. If you have run `pnpm theme:build` before, run it again: its output holds a copy of the tokens, and the old copy would win.
 
 ## Option 3: Tailwind classes
 
