@@ -22,7 +22,12 @@ export async function errorReporterFromEnv(service: 'api' | 'worker', env: Recor
     environment: env.SENTRY_ENVIRONMENT || env.NODE_ENV || 'development',
     release: env.JOBPILOT_RELEASE || undefined,
     defaultIntegrations: false, // no HTTP/console instrumentation: those would record URLs and log lines
-    sendDefaultPii: false,
+    // Sentry 11 collects all of these unless told not to.
+    dataCollection: {
+      userInfo: false, cookies: false, httpHeaders: false, httpBodies: [], urlQueryParams: false,
+      graphQL: { document: false, variables: false }, genAI: { inputs: false, outputs: false }, mcp: { inputs: false, outputs: false },
+      databaseQueryData: false, queues: false, stackFrameVariables: false,
+    },
     tracesSampleRate: 0,
     maxBreadcrumbs: 0,
     beforeSend(event) {
