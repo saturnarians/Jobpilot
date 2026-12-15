@@ -54,7 +54,7 @@
   "dependencies": {
     "@browserbasehq/stagehand": "^4.5.0",
     "@sentry/node": "^11.27.0",
-    "better-sqlite3": "^12.2.0",
+    "better-sqlite3": "^13.2.0",
     "nodemailer": "^10.6.6",
     "openid-client": "^6.9.1",
     "pino": "^10.4.0",
