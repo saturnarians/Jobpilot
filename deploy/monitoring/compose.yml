@@ -84,7 +84,7 @@ services:
 
   node-exporter:
     <<: *hardening
-    image: prom/node-exporter:v1.9.1
+    image: prom/node-exporter:v1.13.1
     command: [--path.rootfs=/host]
     pid: host
     volumes: ["/:/host:ro,rslave"]
