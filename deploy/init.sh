@@ -88,6 +88,8 @@ JOBPILOT_METRICS_TOKEN=$(head -c 32 /dev/urandom | od -An -tx1 | tr -d ' \n')
 # JOBPILOT_HEARTBEAT_URL_COLLECTOR=
 # JOBPILOT_HEARTBEAT_URL_BACKUP=
 # SENTRY_DSN=
+# Request traces to Tempo in deploy/monitoring (start that stack first): one span per request, no URLs.
+# OTEL_EXPORTER_OTLP_ENDPOINT=http://tempo:4318
 
 # Google sign-in (optional; docs/features/google-sign-in.md). Authorised redirect URI to register:
 #   https://$JOBPILOT_HOSTNAME/api/v1/auth/google/callback

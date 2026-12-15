@@ -5,6 +5,7 @@ import { rateLimit, cleanText, send, readJson } from '../http/http.ts';
 import { assessSessionRequirements, readMatchPreferences, draftWithModelOrTemplate, withinPlan, draftScreeningWithModelOrTemplate, saveMaterial } from '../application/drafting.ts';
 import { buildFillFields, quickFill } from '../application/quick-fill.ts';
 import { NEXT, type AuthedContext } from './context.ts';
+import { logger } from '../http/log.ts';
 
 export async function instantApplyRoutes(ctx: AuthedContext): Promise<unknown> {
   const { request, response, url, method, userId, tenantId } = ctx;
@@ -20,7 +21,7 @@ export async function instantApplyRoutes(ctx: AuthedContext): Promise<unknown> {
       return send(response, 400, { error: { code: 'CONSENT_REQUIRED', message: 'Confirm that JobPilot may retrieve and extract this public job page.' } });
     }
     const intake = await instantApply.createIntake(userId, tenantId, sourceUrl, idempotencyKey, '1', body.snapshot);
-    if (intake.created && enableInlineTestWorker) setImmediate(() => { void instantApply.processPending().catch(() => console.error('Instant Apply worker failed to claim work.')); });
+    if (intake.created && enableInlineTestWorker) setImmediate(() => { void instantApply.processPending().catch(() => logger.error('Instant Apply worker failed to claim work.')); });
     // A link the user pasted (launcher, extension) can bring its whole company board in for everyone. Best effort.
     if (intake.created) await sourceSuggestions.suggestQuietly(sourceUrl);
     return send(response, 202, { data: { sessionId: intake.session.id, status: intake.session.status, created: intake.created } });
@@ -42,7 +43,7 @@ export async function instantApplyRoutes(ctx: AuthedContext): Promise<unknown> {
       ? await instantApply.cancelSession(instantSessionAction[1], userId, tenantId)
       : instantSessionAction[2] === 'accept' ? await instantApply.acceptPage(instantSessionAction[1], userId, tenantId)
       : await instantApply.retrySession(instantSessionAction[1], userId, tenantId);
-    if (instantSessionAction[2] === 'retry' && enableInlineTestWorker) setImmediate(() => { void instantApply.processPending().catch(() => console.error('Instant Apply worker failed to claim work.')); });
+    if (instantSessionAction[2] === 'retry' && enableInlineTestWorker) setImmediate(() => { void instantApply.processPending().catch(() => logger.error('Instant Apply worker failed to claim work.')); });
     return send(response, 200, { data: session });
   }
 

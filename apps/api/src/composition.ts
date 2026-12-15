@@ -41,6 +41,7 @@ import { fetchPublicJobPage } from '../../../packages/extraction/src/public-job-
 import { SecretBox } from '../../../packages/security/src/secret-box.ts';
 import { ApiTokenService } from '../../../packages/identity/src/api-token-service.ts';
 import { createRemoteApplyRuntime } from '../../../packages/composition/src/remote-apply-runtime.ts';
+import { logger } from './http/log.ts';
 
 export const store = new SqliteStore();
 export const persistence = new ApiPersistence(store);
@@ -151,7 +152,7 @@ export const outreach = new OutreachService(store, {
 // Search chat (docs/features/search-chat.md): describe the job you want; history kept 30 days; memory only on "yes".
 export const searchChat = new SearchChatService(store, { scoring, generation: textGeneration, retentionDays: readRetentionDays() });
 export const fillFacts = (userId: string, tenantId: string, facts: FillFact[]) => mergeResumeFacts(resumes, userId, tenantId, facts);
-export const runPrefillWorker = () => { void prefill.processPending().catch(() => console.error('Prefill worker failed to claim work.')); };
+export const runPrefillWorker = () => { void prefill.processPending().catch(() => logger.error('Prefill worker failed to claim work.')); };
 export const port = Number(process.env.PORT || 3000);
 export const isProduction = process.env.NODE_ENV === 'production';
 // Production API processes only accept and persist work. Inline execution is a test harness compatibility path.

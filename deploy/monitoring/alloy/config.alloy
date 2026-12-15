@@ -1,0 +1,52 @@
+// Alloy: reads Docker's log files and sends each line to Loki. It reads the files, not the Docker socket, which
+// would give it control of every container. compose.production.yml tags each line with its service name.
+
+local.file_match "docker" {
+  path_targets = [{"__path__" = "/var/lib/docker/containers/*/*-json.log"}]
+  sync_period  = "15s"
+}
+
+loki.source.file "docker" {
+  targets    = local.file_match.docker.targets
+  forward_to = [loki.process.docker.receiver]
+}
+
+loki.process "docker" {
+  // Docker's wrapper: {"log": "<the line>", "stream": "stdout", "time": "...", "attrs": {...}}
+  stage.json {
+    expressions = {
+      output  = "log",
+      stream  = "stream",
+      time    = "time",
+      service = "attrs.\"com.docker.compose.service\"",
+    }
+  }
+  stage.labels {
+    values = { service = "", stream = "" }
+  }
+  stage.timestamp {
+    source = "time"
+    format = "RFC3339Nano"
+  }
+  stage.output {
+    source = "output"
+  }
+  // JobPilot's own JSON lines (API and worker): the level becomes a label; requestId and the rest stay searchable with | json.
+  stage.json {
+    expressions = { level = "level" }
+  }
+  stage.labels {
+    values = { level = "" }
+  }
+  // The file path changes each time a container is recreated; the service label already says whose line it is.
+  stage.label_drop {
+    values = ["filename"]
+  }
+  forward_to = [loki.write.local.receiver]
+}
+
+loki.write "local" {
+  endpoint {
+    url = "http://loki:3100/loki/api/v1/push"
+  }
+}

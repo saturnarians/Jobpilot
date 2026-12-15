@@ -1,6 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn, type ChildProcess } from 'node:child_process';
+import { createServer } from 'node:http';
+import { type AddressInfo } from 'node:net';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -328,7 +330,7 @@ test('two standalone worker processes do not duplicate a live outbox claim', asy
   }
 });
 
-test('worker --once scores, auto-prepares opted-in matches, reads their pages and exits', async () => {
+test('worker --once scores, auto-prepares opted-in matches, reads their pages, sends task spans and exits', async (t) => {
   const ctx = await setup('jobpilot-worker-once-');
   const { ResumeService } = await import('../packages/resume/src/resume-service.ts');
   const { ApiPersistence } = await import('../packages/persistence/src/api-persistence.ts');
@@ -348,10 +350,21 @@ test('worker --once scores, auto-prepares opted-in matches, reads their pages an
   await scoring.setAutomation(userId, tenantId, search.id, { autoPrepare: true, consent: { version: PIPELINE_CONSENT_VERSION, prepare: true } }, async () => false);
   ctx.store.close();
 
+  // A stand-in for Tempo: collects the OTLP span batches the worker sends.
+  const spanBatches: string[] = [];
+  const collector = createServer((request, response) => {
+    let body = '';
+    request.on('data', (chunk: Buffer) => { body += chunk; });
+    request.on('end', () => { if (request.url === '/v1/traces') spanBatches.push(body); response.end(); });
+  });
+  await new Promise<void>((resolve) => collector.listen(0, '127.0.0.1', resolve));
+  t.after(() => new Promise<void>((resolve) => collector.close(() => resolve())));
+
   const child = spawn(process.execPath, ['--experimental-strip-types', 'apps/worker/src/main.ts', '--once'], {
     cwd: process.cwd(),
     env: { ...process.env, NODE_ENV: 'test', JOBPILOT_DB_PATH: ctx.databasePath, JOBPILOT_TEST_INSTANT_APPLY_FIXTURE: '1', JOBPILOT_WORKER_POLL_MS: '100',
-      JOBPILOT_LLM_PROVIDER: '', GEMINI_API_KEY: '', JOBPILOT_AUTO_PREPARE_PER_USER_PER_DAY: '1' },
+      JOBPILOT_LLM_PROVIDER: '', GEMINI_API_KEY: '', JOBPILOT_AUTO_PREPARE_PER_USER_PER_DAY: '1',
+      OTEL_EXPORTER_OTLP_ENDPOINT: `http://127.0.0.1:${(collector.address() as AddressInfo).port}` },
     stdio: ['ignore', 'pipe', 'pipe'],
   });
   let output = '';
@@ -365,6 +378,11 @@ test('worker --once scores, auto-prepares opted-in matches, reads their pages an
     assert.equal(code, 0, `worker --once should exit cleanly. ${output}`);
     assert.match(output, /"event":"recommendations_pass"/);
     assert.match(output, /"event":"pipeline_advanced"/);
+    const spans = spanBatches.flatMap((body) => JSON.parse(body).resourceSpans[0].scopeSpans[0].spans as Array<{ name: string; status: { code: number } }>);
+    const names = new Set(spans.map((span) => span.name));
+    for (const name of ['score', 'pipeline_advance', 'extract']) assert.ok(names.has(name), `a ${name} span was sent; got ${[...names].join(', ')}`);
+    assert.ok(spans.every((span) => span.status.code === 1), 'no task failed');
+    assert.doesNotMatch(spanBatches.join(''), /example\.com|@/, 'no job URLs or emails in the spans');
     const reader = new DatabaseSync(ctx.databasePath, { readOnly: true });
     const rows = reader.prepare(`SELECT q.status, q.prepared_by AS preparedBy, s.status AS sessionStatus FROM application_queue q
       LEFT JOIN instant_apply_sessions s ON s.id = q.session_id ORDER BY q.status`).all() as Array<{ status: string; preparedBy: string | null; sessionStatus: string | null }>;

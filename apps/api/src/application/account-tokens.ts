@@ -3,6 +3,7 @@ import { type IssuedAccountToken } from '../../../../packages/identity/src/auth-
 import type { AccountEmail } from '../../../../packages/email/src/templates.ts';
 import { createHash } from 'node:crypto';
 import { emailSender, isProduction, store } from '../composition.ts';
+import { logger } from '../http/log.ts';
 
 export async function deliverAccountToken(purpose: 'EMAIL_VERIFY' | 'PASSWORD_RESET', issued: IssuedAccountToken): Promise<void> {
   // Links put the token in the #fragment, which browsers never send to servers (logs, proxies, Referer).
@@ -36,7 +37,7 @@ export async function deliverAccountExistsNotice(email: string): Promise<void> {
 export function sendInBackground(label: string, requestId: string, send: () => Promise<void>): void {
   void send().catch((error: unknown) => {
     // Never log the token, the address or provider bodies; the senders' errors already omit them.
-    console.error('Account email failed', { label, requestId, error: error instanceof Error ? error.message : 'unknown error' });
+    logger.error({ label, requestId, error: error instanceof Error ? error.message : 'unknown error' }, 'Account email failed');
   });
 }
 
