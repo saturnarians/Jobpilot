@@ -65,6 +65,15 @@ services:
       # is the boundary instead: non-root, no capabilities, read-only root, no published ports.
       JOBPILOT_CHROME_DISABLE_SANDBOX: "true"
       HOME: /tmp
+      JOBPILOT_WORKER_HEALTH_FILE: /tmp/worker-alive
+    # The image's check calls the API's /ready, which the worker doesn't serve. Healthy = a heartbeat was written to the
+    # database in the last 2 minutes (it beats every 30 s), so a hung worker or a lost database shows as unhealthy.
+    healthcheck:
+      test: ["CMD", "node", "-e", "const s=require('fs').statSync('/tmp/worker-alive',{throwIfNoEntry:false});process.exit(s&&Date.now()-s.mtimeMs<120000?0:1)"]
+      interval: 30s
+      timeout: 5s
+      start_period: 60s
+      retries: 3
     shm_size: 1gb # Chromium uses /dev/shm; Docker's 64 MB default crashes tabs.
     tmpfs: [/tmp:size=512m]
     depends_on:

@@ -3,6 +3,7 @@ import { ApiPersistence } from '../../../packages/persistence/src/api-persistenc
 import { purgeAgentRuns, recordAgentRun } from '../../../packages/agents/src/agent-service.ts';
 import { MatchCoach } from '../../../packages/scoring/src/match-coach.ts';
 import { setTimeout as delay } from 'node:timers/promises';
+import { writeFile } from 'node:fs/promises';
 import { SqliteStore } from '../../../packages/persistence/src/sqlite-store.ts';
 import { InstantApplyService } from '../../../packages/instant-apply/src/instant-apply-service.ts';
 import type { JobExtractionResult } from '../../../packages/extraction/src/job-posting-extractor.ts';
@@ -92,6 +93,8 @@ let lastCoachSweep = 0;
 const heartbeats = new Heartbeats(store);
 const loops = new LoopTracker(readBoundedInteger(process.env.JOBPILOT_WORKER_LOOP_STALE_MINUTES, 15, 2, 240) * 60_000);
 const heartbeatUrl = readHeartbeatUrl('JOBPILOT_HEARTBEAT_URL_WORKER');
+// Docker's health check reads this file's age (deploy/compose.production.yml); the worker has no HTTP port to probe.
+const healthFile = process.env.JOBPILOT_WORKER_HEALTH_FILE;
 const errorReporter = await errorReporterFromEnv('worker');
 const tracer = tracerFromEnv('worker');
 
@@ -133,7 +136,10 @@ async function heartbeatLoop(): Promise<void> {
   let lastPing = 0;
   while (!stopping) {
     const { loops: progress, stale } = loops.snapshot();
-    try { await heartbeats.beat('worker', workerId, workerStartedAt, { loops: progress, stale, extractionLanes, browserLanes, scoringLanes }); }
+    try {
+      await heartbeats.beat('worker', workerId, workerStartedAt, { loops: progress, stale, extractionLanes, browserLanes, scoringLanes });
+      if (healthFile) await writeFile(healthFile, '');
+    }
     catch (error) { failed('heartbeat_failed', error); }
     if (stale.length) log('error', 'worker_loops_stale', { loops: stale.join(',') });
     else if (heartbeatUrl && Date.now() - lastPing >= 60_000 && await pingHeartbeatUrl(heartbeatUrl)) lastPing = Date.now();
