@@ -15,6 +15,7 @@ import { CvStorageService } from '../../../packages/storage/src/cv-storage.ts';
 import { readRetentionDays, SearchChatService } from '../../../packages/search-chat/src/search-chat-service.ts';
 import { Heartbeats, LoopTracker, pingHeartbeatUrl, readHeartbeatUrl } from '../../../packages/observability/src/heartbeats.ts';
 import { errorReporterFromEnv } from '../../../packages/observability/src/errors.ts';
+import { tracerFromEnv } from '../../../packages/observability/src/traces.ts';
 import { createRemoteApplyRuntime } from '../../../packages/composition/src/remote-apply-runtime.ts';
 import { TelegramBotApi } from '../../../packages/telegram/src/telegram-api.ts';
 
@@ -92,6 +93,17 @@ const heartbeats = new Heartbeats(store);
 const loops = new LoopTracker(readBoundedInteger(process.env.JOBPILOT_WORKER_LOOP_STALE_MINUTES, 15, 2, 240) * 60_000);
 const heartbeatUrl = readHeartbeatUrl('JOBPILOT_HEARTBEAT_URL_WORKER');
 const errorReporter = await errorReporterFromEnv('worker');
+const tracer = tracerFromEnv('worker');
+
+/** One trace span per task (named by the task, never by a job, user or URL). Idle polls, where `didWork` is false, are not sent. */
+async function traced<T>(name: string, run: () => Promise<T>, didWork: (result: T) => boolean = Boolean): Promise<T> {
+  const end = tracer.start(name);
+  try {
+    const result = await run();
+    if (didWork(result)) end({});
+    return result;
+  } catch (error) { end({ failed: true }); throw error; }
+}
 const workerStartedAt = new Date().toISOString();
 
 // Remote apply (docs/features/remote-apply.md): job links from Telegram or MCP clients move through read → fill →
@@ -135,7 +147,7 @@ async function extractionLane(lane: number): Promise<void> {
   while (!stopping) {
     loops.tick(`extraction-${lane}`);
     try {
-      if (await service.processOne(owner)) continue;
+      if (await traced('extract', () => service.processOne(owner))) continue;
       if (once) return;
       await sleep(pollMs);
     } catch (error) { failed('extraction_failed', error); await sleep(Math.max(pollMs, 1_000)); }
@@ -145,7 +157,7 @@ async function extractionLane(lane: number): Promise<void> {
 async function browserLoop(): Promise<void> {
   while (!stopping) {
     loops.tick('browser');
-    try { await prefill.processPending(browserLanes); }
+    try { await traced('prefill', () => prefill.processPending(browserLanes)); }
     catch (error) { failed('prefill_failed', error); }
     if (once) return;
     await sleep(Math.max(pollMs, 1_000));
@@ -174,7 +186,7 @@ async function remoteApplyLoop(): Promise<void> {
   while (!stopping) {
     loops.tick('remote-apply');
     let didWork = false;
-    try { didWork = await remoteApplyTick(); }
+    try { didWork = await traced('remote_apply', remoteApplyTick); }
     catch (error) { failed('remote_apply_failed', error); }
     if (once && !didWork) return;
     await sleep(didWork ? 250 : Math.max(pollMs, 1_000));
@@ -230,7 +242,7 @@ async function scoringLane(lane: number, dueBefore?: number): Promise<void> {
 async function scoreUser({ userId, tenantId }: { userId: string; tenantId: string }): Promise<void> {
   scoringHeld.add(userId);
   try {
-    const result = await scoring.runPass(userId, tenantId);
+    const result = await traced('score', () => scoring.runPass(userId, tenantId), () => true);
     if (result.searches) await recordAgentRun(store, 'scorer', userId, `Checked ${result.candidates} job${result.candidates === 1 ? '' : 's'}, queued ${result.queued}`);
     log('info', 'recommendations_pass', { candidates: result.candidates, reused: result.reused, ai: result.aiScored, rules: result.rulesScored,
       queued: result.queued, aiStopped: result.aiStoppedBecause ?? 'none' });
@@ -257,7 +269,7 @@ async function schedulerTick(): Promise<boolean> {
   }
   for (const user of await pipeline.usersWithWork()) {
     // One user's failure must not stop the users after them.
-    const result = await pipeline.advance(user.userId, user.tenantId).catch((error) => { failed('scheduler_failed', error); return null; });
+    const result = await traced('pipeline_advance', () => pipeline.advance(user.userId, user.tenantId), (done) => Boolean(done.prepared || done.fillsRequested)).catch((error) => { failed('scheduler_failed', error); return null; });
     if (result && (result.prepared || result.fillsRequested)) {
       didWork = true;
       log('info', 'pipeline_advanced', { prepared: result.prepared, fills: result.fillsRequested, skipped: result.skipped, stopped: result.stoppedBecause ?? 'none' });
@@ -298,7 +310,7 @@ async function main() {
       remoteApplyLoop(), telegramPollLoop()]);
     log('info', 'worker_stopping');
   } finally {
-    await errorReporter.flush();
+    await Promise.all([errorReporter.flush(), tracer.flush()]);
     store.close();
     log('info', 'worker_stopped');
   }

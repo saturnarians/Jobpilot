@@ -186,19 +186,23 @@ test('traces: off without an endpoint, one OTLP span per request named without t
   const send = (async (url: URL, init: RequestInit) => { sent.push({ url: url.href, body: init.body as string }); return new Response(null, { status: 200 }); }) as typeof fetch;
   const tracer = tracerFromEnv('api', { OTEL_EXPORTER_OTLP_ENDPOINT: 'http://tempo:4318' }, send);
   const requestId = '0f8fad5b-d9cb-469f-a165-70867728950e';
-  tracer.start('GET jobs', requestId)(200);
-  tracer.start('POST auth', '11111111-2222-4333-8444-555555555555')(503);
+  tracer.start('GET jobs', requestId)({ status: 200 });
+  tracer.start('POST auth', '11111111-2222-4333-8444-555555555555')({ status: 503 });
+  tracer.start('extract')({ failed: true });
+  tracer.start('score'); // never ended: an idle poll, not sent
   await tracer.flush();
   await tracer.flush(); // nothing buffered: no second request
   assert.equal(sent.length, 1);
   assert.equal(sent[0]!.url, 'http://tempo:4318/v1/traces');
   const spans = JSON.parse(sent[0]!.body).resourceSpans[0].scopeSpans[0].spans;
-  assert.equal(spans.length, 2);
+  assert.equal(spans.length, 3);
   assert.equal(spans[0].traceId, requestId.replaceAll('-', ''));
   assert.match(spans[0].spanId, /^[0-9a-f]{16}$/);
   assert.equal(spans[0].name, 'GET jobs');
   assert.ok(BigInt(spans[0].endTimeUnixNano) >= BigInt(spans[0].startTimeUnixNano));
-  assert.deepEqual([spans[0].status.code, spans[1].status.code], [1, 2], 'a 5xx is an error span');
+  assert.deepEqual(spans.map((span: { status: { code: number } }) => span.status.code), [1, 2, 2], 'a 5xx or a failed task is an error span');
+  assert.match(spans[2].traceId, /^[0-9a-f]{32}$/, 'worker tasks get a random trace ID');
+  assert.deepEqual(spans[2].attributes, [], 'no status or request ID on worker spans');
   assert.doesNotMatch(sent[0]!.body, /\/api\/|http:\/\/(?!tempo)/, 'no paths or URLs in the spans');
 });
 

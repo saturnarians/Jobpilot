@@ -225,9 +225,10 @@ export class PrefillRehearsalService {
    * of browsers at once (JOBPILOT_PREFILL_CONCURRENCY; mind the RAM, roughly 300-500 MB per Chrome). Claims are
    * transactional, so this is also safe across several worker processes.
    */
-  async processPending(concurrency = 1): Promise<void> {
-    if (this.processing) return;
+  async processPending(concurrency = 1): Promise<number> {
+    if (this.processing) return 0;
     this.processing = true;
+    let ran = 0; // tasks run in this pass, so callers can tell an idle poll from real work
     try {
       await this.expireScreenshots();
       const lanes = Math.max(1, Math.min(8, Math.trunc(concurrency) || 1));
@@ -235,10 +236,12 @@ export class PrefillRehearsalService {
         while (true) {
           const task = await this.claimNext();
           if (!task) break;
+          ran += 1;
           await this.execute(task);
         }
       }));
     } finally { this.processing = false; }
+    return ran;
   }
 
   private async claimNext() {

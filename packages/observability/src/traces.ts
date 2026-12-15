@@ -2,16 +2,22 @@
  * Request traces (docs/operations/monitoring.md#4-logs-and-traces-free-on-the-server) to Grafana Tempo, or any OpenTelemetry collector, over
  * OTLP/HTTP JSON. Off unless OTEL_EXPORTER_OTLP_ENDPOINT is set (e.g. http://tempo:4318).
  *
- * One span per API request, no SDK: a span is a name, two times and a few attributes, so a batch POST is enough.
+ * One span per API request or worker task, no SDK: a span is a name, two times and a few attributes, so a batch POST is enough.
  * The trace ID is the request ID without dashes, so `x-request-id` from a user's report finds the trace in Grafana.
  * Privacy, same rules as error reports: the span is named by method and module only (never the URL), and its
  * attributes are the HTTP status and the request ID. No user, path, query or body.
  */
 import { randomBytes } from 'node:crypto';
 
+export interface SpanEnd { status?: number; failed?: boolean }
+
 export interface Tracer {
-  /** Starts a span; call the returned function with the HTTP status when the response is finished. */
-  start(name: string, requestId: string): (status: number) => void;
+  /**
+   * Starts a span; call the returned function when the work is done, with the HTTP status for a request or
+   * `failed` for background work. A span never ended is never sent (the worker drops idle polls that way).
+   * Without a request ID the trace ID is random.
+   */
+  start(name: string, requestId?: string): (end: SpanEnd) => void;
   flush(): Promise<void>;
 }
 
@@ -52,20 +58,20 @@ export function tracerFromEnv(service: string, env: Record<string, string | unde
   return {
     start(name, requestId) {
       const startedAt = performance.timeOrigin + performance.now();
-      return (status) => {
+      return ({ status, failed = status !== undefined && status >= 500 }) => {
         if (buffer.length >= MAX_BUFFERED) return;
+        const attributes: unknown[] = [];
+        if (status !== undefined) attributes.push({ key: 'http.response.status_code', value: { intValue: status } });
+        if (requestId) attributes.push({ key: 'jobpilot.request_id', value: { stringValue: requestId } });
         buffer.push({
-          traceId: requestId.replaceAll('-', ''),
+          traceId: requestId ? requestId.replaceAll('-', '') : randomBytes(16).toString('hex'),
           spanId: randomBytes(8).toString('hex'),
           name,
           kind: 2, // server
           startTimeUnixNano: nanos(startedAt),
           endTimeUnixNano: nanos(performance.timeOrigin + performance.now()),
-          attributes: [
-            { key: 'http.response.status_code', value: { intValue: status } },
-            { key: 'jobpilot.request_id', value: { stringValue: requestId } },
-          ],
-          status: { code: status >= 500 ? 2 : 1 },
+          attributes,
+          status: { code: failed ? 2 : 1 },
         });
       };
     },

@@ -57,7 +57,7 @@ const handle = async (request: IncomingMessage, response: ServerResponse) => {
     const seconds = (performance.now() - startedAt) / 1000;
     metrics.observe(url.pathname, request.method ?? 'GET', response.statusCode, seconds);
     if (!endSpan) return;
-    endSpan(response.statusCode);
+    endSpan({ status: response.statusCode });
     logger.info({ requestId, traceId: requestId.replaceAll('-', ''), method: request.method ?? 'GET', module: moduleName, status: response.statusCode, ms: Math.round(seconds * 1000) }, 'request');
   });
   // Chrome attaches the user's site cookie to extension requests; a bearer token must be the sole credential.
