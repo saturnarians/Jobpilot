@@ -239,6 +239,8 @@ const PORTAL_FRAMES = `
   // data-jid) in the careers page, and the board in the embed script's address. The addresses built here are only
   // candidates: resolveAtsTarget re-checks every part before anything is opened.
   const pendingEmbeds = () => {
+    // Once the script has drawn its frame, that frame is the form; a guess as well would count the same job twice.
+    if (portalFrames().length) return [];
     const found = [];
     const query = new URLSearchParams(location.search);
     const scripts = [...document.querySelectorAll('script[src]')].map((script) => { try { return new URL(script.src); } catch { return null; } }).filter(Boolean);

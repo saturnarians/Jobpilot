@@ -53,8 +53,14 @@ const ROUTES: Record<string, string> = {
   // Ashby with its frame drawn (the frame's address is the job page plus ?embed=js).
   '/careers-ashby-frame': page(`<h1>Careers</h1><iframe id="ashby_embed_iframe" src="https://jobs.ashbyhq.com/acme/0c7a1b52-3f1e-4d9a-9a7e-2b4c6d8e0f11?embed=js"></iframe>`),
   // Greenhouse's job-board embed before its script has run: ?gh_jid=<id> in the page, the board in the script address.
+  // type="text/plain" keeps the address on the page without downloading Greenhouse's real script, which would draw its
+  // frame at a speed that depends on the network.
   '/careers-gh': page(`<h1>Careers</h1><div id="grnhse_app"></div>
-    <script async src="https://boards.greenhouse.io/embed/job_board/js?for=acme" onerror="void 0"></script>`),
+    <script type="text/plain" src="https://boards.greenhouse.io/embed/job_board/js?for=acme"></script>`),
+  // The same page after the script ran: its frame uses the job-boards host, the job id in ?token.
+  '/careers-gh-drawn': page(`<h1>Careers</h1><div id="grnhse_app"><iframe id="grnhse_iframe"
+    src="https://job-boards.greenhouse.io/embed/job_app?for=acme&validityToken=x&token=4012345"></iframe></div>
+    <script type="text/plain" src="https://boards.greenhouse.io/embed/job_board/js?for=acme"></script>`),
   '/acme/0c7a1b52-3f1e-4d9a-9a7e-2b4c6d8e0f11/application': page(`<form method="post" action="/done"><label>Name <input name="_systemfield_name" required></label>
     <label>Email <input type="email" name="_systemfield_email" required></label><button type="submit">Submit Application</button></form>`),
   // Stands in for the Greenhouse board's own page (the harness serves https://boards.greenhouse.io/... from here).
@@ -152,6 +158,12 @@ test('a careers page with Greenhouse\'s job-board embed and ?gh_jid is filled on
   const { result, opened } = await run('/careers-gh?gh_jid=4012345', ['generic-rehearsal', 'greenhouse-rehearsal']);
   assert.equal(result.adapterId, 'greenhouse-rehearsal', result.reason);
   assert.equal(opened[1], 'https://boards.greenhouse.io/acme/jobs/4012345');
+});
+
+test('once Greenhouse\'s script has drawn its frame, the frame is followed (the job is not counted twice)', browser, async () => {
+  const { result, opened } = await run('/careers-gh-drawn?gh_jid=4012345', ['generic-rehearsal', 'greenhouse-rehearsal']);
+  assert.equal(result.adapterId, 'greenhouse-rehearsal', result.reason);
+  assert.equal(opened[1], 'https://job-boards.greenhouse.io/acme/jobs/4012345');
 });
 
 test('a job id the page makes up is re-checked and not followed', browser, async () => {
