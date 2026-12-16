@@ -56,6 +56,9 @@ Every agent must follow this sequence:
 | File | Owns |
 |---|---|
 | [`docs/architecture/system-architecture.md`](architecture/system-architecture.md) | Overall JobPilot platform architecture direction |
+| [`docs/diagrams/architecture.mmd`](diagrams/architecture.mmd) | Diagram: modular monolith layers (apps → composition → domain packages → ports → adapters) and the boundary rules |
+| [`docs/diagrams/system-design.mmd`](diagrams/system-design.mmd) | Diagram: the one-server system and its main flows (discovery, CV upload and import, AI routing, apply, approved submit, backups) |
+| [`docs/diagrams/stack-alignment.mmd`](diagrams/stack-alignment.mmd) | Diagram: every tool in the stack, the job it does and what it connects to |
 | [`docs/adr/0001-hybrid-human-supervised-execution.md`](adr/0001-hybrid-human-supervised-execution.md) | Accepted hybrid execution architecture decision |
 | [`docs/adr/0002-single-instance-sqlite.md`](adr/0002-single-instance-sqlite.md) | Accepted initial deployment and database decision: one API instance with SQLite |
 | [`docs/architecture.md`](architecture.md) | Internal Launch Readiness Registry architecture only |

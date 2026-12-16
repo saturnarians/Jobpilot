@@ -1,0 +1,110 @@
+---
+title: JobPilot architecture (modular monolith, ports and adapters)
+---
+flowchart TB
+  subgraph apps ["Apps: entry points, one process each (apps/)"]
+    apiApp["API<br/><small>apps/api/src/server.ts</small>"]
+    pages["Pages: HTML + browser script,<br/>call the API only<br/><small>apps/api/src/pages</small>"]
+    workerApp["Worker<br/><small>apps/worker/src/main.ts</small>"]
+    mcpApp["MCP server<br/><small>apps/mcp</small>"]
+    cliApp["Admin CLI<br/><small>apps/admin-cli</small>"]
+    extApp["Chrome extension<br/><small>apps/extension</small>"]
+  end
+
+  subgraph wiring ["Composition: every service built once"]
+    comp["API composition root<br/><small>apps/api/src/composition.ts</small>"]
+    shared["Shared runtimes (API + worker):<br/>AI routing, prefill, remote apply<br/><small>packages/composition</small>"]
+  end
+
+  subgraph routesLayer ["Transport (API only)"]
+    routes["Routes: one file per feature,<br/>return NEXT when not theirs<br/><small>apps/api/src/routes</small>"]
+    http["HTTP primitives and error mapping<br/><small>apps/api/src/http</small>"]
+    usecases["Use-case helpers (drafting, plan limits)<br/><small>apps/api/src/application</small>"]
+  end
+
+  subgraph domain ["Domain packages: one bounded context each (packages/*/src)"]
+    direction LR
+    subgraph who ["People and accounts"]
+      identity["identity"]
+      account["account"]
+      billing["billing"]
+      security["security"]
+    end
+    subgraph profile ["Candidate data"]
+      candidate["candidate-profiles"]
+      resume["resume"]
+      answers["application-answers"]
+      cvimport["cv-import"]
+      storage["storage"]
+    end
+    subgraph jobs ["Jobs and fit"]
+      matching["matching"]
+      scoring["scoring"]
+      searchchat["search-chat"]
+      extraction["extraction"]
+    end
+    subgraph applying ["Applying"]
+      instant["instant-apply"]
+      prefill["browser-prefill"]
+      remote["remote-apply"]
+      applications["applications"]
+      outcomes["outcomes"]
+      execution["execution / automation"]
+    end
+    subgraph writing ["Writing"]
+      generation["generation"]
+      ownai["own-ai"]
+      documents["documents"]
+      outreach["outreach"]
+    end
+    subgraph ops ["Operations"]
+      observability["observability"]
+      legal["legal"]
+      email["email"]
+      telegram["telegram"]
+    end
+  end
+
+  subgraph ports ["Ports (interfaces the domain owns)"]
+    dbPort["DatabasePort"]
+    aiPort["TextGenerationPort · CallBudget"]
+    browserPort["BrowserSession"]
+    filePorts["VirusScanner · DocumentConverter"]
+    payPort["PaystackClient"]
+  end
+
+  subgraph adapters ["Adapters (replaceable)"]
+    sqlite[("SQLite store<br/><small>packages/persistence/src/sqlite-store.ts</small>")]
+    postgres[("Postgres store (dormant)")]
+    aiAdapters["Gemini · OpenAI-compatible ·<br/>Ollama · llama.cpp"]
+    stagehand["Stagehand + Chromium"]
+    clamd["clamd · clamscan"]
+    gotenberg["Gotenberg"]
+    paystackApi["Paystack API"]
+  end
+
+  pages -.->|fetch /api/v1| apiApp
+  extApp -.->|fetch /api/v1, scoped token| apiApp
+  mcpApp -.->|fetch /api/v1, personal access token| apiApp
+  apiApp --> routes
+  routes --> http
+  routes --> usecases
+  routes -->|import services from| comp
+  usecases --> comp
+  comp --> shared
+  workerApp --> shared
+  cliApp --> dbPort
+  comp --> domain
+  shared --> domain
+
+  domain --> ports
+  dbPort --> sqlite
+  dbPort -.-> postgres
+  aiPort --> aiAdapters
+  browserPort --> stagehand
+  filePorts --> clamd
+  filePorts --> gotenberg
+  payPort --> paystackApi
+
+  rules["Rules, enforced by tests/architecture-boundaries.test.ts:<br/>1. packages never import apps<br/>2. API code never touches database drivers or raw SQL<br/>3. routes never construct services (composition.ts does)<br/>4. pages never import packages or the composition root"]
+  rules -.- domain

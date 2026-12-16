@@ -1,0 +1,94 @@
+---
+title: JobPilot system design (one server, the main flows end to end)
+---
+flowchart TB
+  %% People and their surfaces
+  user(["Job seeker"])
+  operator(["Operator"])
+
+  subgraph surfaces ["Surfaces"]
+    web["Web app<br/><small>apps/api/src/pages</small>"]
+    ext["Chrome extension<br/><small>apps/extension</small>"]
+    tg["Telegram chat"]
+    mcp["MCP server on the user's computer<br/><small>apps/mcp</small>"]
+  end
+
+  subgraph server ["One server: deploy/compose.production.yml"]
+    caddy["Caddy: HTTPS"]
+
+    subgraph apiBox ["API process (apps/api/src/server.ts)"]
+      guard["Request guards: session or token,<br/>CSRF, rate limits, support access<br/><small>apps/api/src/server.ts · http/support-mode.ts</small>"]
+      routes["Feature routes<br/><small>apps/api/src/routes/*.ts</small>"]
+      upload["CV upload: type check → scan → Word to PDF<br/><small>packages/storage/src/cv-storage.ts</small>"]
+      cvimport["Fill resume from CV: preview → apply<br/><small>packages/cv-import</small>"]
+      aiRoute["AI routing: user's own key or<br/>platform model + shared daily budget<br/><small>packages/composition/src/ai-runtime.ts</small>"]
+    end
+
+    subgraph workerBox ["Worker process (apps/worker/src/main.ts)"]
+      queue["Outbox and job queues<br/>(SQLite tables, fair share per user)"]
+      score["Fit scoring<br/><small>packages/scoring</small>"]
+      fill["Read the page, fill the form<br/>(Stagehand + Chromium)<br/><small>packages/instant-apply · packages/browser-prefill</small>"]
+      submit["Approved submit: only if a fresh fill<br/>matches the reviewed one (ADR-0003)<br/><small>packages/remote-apply</small>"]
+    end
+
+    collector["Collector: 325 official job-board sources<br/>every 15 min<br/><small>services/collector</small>"]
+    db[("SQLite: the single source of truth")]
+    cvs[("Private CV files")]
+    clamav["ClamAV"]
+    gotenberg["Gotenberg<br/>(internal network only)"]
+    backup["restic backup, daily"]
+  end
+
+  subgraph outside ["Outside"]
+    boards["Job boards' public APIs"]
+    portals["Employer application forms<br/>(Greenhouse, Lever, Ashby, …)"]
+    ai["AI provider"]
+    tgapi["Telegram Bot API"]
+    pay["Paystack"]
+    store["Backup storage"]
+  end
+
+  %% Discovery
+  collector -->|"1. fetch and normalise jobs"| boards
+  collector --> db
+  db -->|"2. jobs, scores, recommendations"| routes
+
+  %% Requests
+  user --> web & ext & tg
+  user -.-> mcp
+  web & ext & mcp --> caddy
+  tg --> tgapi -->|webhook| caddy
+  caddy --> guard --> routes
+  operator -->|admin page, admin CLI| routes
+
+  %% CV and profile
+  routes -->|"3. upload CV"| upload
+  upload --> clamav
+  upload --> gotenberg
+  upload --> cvs
+  routes -->|"4. fill resume from CV"| cvimport
+  cvimport --> cvs
+  cvimport --> db
+
+  %% AI
+  routes --> aiRoute
+  score --> aiRoute
+  fill --> aiRoute
+  aiRoute --> ai
+
+  %% Applying
+  routes -->|"5. prepare / apply"| queue
+  queue --> score
+  queue --> fill
+  fill -->|"6. review card"| tgapi
+  fill --> db
+  routes -->|"7. user approves"| queue
+  queue --> submit
+  submit --> portals
+  fill --> portals
+  ext -->|"sign-in portals (Workday, …):<br/>fills in the user's own tab"| portals
+
+  %% Money and safety
+  pay -->|webhook| caddy
+  backup --> db & cvs
+  backup --> store

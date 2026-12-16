@@ -32,6 +32,8 @@ flowchart TD
   APP --> AUDIT[Audit and telemetry ports]
 ```
 
+Diagrams of what is built today: [architecture](../diagrams/architecture.mmd) (layers and boundaries), [system design](../diagrams/system-design.mmd) (main flows on one server) and [stack alignment](../diagrams/stack-alignment.mmd) (each tool and its job).
+
 ## Deployment decision — initial release
 
 **Accepted: single API instance with SQLite as the primary database.** Run one JobPilot API process against one durable local SQLite database file on persistent block storage. Keep the database and CV files on private persistent volumes; do not place SQLite on a network filesystem or share its database file between API instances. Use WAL mode, a bounded busy timeout, short write transactions, and tested backup/restore procedures.
