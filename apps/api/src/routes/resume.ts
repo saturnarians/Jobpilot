@@ -1,12 +1,41 @@
 /** Routes: resume. Each function returns NEXT when the request is not one of its routes. */
 import { ResumeConflictError } from '../../../../packages/resume/src/resume-service.ts';
 import { ResumeValidationError } from '../../../../packages/resume/src/resume.ts';
-import { resumes } from '../composition.ts';
+import { cvImport, resumes } from '../composition.ts';
+import { CvImportError, type CvImportErrorCode } from '../../../../packages/cv-import/src/cv-import-service.ts';
+import { readChoices } from '../../../../packages/cv-import/src/merge.ts';
 import { rateLimit, send, readJson } from '../http/http.ts';
 import { NEXT, type AuthedContext } from './context.ts';
 
+const IMPORT_ERRORS: Record<CvImportErrorCode, [number, string]> = {
+  NOT_FOUND: [404, 'CV document not found.'],
+  NO_TEXT: [422, 'This CV has no readable text: it looks like a scan or a picture. Upload the PDF or Word file you made it from.'],
+  UNREADABLE: [422, 'This CV could not be read. Try saving it again as a PDF and uploading that.'],
+  NEEDS_PDF: [409, 'This .doc file has no PDF copy to read from. Upload it again, or upload a PDF or .docx.'],
+  NOTHING_FOUND: [422, 'No resume details were found in this CV. Check that it has headings such as Experience and Education.'],
+};
+
 export async function resumeRoutes(ctx: AuthedContext): Promise<unknown> {
   const { request, response, url, method, userId, tenantId } = ctx;
+  // Fill the resume from an uploaded CV: preview saves nothing; apply saves with the version that was reviewed.
+  if ((url.pathname === '/api/v1/resume/import/preview' || url.pathname === '/api/v1/resume/import/apply') && method === 'POST') {
+    if (!tenantId) return send(response, 403, { error: { code: 'AUTH_REQUIRED', message: 'Sign in to continue.' } });
+    if (!await rateLimit(response, `resume-import:${tenantId}:${userId}`, 30, 60 * 60_000)) return;
+    const body = await readJson(request, 10_000);
+    const cvId = typeof body.cvId === 'string' && body.cvId.length <= 100 ? body.cvId : '';
+    if (!cvId) return send(response, 400, { error: { code: 'VALIDATION', message: 'Choose a CV to read.' } });
+    try {
+      if (url.pathname.endsWith('/preview')) return send(response, 200, { data: await cvImport.preview(userId, tenantId, cvId) });
+      if (!Number.isInteger(body.version) || Number(body.version) < 0) return send(response, 400, { error: { code: 'VALIDATION', message: 'Send the resume version you reviewed.' } });
+      return send(response, 200, { data: await cvImport.apply(userId, tenantId, cvId, readChoices(body.choices), Number(body.version)) });
+    } catch (error) {
+      if (error instanceof CvImportError) { const [status, message] = IMPORT_ERRORS[error.code]; return send(response, status, { error: { code: error.code, message } }); }
+      if (error instanceof ResumeConflictError) return send(response, 409, { error: { code: 'CONFLICT', message: 'Your resume changed since this preview. Review it again.', currentVersion: error.currentVersion } });
+      if (error instanceof ResumeValidationError) return send(response, 400, { error: { code: 'VALIDATION', message: error.message } });
+      throw error;
+    }
+  }
+
   // Structured resume (JSON Resume). PUT requires the version being replaced, so devices cannot overwrite each other.
   if (url.pathname === '/api/v1/resume' || url.pathname === '/api/v1/resume/export') {
     if (!tenantId) return send(response, 403, { error: { code: 'AUTH_REQUIRED', message: 'Sign in to continue.' } });

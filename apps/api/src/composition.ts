@@ -10,6 +10,7 @@ import { AuthService } from '../../../packages/identity/src/auth-service.ts';
 import { SqliteStore } from '../../../packages/persistence/src/sqlite-store.ts';
 import { ApiPersistence } from '../../../packages/persistence/src/api-persistence.ts';
 import { CvStorageService } from '../../../packages/storage/src/cv-storage.ts';
+import { CvImportService } from '../../../packages/cv-import/src/cv-import-service.ts';
 import { aiFromEnv } from '../../../packages/composition/src/ai-runtime.ts';
 import { aiFor } from '../../../packages/generation/src/text-generation.ts';
 import { OwnAiKeyService, ownAiOptionsFromEnv } from '../../../packages/own-ai/src/own-ai-service.ts';
@@ -117,6 +118,8 @@ export const instantApply = new InstantApplyService(store, useInstantApplyTestFi
 // Encryption at rest for sensitive answers; null (and sensitive defaults off) without a key. No external logins are stored.
 export const secretBox = SecretBox.fromEnv();
 export const { service: prefill, resumes, applicationAnswers } = createPrefillRuntime(store);
+// Fill the resume from an uploaded CV, rules only (docs/features/cv-import.md).
+export const cvImport = new CvImportService(cvStorage, resumes);
 // Billing (Paystack, off unless configured) and account export/deletion; shared with apps/admin-cli.
 export const { billing, accountData } = createAccountRuntime(store, { applicationAnswers, cvStorage });
 // Fit scores, saved searches, recommendations and the queue (docs/features/recommendations.md). Shares the drafting model and its budget.
