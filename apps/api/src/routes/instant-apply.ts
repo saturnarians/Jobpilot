@@ -4,6 +4,7 @@ import { persistence, service, candidateProfiles, instantApply, enableInlineTest
 import { rateLimit, cleanText, send, readJson } from '../http/http.ts';
 import { assessSessionRequirements, readMatchPreferences, draftWithModelOrTemplate, withinPlan, draftScreeningWithModelOrTemplate, saveMaterial } from '../application/drafting.ts';
 import { buildFillFields, quickFill } from '../application/quick-fill.ts';
+import { sessionTailoredMaterials } from '../application/tailored.ts';
 import { NEXT, type AuthedContext } from './context.ts';
 import { logger } from '../http/log.ts';
 
@@ -126,6 +127,24 @@ export async function instantApplyRoutes(ctx: AuthedContext): Promise<unknown> {
 export async function instantApplyHandoffRoutes(ctx: AuthedContext): Promise<unknown> {
   const { request, response, url, method, userId, tenantId } = ctx;
   // IA-3d: the guided employer handoff for a session. Every material brought along must already be APPROVED by the user.
+  // What JobPilot sends with this application: the CV and cover letter tailored to the job (no button; made the same
+  // way as in the server fill). Downloadable so the user can always see exactly what went out.
+  const applicationFile = url.pathname.match(/^\/api\/v1\/instant-apply\/sessions\/([0-9a-f-]{36})\/application-files\/(cv\.pdf|cover-letter\.txt)$/i);
+  if (applicationFile && method === 'GET') {
+    if (!tenantId) return send(response, 403, { error: { code: 'AUTH_REQUIRED', message: 'Instant Apply requires an authenticated tenant session.' } });
+    const tailored = await sessionTailoredMaterials(userId, tenantId, applicationFile[1]);
+    if (!tailored) return send(response, 404, { error: { code: 'NOT_FOUND', message: 'No tailored CV for this job: add your resume or upload a CV, and make sure the job was read.' } });
+    const pdf = applicationFile[2].toLowerCase() === 'cv.pdf';
+    const body = pdf ? tailored.cv.bytes : Buffer.from(tailored.coverLetter, 'utf8');
+    const name = pdf ? tailored.cv.fileName : tailored.cv.fileName.replace(/ ?CV\.pdf$/, '').concat(' cover letter.txt').trim();
+    response.writeHead(200, {
+      'content-type': pdf ? 'application/pdf' : 'text/plain; charset=utf-8', 'content-length': String(body.length),
+      'content-disposition': `attachment; filename="${name.replace(/[^\x20-\x7e]/g, '_')}"; filename*=UTF-8''${encodeURIComponent(name)}`,
+      'cache-control': 'private, no-store', 'x-content-type-options': 'nosniff', 'content-security-policy': "default-src 'none'; sandbox",
+    });
+    return response.end(body);
+  }
+
   const sessionFill = url.pathname.match(/^\/api\/v1\/instant-apply\/sessions\/([0-9a-f-]{36})\/fill-data$/i);
   if (sessionFill && method === 'GET') {
     if (!tenantId) return send(response, 403, { error: { code: 'AUTH_REQUIRED', message: 'Instant Apply requires an authenticated tenant session.' } });

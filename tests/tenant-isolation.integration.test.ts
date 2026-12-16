@@ -20,6 +20,8 @@ const ROUTES: Array<[method: string, path: string, body?: unknown]> = [
   ['POST', '/api/v1/instant-apply/sessions/{session}/tailored-cv', {}],
   ['POST', '/api/v1/instant-apply/sessions/{session}/screening-answers', {}],
   ['GET', '/api/v1/instant-apply/sessions/{session}/fill-data'],
+  ['GET', '/api/v1/instant-apply/sessions/{session}/application-files/cv.pdf'],
+  ['GET', '/api/v1/instant-apply/sessions/{session}/application-files/cover-letter.txt'],
   ['POST', '/api/v1/instant-apply/sessions/{session}/generation-consent', { scope: 'MATERIALS', policyVersion: '1' }],
   ['POST', '/api/v1/instant-apply/sessions/{session}/generation-consent/revoke', {}],
   ['GET', '/api/v1/instant-apply/sessions/{session}/outreach'],

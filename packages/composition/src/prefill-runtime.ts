@@ -23,6 +23,8 @@ import { InstantApplyService } from '../../instant-apply/src/instant-apply-servi
 import { createOpenQuestionDrafter } from './open-question-drafter.ts';
 import { validateJobUrl } from '../../extraction/src/public-job-fetch.ts';
 import { parseScreeningContent } from '../../application-answers/src/answers.ts';
+import { CvImportService } from '../../cv-import/src/cv-import-service.ts';
+import { tailoredCvFile, tailoredMaterials, tailoringEnabled } from './tailored-materials.ts';
 
 export type FillFact = { key: string; value: string; verified: boolean };
 
@@ -46,6 +48,8 @@ export function createPrefillRuntime(store: DatabasePort, env: Record<string, st
   // (JOBPILOT_PREFILL_AI_DRAFTS=true), a configured model, and the job's generation consent for screening answers.
   const draftModel = env.JOBPILOT_PREFILL_AI_DRAFTS === 'true' ? aiFromEnv(store, env) : null;
   const sessions = new InstantApplyService(store);
+  const cvReader = new CvImportService(cvStorage, resumes);
+  const tailor = tailoringEnabled(env);
   const service = new PrefillRehearsalService(store, {
     enabledAdapters: () => enabledPrefillAdapters(env),
     // Autopilot (saved answers, sensitive defaults, submit): every flag is off unless set; see docs/features/autopilot.md.
@@ -79,12 +83,18 @@ export function createPrefillRuntime(store: DatabasePort, env: Record<string, st
         known.add(answer.key);
         facts.push({ ...answer, verified: true });
       }
-      // The profile's own CV file is uploaded, never generated highlights; it must have passed the malware scan.
-      const cv = profile.cvDocuments[0] ? await cvStorage.copyForUpload(userId, tenantId, profile.cvDocuments[0].id) : null;
+      // A CV and cover letter tailored to this job from the user's own resume and profile (rules only, nothing invented;
+      // docs/features/tailored-applications.md). A cover letter the user approved for this job wins. Without a usable
+      // resume, the profile's uploaded CV file is attached as it is (it must have passed the malware scan).
+      const tailored = tailor ? await tailoredMaterials({ resumes, cvReader }, {
+        userId, tenantId, job: (await sessions.getSession(sessionId, userId, tenantId))?.job, facts, cvDocumentId: profile.cvDocuments[0]?.id ?? null,
+      }).catch(() => null) : null;
+      const cv = tailored ? tailoredCvFile(tailored.cv)
+        : profile.cvDocuments[0] ? await cvStorage.copyForUpload(userId, tenantId, profile.cvDocuments[0].id) : null;
       const answers = await applicationAnswers.forPlanning(userId, tenantId);
       const draftAnswers = draftModel ? await createOpenQuestionDrafter({ config: draftModel, candidateProfiles, sessions, resumes, persistence },
         { sessionId, userId, tenantId, profile: { profileId: profile.profileId, version: profile.version } }) : undefined;
-      return { facts, materials: { coverLetter, resumePath: cv?.path }, answers, cleanup: cv?.cleanup, draftAnswers,
+      return { facts, materials: { coverLetter: coverLetter ?? tailored?.coverLetter, resumePath: cv?.path }, answers, cleanup: cv?.cleanup, draftAnswers,
         chooseStep: await stepChooserFor(store, (id) => ownKeyConfig(store, ownAiKeys, id), userId, tenantId) };
     },
   });

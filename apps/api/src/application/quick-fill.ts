@@ -18,6 +18,7 @@ import { SENSITIVE_QUESTION } from '../../../../packages/matching/src/matching.t
 import { applicationAnswers, billing, candidateProfiles, fillFacts, instantApply, persistence } from '../composition.ts';
 import { rateLimitAllowed } from '../http/http.ts';
 import { assessSessionRequirements, draftScreeningWithModelOrTemplate, parseScreeningContent, saveMaterial } from './drafting.ts';
+import { sessionTailoredMaterials } from './tailored.ts';
 
 export interface FillField { key: string; value: string }
 
@@ -40,8 +41,12 @@ export async function buildFillFields(userId: string, tenantId: string, sessionI
   // Approved screening answers fill the matching question on the employer form.
   const approvedAnswers = materials.filter((material) => material.type === 'SCREENING_ANSWERS').flatMap((material) => parseScreeningContent(material.content));
   const withResume = await fillFacts(userId, tenantId, facts.map((fact) => ({ key: fact.key, value: fact.value, verified: true })));
+  // The cover letter tailored to this job from the user's own resume, unless they approved one of their own (that wins:
+  // it comes first). Same letter the server fill uses (docs/features/tailored-applications.md).
+  const tailored = materials.some((material) => material.type === 'COVER_LETTER') ? null : await sessionTailoredMaterials(userId, tenantId, sessionId);
   return [...withResume.map((fact) => ({ key: fact.key, value: fact.value })), ...approvedAnswers,
-    ...materials.flatMap((material) => (materialKeys[material.type] ?? []).map((key) => ({ key, value: material.content }))), ...savedAnswers]
+    ...materials.flatMap((material) => (materialKeys[material.type] ?? []).map((key) => ({ key, value: material.content }))),
+    ...(tailored ? [{ key: 'cover letter', value: tailored.coverLetter }] : []), ...savedAnswers]
     .filter((field) => !seen.has(field.key) && seen.add(field.key)); // newest approved draft per key wins
 }
 
