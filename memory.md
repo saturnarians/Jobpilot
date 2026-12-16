@@ -1086,3 +1086,10 @@ This work is being continued in `/mnt/data/jobpilot-git-work`, cloned from the e
 - Also: account email failures log only the error type; guard test fails if any app log line passes `.message`.
 - Not verified: a real Gotenberg container (no Docker daemon in the sandbox). Check conversion and `read_only` during the production rehearsal.
 
+## 2026-12-16 — Fill the resume from a CV (rules only), on top of PR #101
+- Chris chose rules-only parsing (no AI) and "CV fills the profile": review screen, fill don't overwrite, edits survive re-imports.
+- `packages/cv-import`: extract-core (unpdf/pdf.js lines with two-column detection; Mammoth for DOCX; DOC via PDF copy), extract-lines (worker thread, 256 MB, 15 s), parse-cv (headings incl. compound ones, header contacts, entries by dates and bullets, job/school/degree words, skills groups, certs, languages; always passes parseResume), merge (basics keep|fill|replace; lists keep|add|replace; identity per section; skills merge keywords), cv-import-service (preview saves nothing; apply re-parses and puts with the reviewed version).
+- Routes POST /api/v1/resume/import/preview|apply; review panel on /resume. Deps: unpdf 3.1 (MIT), mammoth 1.13 (BSD-2). OpenResume is AGPL-3.0: approach only, no code.
+- Target is the JSON Resume (one per user), not candidate profiles.
+- Not handled: scanned CVs (no OCR), non-English headings.
+
