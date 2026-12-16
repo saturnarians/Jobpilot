@@ -44,6 +44,10 @@ CREATE TABLE IF NOT EXISTS cv_documents (
   scan_status TEXT NOT NULL DEFAULT 'PENDING', created_at TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS cv_documents_owner_idx ON cv_documents(user_id, tenant_id);
+-- PDF copy of a Word CV (SQLite migration 040; docs/features/cv-files.md).
+ALTER TABLE cv_documents ADD COLUMN IF NOT EXISTS pdf_storage_key TEXT;
+ALTER TABLE cv_documents ADD COLUMN IF NOT EXISTS pdf_size_bytes INTEGER;
+ALTER TABLE cv_documents ADD COLUMN IF NOT EXISTS pdf_sha256 TEXT;
 CREATE TABLE IF NOT EXISTS applications (
   id TEXT PRIMARY KEY, user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
   tenant_id TEXT NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,

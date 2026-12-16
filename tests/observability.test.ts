@@ -1,6 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
+import { readdirSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { SqliteStore } from '../packages/persistence/src/sqlite-store.ts';
 import { AuthService } from '../packages/identity/src/auth-service.ts';
 import { Heartbeats, LoopTracker, pingHeartbeatUrl, readHeartbeatUrl } from '../packages/observability/src/heartbeats.ts';
@@ -239,4 +241,20 @@ test('API: /metrics only with the token, admin status and retention only for adm
   const off = await startApi({});
   t.after(() => off.stop());
   assert.equal((await fetch(`${off.base}/metrics`, { headers: { authorization: `Bearer ${token}` } })).status, 404, 'no token configured: /metrics does not exist');
+});
+
+test('no log line in the app passes an error message (it can carry an address, a URL or a provider reply)', () => {
+  const offenders: string[] = [];
+  const walk = (dir: string) => {
+    for (const entry of readdirSync(dir, { withFileTypes: true })) {
+      const path = join(dir, entry.name);
+      if (entry.isDirectory()) { if (entry.name !== 'node_modules') walk(path); continue; }
+      if (!path.endsWith('.ts') || path.includes('/admin-cli/')) continue; // the admin CLI prints to its own operator's terminal
+      readFileSync(path, 'utf8').split('\n').forEach((line, index) => {
+        if (/\b(logger|log|console)\.(error|warn|info|debug|log)\(.*\.message\b/.test(line)) offenders.push(`${path}:${index + 1}`);
+      });
+    }
+  };
+  walk('apps'); walk('packages');
+  assert.deepEqual(offenders, [], 'log the error type (error.name) instead');
 });

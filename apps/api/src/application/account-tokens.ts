@@ -36,8 +36,8 @@ export async function deliverAccountExistsNotice(email: string): Promise<void> {
  */
 export function sendInBackground(label: string, requestId: string, send: () => Promise<void>): void {
   void send().catch((error: unknown) => {
-    // Never log the token, the address or provider bodies; the senders' errors already omit them.
-    logger.error({ label, requestId, error: error instanceof Error ? error.message : 'unknown error' }, 'Account email failed');
+    // Only the error type: a mail provider's message can carry the recipient address or its reply (docs/operations/monitoring.md).
+    logger.error({ label, requestId, errorClass: error instanceof Error ? error.name : 'UnknownError' }, 'Account email failed');
   });
 }
 

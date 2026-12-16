@@ -172,6 +172,7 @@ export const systemStatus = new SystemStatus(store, async () => ({
   email: Boolean(emailSender),
   search: outreach.searchAvailable,
   scanner: cvStorage.scanner,
+  converter: cvStorage.converter,
 }), readThresholds());
 export const retention = new RetentionService(store);
 /** Matches per user (median, zero-match users). */

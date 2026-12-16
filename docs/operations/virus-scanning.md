@@ -4,8 +4,10 @@ Every CV is scanned **before** it is written to the CV folder. In production, Jo
 
 ## How it works
 
+Word files are then converted to PDF and the PDF is scanned the same way before anything is stored (docs/features/cv-files.md).
+
 ```
-upload ──► API checks type and size (PDF/DOCX, ≤ 5 MB)
+upload ──► API checks type and size (PDF/DOCX/DOC, ≤ 5 MB)
             │
             ├─► clamd (container "clamav", port 3310 on the private network)
             │      stream: OK              → stored, scan_status CLEAN
