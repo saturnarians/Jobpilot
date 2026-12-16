@@ -1,0 +1,105 @@
+---
+title: How the JobPilot stack fits together (each tool and the job it does)
+---
+flowchart LR
+  subgraph clients ["Where people use JobPilot"]
+    web["Web pages<br/>server-rendered HTML + Tailwind theme<br/><small>apps/api/src/pages · packages/theme</small>"]
+    ext["Chrome extension (MV3)<br/>fills forms in the user's own tab<br/><small>apps/extension</small>"]
+    tg["Telegram bot<br/>paste a job link, approve the submit<br/><small>packages/telegram</small>"]
+    mcpc["MCP client (Claude, Cursor)<br/>talks to the stdio MCP server<br/><small>apps/mcp/src/main.ts</small>"]
+    cli["Admin CLI<br/>operator tasks, direct DB access<br/><small>apps/admin-cli/src/main.ts</small>"]
+  end
+
+  subgraph edge ["Edge"]
+    caddy["Caddy 2<br/>HTTPS certificates, reverse proxy<br/><small>deploy/Caddyfile</small>"]
+  end
+
+  subgraph runtime ["Processes (Node.js 26, TypeScript run by type stripping; Python)"]
+    api["API: node:http, no framework<br/>auth, CSRF, routes, pages<br/><small>apps/api/src/server.ts</small>"]
+    worker["Worker<br/>scoring, page reading, form filling,<br/>Telegram replies<br/><small>apps/worker/src/main.ts</small>"]
+    collector["Job collector (Python)<br/>official job-board APIs → jobs<br/><small>services/collector</small>"]
+  end
+
+  subgraph libs ["Libraries inside the processes"]
+    stagehand["Stagehand + Chromium<br/>AI-assisted form filling<br/><small>packages/browser-prefill</small>"]
+    cvread["unpdf (pdf.js) + Mammoth<br/>read CV text in a worker thread<br/><small>packages/cv-import</small>"]
+    oidc["openid-client<br/>Google sign-in<br/><small>packages/identity</small>"]
+    mail["nodemailer<br/>account emails over SMTP<br/><small>packages/email</small>"]
+    obslib["Pino logs · prom-client metrics ·<br/>Sentry SDK errors and traces<br/><small>packages/observability</small>"]
+  end
+
+  subgraph data ["Data"]
+    sqlite[("SQLite (better-sqlite3, WAL)<br/>users, jobs, resumes, queues, budgets<br/><small>packages/persistence</small>")]
+    files[("Private CV volume<br/>originals + PDF copies, 0600<br/><small>packages/storage</small>")]
+    pg[("Postgres adapter (dormant)<br/>scaling path, tested in CI<br/><small>packages/persistence/postgres</small>")]
+  end
+
+  subgraph sidecars ["Sidecar containers"]
+    clamav["ClamAV<br/>scans every CV upload<br/><small>packages/storage/src/virus-scanner.ts</small>"]
+    gotenberg["Gotenberg (LibreOffice)<br/>Word → PDF, no internet<br/><small>packages/storage/src/document-converter.ts</small>"]
+    backup["restic backup<br/>encrypted DB + CV snapshots<br/><small>deploy/backup/backup.sh</small>"]
+  end
+
+  subgraph obs ["Monitoring and observability (deploy/monitoring/compose.yml)"]
+    prom["Prometheus + node-exporter<br/>metrics and alert rules"]
+    am["Alertmanager<br/>Telegram / email alerts"]
+    loki["Alloy → Loki<br/>searchable logs (14 days)"]
+    tempo["Tempo<br/>one trace per request (3 days)"]
+    grafana["Grafana<br/>metrics, logs and traces in one place"]
+    kuma["Uptime Kuma / healthchecks.io<br/>dead-man's switch"]
+  end
+
+  subgraph external ["Outside services"]
+    jobsrc["Job boards: Greenhouse, Lever, Ashby,<br/>Workable, Himalayas, Jobicy, Arbeitnow"]
+    ai["AI providers: Gemini, OpenAI, Groq,<br/>OpenRouter, Ollama, users' own keys<br/><small>packages/generation · packages/own-ai</small>"]
+    paystack["Paystack<br/>subscriptions<br/><small>packages/billing</small>"]
+    google["Google OAuth"]
+    smtp["SMTP provider"]
+    tgapi["Telegram Bot API"]
+    s3["restic repository<br/>(S3-compatible storage)"]
+    sentry["Sentry / GlitchTip · PostHog replay<br/>(optional)"]
+  end
+
+  web --> caddy
+  ext --> caddy
+  tg --> tgapi
+  tgapi -->|webhook| caddy
+  mcpc --> caddy
+  caddy --> api
+  cli --> sqlite
+
+  api --- oidc
+  api --- mail
+  api --- cvread
+  api --- obslib
+  worker --- stagehand
+  worker --- obslib
+
+  api --> sqlite
+  worker --> sqlite
+  collector --> sqlite
+  api --> files
+  api --> clamav
+  api --> gotenberg
+  backup --> sqlite
+  backup --> files
+  backup --> s3
+
+  collector --> jobsrc
+  api --> ai
+  worker --> ai
+  api --> paystack
+  oidc --> google
+  mail --> smtp
+  worker --> tgapi
+  obslib --> sentry
+
+  prom --> api
+  prom --> worker
+  prom --> am
+  loki --> grafana
+  tempo --> grafana
+  prom --> grafana
+  obslib --> tempo
+  worker --> kuma
+  backup --> kuma
