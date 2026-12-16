@@ -7,8 +7,8 @@
  * ("Software Engineer | Paystack        Jan 2022 – Present"). Two-column layouts are read column by column, with any
  * full-width header first, so a sidebar's skills do not interleave with the main column's experience.
  *
- * DOCX: Mammoth (BSD-2) turns the document into simple HTML; paragraphs, list items, headings and table rows become
- * lines. Images are dropped.
+ * DOCX: Mammoth (BSD-2) parses the document; its tree (not HTML) gives paragraphs, list items, headings and table rows
+ * as lines. Images are dropped.
  */
 import type { CvLine } from './parse-cv.ts';
 
@@ -102,30 +102,59 @@ export async function pdfLines(bytes: Uint8Array): Promise<CvLine[]> {
   }
 }
 
-const ENTITIES: Record<string, string> = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ' };
-const decode = (text: string) => text.replace(/&(#x[0-9a-f]+|#\d+|[a-z]+);/gi, (match, code: string) => {
-  if (code[0] === '#') { const value = code[1]?.toLowerCase() === 'x' ? parseInt(code.slice(2), 16) : parseInt(code.slice(1), 10); return Number.isFinite(value) && value < 0x110000 ? String.fromCodePoint(value) : ' '; }
-  return ENTITIES[code.toLowerCase()] ?? match;
-});
+interface DocxNode {
+  type: string; value?: string; children?: DocxNode[]; styleName?: string | null; numbering?: unknown;
+  fontSize?: number | null; isAllCaps?: boolean;
+}
 
-/** Lines of a DOCX. Headings get a larger size so the parser can tell them from body text. */
+/**
+ * Lines of a DOCX, read from Mammoth's document tree (never from HTML, so there is no markup to strip or entities to
+ * decode). List items get a bullet, headings a larger size, Word's "All caps" formatting is applied, and table rows
+ * become one line with wide gaps between cells.
+ */
 export async function docxLines(bytes: Uint8Array): Promise<CvLine[]> {
   const mammoth = (await import('mammoth')).default;
-  const { value: html } = await mammoth.convertToHtml({ buffer: Buffer.from(bytes) }, {
+  let root: DocxNode | null = null;
+  await mammoth.convertToHtml({ buffer: Buffer.from(bytes) }, {
     convertImage: mammoth.images.imgElement(async () => ({ src: '' })),
-    ignoreEmptyParagraphs: true,
+    transformDocument: (document: DocxNode) => { root = document; return document; },
   });
-  const SIZE: Record<string, number> = { h1: 20, h2: 16, h3: 14, h4: 13, h5: 12, h6: 12 };
-  const marked = html
-    .replace(/<img[^>]*>/gi, '')
-    .replace(/<br\s*\/?>/gi, '\n')
-    .replace(/<(h[1-6])[^>]*>/gi, (_match, tag: string) => `\n\u0001${SIZE[tag.toLowerCase()]}\u0001`)
-    .replace(/<li[^>]*>/gi, '\n• ')
-    .replace(/<\/(?:p|h[1-6]|li|tr|table|ul|ol)>/gi, '\n')
-    .replace(/<\/t[dh]>/gi, '   ')
-    .replace(/<[^>]+>/g, '');
-  return decode(marked).split('\n').map((raw) => {
-    const sized = raw.match(/^\u0001(\d+)\u0001/);
-    return { text: raw.replace(/^\u0001\d+\u0001/, '').replace(/ /g, ' ').replace(/[ \t]+$/, '').trim(), size: sized ? Number(sized[1]) : 11 };
-  }).filter((line) => line.text).slice(0, MAX_LINES);
+  const lines: CvLine[] = [];
+  const textOf = (node: DocxNode, caps = false): { text: string; size: number } => {
+    if (node.type === 'text') return { text: caps ? (node.value ?? '').toUpperCase() : node.value ?? '', size: 0 };
+    if (node.type === 'tab') return { text: '   ', size: 0 };
+    if (node.type === 'break') return { text: '\n', size: 0 };
+    let text = '';
+    let size = node.fontSize ?? 0;
+    for (const child of node.children ?? []) {
+      const part = textOf(child, caps || node.isAllCaps === true);
+      text += part.text;
+      size = Math.max(size, part.size);
+    }
+    return { text, size };
+  };
+  const push = (text: string, size: number) => {
+    for (const piece of text.split('\n')) {
+      const clean = piece.replace(/\u00a0/g, ' ').replace(/[ \t]+$/, '').trim();
+      if (clean && lines.length < MAX_LINES) lines.push({ text: clean, size });
+    }
+  };
+  const walk = (node: DocxNode) => {
+    if (lines.length >= MAX_LINES) return;
+    if (node.type === 'paragraph') {
+      const { text, size } = textOf(node);
+      const heading = /^(?:heading\s*(\d)|title)$/i.exec(node.styleName ?? '');
+      const headingSize = heading ? (heading[1] ? Math.max(12, 22 - Number(heading[1]) * 2) : 22) : 0;
+      push(node.numbering ? `• ${text.trim()}` : text, Math.max(size || 11, headingSize));
+      return;
+    }
+    if (node.type === 'tableRow') {
+      const cells = (node.children ?? []).map((cell) => (cell.children ?? []).map((child) => textOf(child).text.trim()).filter(Boolean).join(' ')).filter(Boolean);
+      push(cells.join('   '), 11);
+      return;
+    }
+    for (const child of node.children ?? []) walk(child);
+  };
+  if (root) walk(root);
+  return lines;
 }

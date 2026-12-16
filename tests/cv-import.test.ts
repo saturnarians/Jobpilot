@@ -134,6 +134,8 @@ test('extraction runs in a worker: PDF (real layout), DOCX, scans and broken fil
   assert.deepEqual(parsed.resume.skills, [{ name: 'Skills', keywords: ['TypeScript', 'Node.js', 'Redis', 'Docker', 'Git'] }]);
   assert.deepEqual(parsed.resume.work?.map((job) => [job.position, job.name, job.startDate, job.highlights?.length]), [['Software Engineer', 'Paystack', '2022', 3]]);
 
+  const literal = await extractCvLines(toDocx('Sam Lee\nNotes: <script>alert(1)</script> & 5 > 3\nEXPERIENCE'), 'docx');
+  assert.equal(literal[1]?.text, 'Notes: <script>alert(1)</script> & 5 > 3', 'DOCX text is read as text: nothing parsed as markup');
   const docx = parseCv(await extractCvLines(toDocx(CV), 'docx'));
   assert.equal(docx.resume.work?.length, 2);
   assert.equal(docx.resume.basics?.email, 'ada.okafor@example.com');

@@ -65,7 +65,7 @@ test('fill the resume from a CV over HTTP: preview saves nothing, apply fills wi
   // The resume page's script must at least compile (it builds the review screen).
   const page = await (await fetch(`${api.base}/resume`, { headers: { cookie: ada } })).text();
   assert.match(page, /id="cv-import"/);
-  const scripts = [...page.matchAll(/<script(?: [^>]*)?>([\s\S]*?)<\/script>/g)].map((match) => match[1]!).filter((code) => code.includes('previewImport'));
+  const scripts = [...page.matchAll(/<script\b[^>]*>([\s\S]*?)<\/script\s*>/gi)].map((match) => match[1]!).filter((code) => code.includes('previewImport'));
   assert.equal(scripts.length, 1, 'the review screen script is on the page');
   new Script(scripts[0]!); // throws on a syntax error
 });
