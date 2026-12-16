@@ -199,6 +199,19 @@ await check('Virus scanner', async () => {
     scanner.kind === 'clamd' ? 'docker compose ... ps clamav (it needs 1-2 minutes to load signatures after a start)' : 'run the clamav service and set JOBPILOT_CLAMAV_HOST');
 });
 
+await check('Word to PDF', async () => {
+  // Word CVs are turned into PDFs by Gotenberg; production refuses Word uploads without it (docs/features/cv-files.md).
+  const { converterFromEnv } = await import('../packages/storage/src/document-converter.ts');
+  const converter = converterFromEnv(env);
+  if (!converter) {
+    return add(production ? 'warn' : 'ok', 'Word to PDF', production ? 'not configured: only PDF CVs can be uploaded' : 'off in development; Word CVs are stored without a PDF copy',
+      production ? 'set JOBPILOT_GOTENBERG_URL=http://gotenberg:3000 (deploy/compose.production.yml does this)' : undefined);
+  }
+  if (await converter.ping()) return add('ok', 'Word to PDF', `${converter.kind} is answering`);
+  return add(production ? 'fail' : 'warn', 'Word to PDF', `${converter.kind} is not answering; Word CV uploads ${production ? 'are refused' : 'will fail'}`,
+    'docker compose ... ps gotenberg');
+});
+
 await check('Monitoring', async () => {
   // Validates the values the API and worker would refuse at startup, and says what is missing (docs/operations/monitoring.md).
   const { readMetricsToken } = await import('../packages/observability/src/metrics.ts');

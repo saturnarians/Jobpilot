@@ -99,9 +99,27 @@ export async function profileEvidenceRoutes(ctx: AuthedContext): Promise<unknown
     if (!tenantId) return send(response, 403, { error: { code: 'AUTH_REQUIRED', message: 'CV documents require an authenticated account.' } });
     const bytes = await readRaw(request, MAX_CV_BYTES);
     const name = decodeURIComponent(String(request.headers['x-file-name'] ?? 'resume'));
-    const mimeType = String(request.headers['content-type'] ?? '').split(';')[0].trim().toLowerCase();
-    const document = await cvStorage.upload(userId, tenantId, name, mimeType, bytes);
+    // The storage service settles the type from this, the file name and the bytes (some browsers send Word files untyped).
+    const document = await cvStorage.upload(userId, tenantId, name, String(request.headers['content-type'] ?? ''), bytes);
     return send(response, 201, { data: document });
+  }
+
+  // Download a CV: ?format=pdf (default; a Word upload's PDF copy) or ?format=original (exactly what was uploaded).
+  const cvDownload = url.pathname.match(/^\/api\/v1\/profile\/cv\/([^/]+)\/download$/);
+  if (cvDownload && method === 'GET') {
+    if (!tenantId) return send(response, 403, { error: { code: 'AUTH_REQUIRED', message: 'CV documents require an authenticated account.' } });
+    const format = url.searchParams.get('format') === 'original' ? 'original' : 'pdf';
+    const file = await cvStorage.read(userId, tenantId, decodeURIComponent(cvDownload[1]), format);
+    response.writeHead(200, {
+      'content-type': file.mimeType,
+      'content-length': String(file.bytes.length),
+      // ASCII fallback plus the UTF-8 name (RFC 6266), so names with accents survive.
+      'content-disposition': `attachment; filename="${file.fileName.replace(/[^\x20-\x7e]/g, '_')}"; filename*=UTF-8''${encodeURIComponent(file.fileName)}`,
+      'cache-control': 'private, no-store',
+      'x-content-type-options': 'nosniff',
+      'content-security-policy': "default-src 'none'; sandbox",
+    });
+    return response.end(file.bytes);
   }
 
   const cvDelete = url.pathname.match(/^\/api\/v1\/profile\/cv\/([^/]+)$/);

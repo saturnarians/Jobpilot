@@ -76,7 +76,10 @@ export class AccountDataService {
   /** Permanently deletes the account and everything it owns. Returns the number of rows removed. */
   async delete(userId: string, tenantId: string): Promise<number> {
     await this.deps.cancelBilling(userId, tenantId);
-    const files = (await this.database.query<{ storageKey: string }>('SELECT storage_key AS "storageKey" FROM cv_documents WHERE user_id=$1', [userId])).map((row) => row.storageKey);
+    // Originals and their PDF copies (docs/features/cv-files.md).
+    const files = (await this.database.query<{ storageKey: string; pdfStorageKey: string | null }>(
+      'SELECT storage_key AS "storageKey", pdf_storage_key AS "pdfStorageKey" FROM cv_documents WHERE user_id=$1', [userId]))
+      .flatMap((row) => [row.storageKey, row.pdfStorageKey]).filter((key): key is string => Boolean(key));
     const tables = await this.userTables();
     const removed = await this.database.transaction(async (tx) => {
       await tx.execute('PRAGMA defer_foreign_keys = ON');

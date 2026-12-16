@@ -47,6 +47,8 @@ export interface ModuleConfig {
   search: boolean;
   /** CV virus scanner; null = none (development only: production refuses uploads without one). */
   scanner?: { kind: string; ping: () => Promise<boolean> } | null;
+  /** Word → PDF converter for CV uploads; null = none (production then refuses Word uploads; PDFs still work). */
+  converter?: { kind: string; ping: () => Promise<boolean> } | null;
 }
 
 const RANK: Record<Level, number> = { OK: 0, OFF: 0, DEGRADED: 1, DOWN: 2 };
@@ -135,6 +137,14 @@ export class SystemStatus {
       components.push({ name: 'scanner', level: ready ? 'OK' : 'DOWN',
         detail: ready ? `${config.scanner.kind} is answering.` : `${config.scanner.kind} is not answering: CV uploads are refused until it is back (it can take a few minutes to load after a restart).`,
         facts: { ready: ready ? 1 : 0 } });
+    }
+    if (config.converter) {
+      const ready = await config.converter.ping();
+      components.push({ name: 'converter', level: ready ? 'OK' : 'DEGRADED',
+        detail: ready ? `${config.converter.kind} is answering; Word CVs are turned into PDFs.` : `${config.converter.kind} is not answering: Word CV uploads are refused until it is back; PDF uploads still work.`,
+        facts: { ready: ready ? 1 : 0 } });
+    } else if (config.converter === null) {
+      components.push({ name: 'converter', level: 'OFF', detail: 'No Word → PDF converter; only PDF CVs can be uploaded in production.', facts: {} });
     }
     components.push({ name: 'email', level: config.email ? 'OK' : 'OFF', detail: config.email ? 'Configured.' : 'Not configured; emails are skipped (development only).', facts: {} });
     components.push({ name: 'search', level: config.search ? 'OK' : 'OFF', detail: config.search ? 'Configured.' : 'No web search provider; warm intro uses the posting and your pages.', facts: {} });

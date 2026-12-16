@@ -1077,3 +1077,12 @@ This work is being continued in `/mnt/data/jobpilot-git-work`, cloned from the e
 - Chris chose (over the morning's approved design): extension presses employer Submit only on his tap in the panel after review; EEO pages filled from his saved answers (server sends them only with sensitive defaults + encryption key).
 - fill-form.js: jobpilotSteps/Press/RequiredLeft/Signature/Confirmation, jobpilotBlockingGuard. apply-flow.js decideStep (pure). popup.js split into prepare/fillPage; continueFlow; submitReviewed re-checks page, presses once, never retries.
 - Real-Chrome 4-page fixture test; mutation checks on the no-Next-beside-Submit rule and the EEO guard fail the tests.
+
+## 2026-12-16 — CV files: DOC/DOCX → PDF (migration 040)
+- Chris asked for PDF, DOC and DOCX uploads converted to PDF for download and job applications.
+- Converter: Gotenberg 9 (MIT, LibreOffice) in its own container on an `internal: true` network, only the API joins it; Chromium routes and webhooks off; API sends only the file, renamed cv.docx/cv.doc. `packages/storage/src/document-converter.ts`.
+- `CvStorageService`: type from browser or file name (`cvMimeType`), DOC signature = OLE2 + WordDocument stream; scan original → convert → check %PDF- ≤ 15 MB → scan PDF → store both; `read(…, 'pdf'|'original')`; `copyForUpload` prefers the PDF. Production refuses Word without a converter; development stores it without a PDF copy.
+- Route GET /api/v1/profile/cv/:id/download (?format=original); upload/list/delete UI on /resume (there was no CV upload UI before). Status component `converter`, doctor check, env JOBPILOT_GOTENBERG_URL / GOTENBERG_MEMORY_LIMIT, Postgres baseline columns.
+- Also: account email failures log only the error type; guard test fails if any app log line passes `.message`.
+- Not verified: a real Gotenberg container (no Docker daemon in the sandbox). Check conversion and `read_only` during the production rehearsal.
+

@@ -183,6 +183,7 @@ The checklist in section 2A is the list. In short, in order:
 6. Chrome Web Store listing.
 7. Remote apply (Telegram bot, MCP server, approved submit; docs/features/remote-apply.md): built and tested locally. Before users: a live bot smoke test, Workable form fixtures and its confirmation page, then decide per portal whether to list it in `JOBPILOT_AUTOPILOT_SUBMIT_ADAPTERS` (ADR-0003).
 8. Own AI keys (docs/features/own-ai-key.md): built and tested locally, off by default (`JOBPILOT_OWN_AI_KEYS`). Before users: one live save with a real key per listed provider (OpenAI, Gemini, Groq, OpenRouter).
+9. CV files (docs/features/cv-files.md): PDF, DOCX and DOC uploads; Word converted to PDF by Gotenberg for downloads and applications. Built and tested locally; check a real conversion during the production rehearsal.
 
 ## 6. Recommended dependency order
 

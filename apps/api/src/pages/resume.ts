@@ -23,6 +23,12 @@ export function renderResumePage(): { html: string; nonce: string } {
 <h2 id="skills-heading">Skills</h2><p class="muted" id="skills-hint">One per line, e.g. <code>Backend: TypeScript, Postgres</code></p><textarea id="skills" rows="5" maxlength="8000" aria-labelledby="skills-heading" aria-describedby="skills-hint"></textarea>
 <p><button id="save" type="submit">Save resume</button> <a id="download" class="button" href="/api/v1/resume/export" download>Download JSON</a></p>
 </form>
+<section id="cv-files" aria-labelledby="cv-files-heading"><h2 id="cv-files-heading">Your CV files</h2>
+<p class="muted" id="cv-files-hint">Upload your CV as a PDF, Word (.docx) or older Word (.doc) file, up to 5 MB. Word files are turned into a PDF, and the PDF is what JobPilot attaches to your applications, so the layout looks the same on every job site. Files are scanned for viruses first.</p>
+<label for="cv-file">CV file</label><input id="cv-file" type="file" accept=".pdf,.docx,.doc,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document,application/msword" aria-describedby="cv-files-hint">
+<p><button id="cv-upload" type="button">Upload CV</button></p>
+<p id="cv-status" role="status" aria-live="polite"></p>
+<ul id="cv-list"></ul></section>
 <details><summary>Import JSON Resume</summary><p class="muted">Paste a JSON Resume document (jsonresume.org). It replaces the form above; save to keep it.</p>
 <textarea id="import-json" rows="8" maxlength="200000"></textarea><button id="import" type="button">Load into the form</button></details>
 <p><a href="/dashboard">Dashboard</a> · <a href="/account">Account and billing</a> · <a href="/launch">Analyse a job</a></p>`;
@@ -43,6 +49,23 @@ document.getElementById('add-work').addEventListener('click',()=>document.getEle
 document.getElementById('add-education').addEventListener('click',()=>document.getElementById('education').append(educationBlock({})));
 document.getElementById('import').addEventListener('click',()=>{try{show(JSON.parse(document.getElementById('import-json').value));statusNode.textContent='Imported into the form. Review it, then save.';}catch{statusNode.textContent='That is not valid JSON.';}});
 form.addEventListener('submit',async(event)=>{event.preventDefault();const button=document.getElementById('save');button.disabled=true;statusNode.textContent='Saving…';try{const response=await fetch('/api/v1/resume',{method:'PUT',headers:{'content-type':'application/json'},body:JSON.stringify(version?{resume:read(),expectedVersion:version}:{resume:read()})});const result=await response.json();if(response.status===409){statusNode.textContent='This resume was changed on another device. Reload the page to get the latest version before saving.';return;}if(!response.ok)throw new Error(result.error?.message||'Could not save.');version=result.data.version;statusNode.textContent='Saved · version '+version;}catch(error){statusNode.textContent=error instanceof Error?error.message:'Could not save.';}finally{button.disabled=false;}});
-load();`;
+const cvStatus=document.getElementById('cv-status');
+function cvRow(cv){const item=el('li');const name=el('strong',cv.originalName);item.append(name,' · '+Math.max(1,Math.round(cv.sizeBytes/1024))+' KB · ');
+const link=(text,format)=>{const anchor=el('a',text,{href:'/api/v1/profile/cv/'+encodeURIComponent(cv.id)+'/download?format='+format,download:''});return anchor;};
+if(cv.pdfAvailable)item.append(link('Download PDF','pdf'));else item.append(el('span','No PDF copy',{class:'muted'}));
+if(cv.mimeType!=='application/pdf')item.append(' · ',link('Download original','original'));
+const remove=el('button','Delete',{type:'button',class:'secondary','aria-label':'Delete '+cv.originalName});item.append(' ',remove);
+remove.addEventListener('click',async()=>{if(!confirm('Delete '+cv.originalName+'? Profiles that use it will stop attaching it.'))return;remove.disabled=true;
+try{const response=await fetch('/api/v1/profile/cv/'+encodeURIComponent(cv.id),{method:'DELETE'});if(!response.ok)throw new Error((await response.json()).error.message);cvStatus.textContent='Deleted '+cv.originalName+'.';loadCvs();}catch(error){cvStatus.textContent=error.message;remove.disabled=false;}});return item;}
+async function loadCvs(){try{const response=await fetch('/api/v1/profile/cv');if(!response.ok)return;const files=(await response.json()).data;const list=document.getElementById('cv-list');
+list.replaceChildren(...files.map(cvRow));if(!files.length)list.append(el('li','No CV uploaded yet.',{class:'muted'}));}catch{}}
+document.getElementById('cv-upload').addEventListener('click',async()=>{const input=document.getElementById('cv-file');const file=input.files&&input.files[0];if(!file){cvStatus.textContent='Choose a file first.';return;}
+if(file.size>5*1024*1024){cvStatus.textContent='That file is over 5 MB.';return;}const button=document.getElementById('cv-upload');button.disabled=true;
+cvStatus.textContent=/[.]docx?$/i.test(file.name)?'Uploading, scanning and turning it into a PDF…':'Uploading and scanning…';
+try{const response=await fetch('/api/v1/profile/cv',{method:'POST',headers:{'content-type':file.type||'application/octet-stream','x-file-name':encodeURIComponent(file.name)},body:file});
+const result=await response.json();if(!response.ok)throw new Error(result.error.message);input.value='';
+cvStatus.textContent=result.data.pdfAvailable?'Uploaded '+result.data.originalName+'. Applications will use '+result.data.pdfName+'.':'Uploaded '+result.data.originalName+'.';loadCvs();}
+catch(error){cvStatus.textContent=error.message||'Upload failed.';}finally{button.disabled=false;}});
+load();loadCvs();`;
   return page(body, script);
 }

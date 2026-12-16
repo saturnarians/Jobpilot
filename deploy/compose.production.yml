@@ -17,6 +17,8 @@ x-app: &app
     CV_STORAGE_DIR: /app/.private/cvs
     # CV uploads are scanned by the clamav service below; without a verdict the upload is refused.
     JOBPILOT_CLAMAV_HOST: clamav
+    # Word CVs are turned into PDFs by the gotenberg service below (docs/features/cv-files.md).
+    JOBPILOT_GOTENBERG_URL: http://gotenberg:3000
   volumes:
     - jobpilot_data:/app/.data
     - jobpilot_cvs:/app/.private/cvs
@@ -55,6 +57,8 @@ services:
       # Only Caddy reaches the API (no published port), so X-Forwarded-For can be trusted.
       JOBPILOT_TRUST_PROXY: "1"
     expose: ["3000"]
+    # default: Caddy, ClamAV, the worker. converter: Gotenberg only (no internet on that network).
+    networks: [default, converter]
 
   worker:
     <<: *app
@@ -93,6 +97,38 @@ services:
     expose: ["3310"]
     mem_limit: ${CLAMAV_MEMORY_LIMIT:-2g}
     security_opt: [no-new-privileges:true]
+    logging:
+      driver: json-file
+      options: { max-size: 10m, max-file: "3", labels: "com.docker.compose.service" }
+
+  # Word → PDF for CV uploads (docs/features/cv-files.md): LibreOffice behind Gotenberg's HTTP API (MIT). It parses
+  # untrusted files, so it runs alone on an internal network with no internet access, reachable only by the API.
+  # Only the LibreOffice route is used: Chromium and webhook routes are off, and the API never asks it to fetch URLs.
+  # ~300-500 MB RAM while converting.
+  gotenberg:
+    image: gotenberg/gotenberg:9
+    restart: unless-stopped
+    command:
+      - gotenberg
+      - --chromium-disable-routes=true
+      - --webhook-disable=true
+      - --libreoffice-auto-start=true
+      - --api-timeout=60s
+      - --api-body-limit=6MB
+      - --log-level=warn
+    networks: [converter]
+    expose: ["3000"]
+    mem_limit: ${GOTENBERG_MEMORY_LIMIT:-1g}
+    # Not read_only yet: LibreOffice writes its profile under the user's home; try read_only with tmpfs mounts during the
+    # production rehearsal. The no-internet network above is the main boundary.
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:3000/health"]
+      interval: 30s
+      timeout: 5s
+      start_period: 30s
+      retries: 3
     logging:
       driver: json-file
       options: { max-size: 10m, max-file: "3", labels: "com.docker.compose.service" }
@@ -153,6 +189,12 @@ services:
       options: { max-size: 10m, max-file: "5", labels: "com.docker.compose.service" }
     depends_on:
       api: { condition: service_healthy } # The API applies database migrations first.
+
+networks:
+  default: {}
+  # Internal: no route to the internet, so a file that takes over LibreOffice cannot call out.
+  converter:
+    internal: true
 
 volumes:
   jobpilot_data:

@@ -59,8 +59,17 @@ export function sendError(response: ServerResponse, error: unknown, requestId: s
     return send(response, status, { error: { code: error.code, message } });
   }
   if (error instanceof CvStorageError) {
-    const status = error.code === 'NOT_FOUND' ? 404 : error.code === 'SCANNER_UNAVAILABLE' ? 503 : error.code === 'INFECTED' ? 422 : 400;
-    return send(response, status, { error: { code: error.code, message: error.code === 'VALIDATION' ? 'Upload a valid PDF or DOCX CV no larger than 5 MB.' : error.code === 'SCANNER_UNAVAILABLE' ? 'CV scanning is unavailable; upload was rejected.' : error.code === 'INFECTED' ? 'CV was rejected by malware scanning.' : 'CV document not found.' } });
+    const status = { NOT_FOUND: 404, SCANNER_UNAVAILABLE: 503, CONVERTER_UNAVAILABLE: 503, INFECTED: 422, CONVERSION_FAILED: 422, PDF_UNAVAILABLE: 409, VALIDATION: 400 }[error.code];
+    const message = {
+      VALIDATION: 'Upload a PDF, DOCX or DOC CV no larger than 5 MB.',
+      SCANNER_UNAVAILABLE: 'CV scanning is unavailable; upload was rejected.',
+      INFECTED: 'CV was rejected by malware scanning.',
+      CONVERTER_UNAVAILABLE: 'Word files cannot be turned into a PDF right now. Try again in a few minutes, or upload a PDF.',
+      CONVERSION_FAILED: 'This Word file could not be turned into a PDF. It may be damaged or password-protected; save it as a PDF and upload that.',
+      PDF_UNAVAILABLE: 'There is no PDF copy of this file. Upload it again, or download the original.',
+      NOT_FOUND: 'CV document not found.',
+    }[error.code];
+    return send(response, status, { error: { code: error.code, message } });
   }
   if (error instanceof SyntaxError) return send(response, 400, { error: { code: 'INVALID_JSON', message: 'Request body must be valid JSON.' } });
   if (error instanceof TypeError && error.message.startsWith('Invalid')) return send(response, 400, { error: { code: 'VALIDATION', message: error.message } });
