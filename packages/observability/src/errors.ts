@@ -41,6 +41,7 @@ export async function errorReporterFromEnv(service: 'api' | 'worker', env: Recor
       databaseQueryData: false, queues: false, stackFrameVariables: false,
     },
     tracesSampleRate: sampleRate,
+    traceLifecycle: 'static', // Sentry 11 streams spans by default, which skips beforeSendTransaction and its redaction
     maxBreadcrumbs: 0,
     beforeSend(event) {
       const clean = redactEvent(event, keepMessages);
