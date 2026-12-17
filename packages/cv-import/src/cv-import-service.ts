@@ -60,6 +60,12 @@ export class CvImportService {
     return this.#resumes.put(userId, tenantId, mergeResume(stored?.resume ?? null, proposed, choices), version);
   }
 
+  /** The uploaded CV read as a resume draft, without saving anything (used to tailor applications when no resume is saved). */
+  async read(userId: string, tenantId: string, cvId: string): Promise<{ resume: Resume; report: ParseReport }> {
+    const { proposed, report } = await this.#parse(userId, tenantId, cvId);
+    return { resume: proposed, report };
+  }
+
   async #parse(userId: string, tenantId: string, cvId: string): Promise<{ proposed: Resume; report: ParseReport; name: string }> {
     let original;
     try { original = await this.#files.read(userId, tenantId, cvId, 'original'); }

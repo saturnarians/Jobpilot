@@ -1093,3 +1093,9 @@ This work is being continued in `/mnt/data/jobpilot-git-work`, cloned from the e
 - Target is the JSON Resume (one per user), not candidate profiles.
 - Not handled: scanned CVs (no OCR), non-English headings.
 
+## 2026-12-16 — Tailored CV and cover letter for every application (no button)
+- Chris: no extra CTAs; use the uploaded CV data and profile data to make a CV and cover letter for each job, and apply with them automatically.
+- `packages/tailoring/src/tailor.ts`: rules only, never adds claims. Relevance from job title/description/requirements (stop words, tech names kept, light stemming); bullets ordered and trimmed per role (min 2), relevant skills first, top-3 projects; header gaps filled from confirmed profile facts (never sensitive answers). Plain PDF `<Name> CV.pdf`; cover letter from summary + two strongest bullets + matching skills. Deterministic (approved-submit fingerprint).
+- `packages/composition/src/tailored-materials.ts`: source = saved resume, else the uploaded CV read on the fly only if clean; else null (uploaded file attached). Used in prefill-runtime loadInputs (all server fills), the extension's cover letter (quick-fill buildFillFields) and GET …/application-files/cv.pdf|cover-letter.txt; links on the job page. Approved cover letter wins. JOBPILOT_TAILORED_APPLICATIONS=false turns it off.
+- Not done: the extension still does not attach files; no AI rewording.
+

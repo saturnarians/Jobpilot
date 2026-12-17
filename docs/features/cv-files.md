@@ -1,5 +1,7 @@
 # CV files: PDF, DOCX and DOC, with a PDF for every application
 
+When a resume is saved (or the CV reads cleanly), applications attach a CV tailored to the job instead (docs/features/tailored-applications.md); the uploaded file is the fallback.
+
 Users upload their CV on **Resume → Your CV files** as a PDF, a Word file (.docx) or an older Word file (.doc), up to 5 MB. Word files are turned into a PDF at upload. The PDF is what users download and what JobPilot attaches to applications (server fills from Telegram and the pipeline, and anything else that uses `CvStorageService.copyForUpload`), so the layout is the same on every job site. The original stays available as "Download original".
 
 ## How an upload is handled
