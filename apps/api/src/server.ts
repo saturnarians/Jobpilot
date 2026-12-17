@@ -132,7 +132,7 @@ const handle = async (request: IncomingMessage, response: ServerResponse) => {
     const tenantId = session?.tenantId ?? extensionPrincipal?.tenantId ?? apiTokenPrincipal?.tenantId;
     if (!userId) return send(response, 401, { error: { code: 'AUTH_REQUIRED', message: 'Sign in to continue.' } });
     // Backstop for every signed-in route; the busiest page polls ~40/min. Tighter per-route limits still apply.
-    if (!await rateLimit(response, `user:${userId}`, 300, 60_000)) return;
+    if (!await rateLimit(response, `user:${userId}`, Number(process.env.JOBPILOT_USER_RATE_LIMIT) || 300, 60_000)) return;
     // Retention: this user used JobPilot today (signed-in session or extension; not the development shim).
     if ((session && !support) || extensionPrincipal || apiTokenPrincipal) void activity.touch(userId);
     if (apiTokenPrincipal) {

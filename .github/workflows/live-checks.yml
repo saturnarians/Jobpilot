@@ -43,6 +43,7 @@ jobs:
             -e JOBPILOT_DATA_ENCRYPTION_KEY="$(head -c 32 /dev/urandom | base64)" \
             -e JOBPILOT_DB_PATH=/app/.data/jobpilot.sqlite -e CV_STORAGE_DIR=/app/.private/cvs \
             -e JOBPILOT_OPERATOR_NAME='JobPilot CI' -e JOBPILOT_PRIVACY_EMAIL=privacy@example.com \
+            -e JOBPILOT_USER_RATE_LIMIT=100000 \
             -v jp_data:/app/.data -v jp_cvs:/app/.private/cvs -p 127.0.0.1:3000:3000 jobpilot:production
           for i in $(seq 1 30); do curl -fsS $BASE/ready >/dev/null && break; sleep 1; done
           curl -fsS $BASE/ready
