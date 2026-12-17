@@ -411,6 +411,12 @@ test('HTTP API completes Phase 1 identity, tenant isolation, profile, CV and per
 
     assert.equal((await request('/api/v1/jobs/saved', { cookie: secondLogin.cookie! })).data.data.length, 0);
     assert.equal((await request('/api/v1/materials', { cookie: secondLogin.cookie! })).data.data.length, 0);
+    // Per-user backstop (300/min): this account has used some already, so keep going until it trips; the first user is unaffected.
+    let hammered = 0;
+    while (hammered < 301 && (await request('/api/v1/jobs/saved', { cookie: secondLogin.cookie! })).status === 200) hammered++;
+    assert.ok(hammered > 250 && hammered < 301, `expected a 429 within 300 requests, got ${hammered} OKs`);
+    assert.equal((await request('/api/v1/jobs/saved', { cookie: secondLogin.cookie! })).status, 429);
+    assert.equal((await request('/api/v1/jobs/saved', { cookie })).status, 200);
 
     const cv = await request('/api/v1/profile/cv', { method: 'POST', cookie, headers: { 'content-type': 'application/pdf', 'x-file-name': 'resume.pdf' }, body: Buffer.from('%PDF-1.7\nfixture CV') });
     assert.equal(cv.status, 201);
