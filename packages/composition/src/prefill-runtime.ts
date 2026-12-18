@@ -62,7 +62,6 @@ export function createPrefillRuntime(store: DatabasePort, env: Record<string, st
     humanChallengeWaitMs: env.NODE_ENV !== 'production' && env.JOBPILOT_PREFILL_HEADFUL === 'true'
       ? Math.max(0, Math.min(600_000, Number(env.JOBPILOT_PREFILL_HUMAN_WAIT_MS ?? 180_000) || 0)) : 0,
     openSession: useFixture ? async () => fixturePrefillSession() : () => openStagehandSession(stagehandOptionsFromEnv(env)),
-    aiLookupLimit: Math.max(0, Math.min(10, Number(env.JOBPILOT_PREFILL_AI_LOOKUPS ?? 0) || 0)),
     // Any-site filling: the same public-address check as job-page extraction (HTTPS, public IPv4 only).
     isPublicUrl: async (url) => { try { await validateJobUrl(url); return true; } catch { return false; } },
     // AI field mapping (labels and fact names only); needs a configured model and JOBPILOT_PREFILL_AI_MAPPING=true.

@@ -56,19 +56,34 @@ export function parseFieldMap(text: string, fieldIndexes: Set<number>, factKeys:
   return out;
 }
 
-/** A FieldMapper backed by the configured model and its daily call budget. Null when no model is configured. */
+const MAX_CACHED_MAPS = 500;
+
+/**
+ * A FieldMapper backed by the configured model and its daily call budget. Null when no model is configured.
+ * Answers are remembered in memory, so filling the same form again (a review, then the approved submit) makes no new
+ * call. Only labels and fact names are kept, never values; a changed form, fact name, model or user asks again.
+ */
 export function createAiFieldMapper(config: GeneratorConfig | null): FieldMapper | null {
   if (!config) return null;
+  const cache = new Map<string, ReturnType<typeof parseFieldMap>>();
   return async (fields, factKeys, forUser) => {
     if (!fields.length || !factKeys.length) return [];
     // Out of today's budget (the user's share or everyone's): the rules-only plan stands.
     const ai = await aiFor(config, forUser);
-    if (!ai || await ai.budget.consume({ purpose: 'FORM_MAPPING', userId: forUser ?? null }) !== 'OK') return [];
+    if (!ai) return [];
+    const request = buildFieldMapRequest(fields, factKeys);
+    const cacheKey = JSON.stringify([forUser ?? null, ai.generator.model, request.userContent]);
+    const known = cache.get(cacheKey);
+    if (known) return known;
+    if (await ai.budget.consume({ purpose: 'FORM_MAPPING', userId: forUser ?? null }) !== 'OK') return [];
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), ai.timeoutMs);
     try {
-      const response = await ai.generator.generate(buildFieldMapRequest(fields, factKeys), controller.signal);
-      return parseFieldMap(response.text, new Set(fields.map((field) => field.index)), new Set(factKeys));
+      const response = await ai.generator.generate(request, controller.signal);
+      const map = parseFieldMap(response.text, new Set(fields.map((field) => field.index)), new Set(factKeys));
+      if (cache.size >= MAX_CACHED_MAPS) cache.delete(cache.keys().next().value!);
+      cache.set(cacheKey, map);
+      return map;
     } finally {
       clearTimeout(timer);
     }

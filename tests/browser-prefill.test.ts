@@ -85,7 +85,7 @@ class FakeSession implements BrowserSession {
   values = new Map<string, string>();
   closed = false;
   fields: FormField[];
-  options: { finalUrl?: string; challenge?: 'NONE' | 'VISIBLE_CHALLENGE' | 'LOGIN_REQUIRED'; mangle?: string; locate?: Record<string, string> };
+  options: { finalUrl?: string; challenge?: 'NONE' | 'VISIBLE_CHALLENGE' | 'LOGIN_REQUIRED'; mangle?: string };
   constructor(fields: FormField[], options: FakeSession['options'] = {}) { this.fields = fields; this.options = options; }
   async open(url: string) { return { finalUrl: this.options.finalUrl ?? url }; }
   async detectChallenge() { return this.options.challenge ?? 'NONE'; }
@@ -96,7 +96,6 @@ class FakeSession implements BrowserSession {
   async readValue(ref: string) { return this.values.get(ref) ?? ''; }
   async screenshot() { return new Uint8Array([1, 2, 3]); }
   async close() { this.closed = true; }
-  get locateField() { return this.options.locate ? async (key: string) => this.options.locate![key] ?? null : undefined; }
 }
 
 const leverUrl = 'https://jobs.lever.co/acme/0f1e2d3c-4b5a-6978-8a9b-0c1d2e3f4a5b';
@@ -140,17 +139,14 @@ test('required fields the plan cannot fill keep the run in NEEDS_USER_INPUT', as
   assert.match(run.reason, /1 required field/);
 });
 
-test('AI locator only places a confirmed fact into an unmatched, non-sensitive text field', async () => {
-  const fields = [field('0', 'Applicant contact (primary)'), field('1', 'Salary expectations'), field('2', 'Email')];
-  const session = new FakeSession(fields, { locate: { 'full name': '0', linkedin: '1', country: '2', phone: '0' } });
-  const run = await runPrefillRehearsal(input({ aiLookupLimit: 5 }), async () => session);
-  const by = Object.fromEntries(run.fields.map((item) => [item.ref, item]));
-  assert.equal(session.values.get('0'), 'Ada Lovelace');
-  assert.equal(by['0'].locatedByAi, true);
-  assert.equal(session.values.has('1'), false); // sensitive field refused
-  assert.equal(session.values.get('2'), 'ada@example.com'); // deterministic match wins over AI
-  const noAi = await runPrefillRehearsal(input(), async () => new FakeSession(fields, { locate: { 'full name': '0' } }));
-  assert.equal(noAi.fields[0].filled, false);
+test('a fill works from one read-only copy of all the facts', async () => {
+  const own = facts.map((fact) => ({ ...fact }));
+  const session = new FakeSession([field('0', 'Email'), field('1', 'Applicant contact (primary)')]);
+  session.listFields = async () => { own.find((fact) => fact.key === 'email')!.value = 'changed@example.com'; return session.fields; };
+  let offered: string[] = [];
+  await runPrefillRehearsal(input({ facts: own, mapFields: async (_fields, keys) => { offered = keys; return []; } }), async () => session);
+  assert.equal(session.values.get('0'), 'ada@example.com');
+  assert.ok(offered.length > 1, 'all remaining facts are offered in one call');
 });
 
 test('a browser error ends as FAILED, says nothing was submitted, and still closes', async () => {

@@ -57,7 +57,6 @@ export function processorsFromEnv(env: Record<string, string | undefined> = proc
   if (env.JOBPILOT_OWN_AI_KEYS === 'true') {
     list.push(`**Your own AI provider:** only if you add your own AI key under Account: the provider you chose (such as OpenAI, Google or Groq), under your own account and its terms. ${AI_USE} When a form has no obvious next button, it also receives the form's button texts, headings and questions, with your details blanked out. Your key is stored encrypted and used only for your requests.`);
   }
-  if (env.JOBPILOT_PREFILL_AI_MODEL?.trim()) list.push(`**Form-field locating:** ${env.JOBPILOT_PREFILL_AI_MODEL.split('/')[0]}. Receives the structure of an application form and the names of your facts (such as "email"), never their values.`);
   if (env.SMTP_HOST?.trim()) list.push(`**Email:** the mail service at ${env.SMTP_HOST.trim()}. Receives your email address and the account emails we send you (verification, password reset).`);
   else if (env.EMAIL_DELIVERY_URL?.trim()) list.push('**Email:** the email delivery service configured by the operator. Receives your email address and the account emails we send you.');
   if (env.GOOGLE_OAUTH_CLIENT_ID?.trim()) list.push('**Sign in with Google:** Google. Only if you choose it: Google tells us your email address and that it is verified. We keep no Google tokens.');

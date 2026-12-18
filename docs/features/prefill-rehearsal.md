@@ -58,13 +58,13 @@ Structural guarantee: the `BrowserSession` port has no click, key-press or submi
 
 ## 5. AI involvement and privacy
 
-- **Field locator (optional, off by default).** With `JOBPILOT_PREFILL_AI_MODEL` set, Stagehand's `observe()` is asked where a confirmed fact *key* goes (for example "full name"). It returns a selector; the value is written locally and never sent. A located field is used only if it is an empty, non-sensitive text field the rules left unmatched. Max 10 lookups per run.
+- **Field mapping (optional, off by default).** With `JOBPILOT_PREFILL_AI_MAPPING=true`, one call per form page offers the model every unplaced field and the names of all unused facts, never their values. The answer is remembered in the worker's memory, so filling the same form again makes no new call. See [AI form filling](ai-form-fill.md).
 - **Drafting.** Only facts the candidate linked to this job's requirements are sent, with the job text fenced as untrusted data. Every bullet or paragraph must cite linked fact ids; items citing unknown ids or containing numbers absent from the cited facts are dropped. If nothing survives, or the provider is off, slow, over budget or returns malformed output, the existing deterministic template is used and the material says so. Materials keep `NEEDS_USER_REVIEW` and record `generator` (model, prompt version, tokens).
 - Generation is off unless `JOBPILOT_LLM_PROVIDER=gemini`, a key, an explicit model and `JOBPILOT_LLM_DATA_USE_REVIEWED=true` are all set.
 
 ## 6. Trade-offs
 
-- **Deterministic first.** Label rules handle Greenhouse/Lever's standard fields with no model cost and no data leaving the server. The AI locator covers oddly labelled custom fields at the cost of a model call and a less predictable placement, so it is opt-in and flagged `(AI)` in the report.
+- **Deterministic first.** Label rules handle Greenhouse/Lever's standard fields with no model cost and no data leaving the server. AI field mapping covers oddly labelled custom fields at the cost of a model call and a less predictable placement, so it is opt-in and flagged `(AI)` in the report.
 - **Server browser vs candidate browser.** The rehearsal can run unattended and is testable in CI, but it cannot reuse the candidate's signed-in sessions, so it only targets public forms. Login-gated portals stay with the extension.
 - **Stagehand (MIT) instead of Skyvern (AGPL).** Native TypeScript, Playwright-like API, no copyleft obligations for a hosted product.
 - **Daily LLM budget in the database**, shared by every process and kept across restarts ([AI budget](../operations/ai-budget.md)). Per-job budgets remain enforced in the database too.
