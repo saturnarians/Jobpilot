@@ -111,7 +111,7 @@ test('hermetic HTTPS adapter acceptance', async (t) => {
     await t.test('uses the real Node HTTPS client, verifies TLS, follows redirects and extracts JSON-LD', async () => {
       const page = await fetch('/redirect');
       assert.equal(page.finalUrl, 'https://jobs.example.org/posting');
-      const extracted = extractJobPostingFromHtml(page.html, 'https://jobs.example.org/redirect', page.finalUrl);
+      const extracted = await extractJobPostingFromHtml(page.html, 'https://jobs.example.org/redirect', page.finalUrl);
       assert.equal(extracted.method, 'JSON_LD');
       assert.equal(extracted.job.title, 'Hermetic Platform Engineer');
       assert.equal(extracted.job.company, 'Local Fixture Labs');

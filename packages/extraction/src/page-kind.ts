@@ -1,5 +1,5 @@
 /**
- * AI second opinion on a pasted link: is this page one job posting? The fixed rules (notAJobReason) miss unusual pages
+ * AI second opinion on a pasted link: is this page one job posting? The fixed rules (services/brain/jobpilot_brain/job_page.py) miss unusual pages
  * and other languages. Used only when a model is configured; any failure returns null and the rules decide.
  */
 import { aiFor, type GenerationRequest, type GeneratorConfig } from '../../generation/src/text-generation.ts';
