@@ -4,6 +4,7 @@ import { planFields, type FormField } from '../packages/browser-prefill/src/fiel
 import {
   enabledPrefillAdapters, PREFILL_CONSENT_SCOPE, resolveAtsTarget, resolvePrefillTarget, runPrefillRehearsal,
   type BrowserSession, type FieldMapper, type PrefillAdapterId, type RehearsalInput,
+  SEVERAL_APPLY,
 } from '../packages/browser-prefill/src/prefill-rehearsal.ts';
 import { buildFieldMapRequest, createAiFieldMapper, parseFieldMap } from '../packages/browser-prefill/src/ai-field-map.ts';
 import { DailyCallBudget, GenerationUnavailableError, type GenerationRequest } from '../packages/generation/src/text-generation.ts';
@@ -107,6 +108,11 @@ test('a generic page with no form explains how to continue', async () => {
   const run = await runPrefillRehearsal(input({ jobUrl: 'https://careers.example.org/jobs/42' }), async () => new FakeSession([]));
   assert.equal(run.status, 'FAILED');
   assert.match(run.reason, /form's own link/);
+  // Seen on Wellfound: the job's own Apply buttons plus one per similar job.
+  const session = Object.assign(new FakeSession([]), { openApplication: async () => ({ moved: false, blockedSubmit: false, heldRequest: false, confirmationAppeared: false, reason: SEVERAL_APPLY }) });
+  const several = await runPrefillRehearsal(input({ jobUrl: 'https://careers.example.org/jobs/42' }), async () => session);
+  assert.equal(several.status, 'FAILED');
+  assert.match(several.reason, /several Apply buttons.*sign in if the site asks.*extension/);
 });
 
 // ---- Ashby specifics ---------------------------------------------------------------------------------------------

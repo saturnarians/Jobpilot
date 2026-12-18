@@ -93,6 +93,9 @@ export function validatePrefillConsent(consent: PrefillConsent | null | undefine
 // ---------------------------------------------------------------------------------------------------
 // Port implemented by the Stagehand adapter (and by fakes in tests).
 
+/** Why openApplication() stayed: more than one way to apply, often one per similar job, so picking could open the wrong one. */
+export const SEVERAL_APPLY = 'several ways to apply';
+
 export type ChallengeState = 'NONE' | 'VISIBLE_CHALLENGE' | 'LOGIN_REQUIRED';
 
 export interface BrowserSession {
@@ -344,10 +347,12 @@ export async function runPrefillRehearsal(input: RehearsalInput, openSession: ()
     let fields = await session.listFields();
     // Smart page detection: a posting page with no form, but one Apply link or button, leads to the form.
     // A lone search, newsletter or "share this job" box is not an application form either.
+    let severalApply = false;
     if ((fields.length < 2 || !asksAboutApplicant(fields)) && session.openApplication) {
       const before = session.currentUrl ? await session.currentUrl() : target.formUrl;
       const entry = await session.openApplication(chooseStep);
       if (entry.pickedByAi) picks.push(entry.pickedByAi);
+      severalApply = entry.reason === SEVERAL_APPLY;
       if (entry.confirmationAppeared) return await mayHaveSent([]);
       const now = session.currentUrl ? await session.currentUrl() : target.formUrl;
       // Wherever the Apply link led, that address must be one JobPilot fills, even if no form showed up there.
@@ -367,7 +372,8 @@ export async function runPrefillRehearsal(input: RehearsalInput, openSession: ()
     // Jobvite shows the employer's privacy terms before its form; accepting them is the applicant's decision.
     if (fields.length === 1 && fields[0].kind === 'select') return result('BLOCKED', 'The site asks you to accept its terms before it shows the form. Open it in your own Chrome, then fill it with the JobPilot extension.',
       { adapterId: target.adapterId, formUrl: target.formUrl, screenshot: await screenshotIfSafe() });
-    if (!fields.length || (generic && !asksAboutApplicant(fields))) return result('FAILED', generic ? 'No application form was found on this page. If the form opens after an Apply button, paste the form\'s own link.' : 'No application form was found on the page.',
+    if (!fields.length || (generic && !asksAboutApplicant(fields))) return result('FAILED', severalApply ? 'This page has several Apply buttons, so JobPilot did not guess which one is for this job. Open it in your own Chrome, press Apply, sign in if the site asks, then fill the form with the JobPilot extension.'
+      : generic ? 'No application form was found on this page. If the form opens after an Apply button, paste the form\'s own link.' : 'No application form was found on the page.',
       { adapterId: target.adapterId, formUrl: target.formUrl, screenshot: await screenshotIfSafe() });
 
     const flags = input.flags ?? AUTOPILOT_OFF;

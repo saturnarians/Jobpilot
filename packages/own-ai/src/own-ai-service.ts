@@ -44,7 +44,7 @@ export interface OwnAiProvider {
 /** Built-in providers: public HTTPS APIs that accept the structured-output request JobPilot sends. */
 export const BUILT_IN_PROVIDERS: readonly OwnAiProvider[] = [
   { id: 'openai', label: 'OpenAI', kind: 'openai', baseUrl: 'https://api.openai.com/v1', exampleModel: 'gpt-4.1-mini', keyUrl: 'https://platform.openai.com/api-keys' },
-  { id: 'gemini', label: 'Google Gemini', kind: 'gemini', baseUrl: null, exampleModel: 'gemini-2.5-flash', keyUrl: 'https://aistudio.google.com/apikey' },
+  { id: 'gemini', label: 'Google Gemini', kind: 'gemini', baseUrl: null, exampleModel: 'gemini-3.5-flash-lite', keyUrl: 'https://aistudio.google.com/apikey' },
   { id: 'groq', label: 'Groq', kind: 'openai-compatible', baseUrl: 'https://api.groq.com/openai/v1', exampleModel: 'openai/gpt-oss-20b', keyUrl: 'https://console.groq.com/keys' },
   { id: 'openrouter', label: 'OpenRouter', kind: 'openai-compatible', baseUrl: 'https://openrouter.ai/api/v1', exampleModel: 'openai/gpt-4.1-mini', keyUrl: 'https://openrouter.ai/keys' },
 ];
