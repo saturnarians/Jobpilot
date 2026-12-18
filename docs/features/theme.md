@@ -49,7 +49,11 @@ With Docker (`deploy/compose.production.yml`), mount the file and set the variab
 
 The override can also add rules (`h1 { letter-spacing: -0.02em; }`), not just tokens.
 
-**A dark theme** is only tokens. This is the look JobPilot had before the light default:
+**Dark mode** follows the device setting: `tokens.css` redefines the colors under `prefers-color-scheme: dark`. An
+override in plain `:root` applies to light and dark alike, so a brand file that sets backgrounds or text needs a second
+`@media (prefers-color-scheme: dark)` block.
+
+**One dark look for everyone** is only tokens. This is the look JobPilot had before the light default:
 
 ```css
 :root {

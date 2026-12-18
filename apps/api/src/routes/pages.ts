@@ -8,6 +8,10 @@ import { renderLegal } from '../../../../packages/legal/src/legal.ts';
 import { renderLoginPage } from '../pages/login.ts';
 import { renderResetPasswordPage, renderSignupPage, renderVerifyEmailPage } from '../pages/signup.ts';
 import { renderDashboardPage } from '../pages/dashboard.ts';
+import { renderQueuePage } from '../pages/queue.ts';
+import { renderApplicationsPage } from '../pages/applications.ts';
+import { renderFormFillsPage } from '../pages/form-fills.ts';
+import { renderAutomationPage } from '../pages/automation.ts';
 import { renderJobsPage } from '../pages/jobs.ts';
 import { renderSearchChatPage } from '../pages/search-chat.ts';
 import { renderAdminPage } from '../pages/admin.ts';
@@ -18,6 +22,13 @@ import { sendHtml, send } from '../http/http.ts';
 import { sendThemeStylesheet } from '../http/theme-assets.ts';
 import { sendReplayScript } from '../http/replay.ts';
 import { NEXT, type PublicContext } from './context.ts';
+
+/** Signed-in pages without parameters. */
+const APP_PAGES: Record<string, () => { html: string; nonce: string }> = {
+  '/dashboard': renderDashboardPage, '/queue': renderQueuePage, '/applications': renderApplicationsPage, '/form-fills': renderFormFillsPage,
+  '/automation': renderAutomationPage, '/jobs': renderJobsPage, '/jobs/chat': renderSearchChatPage, '/resume': renderResumePage,
+  '/account': renderAccountPage, '/admin': renderAdminPage,
+};
 
 export async function pageRoutes(ctx: PublicContext): Promise<unknown> {
   const configuredExtensionId = process.env.JOBPILOT_EXTENSION_ID ?? '';
@@ -50,9 +61,9 @@ export async function pageRoutes(ctx: PublicContext): Promise<unknown> {
     const page = renderLoginPage(url.searchParams.get('returnTo'), { googleEnabled: googleSignIn !== null, error: url.searchParams.get('error') });
     return sendHtml(response, page.html, page.nonce);
   }
-  if (method === 'GET' && (url.pathname === '/resume' || url.pathname === '/account' || url.pathname === '/dashboard' || url.pathname === '/jobs' || url.pathname === '/jobs/chat' || url.pathname === '/admin')) {
-    const page = url.pathname === '/resume' ? renderResumePage() : url.pathname === '/account' ? renderAccountPage()
-      : url.pathname === '/jobs' ? renderJobsPage() : url.pathname === '/jobs/chat' ? renderSearchChatPage() : url.pathname === '/admin' ? renderAdminPage() : renderDashboardPage();
+  const appPage = method === 'GET' ? APP_PAGES[url.pathname] : undefined;
+  if (appPage) {
+    const page = appPage();
     return sendHtml(response, page.html, page.nonce);
   }
   if (method === 'GET' && url.pathname === '/extension/authorize') {

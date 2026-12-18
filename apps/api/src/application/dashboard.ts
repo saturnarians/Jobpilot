@@ -16,10 +16,12 @@ const ATTENTION: Partial<Record<RehearsalRecord['status'], { title: string; deta
   READY_FOR_REVIEW: { title: 'Review a filled form', detail: 'Everything JobPilot could fill is filled. Review it and submit it yourself.' },
 };
 
+export type Dashboard = Awaited<ReturnType<typeof buildDashboard>>;
+
 export async function buildDashboard(userId: string, tenantId: string, role: Role) {
   const [email, plan, stored, answers, applications, runs, searches] = await Promise.all([
     auth.emailFor(userId, tenantId), billing.summary(userId, tenantId), resumes.get(userId, tenantId),
-    applicationAnswers.list(userId, tenantId), service.listForUser(userId, tenantId), prefill.recentForUser(userId, tenantId, 20),
+    applicationAnswers.list(userId, tenantId), service.listForUser(userId, tenantId), prefill.recentForUser(userId, tenantId, 100),
     scoring.listSearches(userId, tenantId),
   ]);
   // counts() first: it moves PREPARING items whose page has been read to READY, so the list below is current.
@@ -27,7 +29,6 @@ export async function buildDashboard(userId: string, tenantId: string, role: Rol
   const noMatches = await scoring.whyNoMatches(userId, tenantId);
   // A coach suggestion is the concrete version of the no-matches advice, so it replaces it on the dashboard.
   const suggestion = noMatches && noMatches.reason !== 'NO_CV' ? await matchCoach.pending(userId, tenantId) : null;
-  const queue = (await scoring.queue(userId, tenantId, ['READY', 'QUEUED', 'PREPARING', 'FAILED'])).slice(0, 15);
 
   const resume = stored?.resume;
   const resumeChecks = {
@@ -39,16 +40,19 @@ export async function buildDashboard(userId: string, tenantId: string, role: Rol
   const byStatus: Record<string, number> = {};
   for (const application of applications) byStatus[application.status] = (byStatus[application.status] ?? 0) + 1;
 
+  const startedSince = (days: number) => applications.filter((application) => Date.parse(application.createdAt) > Date.now() - days * 86_400_000).length;
+  const last7Days = startedSince(7);
+
   const nextActions: NextAction[] = [];
   for (const run of runs) {
     const attention = ATTENTION[run.status];
-    if (attention) nextActions.push({ id: `prefill:${run.id}`, ...attention, href: `/instant-apply/sessions/${run.sessionId}`,
+    if (attention) nextActions.push({ id: `prefill:${run.id}`, title: [attention.title, hostOf(run.formUrl)].filter(Boolean).join(': '), detail: attention.detail, href: `/instant-apply/sessions/${run.sessionId}`,
       priority: run.status === 'SUBMISSION_UNKNOWN' || run.status === 'NEEDS_USER_INPUT' ? 'high' : 'normal' });
   }
   if (queueCounts.READY) nextActions.push({ id: 'queue-ready', title: `Review ${queueCounts.READY} ready application${queueCounts.READY === 1 ? '' : 's'}`,
-    detail: 'The job page has been read. Draft and check your materials, then apply.', href: '/dashboard#queue', priority: 'high' });
+    detail: 'The job page has been read. Draft and check your materials, then apply.', href: '/queue?status=READY', priority: 'high' });
   if (queueCounts.QUEUED) nextActions.push({ id: 'queue-new', title: `${queueCounts.QUEUED} recommended job${queueCounts.QUEUED === 1 ? '' : 's'} waiting`,
-    detail: 'They scored at or above your minimum. Prepare the ones you want, dismiss the rest.', href: '/jobs?view=recommended', priority: 'normal' });
+    detail: 'They scored at or above your minimum. Prepare the ones you want, dismiss the rest.', href: '/queue?status=QUEUED', priority: 'normal' });
   // No matches this week: say why and what to change (docs/features/recommendations.md#no-matches).
   if (noMatches?.reason === 'NO_CV') nextActions.push({ id: 'no-matches', title: 'Add your CV to get matches',
     detail: 'Your searches are running, but JobPilot judges fit from your CV, and it is empty. Paste or upload it; matching starts on the next pass.', href: '/resume', priority: 'high' });
@@ -72,11 +76,10 @@ export async function buildDashboard(userId: string, tenantId: string, role: Rol
     account: { email, role, plan: plan.plan, billingEnabled: plan.billingEnabled, usage: plan.usage, limits: plan.limits },
     resume: { exists: Boolean(stored), version: stored?.version ?? 0, updatedAt: stored?.updatedAt ?? null, checks: resumeChecks },
     savedAnswers: answers.length,
-    applications: { total: applications.length, byStatus,
-      recent: applications.slice(0, 10).map(({ id, jobTitle, companyName, status, updatedAt }) => ({ id, jobTitle, companyName, status, updatedAt })) },
+    applications: { total: applications.length, byStatus, started: { last7Days, previous7Days: startedSince(14) - last7Days } },
     prefill: runs.map((run) => ({ id: run.id, sessionId: run.sessionId, status: run.status, mode: run.mode, submitted: run.submitted,
-      site: hostOf(run.formUrl), updatedAt: run.updatedAt })),
-    queue: { counts: queueCounts, items: queue, savedSearches: searches.length },
+      site: hostOf(run.formUrl), needsYou: run.status in ATTENTION, updatedAt: run.updatedAt })),
+    queue: { counts: queueCounts, savedSearches: searches.length },
     nextActions,
     suggestion,
   };

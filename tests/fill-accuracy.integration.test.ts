@@ -44,5 +44,5 @@ test('accuracy API: review a fill, see your own numbers; the operator view is ad
   const body = await ops.json();
   assert.equal(body.data.total.runs, 1);
   assert.ok(!JSON.stringify(body).includes(user.id));
-  assert.match(await (await fetch(`${api.base}/dashboard`)).text(), /Form-fill accuracy/);
+  assert.match(await (await fetch(`${api.base}/form-fills`)).text(), /Form-fill accuracy/);
 });

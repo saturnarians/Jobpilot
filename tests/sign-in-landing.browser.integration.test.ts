@@ -20,7 +20,7 @@ test('signed out: every app page sends you to sign in; signed in: your own dashb
   t.after(() => browser.close());
 
   const signedOut = await browser.newPage();
-  for (const path of ['/', '/dashboard', '/jobs', '/jobs?view=recommended', '/jobs/chat', '/resume', '/account', '/admin', '/launch', '/prepare',
+  for (const path of ['/', '/dashboard', '/queue', '/applications', '/form-fills', '/automation', '/jobs', '/jobs?view=recommended', '/jobs/chat', '/resume', '/account', '/admin', '/launch', '/prepare',
     '/instant-apply/sessions/00000000-0000-4000-8000-000000000000']) {
     await signedOut.goto(api.base + path).catch(() => {}); // The redirect can interrupt the first load.
     await signedOut.waitForURL((url) => url.pathname === '/login', { timeout: 5000 }).catch(() => assert.fail(`${path} stayed on ${signedOut.url()}`));
@@ -34,9 +34,10 @@ test('signed out: every app page sends you to sign in; signed in: your own dashb
     await page.fill('#password', 'correct horse battery staple');
     await page.click('#submit');
     await page.waitForURL(`${api.base}/dashboard`);
-    await page.waitForSelector('#glance:not([hidden])');
-    assert.match(await page.innerText('#summary'), new RegExp(email));
-    for (const href of ['/jobs', '/jobs/chat', '/launch', '/prepare', '/resume', '/account']) assert.ok(await page.locator(`a[href="${href}"]`).last().isVisible(), href);
+    await page.waitForSelector('#content-body:not([hidden])');
+    assert.match(await page.innerText('#intro'), new RegExp(email));
+    for (const href of ['/queue', '/applications', '/form-fills', '/jobs', '/jobs/chat', '/launch', '/prepare', '/resume', '/automation', '/account']) assert.ok(await page.locator(`#menu a[href="${href}"]`).isVisible(), href);
+    if (isAdmin) await page.waitForSelector('#admin-link:not([hidden])');
     assert.equal(await page.isVisible('#admin-link'), isAdmin);
     assert.equal(await page.evaluate(async () => (await fetch('/api/v1/admin/accuracy')).status), isAdmin ? 200 : 403);
   }

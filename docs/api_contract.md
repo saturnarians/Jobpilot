@@ -154,6 +154,7 @@ Contract and safety rules:
 | `GET /api/v1/applications` | — | `200 { data: Application[] }` |
 | `POST /api/v1/applications` | `{ jobTitle, companyName }`; optional `Idempotency-Key` header | `201 { data: Application }` |
 | `GET /api/v1/applications/:id` | — | `200 { data: Application }` |
+| `POST /api/v1/applications/:id/applied` | — (the person says they applied; overrides the workflow) | `200 { data: Application }` |
 | `PATCH /api/v1/applications/:id/status` | `{ status }` | `200 { data: Application }` |
 
 - Validate status against `packages/contracts/src/application.ts`; do not create a second enum in clients.

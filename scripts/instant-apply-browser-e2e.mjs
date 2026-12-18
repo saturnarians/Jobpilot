@@ -377,11 +377,10 @@ try {
   await evaluate(`location.assign('/account')`);
   await waitFor(() => evaluate(`location.pathname === '/account' && !document.getElementById('billing').hidden`), 'account page loaded');
   assert.match(await evaluate(`document.getElementById('plan').innerText`), /Self-hosted/);
-  await evaluate(`location.assign('/dashboard')`);
-  await waitFor(() => evaluate(`location.pathname === '/dashboard' && !document.getElementById('glance').hidden`), 'dashboard loaded');
-  assert.match(await evaluate(`document.getElementById('summary').innerText`), /Version 1/);
   // The rehearsal run earlier in this script shows up as a recent form fill, linked back to its session.
-  assert.equal(await evaluate(`!document.getElementById('fills').hidden && document.querySelectorAll('#fill-table tbody a[href^="/instant-apply/sessions/"]').length > 0`), true);
+  await evaluate(`location.assign('/form-fills')`);
+  await waitFor(() => evaluate(`location.pathname === '/form-fills' && !document.getElementById('content-body').hidden`), 'form fills loaded');
+  assert.equal(await evaluate(`document.querySelectorAll('#list-table a[href^="/instant-apply/sessions/"]').length > 0`), true);
 
   // Jobs page: jobs as the collector stores them, browsed, filtered, scored, saved and turned into an application.
   {

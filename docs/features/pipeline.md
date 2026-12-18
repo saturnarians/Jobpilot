@@ -69,7 +69,7 @@ Failures stay with the job they belong to:
 
 ## Bulk actions
 
-The dashboard queue has checkboxes and **Prepare / Approve / Dismiss selected**. You can select up to 50 jobs, and each job reports its own result: over the daily limit, not ready yet, and so on.
+The queue page (`/queue`) has checkboxes and **Prepare / Approve / Dismiss selected**. You can select up to 50 jobs, and each job reports its own result: over the daily limit, not ready yet, and so on.
 
 ```
 POST /api/v1/queue/bulk   {action: "prepare" | "approve" | "dismiss", jobIds: [...], consent?}
