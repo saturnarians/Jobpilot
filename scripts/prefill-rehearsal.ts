@@ -24,7 +24,7 @@ import { normalizeQuestion } from '../packages/application-answers/src/answers.t
 const { values } = parseArgs({
   options: {
     url: { type: 'string' }, facts: { type: 'string' }, resume: { type: 'string' }, 'cover-letter': { type: 'string' },
-    headful: { type: 'boolean', default: false }, 'i-consent': { type: 'boolean', default: false }, 'ai-lookups': { type: 'string', default: '0' },
+    headful: { type: 'boolean', default: false }, 'i-consent': { type: 'boolean', default: false },
     answers: { type: 'string' }, submit: { type: 'boolean', default: false }, 'i-consent-submit': { type: 'boolean', default: false },
   },
 });
@@ -63,7 +63,6 @@ const run = await runPrefillRehearsal({
   materials: { resumePath, coverLetter },
   // The CLI is the operator's own machine, so both adapters are allowed here.
   enabledAdapters: new Set<PrefillAdapterId>(['greenhouse-rehearsal', 'lever-rehearsal']),
-  aiLookupLimit: Number(values['ai-lookups']) || 0,
   answers,
   // On your own machine the flags follow what you asked for on the command line.
   flags: { reuseAnswers: answers.length > 0, sensitiveDefaults: answers.length > 0, submit: values.submit, submitAdapters: new Set<PrefillAdapterId>(['greenhouse-rehearsal', 'lever-rehearsal']) },

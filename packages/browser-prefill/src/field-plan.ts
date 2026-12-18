@@ -60,7 +60,7 @@ const AUTOCOMPLETE = (text: string) => String(text || '').replace(/\bgiven[-_ ]n
 const labelWords = (text: string) => { const label = AUTOCOMPLETE(text); return words(label).concat(words(label.replace(/([a-z])([A-Z])/g, '$1 $2'))); };
 
 /** The fact whose key words all appear in the label; the most specific key wins. */
-export function matchFact<T extends { key: string }>(labelText: string, facts: T[]): T | null {
+export function matchFact<T extends { key: string }>(labelText: string, facts: readonly T[]): T | null {
   const label = labelWords(labelText);
   let best: T | null = null; let bestSize = 0;
   for (const fact of facts) {
@@ -83,7 +83,7 @@ const MAX_TEXT = 10_000;
  * "Lagos, Nigeria" for place pickers, whose lists hold several cities of the same name. A CV stores its place as
  * "Lagos, Lagos, NG", so without a country fact the country's name comes from that code. Confirmed facts only.
  */
-function placeToSearch(facts: PlanFact[]): string | null {
+function placeToSearch(facts: ReadonlyArray<Readonly<PlanFact>>): string | null {
   const confirmed = (key: string) => facts.find((fact) => fact.verified && words(fact.key).join(' ') === key)?.value.trim();
   const parts = (confirmed('location') ?? '').split(',').map((part) => part.trim()).filter(Boolean);
   const last = parts.length > 1 ? parts[parts.length - 1] : '';
@@ -94,7 +94,7 @@ function placeToSearch(facts: PlanFact[]): string | null {
 
 export interface PlanOptions { answers?: SavedAnswer[]; flags?: AutopilotFlags }
 
-export function planFields(fields: FormField[], facts: PlanFact[], materials: PlanMaterials = {}, options: PlanOptions = {}): PlannedField[] {
+export function planFields(fields: FormField[], facts: ReadonlyArray<Readonly<PlanFact>>, materials: PlanMaterials = {}, options: PlanOptions = {}): PlannedField[] {
   const flags = options.flags ?? AUTOPILOT_OFF;
   const answers = options.answers ?? [];
   return fields.map((field): PlannedField => {

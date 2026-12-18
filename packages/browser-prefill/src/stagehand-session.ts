@@ -2,9 +2,8 @@
  * BrowserSession adapter built on Stagehand (MIT, @browserbasehq/stagehand v4).
  *
  * The deterministic path uses only Stagehand's local Chrome driver (CDP): it lists fields with one
- * in-page script, fills by selector and reads values back. No model is called unless an AI model is
- * configured, and even then the model only receives field descriptions and fact keys, never values,
- * because observe() returns selectors and the values are written locally.
+ * in-page script, fills by selector and reads values back. Stagehand gets no model, so it never calls
+ * one; AI field mapping is a separate, single call per page (ai-field-map.ts).
  *
  * Stagehand is loaded lazily so the API and test suite do not need Chrome unless a rehearsal runs.
  */
@@ -20,8 +19,6 @@ export interface StagehandSessionOptions {
   /** Chrome/Chromium binary. On Fedora: /usr/bin/chromium-browser (dnf install chromium) or /usr/bin/google-chrome. */
   executablePath?: string;
   headless?: boolean;
-  /** Optional model for the AI field locator, e.g. "google/<model-name>". Omit to stay deterministic. */
-  aiModel?: { modelName: string; apiKey: string } | null;
   navigationTimeoutMs?: number;
   /** Disable Chrome's sandbox. Only for CI containers that cannot provide it; keep the sandbox on elsewhere. */
   disableSandbox?: boolean;
@@ -38,12 +35,9 @@ export interface StagehandSessionOptions {
 }
 
 export function stagehandOptionsFromEnv(env: Record<string, string | undefined> = process.env): StagehandSessionOptions {
-  const modelName = env.JOBPILOT_PREFILL_AI_MODEL;
-  const apiKey = env.JOBPILOT_PREFILL_AI_API_KEY;
   return {
     executablePath: env.JOBPILOT_CHROME_PATH || undefined,
     headless: env.JOBPILOT_PREFILL_HEADFUL !== 'true',
-    aiModel: modelName && apiKey ? { modelName, apiKey } : null,
     disableSandbox: env.JOBPILOT_CHROME_DISABLE_SANDBOX === 'true',
     allowSubmit: env.JOBPILOT_AUTOPILOT_SUBMIT === 'true',
     navigate: env.JOBPILOT_PREFILL_NAVIGATION !== 'false',
@@ -301,9 +295,8 @@ export async function openStagehandSession(options: StagehandSessionOptions = {}
   });
   let stagehand: Awaited<ReturnType<typeof Stagehand.create>> | null = null;
   try {
-    // v4 attaches the browser through create(); the model is only used by observe() (AI locator).
-    stagehand = await Stagehand.create(options.aiModel ? { browser, model: options.aiModel as never } : { browser } as never);
-    const aiEnabled = Boolean(options.aiModel);
+    // v4 attaches the browser through create().
+    stagehand = await Stagehand.create({ browser } as never);
     const [page] = await browser.context.pages();
     if (!page) throw new Error('Chrome opened without a page.');
     await page.addInitScript(NETWORK_HOLD_SCRIPT);
@@ -417,17 +410,6 @@ export async function openStagehandSession(options: StagehandSessionOptions = {}
         if (phone && /^\+?[\d\s().-]{7,}$/.test(phone) && value !== phone && await showsPhone(page as never, selector, value, phone)) return phone;
         return value || await showsUpload(ref);
       },
-      locateField: aiEnabled ? async (description) => {
-        const { data } = await stagehand!.observe(`Find the form input where an applicant enters their ${description.slice(0, 80)}`);
-        const selector = data[0]?.selector;
-        if (!selector) return null;
-        // Map the model's selector back to one of our tagged fields; anything else is ignored.
-        const query = selector.replace(/^xpath=/, '');
-        return await page.evaluate(`(() => { const s = ${JSON.stringify(query)}; let e = null;
-          try { e = document.querySelector(s); } catch {}
-          if (!e) { try { e = document.evaluate(s, document, null, 9, null).singleNodeValue; } catch {} }
-          return e && e.getAttribute ? e.getAttribute('data-jobpilot-ref') : null; })()`) as string | null;
-      } : undefined,
       submit: options.allowSubmit ? (submitOptions?: { strict?: boolean; reachedLastStep?: boolean }) => submitForm(page as never, submitOptions) : undefined,
       openApplication: options.navigate === false ? undefined : (choose) => openApplication(page as never, { timeoutMs: timeout, choose }),
       submitButton: () => findSubmitButton(page as never),

@@ -46,7 +46,7 @@ The label rules are exact and fill only when every word of a fact's name appears
 
 If the model fails, times out, or the daily budget is used up (the user's share or everyone's, [AI budget](../operations/ai-budget.md)), the rules-only plan stands; nothing fails.
 
-**Cost:** one call per form, about 1–2k tokens. It's free with a local model; on Fedora, run `ollama serve` and then `JOBPILOT_LLM_PROVIDER=ollama`.
+**Cost:** one call per form page, about 1–2k tokens. The worker remembers the answer (up to 500 forms, until it restarts), so the same form with the same fact names costs nothing the second time. It's free with a local model; on Fedora, run `ollama serve` and then `JOBPILOT_LLM_PROVIDER=ollama`.
 
 ## Open-question drafts
 
@@ -67,4 +67,4 @@ Questions like *"Why do you want to work here?"* or *"Describe a system you desi
 
 - **ApplyPilot** is AGPL-3.0, so it was used as a reference, not as code.
 - **Commercial autofill extensions** (JobWizard, Jobsistant and others) send your profile to the model. JobPilot sends only fact names.
-- **The browser layer** stays **Stagehand** (MIT), which was already in use. Its `observe()` locator (`JOBPILOT_PREFILL_AI_MODEL`) still works, one fact at a time. The new mapping does every field in one call and uses the main model setting.
+- **The browser layer** stays **Stagehand** (MIT), which was already in use. Its `observe()` locator, which looked up one fact at a time, was removed: the mapping does every field in one call and uses the main model setting.

@@ -50,7 +50,6 @@ export interface PrefillServiceDependencies {
   loadInputs: (task: { sessionId: string; userId: string; tenantId: string }) => Promise<RehearsalInputs>;
   openSession: () => Promise<BrowserSession>;
   enabledAdapters: () => Set<PrefillAdapterId>;
-  aiLookupLimit?: number;
   /** Autopilot flags; all off when omitted. */
   autopilot?: () => AutopilotFlags;
   /** Each user chooses autopilot submit for themselves (execution mode AUTONOMOUS). */
@@ -296,7 +295,7 @@ export class PrefillRehearsalService {
         userId: task.userId, sessionId: task.sessionId, jobUrl: task.formUrl,
         // Consent is re-checked here: a run that waited past the 30-minute window is blocked, not executed.
         consent: { userId: task.userId, sessionId: task.sessionId, scope: PREFILL_CONSENT_SCOPE, consentedAt: task.consentedAt },
-        facts: inputs.facts, materials: inputs.materials, enabledAdapters: this.deps.enabledAdapters(), aiLookupLimit: this.deps.aiLookupLimit ?? 0,
+        facts: inputs.facts, materials: inputs.materials, enabledAdapters: this.deps.enabledAdapters(),
         flags: this.flags(), answers: inputs.answers ?? [], mode: task.mode,
         humanChallengeWaitMs: this.deps.humanChallengeWaitMs ?? 0,
         isPublicUrl: this.deps.isPublicUrl, mapFields: this.deps.mapFields ?? undefined, draftAnswers: inputs.draftAnswers, chooseStep: inputs.chooseStep,

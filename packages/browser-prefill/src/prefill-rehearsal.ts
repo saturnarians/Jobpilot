@@ -108,11 +108,6 @@ export interface BrowserSession {
   /** Evaluation only: the text of the button submit() would press ('' when unclear). Clicks nothing. */
   submitButton?(): Promise<string>;
   /**
-   * Optional AI fallback: find the form field that asks for `description` (a fact key, never a value).
-   * Returns a ref from listFields(), or null.
-   */
-  locateField?(description: string): Promise<string | null>;
-  /**
    * Optional and only provided when the operator enabled autopilot submit. Clicks the form's single
    * submit button and returns what the page showed afterwards. Never called in REHEARSAL mode.
    */
@@ -193,11 +188,9 @@ export interface RehearsalInput {
   sessionId: string;
   jobUrl: string;
   consent: PrefillConsent | null;
-  facts: PlanFact[];
+  facts: ReadonlyArray<Readonly<PlanFact>>;
   materials?: PlanMaterials;
   enabledAdapters: Set<PrefillAdapterId>;
-  /** Max AI field lookups per run; 0 disables the AI fallback. */
-  aiLookupLimit?: number;
   /** Autopilot (all off unless passed). */
   flags?: AutopilotFlags;
   answers?: SavedAnswer[];
@@ -295,6 +288,8 @@ export async function runPrefillRehearsal(input: RehearsalInput, openSession: ()
   const offSite = () => result('BLOCKED', 'The page moved somewhere JobPilot will not fill. Open it yourself.', { adapterId: target!.adapterId, formUrl: target!.formUrl });
   if (generic && !await isPublic(target.formUrl)) return offSite();
 
+  // Every page of this fill reads the same facts: one read-only copy, so nothing can change a value halfway.
+  input = { ...input, facts: Object.freeze(input.facts.map((fact) => Object.freeze({ ...fact }))) };
   const session = await openSession();
   try {
     /** Opens a portal's form, at its redirect-free address when the usual one leads to the employer's own site. */
@@ -439,8 +434,7 @@ const MAX_READ_MENUS = 20;
 /** Plans and fills the fields of one page, reading every value back. */
 async function fillPage(session: BrowserSession, fields: FormField[], input: RehearsalInput, flags: AutopilotFlags): Promise<FieldReport[]> {
   const plan = planFields(fields, input.facts, input.materials, { answers: input.answers, flags });
-  const locatedByAi = await placeWithAi(session, fields, plan, input);
-  for (const ref of await mapWithAi(fields, plan, input)) locatedByAi.add(ref);
+  const locatedByAi = await mapWithAi(fields, plan, input);
   // Last, so facts and saved answers always win over a generated answer.
   const drafted = await draftOpenQuestions(fields, plan, input);
   const reports = plan.map((field): FieldReport => ({ ...field, filled: false, verified: false, locatedByAi: locatedByAi.has(field.ref), draftedByAi: drafted.has(field.ref) }));
@@ -544,31 +538,6 @@ async function maybeSubmit(session: BrowserSession, input: RehearsalInput, flags
   return confirmed
     ? result('SUBMITTED', 'Submitted. The portal showed a confirmation page.', { ...base, screenshot, submitted: true })
     : result('SUBMISSION_UNKNOWN', `Submission not yet confirmed: no confirmation page appeared. Check your email or the portal; if there is no confirmation, submit it yourself at ${target.formUrl}`, { ...base, screenshot });
-}
-
-/**
- * For confirmed facts the label rules could not place, ask the AI locator where they go.
- * Only the fact key is sent, never the value. A result is used only if it points at an empty,
- * non-sensitive text field that the plan left unmatched, and it then goes through the same checks.
- */
-async function placeWithAi(session: BrowserSession, fields: FormField[], plan: PlannedField[], input: RehearsalInput): Promise<Set<string>> {
-  const located = new Set<string>();
-  const limit = Math.max(0, Math.min(input.aiLookupLimit ?? 0, 10));
-  if (!session.locateField || !limit) return located;
-  const usedKeys = new Set(plan.flatMap((field) => field.source?.type === 'FACT' ? [field.source.key] : []));
-  const candidates = input.facts.filter((fact) => fact.verified && fact.value.trim() && !usedKeys.has(fact.key)).slice(0, limit);
-  for (const fact of candidates) {
-    const ref = await session.locateField(fact.key).catch(() => null);
-    const index = plan.findIndex((field) => field.ref === ref);
-    const field = fields[index];
-    const planned = plan[index];
-    if (!field || !planned || located.has(field.ref)) continue;
-    const unmatched = (planned.status === 'SKIPPED' || planned.status === 'NEEDS_USER_INPUT') && !planned.source && planned.reason.includes('None of your facts');
-    if (!unmatched || !['text', 'email', 'tel', 'url', 'textarea'].includes(field.kind)) continue;
-    plan[index] = { ...planned, status: 'PLANNED', action: 'FILL', value: fact.value, source: { type: 'FACT', key: fact.key }, reason: `From your fact "${fact.key}" (field found by AI; check it).` };
-    located.add(field.ref);
-  }
-  return located;
 }
 
 const AI_FILLABLE = new Set(['text', 'email', 'tel', 'url', 'textarea', 'select', 'number']);

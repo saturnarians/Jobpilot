@@ -177,12 +177,14 @@ test('the field-map prompt fences page data and the answer is validated strictly
   assert.throws(() => parseFieldMap('{"other":[]}', new Set(), new Set()), GenerationUnavailableError);
 });
 
-test('the model-backed mapper respects the daily call budget', async () => {
+test('the model-backed mapper remembers a form and respects the daily call budget', async () => {
   const calls: GenerationRequest[] = [];
   const generator = { model: 'fake', async generate(request: GenerationRequest) { calls.push(request); return { text: '{"mappings":[{"field":0,"fact":"email"}]}', model: 'fake', inputTokens: null, outputTokens: null }; } };
   const mapper = createAiFieldMapper({ generator, budget: new DailyCallBudget(1), timeoutMs: 1000 })!;
   assert.deepEqual(await mapper([{ index: 0, label: 'Contact', kind: 'text' }], ['email']), [{ index: 0, key: 'email' }]);
-  assert.deepEqual(await mapper([{ index: 0, label: 'Contact', kind: 'text' }], ['email']), [], 'out of budget: no call');
+  assert.deepEqual(await mapper([{ index: 0, label: 'Contact', kind: 'text' }], ['email']), [{ index: 0, key: 'email' }], 'same form: from the cache');
+  assert.deepEqual(await mapper([{ index: 0, label: 'Reach you at', kind: 'text' }], ['email']), [], 'out of budget: no call');
+  assert.deepEqual(await mapper([{ index: 0, label: 'Contact', kind: 'text' }], ['email'], 'u2'), [], 'another user does not share the cache');
   assert.equal(calls.length, 1);
   assert.equal(createAiFieldMapper(null), null);
 });
