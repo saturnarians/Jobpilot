@@ -39,7 +39,7 @@ test('recommendations API: saved search → refresh → queue → prepare → di
   const dashboard = (await call('GET', '/api/v1/dashboard')).body.data;
   assert.equal(dashboard.queue.counts.QUEUED, 1);
   assert.ok(dashboard.nextActions.some((action: { id: string }) => action.id === 'queue-new'));
-  assert.match(await (await fetch(`${api.base}/jobs`)).text(), /Recommended for you/);
+  assert.match(await (await fetch(`${api.base}/jobs`)).text(), /Saved searches/);
 
   const recs = await call('GET', '/api/v1/recommendations?minScore=7');
   assert.deepEqual(recs.body.data.map((row: { id: string }) => row.id), ['job-1']);

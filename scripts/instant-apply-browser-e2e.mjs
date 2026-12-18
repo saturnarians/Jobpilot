@@ -116,7 +116,7 @@ try {
   }, 'JobPilot API health');
 
   browser = spawn(chromePath, [
-    '--headless=new',
+    '--headless=new', '--window-size=1280,900',
     '--no-sandbox',
     '--disable-dev-shm-usage',
     '--disable-gpu',
@@ -405,20 +405,20 @@ try {
   }
   await evaluate(`location.assign('/jobs')`);
   await waitFor(() => evaluate(`document.querySelectorAll('#results li').length === 2`), 'jobs listed');
-  assert.match(await evaluate(`document.querySelector('#results li .attribution a').textContent`), /Acme's careers page \(Greenhouse\)/, 'each job credits its source');
-  assert.equal(await evaluate(`document.querySelector('#results li .attribution a').rel`), 'noopener noreferrer');
-  await evaluate(`(() => { document.getElementById('remote').checked = true; document.getElementById('search').requestSubmit(); return true; })()`);
-  await waitFor(() => evaluate(`document.querySelectorAll('#results li').length === 1 && /TypeScript/.test(document.querySelector('#results h2').textContent)`), 'remote filter');
+  assert.match(await evaluate(`document.querySelector('#detail .attribution a').textContent`), /Acme's careers page \(Greenhouse\)/, 'each job credits its source');
+  assert.equal(await evaluate(`document.querySelector('#detail .attribution a').rel`), 'noopener noreferrer');
+  await evaluate(`(() => { document.getElementById('mode').value = 'REMOTE'; document.getElementById('search').requestSubmit(); return true; })()`);
+  await waitFor(() => evaluate(`document.querySelectorAll('#results li').length === 1 && /TypeScript/.test(document.querySelector('#results strong').textContent)`), 'remote filter');
   assert.equal(await evaluate('location.search'), '?workMode=REMOTE', 'filters are kept in the address bar');
-  await evaluate(`[...document.querySelectorAll('#results li button')].find((b) => b.textContent === 'Check fit').click()`);
-  await waitFor(() => evaluate(`/fit · \\d+\\/100/.test(document.querySelector('#results li [role=status]').textContent)`), 'fit shown');
-  await evaluate(`[...document.querySelectorAll('#results li button')].find((b) => b.textContent === 'Save').click()`);
-  await waitFor(() => evaluate(`[...document.querySelectorAll('#results li button')].some((b) => b.textContent === 'Saved')`), 'job saved');
-  await evaluate(`[...document.querySelectorAll('#results li button')].find((b) => b.textContent === 'Prepare application').click()`);
+  await evaluate(`[...document.querySelectorAll('#detail button')].find((b) => b.textContent === 'Check fit').click()`);
+  await waitFor(() => evaluate(`/fit · \\d+\\/100/.test(document.querySelector('#detail [role=status]').textContent)`), 'fit shown');
+  await evaluate(`[...document.querySelectorAll('#detail button')].find((b) => b.textContent === 'Save').click()`);
+  await waitFor(() => evaluate(`[...document.querySelectorAll('#detail button')].some((b) => b.textContent === 'Saved')`), 'job saved');
+  await evaluate(`[...document.querySelectorAll('#detail button')].find((b) => b.textContent === 'Prepare application').click()`);
   // Consent is explicit: the first click shows the exact consent statement (policy version 1), the second agrees.
-  await waitFor(() => evaluate(`[...document.querySelectorAll('#results li button')].some((b) => b.textContent === 'I agree, prepare')`), 'consent statement shown');
-  assert.match(await evaluate(`document.querySelector('#results li .actions .muted').textContent`), /retrieve and extract this public job page for my review/);
-  await evaluate(`[...document.querySelectorAll('#results li button')].find((b) => b.textContent === 'I agree, prepare').click()`);
+  await waitFor(() => evaluate(`[...document.querySelectorAll('#detail button')].some((b) => b.textContent === 'I agree, prepare')`), 'consent statement shown');
+  assert.match(await evaluate(`document.querySelector('#detail .actions .muted').textContent`), /retrieve and extract this public job page for my review/);
+  await evaluate(`[...document.querySelectorAll('#detail button')].find((b) => b.textContent === 'I agree, prepare').click()`);
   await waitFor(() => evaluate(`location.pathname.startsWith('/instant-apply/sessions/')`), 'prepare opens an application session', 15_000);
 
   // Forgot password through the real pages: request → development link → new password → sign in with it.
