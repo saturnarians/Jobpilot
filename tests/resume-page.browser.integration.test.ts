@@ -138,7 +138,7 @@ test('saving keeps what the form does not show', { skip: !chrome && 'no Chrome o
   // Clearing or changing a shown field still works, and details tied to the old value go with it.
   await page.fill('#b-linkedin', '');
   await page.fill('#b-city', 'Abuja');
-  await page.getByLabel('Highlights (one per line)').fill('');
+  await page.locator('#work').getByLabel('Highlights (one per line)').fill('');
   await page.click('#save');
   await says('status', 'Saved · version 3');
   const after = await call('GET');
@@ -146,5 +146,31 @@ test('saving keeps what the form does not show', { skip: !chrome && 'no Chrome o
   assert.deepEqual(after.basics?.location, { city: 'Abuja', countryCode: 'NG' });
   assert.equal(after.work?.[0]?.highlights?.length ?? 0, 0);
   assert.equal(after.work?.[0]?.summary, 'Payments team');
+
+  // Every section can be read, changed, added to and removed on the page.
+  const box = (section: string, label: string, index = 0) => page.locator(`#${section} > fieldset`).nth(index).getByLabel(label);
+  assert.equal(await box('work', 'Location').inputValue(), 'Remote');
+  assert.equal(await box('projects', 'Name').inputValue(), 'JobPilot');
+  assert.equal(await box('certificates', 'Issued by').inputValue(), 'CNCF');
+  assert.equal(await box('languages', 'Level').inputValue(), 'Native');
+  await box('work', 'Summary').fill('Payouts team');
+  await box('projects', 'Description').fill('Job search helper');
+  await page.locator('#certificates').getByRole('button', { name: 'Remove' }).click();
+  await page.click('#add-languages');
+  await page.locator('#languages > fieldset').nth(1).getByRole('textbox', { name: 'Language' }).fill('French');
+  await box('languages', 'Level', 1).fill('Basic');
+  await page.click('#save');
+  await says('status', 'Saved · version 4');
+  const edited = await call('GET');
+  assert.equal(edited.work?.[0]?.summary, 'Payouts team');
+  assert.deepEqual(edited.projects, [{ name: 'JobPilot', summary: 'Job search helper', highlights: ['Shipped it'] }]);
+  assert.equal(edited.certificates, undefined);
+  assert.deepEqual(edited.languages, [{ language: 'English', fluency: 'Native' }, { language: 'French', fluency: 'Basic' }]);
+
+  // A standard JSON Resume file names a project's text "description".
+  await page.getByText('Import JSON Resume').click();
+  await page.fill('#import-json', JSON.stringify({ basics: { name: 'Ada' }, projects: [{ name: 'Site', description: 'School website' }] }));
+  await page.click('#import');
+  assert.equal(await box('projects', 'Description').inputValue(), 'School website');
   assert.deepEqual(errors, []);
 });

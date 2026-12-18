@@ -23,6 +23,9 @@ export function renderResumePage(): { html: string; nonce: string } {
 <h2>Work history</h2><div id="work"></div><button id="add-work" type="button">Add a job</button>
 <h2>Education</h2><div id="education"></div><button id="add-education" type="button">Add education</button>
 <h2 id="skills-heading">Skills</h2><p class="muted" id="skills-hint">One per line, e.g. <code>Backend: TypeScript, Postgres</code></p><textarea id="skills" rows="5" maxlength="8000" aria-labelledby="skills-heading" aria-describedby="skills-hint"></textarea>
+<h2>Projects</h2><div id="projects"></div><button id="add-projects" type="button">Add a project</button>
+<h2>Certificates</h2><div id="certificates"></div><button id="add-certificates" type="button">Add a certificate</button>
+<h2>Languages</h2><div id="languages"></div><button id="add-languages" type="button">Add a language</button>
 <p><button id="save" type="submit">Save resume</button> <a id="download" class="button" href="/api/v1/resume/export" download>Download JSON</a></p>
 </form>
 <section id="cv-files" aria-labelledby="cv-files-heading"><h2 id="cv-files-heading">Your CV files</h2>
