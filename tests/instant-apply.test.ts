@@ -63,11 +63,11 @@ test('public page fetch rejects an unsafe redirect before following it', async (
   assert.equal(requests, 1);
 });
 
-test('extractor prefers schema.org JobPosting JSON-LD and normalizes its fields', () => {
+test('extractor prefers schema.org JobPosting JSON-LD and normalizes its fields', async () => {
   const html = `<!doctype html><html><head><title>Fallback title</title>
   <script type="application/ld+json">{"@context":"https://schema.org","@type":"JobPosting","title":"Platform Engineer","description":"<p>Build <strong>reliable</strong> systems.</p>","employmentType":"FULL_TIME","datePosted":"2026-11-20","hiringOrganization":{"@type":"Organization","name":"Example Labs"},"jobLocation":{"address":{"addressLocality":"Lagos","addressCountry":"Nigeria"}}}</script>
   </head><body></body></html>`;
-  const result = extractJobPostingFromHtml(html, 'https://jobs.example.org/platform', 'https://jobs.example.org/platform');
+  const result = await extractJobPostingFromHtml(html, 'https://jobs.example.org/platform', 'https://jobs.example.org/platform');
   assert.equal(result.method, 'JSON_LD');
   assert.equal(result.job.title, 'Platform Engineer');
   assert.equal(result.job.company, 'Example Labs');
@@ -76,7 +76,7 @@ test('extractor prefers schema.org JobPosting JSON-LD and normalizes its fields'
   assert.equal(result.job.employmentType, 'FULL_TIME');
 });
 
-test('extractor resolves @graph employer references and remote applicant locations', () => {
+test('extractor resolves @graph employer references and remote applicant locations', async () => {
   const graph = { '@context': 'https://schema.org', '@graph': [
     { '@type': 'WebPage', '@id': 'https://board.example/#page' },
     { '@type': 'Organization', '@id': 'https://board.example/#org-1', name: 'Roundup Technologies Limited' },
@@ -84,22 +84,22 @@ test('extractor resolves @graph employer references and remote applicant locatio
       jobLocationType: 'TELECOMMUTE', applicantLocationRequirements: { '@type': 'Country', name: 'Nigeria' } },
   ] };
   const html = `<title>Data Collection Officer at Roundup | Board</title><script type="application/ld+json">${JSON.stringify(graph)}</script>`;
-  const result = extractJobPostingFromHtml(html, 'https://board.example/job', 'https://board.example/job');
+  const result = await extractJobPostingFromHtml(html, 'https://board.example/job', 'https://board.example/job');
   assert.equal(result.method, 'JSON_LD');
   assert.equal(result.job.title, 'Data Collection Officer');
   assert.equal(result.job.company, 'Roundup Technologies Limited');
   assert.equal(result.job.location, 'Remote (Nigeria)');
 });
 
-test('extractor reads requirement bullets and structured education/experience', () => {
+test('extractor reads requirement bullets and structured education/experience', async () => {
   const posting = { '@type': 'JobPosting', title: 'Data Collection Officer',
     description: '<p><b>Responsibilities:</b></p><ul><li>Attend matches</li></ul><p><strong>Requirements:</strong></p><ul><li>You must understand football well</li><li>Strong attention to detail</li></ul><p><b>Locations:</b> Lagos</p>',
     educationRequirements: { '@type': 'EducationalOccupationalCredential', '@id': 'https://board.example/#/schema/EducationalOccupationalCredential/Diploma' },
     experienceRequirements: { '@type': 'OccupationalExperienceRequirements', monthsOfExperience: 12 } };
-  const result = extractJobPostingFromHtml(`<script type="application/ld+json">${JSON.stringify(posting)}</script>`, 'https://board.example/job');
+  const result = await extractJobPostingFromHtml(`<script type="application/ld+json">${JSON.stringify(posting)}</script>`, 'https://board.example/job');
   assert.deepEqual(result.job.requirements, ['You must understand football well', 'Strong attention to detail', 'Education: Diploma', 'At least 12 months of relevant experience'],
     'responsibilities are not requirements');
-  assert.deepEqual(extractJobPostingFromHtml('<title>No structured data</title>', 'https://board.example/x').job.requirements, []);
+  assert.deepEqual((await extractJobPostingFromHtml('<title>No structured data</title>', 'https://board.example/x')).job.requirements, []);
 });
 
 test('intake persists a durable job, enforces idempotency and isolates owners', async () => {

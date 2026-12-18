@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { existsSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { judgePage, notAJobReason, type JobExtractionResult } from '../packages/extraction/src/job-posting-extractor.ts';
+import { extractJobPostingFromHtml, judgePage, type JobExtractionResult } from '../packages/extraction/src/job-posting-extractor.ts';
 import { createPageJudge } from '../packages/extraction/src/page-kind.ts';
 import { DailyCallBudget } from '../packages/generation/src/text-generation.ts';
 import { AuthService } from '../packages/identity/src/auth-service.ts';
@@ -15,16 +15,16 @@ import { signUp, startApi } from './support/start-api.ts';
 const chrome = [process.env.JOBPILOT_CHROME_PATH, process.env.CHROME_BIN, '/usr/bin/google-chrome', '/usr/bin/chromium-browser', '/usr/bin/chromium'].find((path) => path && existsSync(path));
 const FILLER = 'Plain words about this and that. '.repeat(20);
 
-test('ordinary pages, job lists and unreadable pages are told apart from jobs', () => {
-  const reason = (title: string, body: string, url = 'https://example.com/') => notAJobReason(`<title>${title}</title><body>${body}</body>`, url, title);
-  assert.match(reason('Visual Studio Code - Build what comes next', `Download for Linux. ${FILLER}`)!, /doesn’t look like a job posting.*Visual Studio Code/);
-  for (const title of ['Jobs at Insurify', 'Ashby Jobs', 'Careers | Acme', 'Open positions']) assert.match(reason(title, `Apply now. Full-time. ${FILLER}`)!, /list of jobs/, title);
-  assert.match(reason('Duolingo Careers', '', 'https://careers.duolingo.com/jobs/8851677002')!, /can’t read.*extension/, 'a correct job link is not called a list');
-  assert.match(reason('App', 'Loading')!, /can’t read/);
+test('ordinary pages, job lists and unreadable pages are told apart from jobs', async () => {
+  const reason = async (title: string, body: string, url = 'https://example.com/') => (await extractJobPostingFromHtml(`<title>${title}</title><body>${body}</body>`, url)).notAJob;
+  assert.match((await reason('Visual Studio Code - Build what comes next', `Download for Linux. ${FILLER}`))!, /doesn’t look like a job posting.*Visual Studio Code/);
+  for (const title of ['Jobs at Insurify', 'Ashby Jobs', 'Careers | Acme', 'Open positions']) assert.match((await reason(title, `Apply now. Full-time. ${FILLER}`))!, /list of jobs/, title);
+  assert.match((await reason('Duolingo Careers', '', 'https://careers.duolingo.com/jobs/8851677002'))!, /can’t read.*extension/, 'a correct job link is not called a list');
+  assert.match((await reason('App', 'Loading'))!, /can’t read/);
   // Real jobs, including titles that contain the word "jobs" or "careers".
-  assert.equal(reason('Backend Engineer at Acme Careers', `About the role. Qualifications: TypeScript. ${FILLER}`), undefined);
-  assert.equal(reason('Nurse', `Responsibilities and 3 years of experience. ${FILLER}`), undefined);
-  assert.equal(reason('Platform Engineer', `Apply now ${FILLER}`, 'https://acme.example/careers/platform-engineer'), undefined);
+  assert.equal(await reason('Backend Engineer at Acme Careers', `About the role. Qualifications: TypeScript. ${FILLER}`), undefined);
+  assert.equal(await reason('Nurse', `Responsibilities and 3 years of experience. ${FILLER}`), undefined);
+  assert.equal(await reason('Platform Engineer', `Apply now ${FILLER}`, 'https://acme.example/careers/platform-engineer'), undefined);
 });
 
 const REFUSED: JobExtractionResult = { method: 'HTML_METADATA', contentHash: 'h', notAJob: 'This doesn’t look like a job posting.',

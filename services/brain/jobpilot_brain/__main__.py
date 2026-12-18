@@ -26,7 +26,14 @@ def read_cv(kind: str) -> dict:
     return {"lines": lines, **parse_cv(lines)}
 
 
-TASKS = {"cv-pdf": lambda: read_cv("pdf"), "cv-docx": lambda: read_cv("docx")}
+def read_job_page() -> dict:
+    from .job_page import read_page, read_snapshot
+
+    data = json.load(sys.stdin.buffer)
+    return read_snapshot(data["snapshot"]) if "snapshot" in data else read_page(data["html"], data["url"])
+
+
+TASKS = {"cv-pdf": lambda: read_cv("pdf"), "cv-docx": lambda: read_cv("docx"), "job-page": read_job_page}
 
 
 def main() -> None:
