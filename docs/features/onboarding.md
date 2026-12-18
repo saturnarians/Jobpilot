@@ -9,6 +9,7 @@
 | 3 | Sees the best matches, or why there are none and how to widen the search. | `POST /api/v1/recommendations/refresh`, `GET /api/v1/recommendations` |
 
 - The Overview sends an account there when it has role `USER`, no resume, no saved search and no application, however it signed in.
+  An admin who opens that account to help stays on the Overview.
 - **Skip setup** is remembered in that browser (`localStorage`, `jobpilot.setup`). The Overview then shows the steps left:
   resume, job search and first application. That bar can be hidden too.
 - Someone who left halfway continues at the first step that is not done. With both done, `/welcome` opens the Overview.

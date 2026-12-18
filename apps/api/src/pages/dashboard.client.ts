@@ -10,7 +10,8 @@ void start(async () => {
   const { data } = await api<{ data: Dashboard }>('/api/v1/dashboard');
   const { account, applications, queue, nextActions, suggestion } = data;
   // A new account starts with the setup page (docs/features/onboarding.md), until it is done or skipped.
-  if (account.role === 'USER' && !data.resume.exists && !queue.savedSearches && !applications.total && !remembered('jobpilot.setup')) { location.replace('/welcome'); return new Promise<void>(() => {}); }
+  // An admin helping that person stays on the overview.
+  if (account.role === 'USER' && !data.resume.exists && !queue.savedSearches && !applications.total && !remembered('jobpilot.setup') && !document.querySelector('.support-bar')) { location.replace('/welcome'); return new Promise<void>(() => {}); }
   const firstName = account.name?.split(' ')[0];
   byId('hero-title').textContent = firstName ? `Welcome back, ${firstName}` : 'Welcome to JobPilot';
   const settingUp = showSetup(data);
