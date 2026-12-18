@@ -9,7 +9,7 @@ Short pages, one question each. They share the navigation in `layout.ts`.
 | `/queue` | Which matches should I act on? | `GET /api/v1/queue`, `POST /api/v1/queue/bulk` |
 | `/applications` | Where is each application? | `GET /api/v1/applications`, `POST /api/v1/applications/:id/applied` |
 | `/form-fills` | Did the forms fill correctly? | `GET /api/v1/dashboard`, `GET /api/v1/accuracy` |
-| `/automation` | May JobPilot submit for me? | `GET /api/v1/autopilot`, `PATCH /api/v1/execution-preference` |
+| `/automation` | What does JobPilot fill in, for which jobs, and may it submit? | `GET`, `PUT /api/v1/resume`, `/api/v1/application-answers`, `/api/v1/saved-searches`, `GET /api/v1/autopilot`, `PATCH /api/v1/execution-preference` |
 | `/automation/agents` | What runs in the background? | `/api/v1/agents` |
 | `/resume`, `/resume/experience`, `/resume/skills` | What does JobPilot know about me? | `GET` and `PUT /api/v1/resume` |
 | `/resume/cv` | Which CV is attached, and can it fill my resume? | `/api/v1/profile/cv`, `/api/v1/resume/import/*` |
@@ -17,6 +17,11 @@ Short pages, one question each. They share the navigation in `layout.ts`.
 
 Each resume page shows part of the resume and saves the whole of it, with the version it loaded, so the other parts stay
 as they were and two open tabs cannot overwrite each other. Leaving with unsaved edits asks first.
+
+On `/automation` each box saves when it changes: personal details, address and links go to the resume, and the work
+authorization answers to the saved answers (they need `JOBPILOT_DATA_ENCRYPTION_KEY`, and are filled in only where
+`JOBPILOT_AUTOPILOT_SENSITIVE_DEFAULTS` is on; the page says so when they are not). The minimum fit score is kept per
+saved search; the slider sets all of them. Who submits has its own Save button, because that choice should be deliberate.
 
 `GET /api/v1/dashboard` (web session only; extension tokens are refused) returns:
 
