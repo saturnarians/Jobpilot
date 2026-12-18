@@ -79,6 +79,45 @@ test('wide screen: the chosen job is shown beside the list; search, more, save a
   assert.deepEqual(errors, []);
 });
 
+test('answers that arrive late do not touch the job or the list opened since', { skip }, async (t) => {
+  const { page, errors, open } = await setup(t, 1280);
+  await open('/jobs?view=recommended');
+  await page.selectOption('#min', '1');
+  await page.locator('#jobs-status', { hasText: '25 matched jobs' }).waitFor();
+  const hold = async (pattern: string) => {
+    let release = () => {};
+    const held = new Promise<void>((resolve) => { release = resolve; });
+    await page.route(pattern, async (route) => { await held; await route.continue(); });
+    return async () => { const answered = page.waitForResponse(pattern); release(); await answered; await page.waitForTimeout(100); };
+  };
+  const heading = () => page.innerText('#detail-title');
+  let release = await hold('**/api/v1/jobs/job-5');
+  await page.click('li[data-job-id="job-5"] button');
+  await page.click('li[data-job-id="job-6"] button');
+  await page.locator('#detail pre', { hasText: 'Build page 6' }).waitFor();
+  await release();
+  assert.match(await page.innerText('#detail .chips'), /On-site/, 'job 6 keeps its own facts');
+
+  release = await hold('**/api/v1/queue/job-6/dismiss');
+  await page.getByRole('button', { name: 'Not for me' }).click();
+  await page.click('li[data-job-id="job-9"] button');
+  await release();
+  assert.equal(await page.locator('li[data-job-id="job-6"]').count(), 0);
+  assert.equal(await heading(), 'Frontend Developer 9');
+
+  await open('/jobs');
+  release = await hold('**/api/v1/jobs?query=slow*');
+  await page.fill('#query', 'slow');
+  await page.click('#search button');
+  await page.fill('#query', 'Developer 7');
+  await page.click('#search button');
+  await page.locator('#jobs-status', { hasText: 'Showing 1 of 1' }).waitFor();
+  await release();
+  assert.equal(await heading(), 'Frontend Developer 7');
+  assert.equal(await page.locator('#results li').count(), 1);
+  assert.deepEqual(errors, []);
+});
+
 test('phone: a job opens in place of the list, and Back returns to the same place', { skip }, async (t) => {
   const { page, errors, open, fits } = await setup(t, 375);
   await open('/jobs?view=recommended');

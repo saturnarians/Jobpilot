@@ -39,6 +39,8 @@ const wide = matchMedia('(min-width: 1024px)');
 const [list, detail, split, status] = [byId('results'), byId('detail'), byId('split'), byId('jobs-status')];
 let jobs: Job[] = [];
 let chosen: Job | null = null;
+/** Counts list loads: an answer that arrives after a newer request is dropped. */
+let loads = 0;
 
 const httpsLink = (value: string | null) => { try { const url = new URL(value ?? ''); return url.protocol === 'https:' ? url.href : null; } catch { return null; } };
 const chip = (text: string) => el('span', text, { class: 'chip' });
@@ -128,6 +130,7 @@ async function loadRest(job: Job, holder: HTMLElement) {
   try {
     const { data } = await api<{ data: Job }>(`/api/v1/jobs/${encodeURIComponent(job.id)}`);
     Object.assign(job, { description: data.description ?? null, payMin: data.payMin, payMax: data.payMax, payCurrency: data.payCurrency, payPeriod: data.payPeriod, paySource: data.paySource });
+    if (chosen !== job) return; // another job was opened meanwhile
     detail.querySelector('.chips')?.replaceWith(el('p', facts(job).map(chip), { class: 'chips' }));
     showDescription(job, holder);
   } catch (error) { holder.replaceChildren(el('p', `The description could not be loaded. ${messageOf(error)}`, { class: 'muted' })); }
@@ -168,6 +171,7 @@ function actions(job: Job, result: HTMLElement) {
       cardOf(job)?.parentElement?.remove();
       jobs.splice(at, 1);
       status.textContent = `${job.title} is hidden. ${jobs.length} left in this list.`;
+      if (chosen !== job) return; // they already moved on to another job
       const next = jobs[at] ?? jobs[at - 1] ?? null;
       const reading = split.classList.contains('open');
       chosen = next;
@@ -222,9 +226,11 @@ async function loadAll(reset: boolean) {
   for (const [name, id] of [['query', 'query'], ['location', 'location'], ['workMode', 'mode']] as const) if (input(id).value.trim()) params.set(name, input(id).value.trim());
   if (reset) history.replaceState(null, '', `/jobs${params.size ? `?${params}` : ''}`);
   const offset = reset ? 0 : jobs.length;
+  const load = ++loads;
   params.set('limit', String(PAGE));
   params.set('offset', String(offset));
   const { data, pagination, fitStatus, aiToday } = await api<Listing>(`/api/v1/jobs?${params}`);
+  if (load !== loads) return;
   if (reset) draw(data); else { jobs.push(...data); list.append(...data.map(card)); }
   status.textContent = !jobs.length ? 'No jobs match yet. Try fewer words, or check back after the next collection run.'
     : `Showing ${jobs.length} of ${pagination.total.toLocaleString()}${pagination.totalIsLowerBound ? '+' : ''} jobs${fitStatus === 'NO_PROFILE' ? '. Add your resume to see how well each job fits you.' : ''}`;
@@ -264,7 +270,9 @@ button('save-confirm').addEventListener('click', async () => {
 // ---- Matched for you
 
 async function loadMatched() {
+  const load = ++loads;
   const { data, pagination, aiToday } = await api<{ data: Recommendation[]; aiToday?: AiToday; pagination: { total: number } }>(`/api/v1/recommendations?limit=50&minScore=${input('min').value}`);
+  if (load !== loads) return;
   draw(data.map(({ score, method, reasons, ...job }) => ({ ...job, fit: { score, method, reasons } })));
   showAiToday(aiToday);
   if (pagination.total) status.textContent = data.length < pagination.total ? `The best ${data.length} of ${pagination.total.toLocaleString()} matched jobs.` : `${pagination.total} matched ${pagination.total === 1 ? 'job' : 'jobs'}, best first.`;

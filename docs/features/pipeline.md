@@ -11,7 +11,7 @@ You still review every application and submit it yourself. Auto-submit stays off
 
 ## Turning it on
 
-Each step is **off** for every saved search until you turn it on (Jobs → Recommended for you → Saved searches → *Automate*):
+Each step is **off** for every saved search until you turn it on (Find jobs → Saved searches → *Automate*):
 
 | Step | What it does | You agree to (stored with time and version `pipeline-1`) |
 |---|---|---|
