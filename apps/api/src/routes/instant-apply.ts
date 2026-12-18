@@ -4,7 +4,7 @@ import { persistence, service, candidateProfiles, instantApply, enableInlineTest
 import { rateLimit, cleanText, send, readJson } from '../http/http.ts';
 import { assessSessionRequirements, readMatchPreferences, draftWithModelOrTemplate, withinPlan, draftScreeningWithModelOrTemplate, saveMaterial } from '../application/drafting.ts';
 import { buildFillFields, quickFill } from '../application/quick-fill.ts';
-import { sessionTailoredMaterials } from '../application/tailored.ts';
+import { sessionCoverLetter, sessionTailoredMaterials } from '../application/tailored.ts';
 import { NEXT, type AuthedContext } from './context.ts';
 import { logger } from '../http/log.ts';
 
@@ -132,11 +132,12 @@ export async function instantApplyHandoffRoutes(ctx: AuthedContext): Promise<unk
   const applicationFile = url.pathname.match(/^\/api\/v1\/instant-apply\/sessions\/([0-9a-f-]{36})\/application-files\/(cv\.pdf|cover-letter\.txt)$/i);
   if (applicationFile && method === 'GET') {
     if (!tenantId) return send(response, 403, { error: { code: 'AUTH_REQUIRED', message: 'Instant Apply requires an authenticated tenant session.' } });
-    const tailored = await sessionTailoredMaterials(userId, tenantId, applicationFile[1]);
-    if (!tailored) return send(response, 404, { error: { code: 'NOT_FOUND', message: 'No tailored CV for this job: add your resume or upload a CV, and make sure the job was read.' } });
     const pdf = applicationFile[2].toLowerCase() === 'cv.pdf';
-    const body = pdf ? tailored.cv.bytes : Buffer.from(tailored.coverLetter, 'utf8');
-    const name = pdf ? tailored.cv.fileName : tailored.cv.fileName.replace(/ ?CV\.pdf$/, '').concat(' cover letter.txt').trim();
+    const tailored = await sessionTailoredMaterials(userId, tenantId, applicationFile[1]);
+    const body = pdf ? tailored?.cv.bytes : Buffer.from(await sessionCoverLetter(userId, tenantId, applicationFile[1]) ?? '', 'utf8');
+    if (!body?.length) return send(response, 404, { error: { code: 'NOT_FOUND', message: 'No tailored CV or cover letter for this job: add your resume or upload a CV, and make sure the job was read.' } });
+    const cvName = tailored?.cv.fileName ?? 'CV.pdf';
+    const name = pdf ? cvName : cvName.replace(/ ?CV\.pdf$/, '').concat(' cover letter.txt').trim();
     response.writeHead(200, {
       'content-type': pdf ? 'application/pdf' : 'text/plain; charset=utf-8', 'content-length': String(body.length),
       'content-disposition': `attachment; filename="${name.replace(/[^\x20-\x7e]/g, '_')}"; filename*=UTF-8''${encodeURIComponent(name)}`,

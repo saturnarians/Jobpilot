@@ -16,10 +16,11 @@ Commands are for Fedora. They work on other Linux distributions with their own p
 ```bash
 node --version   # needs 24 or newer
 # If older: curl -fsSL https://fnm.vercel.app/install | bash && fnm install 24 && fnm use 24
-sudo dnf install -y git chromium              # Chromium is the browser the worker fills forms in
+sudo dnf install -y git chromium python3              # Chromium is the browser the worker fills forms in
 corepack enable && corepack prepare pnpm@10.18.3 --activate
 git clone https://github.com/saturnarians/Jobpilot.git && cd Jobpilot
 pnpm install --frozen-lockfile
+pnpm python:install                          # Python packages (.venv) that read uploaded CVs and collect jobs
 cp .env.example .env
 ```
 
@@ -52,8 +53,7 @@ Walk through it:
 3. Make yourself admin: `pnpm admin users role you@example.com SUPERADMIN`, then `pnpm admin users list` and `pnpm admin audit`.
 4. **/resume**: fill your profile. **/launch**: paste a job posting URL. **/account**: plan, export, delete.
 5. Sign out, then try **Forgot password?** on the login page. It also has a dev link.
-6. **Real jobs:** in a third terminal, run `python3 -m venv .venv && source .venv/bin/activate &&
-   pip install -r services/collector/requirements.txt`, then `pnpm collect`. A first pass over 325 sources
+6. **Real jobs:** in a third terminal, run `source .venv/bin/activate`, then `pnpm collect`. A first pass over 325 sources
    takes a few minutes. Open **/jobs** to search, check fit, save, and prepare applications
    (docs/features/job-sources.md).
 

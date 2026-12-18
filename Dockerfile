@@ -41,9 +41,12 @@ CMD ["python", "-m", "jobpilot_collector.collect_all", "--loop", "900"]
 FROM node:26-bookworm-slim AS production
 ENV NODE_ENV=production HOST=0.0.0.0 PORT=3000 JOBPILOT_CHROME_PATH=/usr/bin/chromium
 WORKDIR /app
-RUN apt-get update && apt-get install -y --no-install-recommends chromium fonts-liberation ca-certificates \
+RUN apt-get update && apt-get install -y --no-install-recommends chromium fonts-liberation ca-certificates python3 python3-venv \
   && rm -rf /var/lib/apt/lists/*
 COPY --from=production-deps /app/node_modules ./node_modules
+# The Python part (services/brain): compiled now, because the running container's file system is read-only.
+COPY services/brain ./services/brain
+RUN python3 -m venv .venv && .venv/bin/pip install --no-cache-dir -r services/brain/requirements.txt && .venv/bin/python -m compileall -q services/brain
 COPY package.json ./
 COPY apps ./apps
 COPY packages ./packages
@@ -59,7 +62,7 @@ CMD ["node", "--experimental-strip-types", "apps/api/src/server.ts"]
 FROM node:26-bookworm-slim AS development
 ENV PNPM_HOME="/pnpm" PATH="/pnpm:$PATH" NODE_ENV=development
 WORKDIR /app
-RUN apt-get update && apt-get install -y --no-install-recommends python3 make g++ ca-certificates && rm -rf /var/lib/apt/lists/*
+RUN apt-get update && apt-get install -y --no-install-recommends python3 python3-venv make g++ ca-certificates && rm -rf /var/lib/apt/lists/*
 RUN npm install -g pnpm@10.18.3
 COPY package.json pnpm-workspace.yaml pnpm-lock.yaml tsconfig.json ./
 COPY apps ./apps
@@ -70,6 +73,7 @@ COPY services ./services
 COPY types ./types
 COPY docs ./docs
 COPY PHASES.md README.md memory.md ./
+RUN python3 -m venv .venv && .venv/bin/pip install --no-cache-dir -r services/brain/requirements.txt
 RUN pnpm install --frozen-lockfile
 RUN mkdir -p /app/.data /app/.private/cvs && chown -R node:node /app
 USER node
