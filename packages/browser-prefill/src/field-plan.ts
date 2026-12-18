@@ -119,7 +119,7 @@ export function planFields(fields: FormField[], facts: PlanFact[], materials: Pl
       // "Autofill from resume" panes (Ashby and others) parse the upload and overwrite the form with their own guesses.
       if (AUTOFILL_UPLOAD.test(field.label)) return { ...base, status: 'SKIPPED', reason: 'Resume-parsing upload skipped; fields are filled from your confirmed facts instead.' };
       if (RESUME_LABEL.test(field.label) && materials.resumePath) {
-        return { ...base, status: 'PLANNED', action: 'UPLOAD', value: materials.resumePath, source: { type: 'MATERIAL', name: 'RESUME' }, reason: 'Your approved CV export.' };
+        return { ...base, status: 'PLANNED', action: 'UPLOAD', value: materials.resumePath, source: { type: 'MATERIAL', name: 'RESUME' }, reason: 'The CV for this application.' };
       }
       return outcomeForUnmatched(base, 'No approved file for this upload.');
     }
@@ -128,9 +128,9 @@ export function planFields(fields: FormField[], facts: PlanFact[], materials: Pl
 
     if ((field.kind === 'textarea' || field.kind === 'text') && COVER_LETTER_LABEL.test(field.label)) {
       if (materials.coverLetter?.trim()) {
-        return { ...base, status: 'PLANNED', action: 'FILL', value: materials.coverLetter.trim().slice(0, MAX_TEXT), source: { type: 'MATERIAL', name: 'COVER_LETTER' }, reason: 'Your approved cover letter.' };
+        return { ...base, status: 'PLANNED', action: 'FILL', value: materials.coverLetter.trim().slice(0, MAX_TEXT), source: { type: 'MATERIAL', name: 'COVER_LETTER' }, reason: 'The cover letter for this application.' };
       }
-      return outcomeForUnmatched(base, 'No approved cover letter yet.');
+      return outcomeForUnmatched(base, 'No cover letter for this job yet.');
     }
 
     const fact = DECLARATION.test(field.question ?? field.label) ? null : matchFact(field.label, facts.filter((item) => item.key.trim() && item.value.trim()));
