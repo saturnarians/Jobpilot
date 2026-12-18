@@ -1,6 +1,6 @@
 /** Routes: pages. Each function returns NEXT when the request is not one of its routes. */
 import { EXTENSION_SCOPES } from '../../../../packages/identity/src/extension-auth-service.ts';
-import { renderAccountPage } from '../pages/account.ts';
+import { renderAccountAiPage, renderAccountConnectionsPage, renderAccountDataPage, renderAccountPage } from '../pages/account.ts';
 import { renderExtensionAuthorizePage } from '../pages/extension-authorize.ts';
 import { renderLauncherPage } from '../pages/launcher.ts';
 import { renderLegalPage } from '../pages/legal.ts';
@@ -11,7 +11,7 @@ import { renderDashboardPage } from '../pages/dashboard.ts';
 import { renderQueuePage } from '../pages/queue.ts';
 import { renderApplicationsPage } from '../pages/applications.ts';
 import { renderFormFillsPage } from '../pages/form-fills.ts';
-import { renderAutomationPage } from '../pages/automation.ts';
+import { renderAgentsPage, renderAutomationPage } from '../pages/automation.ts';
 import { renderJobsPage } from '../pages/jobs.ts';
 import { renderSearchChatPage } from '../pages/search-chat.ts';
 import { renderAdminPage } from '../pages/admin.ts';
@@ -26,8 +26,9 @@ import { NEXT, type PublicContext } from './context.ts';
 /** Signed-in pages without parameters. */
 const APP_PAGES: Record<string, () => { html: string; nonce: string }> = {
   '/dashboard': renderDashboardPage, '/queue': renderQueuePage, '/applications': renderApplicationsPage, '/form-fills': renderFormFillsPage,
-  '/automation': renderAutomationPage, '/jobs': renderJobsPage, '/jobs/chat': renderSearchChatPage, '/resume': renderResumePage,
-  '/account': renderAccountPage, '/admin': renderAdminPage,
+  '/automation': renderAutomationPage, '/automation/agents': renderAgentsPage, '/jobs': renderJobsPage, '/jobs/chat': renderSearchChatPage, '/resume': renderResumePage,
+  '/account': renderAccountPage, '/account/ai': renderAccountAiPage,
+  '/account/connections': renderAccountConnectionsPage, '/account/data': renderAccountDataPage, '/admin': renderAdminPage,
 };
 
 export async function pageRoutes(ctx: PublicContext): Promise<unknown> {

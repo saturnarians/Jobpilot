@@ -224,7 +224,7 @@ real application: link Telegram, send a job you actually want, read the review, 
    `pnpm dev` and `pnpm dev:worker`. The worker long-polls Telegram.
 4. **Production:** `JOBPILOT_TELEGRAM_WEBHOOK_SECRET=$(openssl rand -hex 32)`, an https `APP_ORIGIN`, then
    `pnpm telegram:webhook set` (and `pnpm telegram:webhook info` to check). Caddy already proxies `/api/*`.
-5. Sign in to JobPilot → `/account` → **Link Telegram** → open the bot link (or send `/link CODE`).
+5. Sign in to JobPilot → `/account/connections` → **Link Telegram** → open the bot link (or send `/link CODE`).
 
 To fill forms, the operator also lists adapters in `JOBPILOT_PREFILL_ADAPTERS`. To submit after approval:
 `JOBPILOT_AUTOPILOT_SUBMIT=true` and the portals in `JOBPILOT_AUTOPILOT_SUBMIT_ADAPTERS`.
@@ -271,7 +271,7 @@ and calls your JobPilot server with a personal access token.
 
 ### Setup on Fedora (Claude Desktop, Claude Code, Cursor)
 
-1. `/account` → **Access tokens** → name it, tick what it may do → **Create token**. Copy it (shown once).
+1. `/account/connections` → **Access tokens** → **Create a token** → name it, tick what it may do → **Create token**. Copy it (shown once).
 2. Claude Code: `claude mcp add jobpilot --env JOBPILOT_URL=https://your-jobpilot --env JOBPILOT_TOKEN=jp_pat_… -- node --experimental-strip-types --no-warnings /path/to/jobpilot/apps/mcp/src/main.ts`
 3. Claude Desktop (`~/.config/Claude/claude_desktop_config.json`) or Cursor (`~/.cursor/mcp.json`):
 
@@ -289,7 +289,7 @@ returns the draft, the assistant creates it in your Gmail, you attach the CV and
 
 JobPilot cannot tell whether an assistant really asked you, so approving is refused for every access token. The
 assistant gives you the address of the application's page; you check the picture and press **Submit this application**
-there. `/automation` → *Your agents* → *AI assistants* switches all of them off at once ([agents.md](agents.md)); admins
+there. `/automation/agents` → *AI assistants* switches all of them off at once ([agents.md](agents.md)); admins
 can block them per user or for the server.
 
 ### Personal access tokens

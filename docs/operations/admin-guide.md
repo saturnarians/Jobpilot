@@ -176,7 +176,7 @@ Roles are read on every request, so a change takes effect at once. Every change 
 5. **Apply:** open a job, or paste any job link at `/launch`. JobPilot reads the page, checks your fit, drafts a tailored CV, cover letter and answers, and can fill the application form. **You review everything and press submit yourself.** For a hands-off flow, see [Agents](#agents).
 6. **Chrome extension:** connect it from the side panel. It fills forms on sites where you're signed in yourself (Workday, LinkedIn Easy Apply…). JobPilot never stores those sites' passwords.
 7. **Warm intro:** on an application, find the hiring contact named in the posting and draft a short note **you** send.
-8. **Your data** (`/account`): download everything (JSON), delete your account (immediate), manage your plan. Screen recordings are off unless you press *Allow recordings*; change it any time from *Screen recordings* in the page footer.
+8. **Your data** (`/account/data`; plan at `/account`): download everything (JSON), delete your account (immediate), manage your plan. Screen recordings are off unless you press *Allow recordings*; change it any time from *Screen recordings* in the page footer.
 
 ---
 

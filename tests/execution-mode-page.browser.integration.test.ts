@@ -1,4 +1,4 @@
-/** In Chrome: choosing how much JobPilot does on the Account page, and seeing it on the Automation page. */
+/** In Chrome: choosing how much JobPilot does on the Automation page; links to its old place on /account still lead there. */
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync } from 'node:fs';
@@ -20,29 +20,27 @@ async function openAs(t: test.TestContext, env: Record<string, string>) {
   return { page, open };
 }
 
-test('the choice is saved, survives a reload and shows on the Automation page', { skip: !chrome && 'no Chrome on this machine' }, async (t) => {
+test('the choice is saved and survives a reload; the old address leads here', { skip: !chrome && 'no Chrome on this machine' }, async (t) => {
   const { page, open } = await openAs(t, { JOBPILOT_AUTOPILOT_SUBMIT: 'true', JOBPILOT_AUTOPILOT_SUBMIT_ADAPTERS: 'lever-rehearsal' });
   const checked = () => page.locator('#mode input:checked').getAttribute('value');
-  await open('/account', '#mode:not([hidden])');
+  await open('/account#mode', '#mode');
+  await page.waitForSelector('#content-body:not([hidden])');
+  assert.equal(new URL(page.url()).pathname, '/automation');
   assert.equal(await checked(), 'APPROVAL_REQUIRED', 'asking first is the default');
-  for (const [mode, shown] of [['AUTONOMOUS', /Review is optional/], ['MANUAL', /You submit everything/]] as const) {
+  for (const mode of ['AUTONOMOUS', 'MANUAL']) {
     await page.check(`#mode input[value=${mode}]`);
     assert.match(await page.innerText('#mode-result'), /Not saved yet/);
     await page.click('#mode-save');
     await page.waitForFunction(() => document.getElementById('mode-result')!.textContent === 'Saved.');
     await open('/automation', '#content-body:not([hidden])');
-    assert.match(await page.innerText('#mode-card'), shown);
-    await open('/account', '#mode:not([hidden])');
     assert.equal(await checked(), mode);
   }
 });
 
-test('while submitting is off on the server, skipping the review cannot be chosen and both pages say so', { skip: !chrome && 'no Chrome on this machine' }, async (t) => {
+test('while submitting is off on the server, skipping the review cannot be chosen and the page says so', { skip: !chrome && 'no Chrome on this machine' }, async (t) => {
   const { page, open } = await openAs(t, { JOBPILOT_AUTOPILOT_SUBMIT: 'false', JOBPILOT_AUTOPILOT_SUBMIT_ADAPTERS: '' });
-  await open('/account', '#mode:not([hidden])');
+  await open('/automation', '#content-body:not([hidden])');
   assert.equal(await page.isDisabled('#mode input[value=AUTONOMOUS]'), true);
   assert.equal(await page.isDisabled('#mode input[value=MANUAL]'), false);
   assert.match(await page.innerText('#mode-note'), /turned off on this server/);
-  await open('/automation', '#content-body:not([hidden])');
-  assert.match(await page.innerText('#mode-card'), /turned off on this server/);
 });

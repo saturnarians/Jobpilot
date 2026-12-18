@@ -57,7 +57,7 @@ The scan is unauthenticated: it covers the public pages and how the API answers 
 
 ## Accessibility
 
-`scripts/ci/a11y-check.ts` checks `/login`, `/signup`, `/reset-password`, `/verify-email`, `/privacy` and `/terms`, then signs in and checks `/dashboard`, `/queue`, `/applications`, `/form-fills`, `/automation`, `/jobs`, recommendations, `/jobs/chat`, `/resume`, `/account` and `/launch`. When it was added it found, and we fixed:
+`scripts/ci/a11y-check.ts` checks `/login`, `/signup`, `/reset-password`, `/verify-email`, `/privacy` and `/terms`, then signs in and checks `/dashboard`, `/queue`, `/applications`, `/form-fills`, `/automation`, `/automation/agents`, `/jobs`, recommendations, `/jobs/chat`, `/resume`, the `/account` pages and `/launch`. When it was added it found, and we fixed:
 - the search-chat log containing list items without a list (serious)
 - the resume skills box having no label (critical)
 

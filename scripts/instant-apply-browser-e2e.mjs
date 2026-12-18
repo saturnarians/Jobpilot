@@ -375,7 +375,7 @@ try {
   assert.deepEqual(savedResume.resume.work[0].highlights, ['Built payouts', 'Cut failures']);
   assert.deepEqual(savedResume.resume.skills[0], { name: 'Backend', keywords: ['TypeScript', 'Postgres'] });
   await evaluate(`location.assign('/account')`);
-  await waitFor(() => evaluate(`location.pathname === '/account' && !document.getElementById('billing').hidden`), 'account page loaded');
+  await waitFor(() => evaluate(`location.pathname === '/account' && !document.getElementById('content-body').hidden`), 'account page loaded');
   assert.match(await evaluate(`document.getElementById('plan').innerText`), /Self-hosted/);
   // The rehearsal run earlier in this script shows up as a recent form fill, linked back to its session.
   await evaluate(`location.assign('/form-fills')`);

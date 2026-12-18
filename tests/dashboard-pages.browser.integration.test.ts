@@ -7,7 +7,7 @@ import { signUp, startApi } from './support/start-api.ts';
 
 const chrome = [process.env.JOBPILOT_CHROME_PATH, process.env.CHROME_BIN, '/usr/bin/google-chrome', '/usr/bin/chromium-browser', '/usr/bin/chromium'].find((path) => path && existsSync(path));
 const skip = !chrome && 'no Chrome on this machine';
-const PAGES = ['/dashboard', '/queue', '/applications', '/form-fills', '/automation'];
+const PAGES = ['/dashboard', '/queue', '/applications', '/form-fills', '/automation', '/automation/agents'];
 
 async function setup(t: test.TestContext, width = 1280, seeded = true) {
   const { chromium } = await import('playwright');
@@ -88,7 +88,7 @@ test('applications: "I applied" needs a second press and survives a reload', { s
 test('a failed load says why and Try again recovers', { skip }, async (t) => {
   const { page, errors, base } = await setup(t);
   for (const path of PAGES) {
-    await page.route('**/api/v1/{dashboard,queue,applications,autopilot}*', (route) => route.fulfill({ status: 500, json: { error: { message: 'The database is busy.' } } }));
+    await page.route('**/api/v1/{dashboard,queue,applications,autopilot,agents}*', (route) => route.fulfill({ status: 500, json: { error: { message: 'The database is busy.' } } }));
     await page.goto(base + path);
     await page.waitForSelector('#failed:not([hidden])');
     assert.match(await page.innerText('#failed'), /The database is busy\./, path);

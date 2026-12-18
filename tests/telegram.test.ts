@@ -115,7 +115,7 @@ test('the bot links, takes job links, and keeps unlinked chats and groups out', 
     const remote = fakeRemote();
     const bot = new TelegramBot({ api, links: ctx.links, remoteApply: remote, appOrigin: 'https://jobpilot.example' });
     await bot.handleUpdate(message('https://jobs.lever.co/acme/1'));
-    assert.match(api.sent.at(-1)!.text!, /not linked.*https:\/\/jobpilot\.example\/account#telegram/s);
+    assert.match(api.sent.at(-1)!.text!, /not linked.*https:\/\/jobpilot\.example\/account\/connections/s);
     assert.deepEqual(remote.calls, []);
 
     await bot.handleUpdate(message('hello', { type: 'group', chatId: -5 }));

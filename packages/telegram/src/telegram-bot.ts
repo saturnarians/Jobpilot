@@ -17,7 +17,7 @@ export interface TelegramBotDependencies {
   api: TelegramPort;
   links: TelegramLinkService;
   remoteApply: Pick<RemoteApplyService, 'create' | 'approve' | 'skip' | 'list' | 'view'>;
-  /** Where users create a link code (the /account page). */
+  /** Where users create a link code (the /account/connections page). */
   appOrigin: string;
 }
 
@@ -154,7 +154,7 @@ export class TelegramBot {
     }
   }
 
-  private accountUrl(): string { return `${this.deps.appOrigin.replace(/\/+$/, '')}/account#telegram`; }
+  private accountUrl(): string { return `${this.deps.appOrigin.replace(/\/+$/, '')}/account/connections`; }
 }
 
 /**

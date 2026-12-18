@@ -1,5 +1,5 @@
 /**
- * Shared by the dashboard pages' scripts (dashboard, queue, applications, form fills, automation): clientScript() puts
+ * Shared by the dashboard and account pages' scripts: clientScript() puts
  * it in front of each of them. Nothing is bundled, so it is handed over as one global, `app`.
  */
 type Child = Node | string;
@@ -49,6 +49,13 @@ const appHelpers = (() => {
       failed.replaceChildren(el('h2', 'This page did not load'), el('p', messageOf(error)), retry);
       failed.hidden = false;
     } finally { loading.hidden = true; }
+  };
+
+  /** Runs what a button does: the button is off and `note` says so until it ends, then shows the result or the reason it failed. */
+  const act = async (button: HTMLButtonElement, note: HTMLElement, working: string, work: () => Promise<string>): Promise<void> => {
+    button.disabled = true;
+    note.textContent = working;
+    try { note.textContent = await work(); } catch (error) { note.textContent = messageOf(error); } finally { button.disabled = false; }
   };
 
   const badge = ([text, level]: readonly [string, Level]) => el('span', text, { class: `badge level-${level}` });
@@ -113,7 +120,7 @@ const appHelpers = (() => {
     return { show: (items: T[]) => { rows = items; draw(); } };
   };
 
-  return { byId, el, api, start, badge, day, percent, fillTable, list, messageOf };
+  return { byId, el, api, act, start, badge, day, percent, fillTable, list, messageOf };
 })();
 globalThis.app = appHelpers;
 
