@@ -4,6 +4,7 @@ import { execFileSync } from 'node:child_process';
 import { mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { DARK_THEME_COLOR, THEME_COLOR } from '../apps/api/src/http/pwa.ts';
 import { buildThemeStylesheet } from '../apps/api/src/http/theme-assets.ts';
 
 const theme = (file: string) => readFileSync(new URL(`../packages/theme/${file}`, import.meta.url), 'utf8');
@@ -16,6 +17,10 @@ test('every token used by the page styles and the Tailwind mapping is defined in
   // And every token is reachable from Tailwind, so the two styling routes never drift apart.
   const mapped = new Set([...theme('tailwind-theme.css').matchAll(/var\((--jp-[a-z0-9-]+)\)/g)].map((match) => match[1]));
   for (const name of definedTokens) assert.ok(mapped.has(name), `${name} has no Tailwind utility in tailwind-theme.css`);
+});
+
+test('the browser bar colors are the light and dark page backgrounds', () => {
+  assert.deepEqual([...theme('tokens.css').matchAll(/--jp-color-bg: (#[0-9a-f]+)/g)].map((match) => match[1]), [THEME_COLOR, DARK_THEME_COLOR]);
 });
 
 test('page styles contain no raw colors outside tokens (except Google\'s fixed button colors)', () => {
