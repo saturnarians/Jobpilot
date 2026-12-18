@@ -1,5 +1,7 @@
 /** Shared page shell: HTML escaping, the per-response CSP nonce and the common layout. */
 import { randomBytes } from 'node:crypto';
+import { readFileSync } from 'node:fs';
+import { stripTypeScriptTypes } from 'node:module';
 import { themeStylesheet } from '../http/theme-assets.ts';
 import { supportScript } from '../http/support-mode.ts';
 import { replayLoader, replayMarkup } from '../http/replay.ts';
@@ -39,6 +41,11 @@ export function page(body: string, script: string, title = 'Instant Apply', curr
 <footer class="site-footer"><a href="/privacy">Privacy</a> · <a href="/terms">Terms</a>${replay.footer}</footer><script nonce="${nonce}">${supportScript}
 ${script}</script>${loader ? `<script nonce="${nonce}">${loader}</script>` : ''}</body></html>`,
   };
+}
+
+/** A page's browser script from a type-checked file in this folder, as plain JavaScript for page(). Read once at startup. */
+export function clientScript(file: string): string {
+  return stripTypeScriptTypes(readFileSync(new URL(file, import.meta.url), 'utf8'));
 }
 
 export function cryptoNonce(): string {
