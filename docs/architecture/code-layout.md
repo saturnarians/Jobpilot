@@ -17,7 +17,7 @@
 | `apps/api/src/routes/guards.ts` | — | `requireRole`, `requireAdmin`: authorization checks shared by route modules |
 | `apps/api/src/http/` | — | HTTP primitives (`http.ts`: send, cookies, body parsing, rate limit, origin check) and `errors.ts` (domain error → status) |
 | `apps/api/src/application/` | — | Use-case helpers used by several routes (drafting with model-or-template, plan limits, material saving, account emails) |
-| `apps/api/src/pages/` | — | Server-rendered pages; `layout.ts` holds the shell, nonce and escaping. Pages never import services: they call the API from the browser |
+| `apps/api/src/pages/` | — | Server-rendered pages; `layout.ts` holds the shell, nonce and escaping. Pages never import services: they call the API from the browser. A `*.client.ts` file is a page's browser script, type-checked and put inline by `clientScript()`; it may only use `import type` |
 | `apps/worker/` | Background worker | Instant Apply extraction and prefill rehearsals |
 | `apps/extension/` | Chrome extension (MV3) | Fills forms in the user's own tab |
 | `apps/mcp/src/main.ts` | MCP server (`pnpm mcp`), runs on the user's computer | stdio JSON-RPC; calls the API with a personal access token (docs/features/remote-apply.md) |

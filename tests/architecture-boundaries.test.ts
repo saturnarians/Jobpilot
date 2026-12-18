@@ -35,7 +35,10 @@ test('layering: packages never import apps; pages never import services', () => 
     if (/from\s+['"][^'"]*\/apps\//.test(readFileSync(file, 'utf8'))) violations.push(file);
   }
   for (const file of sourceFiles(join(process.cwd(), 'apps/api/src/pages'))) {
-    if (/from\s+['"][^'"]*(packages\/|composition\.ts)/.test(readFileSync(file, 'utf8'))) violations.push(file);
+    const source = readFileSync(file, 'utf8');
+    // Browser scripts may use the API's types (erased before they run); any real import would fail in the browser.
+    const forbidden = file.endsWith('.client.ts') ? /^import\s+(?!type\b)|\bimport\(/m : /from\s+['"][^'"]*(packages\/|composition\.ts)/;
+    if (forbidden.test(source)) violations.push(file);
   }
   assert.deepEqual(violations, []);
 });
