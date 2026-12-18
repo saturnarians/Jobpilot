@@ -18,7 +18,7 @@
  * - As a last check, a confirmation that appears after a click is reported as "Submission not yet confirmed" (never
  *   "nothing was submitted") and is never retried.
  */
-import { classifySubmission } from './prefill-rehearsal.ts';
+import { classifySubmission, SEVERAL_APPLY } from './prefill-rehearsal.ts';
 import type { StepChooser, StepQuestion } from '../../step-chooser/src/decision-model.ts';
 
 interface PageLike {
@@ -82,9 +82,10 @@ const APPLY_ENTRY_SCRIPT = `(() => {${SHARED}
   const hrefs = [...new Set(found.filter((element) => element.tagName === 'A').map((element) => element.href)
     .filter((href) => /^https?:/i.test(href) && href.split('#')[0] !== here))];
   if (hrefs.length === 1) return { kind: 'link', href: hrefs[0] };
-  if (hrefs.length > 1) return { kind: 'none', reason: 'several apply links' };
-  const buttons = found.filter((element) => element.tagName !== 'A' && !(element.type === 'submit' || (element.tagName === 'BUTTON' && !element.getAttribute('type') && element.form)));
-  if (buttons.length !== 1) return { kind: 'none', reason: buttons.length ? 'several apply buttons' : 'no apply button' };
+  if (hrefs.length > 1) return { kind: 'none', reason: '${SEVERAL_APPLY}' };
+  // A button without a type also reads as 'submit'; outside a form it sends nothing (Wellfound).
+  const buttons = found.filter((element) => element.tagName !== 'A' && !(element.type === 'submit' && element.form));
+  if (buttons.length !== 1) return { kind: 'none', reason: buttons.length ? '${SEVERAL_APPLY}' : 'no apply button' };
   buttons[0].setAttribute('data-jobpilot-nav', 'apply');
   return { kind: 'button' };
 })()`;

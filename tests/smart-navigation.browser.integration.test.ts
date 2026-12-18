@@ -29,6 +29,8 @@ const ROUTES: Record<string, string> = {
   '/form': page(`<form method="post" action="/done">${name}${email}<button type="submit">Submit application</button></form>`),
   '/posting-button': page(`<h1>Backend Engineer</h1><button type="button" id="i">I'm interested</button><div id="slot"></div>
     <script>document.getElementById('i').onclick = () => { document.getElementById('slot').innerHTML = ${JSON.stringify(`<form method="post" action="/done">${name}${email}<button type="submit">Submit application</button></form>`)}; };</script>`),
+  '/posting-untyped': page(`<h1>Backend Engineer</h1><button id="i">I'm interested</button><div id="slot"></div>
+    <script>document.getElementById('i').onclick = () => { document.getElementById('slot').innerHTML = ${JSON.stringify(`<form method="post" action="/done">${name}${email}<button type="submit">Submit application</button></form>`)}; };</script>`),
   '/posting-elsewhere': page(`<h1>Backend Engineer</h1><a href="/linkedin">Apply now</a>`),
   '/stepper': STEPPER,
   // Server-rendered steps: "Continue" posts the first page to the server. JobPilot must not send it.
@@ -54,6 +56,8 @@ const ROUTES: Record<string, string> = {
   '/odd-sneaky': page(`<form id="f">${name}${email}<button type="button" id="c">On to your location</button></form>
     <script>document.getElementById('c').onclick = () => fetch('/done', { method: 'POST', body: 'x' });</script>`),
   '/two-jobs': page(`<h1>Open roles</h1><ul><li><h3>Cook</h3><a href="/posting-link">Apply now</a></li><li><h3>Backend Engineer</h3><a href="/form">Apply now</a></li></ul>`),
+  // Wellfound: the job's Apply button twice, and one for each similar job.
+  '/similar-jobs': page(`<h1>Backend Engineer</h1><button>Apply Now</button><p>Great job.</p><button>Apply Now</button><h2>Similar jobs</h2><h3>Cook</h3><button>Apply</button>`),
   '/needs-answer': page(`<form>${name}${why}<button type="button" class="next">Next</button></form>`),
 };
 
@@ -100,7 +104,7 @@ async function run(start: string, mode: 'REHEARSAL' | 'SUBMIT' = 'REHEARSAL', ap
 }
 
 test('a posting page leads to its form through the Apply link, and through an "I\'m interested" button', browser, async () => {
-  for (const start of ['/posting-link', '/posting-button']) {
+  for (const start of ['/posting-link', '/posting-button', '/posting-untyped']) {
     const { result, posts } = await run(start);
     assert.equal(result.status, 'READY_FOR_REVIEW', `${start}: ${result.reason}`);
     assert.deepEqual(result.fields.filter((field) => field.verified).map((field) => field.label.split(' ')[0]), ['Full', 'Email'], start);
@@ -113,6 +117,14 @@ test('an Apply link to a site JobPilot never fills is not followed into', browse
   assert.equal(result.status, 'BLOCKED');
   assert.match(result.reason, /moved somewhere JobPilot will not fill/);
   assert.deepEqual(posts, []);
+});
+
+test('with several Apply links or buttons it does not guess, and says what to do instead', browser, async () => {
+  for (const path of ['/two-jobs', '/similar-jobs']) {
+    const { result } = await run(path);
+    assert.equal(result.status, 'FAILED', path);
+    assert.match(result.reason, /several Apply buttons/, path);
+  }
 });
 
 test('a three-page form is filled page by page; the review sends nothing and the approved submit sends it once', browser, async () => {

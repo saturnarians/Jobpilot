@@ -62,7 +62,7 @@ One setting chooses the model; the grounding rules, validation and template fall
 
 | `JOBPILOT_LLM_PROVIDER` | Example model | Notes |
 |---|---|---|
-| `gemini` | `gemini-2.5-flash` | Free tier is enough for one person. Key in `JOBPILOT_LLM_API_KEY`. |
+| `gemini` | `gemini-3.5-flash-lite` | Key in `JOBPILOT_LLM_API_KEY`. Google closes older models to new keys (`gemini-2.5-flash` answers 404). |
 | `openai` | `gpt-4.1-mini` | Paid. Key in `JOBPILOT_LLM_API_KEY`. |
 | `ollama` | `llama3.1:8b`, `qwen2.5:7b` | Local and free: `ollama serve`, then `ollama pull <model>`. Default URL `http://127.0.0.1:11434/v1`. |
 | `llamacpp` | the GGUF your server loads | Local and free: `llama-server -m model.gguf --port 8080`. Default URL `http://127.0.0.1:8080/v1`. |
