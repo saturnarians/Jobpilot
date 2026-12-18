@@ -8,6 +8,7 @@ import { renderLegal } from '../../../../packages/legal/src/legal.ts';
 import { renderLoginPage } from '../pages/login.ts';
 import { renderResetPasswordPage, renderSignupPage, renderVerifyEmailPage } from '../pages/signup.ts';
 import { renderDashboardPage } from '../pages/dashboard.ts';
+import { renderWelcomePage } from '../pages/welcome.ts';
 import { renderQueuePage } from '../pages/queue.ts';
 import { renderApplicationsPage } from '../pages/applications.ts';
 import { renderFormFillsPage } from '../pages/form-fills.ts';
@@ -26,7 +27,7 @@ import { NEXT, type PublicContext } from './context.ts';
 
 /** Signed-in pages without parameters. */
 const APP_PAGES: Record<string, () => { html: string; nonce: string }> = {
-  '/dashboard': renderDashboardPage, '/queue': renderQueuePage, '/applications': renderApplicationsPage, '/form-fills': renderFormFillsPage,
+  '/welcome': renderWelcomePage, '/dashboard': renderDashboardPage, '/queue': renderQueuePage, '/applications': renderApplicationsPage, '/form-fills': renderFormFillsPage,
   '/automation': renderAutomationPage, '/automation/agents': renderAgentsPage, '/jobs': renderJobsPage, '/jobs/chat': renderSearchChatPage, '/resume': renderResumePage,
   '/resume/experience': renderResumeExperiencePage, '/resume/skills': renderResumeSkillsPage, '/resume/cv': renderResumeCvPage,
   '/account': renderAccountPage, '/account/ai': renderAccountAiPage,

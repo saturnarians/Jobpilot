@@ -32,6 +32,7 @@
   --radius-jp: var(--jp-radius);
   --radius-jp-sm: var(--jp-radius-sm);
   --radius-jp-card: var(--jp-radius-card);
+  --radius-jp-button: var(--jp-radius-button);
   --shadow-jp-card: var(--jp-shadow-card);
   --font-jp: var(--jp-font-sans);
   --container-jp-page: var(--jp-page-width);
