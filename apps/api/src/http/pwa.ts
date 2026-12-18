@@ -6,8 +6,9 @@ import { readFileSync } from 'node:fs';
 import type { ServerResponse } from 'node:http';
 
 const icon = (size: number) => readFileSync(new URL(`../../../../packages/theme/icons/icon-${size}.png`, import.meta.url));
-// --jp-color-bg in packages/theme/tokens.css: a manifest cannot read CSS variables.
+// --jp-color-bg in packages/theme/tokens.css, light and dark: neither a manifest nor a meta tag can read CSS variables.
 export const THEME_COLOR = '#f4f7fc';
+export const DARK_THEME_COLOR = '#0b1220';
 
 const manifest = {
   id: '/', name: 'JobPilot', short_name: 'JobPilot', description: 'Find jobs, prepare applications and track them.', lang: 'en',

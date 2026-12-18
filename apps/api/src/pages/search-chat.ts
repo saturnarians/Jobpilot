@@ -125,5 +125,5 @@ try{await api('/api/v1/search-chats/'+encodeURIComponent(chat.id),{method:'DELET
 row.append(open,meta,document.createTextNode(' '),remove);list.append(row);}return data;}catch(error){if(error.signin)location.replace('/login');return [];}}
 document.getElementById('new-chat').addEventListener('click',newChat);
 (async()=>{loadMemory();const chats=await loadChats();if(chats&&chats.length){await openChat(chats[0].id);loadChats();}else if(chats)await newChat();})();`;
-  return page(body, script);
+  return page(body, script, 'Search chat', '/jobs/chat');
 }

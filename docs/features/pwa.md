@@ -20,4 +20,4 @@ would stay on a shared device after sign-out.
 
 Not built: offline use, push notifications, an install button inside JobPilot.
 
-Rebranding: replace the two PNGs (keep the drawing inside the middle 80%, Android crops the edges) and `THEME_COLOR`.
+Rebranding: replace the two PNGs (keep the drawing inside the middle 80%, Android crops the edges), `THEME_COLOR` and `DARK_THEME_COLOR`.

@@ -21,7 +21,7 @@ test('dashboard: page and API for a new user, with next actions first', async (t
   assert.equal(data.account.role, 'USER');
   assert.equal(data.account.plan, 'SELF_HOSTED');
   assert.equal(data.resume.exists, false);
-  assert.deepEqual(data.applications, { total: 0, byStatus: {}, recent: [] });
+  assert.deepEqual(data.applications, { total: 0, byStatus: {}, started: { last7Days: 0, previous7Days: 0 } });
   assert.deepEqual(data.nextActions.map((action: { id: string }) => action.id), ['resume', 'answers']);
   assert.equal(data.nextActions[0].priority, 'high');
 
@@ -33,4 +33,20 @@ test('dashboard: page and API for a new user, with next actions first', async (t
   const resumeAction = after.nextActions.find((action: { id: string }) => action.id === 'resume');
   assert.match(resumeAction.detail, /Missing: work, education/);
   assert.equal(resumeAction.priority, 'normal');
+});
+
+test('"I applied" settles your own application and nobody else\'s; the dashboard counts what was started', async (t) => {
+  const api = await startApi();
+  t.after(() => api.stop());
+  const [mine, other] = [await signUp(api.base, 'lin@example.com'), await signUp(api.base, 'nosy@example.com')];
+  const call = async (cookie: string, method: string, path: string, body?: unknown) => {
+    const response = await fetch(api.base + path, { method, headers: { cookie, origin: api.base, 'content-type': 'application/json' }, ...(body ? { body: JSON.stringify(body) } : {}) });
+    return { status: response.status, data: (await response.json()).data };
+  };
+  const { data: application } = await call(mine, 'POST', '/api/v1/applications', { jobTitle: 'Engineer', companyName: 'Acme' });
+  assert.equal((await call(other, 'POST', `/api/v1/applications/${application.id}/applied`, {})).status, 404);
+  assert.equal((await call(mine, 'GET', `/api/v1/applications/${application.id}`)).data.status, 'DRAFT');
+  assert.equal((await call(mine, 'POST', `/api/v1/applications/${application.id}/applied`, {})).data.status, 'SUBMITTED');
+  const { applications } = (await call(mine, 'GET', '/api/v1/dashboard')).data;
+  assert.deepEqual(applications, { total: 1, byStatus: { SUBMITTED: 1 }, started: { last7Days: 1, previous7Days: 0 } });
 });

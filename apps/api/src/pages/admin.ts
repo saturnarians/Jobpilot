@@ -13,34 +13,34 @@ export function renderAdminPage(): { html: string; nonce: string } {
 <p id="state" role="status" class="muted">Loading…</p>
 <nav aria-label="Sections" class="section-nav"><a href="#health">Health</a> · <a href="#queues">Queues</a> · <a href="#users">Users</a> · <a href="#matches">Matches</a> · <a href="#forms">Form filling</a> · <a href="#sources">Job sources</a> · <a href="#agents">Agents</a> · <a href="#support">Open an account</a> · <a href="#audit">Audit log</a><span id="admins-link" hidden> · <a href="#admins">Admins</a></span></nav>
 
-<section id="health" aria-labelledby="health-heading"><h2 id="health-heading">Health <span id="overall" class="badge"></span></h2>
+<section tabindex="0" id="health" aria-labelledby="health-heading"><h2 id="health-heading">Health <span id="overall" class="badge"></span></h2>
 <p class="muted">Checked <span id="checked">—</span>. Refreshes every minute.</p>
 <table id="components"><caption class="visually-hidden">Status of each module</caption><thead><tr><th scope="col">Module</th><th scope="col">Status</th><th scope="col">Detail</th></tr></thead><tbody></tbody></table></section>
 
-<section id="queues" aria-labelledby="queues-heading"><h2 id="queues-heading">Queues</h2>
+<section tabindex="0" id="queues" aria-labelledby="queues-heading"><h2 id="queues-heading">Queues</h2>
 <table id="queue-table"><caption class="visually-hidden">Work queues</caption><thead><tr><th scope="col">Queue</th><th scope="col">Waiting</th><th scope="col">Oldest waiting</th><th scope="col">Running</th><th scope="col">Stuck</th><th scope="col">Failed (24 h)</th></tr></thead><tbody></tbody></table>
 <h3>Background processes</h3>
 <table id="beat-table"><caption class="visually-hidden">Last heartbeat of each background process</caption><thead><tr><th scope="col">Process</th><th scope="col">Last heard from</th><th scope="col">Running since</th></tr></thead><tbody></tbody></table></section>
 
-<section id="users" aria-labelledby="users-heading"><h2 id="users-heading">Users and retention</h2>
+<section tabindex="0" id="users" aria-labelledby="users-heading"><h2 id="users-heading">Users and retention</h2>
 <dl id="user-summary" class="stats"></dl>
 <table id="cohorts"><caption>Share of each signup week still active N weeks later (— = not reached yet)</caption><thead></thead><tbody></tbody></table></section>
 
-<section id="matches" aria-labelledby="matches-heading"><h2 id="matches-heading">Matches per user, last 7 days</h2>
+<section tabindex="0" id="matches" aria-labelledby="matches-heading"><h2 id="matches-heading">Matches per user, last 7 days</h2>
 <p id="matches-summary"></p>
 <dl id="match-stats" class="stats"></dl>
 <p id="coach-summary" class="muted"></p>
 <table id="match-table"><caption>Users with an active saved search, by how many jobs were queued for them</caption><thead><tr><th scope="col">Matches</th><th scope="col">Users</th></tr></thead><tbody></tbody></table></section>
 
-<section id="forms" aria-labelledby="forms-heading"><h2 id="forms-heading">Form filling, last 30 days</h2>
+<section tabindex="0" id="forms" aria-labelledby="forms-heading"><h2 id="forms-heading">Form filling, last 30 days</h2>
 <p id="forms-summary"></p>
 <table id="portal-table"><caption class="visually-hidden">Form filling by portal</caption><thead><tr><th scope="col">Portal</th><th scope="col">Forms</th><th scope="col">Filled by JobPilot</th><th scope="col">Correct (reviewed)</th><th scope="col">Blocked</th></tr></thead><tbody></tbody></table></section>
 
-<section id="sources" aria-labelledby="sources-heading"><h2 id="sources-heading">Job sources</h2>
+<section tabindex="0" id="sources" aria-labelledby="sources-heading"><h2 id="sources-heading">Job sources</h2>
 <p id="sources-summary"></p>
 <table id="source-table"><caption>Sources whose last attempt did not succeed</caption><thead><tr><th scope="col">Source</th><th scope="col">Status</th><th scope="col">Last fetched</th></tr></thead><tbody></tbody></table></section>
 
-<section id="agents" aria-labelledby="agents-heading"><h2 id="agents-heading">Agents</h2>
+<section tabindex="0" id="agents" aria-labelledby="agents-heading"><h2 id="agents-heading">Agents</h2>
 <p class="muted">Background agents act as one user at a time. Off here means off for everyone.</p>
 <table id="agent-table"><caption class="visually-hidden">Agents on this server</caption><thead><tr><th scope="col">Agent</th><th scope="col">Server</th><th scope="col">Runs (24 h)</th><th scope="col">Turned off by users</th><th scope="col">Blocked by admins</th><th scope="col"><span class="visually-hidden">Change</span></th></tr></thead><tbody></tbody></table>
 <h3>Allow or block an agent for one user</h3>
@@ -49,16 +49,16 @@ export function renderAdminPage(): { html: string; nonce: string } {
 <button type="submit" value="block">Block for this user</button> <button type="submit" value="allow" class="secondary">Allow again</button></form>
 <p id="agent-result" role="status" aria-live="polite"></p></section>
 
-<section id="support" aria-labelledby="support-heading"><h2 id="support-heading">Open an account</h2>
+<section tabindex="0" id="support" aria-labelledby="support-heading"><h2 id="support-heading">Open an account</h2>
 <p class="muted">Work in someone's account for 30 minutes, in this tab, to help them. You can open accounts with a lower role than yours. Every change is recorded, and <strong>they can see the reason you give</strong>.</p>
 <form id="support-form"><label for="support-email">Email of the account to open</label><input id="support-email" type="email" autocomplete="off" required>
 <label for="support-reason">Reason</label><input id="support-reason" maxlength="500" autocomplete="off" required>
 <label for="support-proof">Your password (if you sign in with Google: your own account email)</label><input id="support-proof" type="password" autocomplete="current-password" required>
 <button type="submit">Open account</button></form><p id="support-result" role="status" aria-live="polite"></p></section>
 
-<section id="audit" aria-labelledby="audit-heading"><h2 id="audit-heading">Audit log</h2>
+<section tabindex="0" id="audit" aria-labelledby="audit-heading"><h2 id="audit-heading">Audit log</h2>
 <table id="audit-table"><caption class="visually-hidden">Latest administrator actions</caption><thead><tr><th scope="col">When</th><th scope="col">Who</th><th scope="col">Action</th><th scope="col">Account</th><th scope="col">Details</th></tr></thead><tbody></tbody></table></section>
-<section id="admins" aria-labelledby="admins-heading" hidden><h2 id="admins-heading">Admins</h2>
+<section tabindex="0" id="admins" aria-labelledby="admins-heading" hidden><h2 id="admins-heading">Admins</h2>
 <table id="admin-table"><caption class="visually-hidden">People with admin access</caption><thead><tr><th scope="col">Email</th><th scope="col">Role</th><th scope="col">Status</th></tr></thead><tbody></tbody></table>
 <form id="admin-form"><label for="admin-email">Email of the account to change</label><input id="admin-email" type="email" autocomplete="off" required>
 <label for="admin-proof" id="admin-proof-label">Your password</label><input id="admin-proof" type="password" autocomplete="current-password" required>
@@ -145,5 +145,5 @@ if(forbidden){state.textContent=forbidden.reason.message;document.querySelectorA
 const failed=results.filter((result)=>result.status==='rejected'&&result.reason.message!=='signin');
 state.textContent=failed.length?'Some reports could not load: '+failed.map((result)=>result.reason.message).join('; '):'';}
 loadAll();setInterval(()=>{loadStatus().catch(()=>{});},60000);`;
-  return page(body, script, 'Admin');
+  return page(body, script, 'Admin', '/admin');
 }

@@ -44,5 +44,5 @@ export function renderResumePage(): { html: string; nonce: string } {
 <details><summary>Import JSON Resume</summary><p class="muted">Paste a JSON Resume document (jsonresume.org). It replaces the form above; save to keep it.</p>
 <textarea id="import-json" rows="8" maxlength="200000"></textarea><button id="import" type="button">Load into the form</button></details>
 <p><a href="/dashboard">Dashboard</a> · <a href="/account">Account and billing</a> · <a href="/launch">Analyse a job</a></p>`;
-  return page(body, script);
+  return page(body, script, 'Resume', '/resume');
 }

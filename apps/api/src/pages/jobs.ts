@@ -186,5 +186,5 @@ remove.addEventListener('click',async()=>{if(remove.dataset.confirm!=='1'){remov
 const buttons=el('span');buttons.append(toggle,document.createTextNode(' '),remove);item.append(text,buttons);if(context)item.append(automationPanel(search,context));list.append(item);}}
 catch(error){if(!error.signin)list.append(el('li',error.message,{class:'muted'}));}}
 if(initial.get('view')==='recommended')show('recs');else load(true);`;
-  return page(body, script);
+  return page(body, script, 'Find jobs', '/jobs');
 }
