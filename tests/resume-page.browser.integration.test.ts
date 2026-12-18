@@ -5,6 +5,7 @@ import { existsSync } from 'node:fs';
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { signUp, startApi } from './support/start-api.ts';
+import type { Resume } from '../packages/resume/src/resume.ts';
 import { toPdf } from '../packages/documents/src/document-export.ts';
 
 const chrome = [process.env.JOBPILOT_CHROME_PATH, process.env.CHROME_BIN, '/usr/bin/google-chrome', '/usr/bin/chromium-browser', '/usr/bin/chromium'].find((path) => path && existsSync(path));
@@ -22,6 +23,23 @@ TypeScript, Postgres
 AWARDS
 Best intern prize`;
 
+async function openPage(t: test.TestContext, env: Record<string, string> = {}) {
+  const { chromium } = await import('playwright');
+  const api = await startApi(env);
+  t.after(() => api.stop());
+  const cookie = await signUp(api.base, 'resume-page@example.com');
+  const [name, value] = cookie.split('=') as [string, string];
+  const browser = await chromium.launch({ executablePath: chrome!, args: ['--no-sandbox'] });
+  t.after(() => browser.close());
+  const context = await browser.newContext();
+  await context.addCookies([{ name, value, url: api.base }]);
+  const page = await context.newPage();
+  const errors: string[] = [];
+  page.on('pageerror', (error) => errors.push(error.message));
+  const says = (id: string, text: string) => page.locator(`#${id}`, { hasText: text }).waitFor();
+  return { api, cookie, page, errors, says };
+}
+
 test('edit and save, upload a CV, then fill the resume from it', { skip: !chrome && 'no Chrome on this machine' }, async (t) => {
   // A stand-in AI provider: one true job title the rules read differently, and one employer that is not in the CV.
   let aiCalls = 0;
@@ -36,18 +54,7 @@ test('edit and save, upload a CV, then fill the resume from it', { skip: !chrome
   await new Promise<void>((resolve) => model.listen(0, '127.0.0.1', resolve));
   t.after(() => { model.closeAllConnections(); model.close(); });
 
-  const { chromium } = await import('playwright');
-  const api = await startApi({ JOBPILOT_LLM_PROVIDER: 'openai-compatible', JOBPILOT_LLM_MODEL: 'fake', JOBPILOT_LLM_API_KEY: '', JOBPILOT_LLM_BASE_URL: `http://127.0.0.1:${(model.address() as AddressInfo).port}/v1` });
-  t.after(() => api.stop());
-  const [name, value] = (await signUp(api.base, 'resume-page@example.com')).split('=') as [string, string];
-  const browser = await chromium.launch({ executablePath: chrome!, args: ['--no-sandbox'] });
-  t.after(() => browser.close());
-  const context = await browser.newContext();
-  await context.addCookies([{ name, value, url: api.base }]);
-  const page = await context.newPage();
-  const errors: string[] = [];
-  page.on('pageerror', (error) => errors.push(error.message));
-  const says = (id: string, text: string) => page.locator(`#${id}`, { hasText: text }).waitFor();
+  const { api, page, errors, says } = await openPage(t, { JOBPILOT_LLM_PROVIDER: 'openai-compatible', JOBPILOT_LLM_MODEL: 'fake', JOBPILOT_LLM_API_KEY: '', JOBPILOT_LLM_BASE_URL: `http://127.0.0.1:${(model.address() as AddressInfo).port}/v1` });
 
   // Editor: save, reload, and see every field back.
   await page.goto(`${api.base}/resume`);
@@ -98,5 +105,46 @@ test('edit and save, upload a CV, then fill the resume from it', { skip: !chrome
   page.once('dialog', (dialog) => void dialog.accept());
   await page.getByRole('button', { name: 'Delete Ada CV.pdf' }).click();
   await says('cv-list', 'No CV uploaded yet.');
+  assert.deepEqual(errors, []);
+});
+
+test('saving keeps what the form does not show', { skip: !chrome && 'no Chrome on this machine' }, async (t) => {
+  const { api, cookie, page, errors, says } = await openPage(t);
+  const call = async (method: string, body?: unknown) => {
+    const response = await fetch(`${api.base}/api/v1/resume`, { method, headers: { cookie, origin: api.base, 'content-type': 'application/json' }, body: body ? JSON.stringify(body) : undefined });
+    assert.equal(response.status, 200);
+    return (await response.json() as { data: { resume: Resume } }).data.resume;
+  };
+  const resume = {
+    basics: { name: 'Ada', location: { city: 'Lagos', region: 'Lagos State', countryCode: 'NG' }, profiles: [{ network: 'LinkedIn', username: 'ada', url: 'https://linkedin.com/in/ada' }, { network: 'GitLab', url: 'https://gitlab.com/ada' }] },
+    work: [{ name: 'Old Co', position: 'Intern' }, { name: 'Paystack', position: 'Engineer', location: 'Remote', summary: 'Payments team', highlights: ['Built APIs'] }],
+    education: [{ institution: 'University of Lagos', studyType: 'B.Sc.', startDate: '2016', endDate: '2020', score: 'First Class', courses: ['Compilers'] }],
+    skills: [{ name: 'Tools', level: 'Expert', keywords: ['Docker'] }],
+    projects: [{ name: 'JobPilot', highlights: ['Shipped it'] }], certificates: [{ name: 'CKA', issuer: 'CNCF' }], languages: [{ language: 'English', fluency: 'Native' }],
+  };
+  await call('PUT', { resume, expectedVersion: 0 });
+  const before = await call('GET');
+
+  await page.goto(`${api.base}/resume`);
+  await says('status', 'Version 1');
+  await page.fill('#b-name', 'Ada Okafor');
+  await page.getByRole('button', { name: 'Remove' }).first().click(); // Old Co: the other job keeps its own details
+  await page.click('#save');
+  await says('status', 'Saved · version 2');
+  const expected = { ...before, basics: { ...before.basics, name: 'Ada Okafor' }, work: before.work!.slice(1) };
+  const sorted = (value: Resume) => ({ ...value, basics: { ...value.basics, profiles: [...value.basics!.profiles!].sort((a, b) => a.network!.localeCompare(b.network!)) } });
+  assert.deepEqual(sorted(await call('GET')), sorted(expected));
+
+  // Clearing or changing a shown field still works, and details tied to the old value go with it.
+  await page.fill('#b-linkedin', '');
+  await page.fill('#b-city', 'Abuja');
+  await page.getByLabel('Highlights (one per line)').fill('');
+  await page.click('#save');
+  await says('status', 'Saved · version 3');
+  const after = await call('GET');
+  assert.deepEqual(after.basics?.profiles?.map((item) => item.network), ['GitLab']);
+  assert.deepEqual(after.basics?.location, { city: 'Abuja', countryCode: 'NG' });
+  assert.equal(after.work?.[0]?.highlights?.length ?? 0, 0);
+  assert.equal(after.work?.[0]?.summary, 'Payments team');
   assert.deepEqual(errors, []);
 });

@@ -34,6 +34,8 @@ function el<K extends keyof HTMLElementTagNameMap>(tag: K, text?: string | null,
 const statusNode = byId('status');
 const form = byId<HTMLFormElement>('resume-form');
 let version = 0;
+/** The resume in the form. Saving replaces the whole resume, so read() starts from this to keep what the form does not show. */
+let shown: Resume = {};
 
 function field(parent: HTMLElement, label: string, value: string | undefined, attributes: Record<string, string>, tag: 'input' | 'textarea' = 'input') {
   const id = 'f' + Math.random().toString(36).slice(2);
@@ -60,7 +62,7 @@ function workBlock(job: Job): Block<Job> {
   const highlights = field(box, 'Highlights (one per line)', (job.highlights || []).join('\n'), { rows: '4', maxlength: '20000' }, 'textarea');
   box.append(removeButton(box));
   return Object.assign(box, { read: () => ({
-    name: name.value, position: position.value, startDate: startDate.value, endDate: endDate.value,
+    ...job, name: name.value, position: position.value, startDate: startDate.value, endDate: endDate.value,
     highlights: highlights.value.split(/\r?\n/).map((line) => line.trim()).filter(Boolean),
   }) });
 }
@@ -73,12 +75,11 @@ function educationBlock(school: School): Block<School> {
   const area = field(box, 'Field of study', school.area, { maxlength: '200' });
   const endDate = field(box, 'Finished (YYYY)', school.endDate, { maxlength: '10' });
   box.append(removeButton(box));
-  return Object.assign(box, { read: () => ({ institution: institution.value, studyType: studyType.value, area: area.value, endDate: endDate.value }) });
+  return Object.assign(box, { read: () => ({ ...school, institution: institution.value, studyType: studyType.value, area: area.value, endDate: endDate.value }) });
 }
 
-function profileUrl(resume: Resume, network: string) {
-  return (resume.basics?.profiles || []).find((item) => (item.network || '').toLowerCase() === network)?.url;
-}
+const isNetwork = (network: string) => (item: { network?: string }) => (item.network || '').toLowerCase() === network.toLowerCase();
+const profileUrl = (resume: Resume, network: string) => resume.basics?.profiles?.find(isNetwork(network))?.url;
 
 function show(resume: Resume) {
   const basics = resume.basics || {};
@@ -96,21 +97,32 @@ function show(resume: Resume) {
   byId('work').replaceChildren(...(resume.work || []).map(workBlock));
   byId('education').replaceChildren(...(resume.education || []).map(educationBlock));
   input('skills').value = (resume.skills || []).map((skill) => skill.name + (skill.keywords?.length ? ': ' + skill.keywords.join(', ') : '')).join('\n');
+  shown = resume;
 }
 
 function read(): Resume {
   const value = (id: string) => input(id).value.trim();
-  const profiles = [{ network: 'LinkedIn', url: value('b-linkedin') }, { network: 'GitHub', url: value('b-github') }].filter((item) => item.url);
+  const profiles = [...(shown.basics?.profiles || [])];
+  for (const [network, url] of [['LinkedIn', value('b-linkedin')], ['GitHub', value('b-github')]] as const) {
+    if (url === (profileUrl(shown, network) || '')) continue;
+    const index = profiles.findIndex(isNetwork(network));
+    profiles.splice(index < 0 ? profiles.length : index, index < 0 ? 0 : 1, ...(url ? [{ network, url }] : []));
+  }
+  // The region and street address belong to the old city, so a new city drops them.
+  const place = shown.basics?.location;
+  const city = value('b-city');
   return {
+    ...shown,
     basics: {
+      ...shown.basics,
       name: value('b-name'), label: value('b-label'), email: value('b-email'), phone: value('b-phone'), url: value('b-url'), summary: value('b-summary'),
-      location: { city: value('b-city'), countryCode: value('b-country') }, profiles,
+      location: { ...(!place?.city || place.city === city ? place : {}), city, countryCode: value('b-country') }, profiles,
     },
     work: [...document.querySelectorAll<Block<Job>>('#work fieldset')].map((box) => box.read()),
     education: [...document.querySelectorAll<Block<School>>('#education fieldset')].map((box) => box.read()),
     skills: value('skills').split(/\r?\n/).map((line) => line.trim()).filter(Boolean).map((line) => {
       const [name = '', ...keywords] = line.split(':');
-      return { name: name.trim(), keywords: keywords.join(':').split(',').map((word) => word.trim()).filter(Boolean) };
+      return { ...shown.skills?.find((skill) => skill.name === name.trim()), name: name.trim(), keywords: keywords.join(':').split(',').map((word) => word.trim()).filter(Boolean) };
     }),
   };
 }
@@ -146,6 +158,7 @@ form.addEventListener('submit', async (event) => {
     if (response.status === 409) { statusNode.textContent = 'This resume was changed on another device. Reload the page to get the latest version before saving.'; return; }
     if (!response.ok) throw new Error(result.error?.message || 'Could not save.');
     version = result.data.version;
+    shown = result.data.resume;
     statusNode.textContent = 'Saved · version ' + version;
   } catch (error) { statusNode.textContent = messageOf(error, 'Could not save.'); }
   finally { save.disabled = false; }
