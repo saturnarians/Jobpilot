@@ -126,7 +126,7 @@ test('Chrome: the tab works as the user under a banner, another tab stays the ad
   const page = await context.newPage();
   const problems: string[] = [];
   page.on('pageerror', (error) => problems.push(error.message));
-  await page.goto(`${api.base}/admin`);
+  await page.goto(`${api.base}/admin/accounts`);
   await page.fill('#support-email', 'ada@example.com');
   await page.fill('#support-reason', 'Asked for help');
   await page.fill('#support-proof', PASSWORD);

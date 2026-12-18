@@ -4,7 +4,7 @@ An agent in the worker that notices customers whose searches found nothing for a
 
 ## Why
 
-The admin page's *Zero matches* figure shows how many people get nothing; those people quietly leave. With many users nobody can look at each account, so the worker does, every hour (`packages/scoring/src/match-coach.ts`).
+The *Zero matches* figure shows how many people get nothing; those people quietly leave. With many users nobody can look at each account, so the worker does, every hour (`packages/scoring/src/match-coach.ts`).
 
 ## How it decides
 
@@ -29,7 +29,7 @@ Rules, not a language model: each suggestion is one explainable change with a re
 
 ## Watching it
 
-- `/admin` → *Matches per user*: suggestions offered, applied, declined, waiting, expired (last 7 days). Same in `pnpm admin matches` and `GET /api/v1/admin/matches` (`coach` field).
+- `/admin/results` → *Matches per user*: suggestions offered, applied, declined, waiting, expired (last 7 days). Same in `pnpm admin matches` and `GET /api/v1/admin/matches` (`coach` field).
 - Worker log line `match_coach_sweep` with counts, when it offers or expires anything.
 - Before changing the rules, run `pnpm sim:users`: it offers suggestions to the simulated users and reports zero-match users and precision **if every user pressed Apply** (seed 42: 25% → 13%, precision unchanged).
 

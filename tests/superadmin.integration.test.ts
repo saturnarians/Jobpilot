@@ -58,7 +58,7 @@ test('password guesses are limited', async (t) => {
   assert.equal(last, 429);
 });
 
-test('/admin in Chrome: a superadmin makes and removes an admin; an admin sees no controls', { skip: !chrome && 'no Chrome on this machine' }, async (t) => {
+test('/admin/accounts in Chrome: a superadmin makes and removes an admin; an admin sees no controls', { skip: !chrome && 'no Chrome on this machine' }, async (t) => {
   const { api, cookies } = await setup(t);
   const { chromium } = await import('playwright');
   const browser = await chromium.launch({ executablePath: chrome!, args: ['--no-sandbox'] });
@@ -68,8 +68,8 @@ test('/admin in Chrome: a superadmin makes and removes an admin; an admin sees n
     const [name, value] = cookie.split('=') as [string, string];
     await context.addCookies([{ name, value, url: api.base }]);
     const page = await context.newPage();
-    await page.goto(`${api.base}/admin`);
-    await page.waitForFunction(() => document.getElementById('state')!.textContent !== 'Loading…');
+    await page.goto(`${api.base}/admin/accounts`);
+    await page.waitForSelector('#content-body:not([hidden])');
     return page;
   };
   const boss = await open(cookies.boss);
@@ -82,7 +82,7 @@ test('/admin in Chrome: a superadmin makes and removes an admin; an admin sees n
     assert.equal(await boss.inputValue('#admin-proof'), '', 'the password is cleared');
   }
   const admin = await open(cookies.admin);
-  assert.ok(await admin.isVisible('#health'));
+  assert.ok(await admin.isVisible('#support-form'));
   assert.equal(await admin.isVisible('#admins'), false);
 });
 

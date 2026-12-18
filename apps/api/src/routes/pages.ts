@@ -14,8 +14,8 @@ import { renderFormFillsPage } from '../pages/form-fills.ts';
 import { renderAgentsPage, renderAutomationPage } from '../pages/automation.ts';
 import { renderJobsPage } from '../pages/jobs.ts';
 import { renderSearchChatPage } from '../pages/search-chat.ts';
-import { renderAdminPage } from '../pages/admin.ts';
-import { renderResumePage } from '../pages/resume.ts';
+import { renderAdminAccountsPage, renderAdminAgentsPage, renderAdminAuditPage, renderAdminPage, renderAdminQueuesPage, renderAdminResultsPage, renderAdminSourcesPage, renderAdminUsersPage } from '../pages/admin.ts';
+import { renderResumeCvPage, renderResumeExperiencePage, renderResumePage, renderResumeSkillsPage } from '../pages/resume.ts';
 import { renderSessionPage } from '../pages/session.ts';
 import { auth, googleSignIn } from '../composition.ts';
 import { sendHtml, send } from '../http/http.ts';
@@ -28,8 +28,11 @@ import { NEXT, type PublicContext } from './context.ts';
 const APP_PAGES: Record<string, () => { html: string; nonce: string }> = {
   '/dashboard': renderDashboardPage, '/queue': renderQueuePage, '/applications': renderApplicationsPage, '/form-fills': renderFormFillsPage,
   '/automation': renderAutomationPage, '/automation/agents': renderAgentsPage, '/jobs': renderJobsPage, '/jobs/chat': renderSearchChatPage, '/resume': renderResumePage,
+  '/resume/experience': renderResumeExperiencePage, '/resume/skills': renderResumeSkillsPage, '/resume/cv': renderResumeCvPage,
   '/account': renderAccountPage, '/account/ai': renderAccountAiPage,
-  '/account/connections': renderAccountConnectionsPage, '/account/data': renderAccountDataPage, '/admin': renderAdminPage,
+  '/account/connections': renderAccountConnectionsPage, '/account/data': renderAccountDataPage, 
+  '/admin': renderAdminPage, '/admin/queues': renderAdminQueuesPage, '/admin/users': renderAdminUsersPage, '/admin/results': renderAdminResultsPage, '/admin/sources': renderAdminSourcesPage,
+  '/admin/agents': renderAdminAgentsPage, '/admin/accounts': renderAdminAccountsPage, '/admin/audit': renderAdminAuditPage,
 };
 
 export async function pageRoutes(ctx: PublicContext): Promise<unknown> {

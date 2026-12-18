@@ -1,6 +1,6 @@
 # Fill the resume from a CV
 
-On **Resume → Your CV files**, each CV has **Fill my resume from this CV**. JobPilot reads the CV with simple rules (no AI; nothing leaves the server), shows what it found per section, and changes the resume only when the user presses **Apply**. The resume is the profile data JobPilot uses everywhere: it fills application forms (`resumeFillFields`) and is the evidence AI drafts may cite (`resumeEvidence`).
+On **Resume → CV files** (`/resume/cv`), each CV has **Fill my resume from this CV**. JobPilot reads the CV with simple rules (no AI; nothing leaves the server), shows what it found per section, and changes the resume only when the user presses **Apply**. The resume is the profile data JobPilot uses everywhere: it fills application forms (`resumeFillFields`) and is the evidence AI drafts may cite (`resumeEvidence`).
 
 ## Principles
 

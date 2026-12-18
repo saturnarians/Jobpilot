@@ -20,7 +20,7 @@ test('signed out: every app page sends you to sign in; signed in: your own dashb
   t.after(() => browser.close());
 
   const signedOut = await browser.newPage();
-  for (const path of ['/', '/dashboard', '/queue', '/applications', '/form-fills', '/automation', '/automation/agents', '/jobs', '/jobs?view=recommended', '/jobs/chat', '/resume', '/account', '/account/ai', '/account/connections', '/account/data', '/admin', '/launch', '/prepare',
+  for (const path of ['/', '/dashboard', '/queue', '/applications', '/form-fills', '/automation', '/automation/agents', '/jobs', '/jobs?view=recommended', '/jobs/chat', '/resume', '/resume/experience', '/resume/skills', '/resume/cv', '/account', '/account/ai', '/account/connections', '/account/data', '/admin', '/admin/queues', '/admin/users', '/admin/results', '/admin/sources', '/admin/agents', '/admin/accounts', '/admin/audit', '/launch', '/prepare',
     '/instant-apply/sessions/00000000-0000-4000-8000-000000000000']) {
     await signedOut.goto(api.base + path).catch(() => {}); // The redirect can interrupt the first load.
     await signedOut.waitForURL((url) => url.pathname === '/login', { timeout: 5000 }).catch(() => assert.fail(`${path} stayed on ${signedOut.url()}`));

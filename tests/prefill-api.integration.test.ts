@@ -269,7 +269,7 @@ test('resume and account pages are served with the locked-down CSP', async () =>
       const response = await api.raw(page, {});
       assert.equal(response.status, 200, page);
       assert.match(response.headers.get('content-security-policy') ?? '', /script-src 'nonce-/);
-      assert.match(await response.text(), page === '/resume' ? /Your structured resume/ : /Plan and billing/);
+      assert.match(await response.text(), page === '/resume' ? /Your details/ : /Plan and billing/);
     }
   } finally { api.stop(); }
 });

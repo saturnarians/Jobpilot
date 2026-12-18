@@ -62,15 +62,15 @@ test('fill the resume from a CV over HTTP: preview saves nothing, apply fills wi
   assert.equal(stale.status, 409, 'an old preview cannot overwrite newer edits');
   assert.equal((await json(ada, 'POST', '/api/v1/resume/import/apply', { cvId, choices: data.choices })).status, 400, 'version is required');
 
-  // The resume page's script must at least compile (it builds the review screen).
-  const page = await (await fetch(`${api.base}/resume`, { headers: { cookie: ada } })).text();
+  // The CV files page's script must at least compile (it builds the review screen).
+  const page = await (await fetch(`${api.base}/resume/cv`, { headers: { cookie: ada } })).text();
   assert.match(page, /id="cv-import"/);
   // The script holding the review screen: from the <script> opening before it to the next closing tag (string search).
   const lower = page.toLowerCase();
-  const at = page.indexOf('function previewImport');
+  const at = page.indexOf('/api/v1/resume/import/preview');
   assert.ok(at > 0, 'the review screen script is on the page');
   const open = lower.lastIndexOf('<script', at);
   const code = page.slice(page.indexOf('>', open) + 1, lower.indexOf('</script', at));
-  assert.ok(code.includes('function previewImport') && code.includes('loadCvs();'));
+  assert.ok(code.includes('/api/v1/resume/import/apply') && code.includes('start(loadCvs);'));
   new Script(code); // throws on a syntax error
 });
