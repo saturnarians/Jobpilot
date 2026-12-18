@@ -66,11 +66,16 @@ Then open **http://localhost:3000/jobs**.
 
 ## Browsing: `/jobs`
 
-The page offers search by role, skill or company, a location filter, and a remote-only filter. Filters are kept in
-the address bar. Every card links to the original posting with the source's credit line. Three actions:
+Three tabs: **Matched** (`?view=recommended`, jobs scored against the resume), **All jobs**, and **Saved searches**
+(`?view=searches`: pause, delete, automate). The chosen job is shown beside the list from 1024px; on smaller screens it
+takes the list's place, and Back returns to the same spot.
 
-- **Check fit** scores the job against your profile and lists terms your profile lacks.
+All jobs can be searched by role, skill or company, location and work arrangement. These are kept in the address bar.
+Every job links to the original posting with the source's credit line. Actions:
+
+- **Check fit** (All jobs) scores the job against your profile and lists terms your profile lacks.
 - **Save** keeps the job on your saved list.
+- **Not for me** (Matched) hides the job for good.
 - **Prepare application** shows the consent statement first. It reads the job page into an Instant Apply session
   for review; nothing is submitted.
 
