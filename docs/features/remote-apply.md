@@ -289,7 +289,7 @@ returns the draft, the assistant creates it in your Gmail, you attach the CV and
 
 JobPilot cannot tell whether an assistant really asked you, so approving is refused for every access token. The
 assistant gives you the address of the application's page; you check the picture and press **Submit this application**
-there. `/dashboard` → *Your agents* → *AI assistants* switches all of them off at once ([agents.md](agents.md)); admins
+there. `/automation` → *Your agents* → *AI assistants* switches all of them off at once ([agents.md](agents.md)); admins
 can block them per user or for the server.
 
 ### Personal access tokens

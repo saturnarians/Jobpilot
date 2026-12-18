@@ -26,6 +26,14 @@ export async function applicationRoutes(ctx: AuthedContext): Promise<unknown> {
     return send(response, 200, { data: await service.transition(decodeURIComponent(statusMatch[1]), userId, body.status, tenantId) });
   }
 
+  // "I applied": the person's own record, so it overrides the workflow (ApplicationService.recordOutcome).
+  const appliedMatch = url.pathname.match(/^\/api\/v1\/applications\/([^/]+)\/applied$/);
+  if (appliedMatch && method === 'POST') {
+    if (!tenantId) return send(response, 403, { error: { code: 'AUTH_REQUIRED', message: 'Applications require an authenticated tenant.' } });
+    const { application } = await service.recordOutcome(userId, tenantId, { applicationId: decodeURIComponent(appliedMatch[1]) }, 'SUBMITTED');
+    return send(response, 200, { data: application });
+  }
+
   const match = url.pathname.match(/^\/api\/v1\/applications\/([^/]+)$/);
   if (match && method === 'GET') {
     if (!tenantId) return send(response, 403, { error: { code: 'AUTH_REQUIRED', message: 'Applications require an authenticated tenant.' } });

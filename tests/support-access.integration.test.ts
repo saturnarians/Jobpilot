@@ -132,18 +132,19 @@ test('Chrome: the tab works as the user under a banner, another tab stays the ad
   await page.fill('#support-proof', PASSWORD);
   await page.click('#support-form button');
   await page.waitForURL(`${api.base}/dashboard`);
-  await page.waitForSelector('#agents:not([hidden])');
+  await page.waitForSelector('#content-body:not([hidden])');
   assert.match(await page.innerText('.support-bar'), /ada@example\.com/);
-  assert.match(await page.innerText('#summary'), /ada@example\.com/);
+  assert.match(await page.innerText('#intro'), /ada@example\.com/);
   // Turning an agent off here changes Ada's setting.
+  await page.goto(`${api.base}/automation`);
   await page.click('button[aria-label="Turn off Match coach"]');
   await page.waitForSelector('button[aria-label="Turn on Match coach"]');
   assert.equal((await call(cookies.ada, 'GET', '/api/v1/agents')).data.find((agent: { id: string }) => agent.id === 'coach').enabled, false);
 
   const other = await context.newPage();
   await other.goto(`${api.base}/dashboard`);
-  await other.waitForSelector('#glance:not([hidden])');
-  assert.match(await other.innerText('#summary'), /admin@example\.com/);
+  await other.waitForSelector('#content-body:not([hidden])');
+  assert.match(await other.innerText('#intro'), /admin@example\.com/);
   assert.equal(await other.locator('.support-bar').count(), 0);
 
   await page.click('.support-bar button');
