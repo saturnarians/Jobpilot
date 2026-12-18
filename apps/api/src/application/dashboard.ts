@@ -55,16 +55,16 @@ export async function buildDashboard(userId: string, tenantId: string, role: Rol
     detail: 'They scored at or above your minimum. Prepare the ones you want, dismiss the rest.', href: '/queue?status=QUEUED', priority: 'normal' });
   // No matches this week: say why and what to change (docs/features/recommendations.md#no-matches).
   if (noMatches?.reason === 'NO_CV') nextActions.push({ id: 'no-matches', title: 'Add your CV to get matches',
-    detail: 'Your searches are running, but JobPilot judges fit from your CV, and it is empty. Paste or upload it; matching starts on the next pass.', href: '/resume', priority: 'high' });
+    detail: 'Your searches are running, but JobPilot judges fit from your CV, and it is empty. Paste or upload it; matching starts on the next pass.', href: '/resume/cv', priority: 'high' });
   if (noMatches?.reason === 'FEW_RESULTS' && !suggestion) nextActions.push({ id: 'no-matches', title: 'Broaden your search',
     detail: `Your searches find ${noMatches.found} job${noMatches.found === 1 ? '' : 's'} right now. Try a more general job title, or remove the city, remote or pay filter.`, href: '/jobs', priority: 'high' });
   if (noMatches?.reason === 'BELOW_MINIMUM' && !suggestion) nextActions.push({ id: 'no-matches', title: 'No matches this week',
-    detail: `Your best fit was ${noMatches.best}/10 and your minimum is ${noMatches.minimum}. Add the skills you have for this role to your CV (projects and courses count), or lower the minimum.`, href: '/resume', priority: 'high' });
+    detail: `Your best fit was ${noMatches.best}/10 and your minimum is ${noMatches.minimum}. Add the skills you have for this role to your CV (projects and courses count), or lower the minimum.`, href: '/resume/skills', priority: 'high' });
   if (stored && searches.length === 0) nextActions.push({ id: 'saved-search', title: 'Save a job search',
     detail: 'JobPilot will score new matches against your resume and queue the best ones for you.', href: '/jobs', priority: 'normal' });
   const missing = Object.entries(resumeChecks).filter(([, done]) => !done).map(([section]) => section);
   if (missing.length && noMatches?.reason !== 'NO_CV') nextActions.push({ id: 'resume', title: stored ? 'Complete your resume' : 'Build your resume',
-    detail: `Missing: ${missing.join(', ')}. Forms and tailored answers are filled from it.`, href: '/resume', priority: stored ? 'normal' : 'high' });
+    detail: `Missing: ${missing.join(', ')}. Forms and tailored answers are filled from it.`, href: missing[0] === 'basics' ? '/resume' : missing[0] === 'skills' ? '/resume/skills' : '/resume/experience', priority: stored ? 'normal' : 'high' });
   if (answers.length === 0) nextActions.push({ id: 'answers', title: 'Save answers to common questions',
     detail: 'Notice period, work authorisation and similar answers are reused across applications.', href: '/resume', priority: 'normal' });
   const limit = plan.limits.rehearsalsPerMonth;

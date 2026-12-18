@@ -129,8 +129,7 @@ button.link.current { font-weight: 600; }
 article.legal h2 { margin-top: 1.8em; }
 article.legal li { margin: 0.35em 0; }
 article.legal .notice, .notice { padding: 10px 12px; border: 1px solid var(--jp-color-border); border-radius: var(--jp-radius); background: var(--jp-color-surface); }
-/* Admin page (/admin) */
-.section-nav { margin: 0 0 16px; }
+/* Admin pages */
 .badge { display: inline-block; padding: 2px 10px; border-radius: 999px; font-size: 13px; font-weight: 600; border: 1px solid var(--jp-color-border); vertical-align: middle; white-space: nowrap; }
 .badge.level-ok { color: var(--jp-color-success); }
 .badge.level-degraded { color: var(--jp-color-warning); }
@@ -194,6 +193,8 @@ body:has(.shell) { background: var(--jp-color-bg); }
 .sidebar li a[aria-current] { background: color-mix(in srgb, var(--jp-color-accent) 12%, transparent); color: var(--jp-color-accent-soft); }
 
 @media (min-width: 700px) {
+  .form-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .form-grid .wide { grid-column: 1 / -1; }
   .shell main { padding: 8px 24px 32px; }
   .shell main > form, .shell section, .shell .panel { margin-bottom: 20px; padding: 20px; }
   .tabbar { display: none; }
@@ -211,12 +212,24 @@ body:has(.shell) { background: var(--jp-color-bg); }
   .shell ~ .site-footer { padding-left: 264px; }
 }
 
-/* Tabs between the pages of one area (/account) */
+/* Tabs between the pages of one area */
 .subnav { display: flex; gap: 4px; margin: 0 0 20px; overflow-x: auto; border-bottom: 1px solid var(--jp-color-border); }
 .subnav a { flex: none; padding: 12px; border-bottom: 3px solid transparent; color: var(--jp-color-text-body); font-size: 15px; font-weight: 600; text-decoration: none; }
 .subnav a[aria-current] { border-bottom-color: var(--jp-color-accent); color: var(--jp-color-accent-soft); }
 .subnav a:focus-visible { outline-offset: -3px; }
 code { overflow-wrap: anywhere; }
+
+/* Forms with two columns from 700px, folded entries, and the save button with its message (/resume, /admin) */
+.form-grid { display: grid; gap: 14px 16px; }
+.form-grid label { margin: 0 0 6px; font-size: 14px; }
+.form-grid :is(input, select) { height: 48px; padding: 10px 14px; border-radius: var(--jp-radius); font-size: 16px; }
+.entry { border-top: 1px solid var(--jp-color-border); }
+.shell .entry summary { padding: 14px 0; overflow-wrap: anywhere; }
+.entry fieldset { min-width: 0; margin: 0 0 16px; padding: 0; border: 0; }
+.entry button { margin-top: 14px; }
+.save-bar { display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; }
+.save-bar button { margin: 0; }
+.shell .save-bar #status { margin: 0; padding: 0; border: 0; background: none; }
 
 /* Dashboard pages (/dashboard, /queue, /applications, /form-fills, /automation) */
 .page-head h1 { margin-bottom: 4px; }

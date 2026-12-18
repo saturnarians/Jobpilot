@@ -61,6 +61,6 @@ test('CV files over HTTP: Word in, PDF out for download, owner only', async (t) 
   assert.equal(rejected.status, 400);
   assert.match((await rejected.json() as { error: { message: string } }).error.message, /PDF, DOCX or DOC/);
 
-  const page = await (await fetch(`${api.base}/resume`, { headers: headers(ada) })).text();
+  const page = await (await fetch(`${api.base}/resume/cv`, { headers: headers(ada) })).text();
   assert.match(page, /accept="\.pdf,\.docx,\.doc,/, 'the resume page offers the upload');
 });

@@ -9,7 +9,7 @@ An admin can work inside one user's account to help them. Roles form a ladder: *
 
 ## Using it
 
-`/admin` → *Open an account*: the account's email, a reason, and your own password. The **tab** you used now works as that user, under a banner that stays in view. Other tabs are still your own account. It ends when you press *Leave this account*, after 30 minutes, when you sign out, or when either person's role changes.
+`/admin/accounts` → *Open an account*: the account's email, a reason, and your own password. The **tab** you used now works as that user, under a banner that stays in view. Other tabs are still your own account. It ends when you press *Leave this account*, after 30 minutes, when you sign out, or when either person's role changes.
 
 ## What stays with the owner
 

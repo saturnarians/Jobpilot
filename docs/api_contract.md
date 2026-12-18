@@ -398,7 +398,7 @@ The backend's record of the person is a [JSON Resume](https://jsonresume.org/sch
 
 | Method | Path | Notes |
 |---|---|---|
-| `GET` | `/resume`, `/account`, `/account/ai`, `/account/connections`, `/account/data` | Pages: resume editor; plan, usage, upgrade/cancel; own AI key; Telegram and access tokens; export, support visits, delete. |
+| `GET` | `/resume`, `/resume/experience`, `/resume/skills`, `/resume/cv`, `/account`, `/account/ai`, `/account/connections`, `/account/data` | Pages: resume editor in three parts; CV files; plan, usage, upgrade/cancel; own AI key; Telegram and access tokens; export, support visits, delete. |
 | `GET` | `/api/v1/billing` | `{ billingEnabled, plan, status, currentPeriodEnd, canCancel, limits, usage }`. |
 | `POST` | `/api/v1/billing/checkout` | `{ authorizationUrl }` (Paystack hosted checkout). `503 NOT_CONFIGURED`, `409 CONFLICT` if already Pro, `502 PROVIDER_ERROR`. 10 per hour. |
 | `POST` | `/api/v1/billing/cancel` | Stops renewal; returns the summary. |

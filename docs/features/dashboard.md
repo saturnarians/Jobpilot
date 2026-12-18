@@ -10,6 +10,12 @@ Short pages, one question each. They share the navigation in `layout.ts`.
 | `/form-fills` | Did the forms fill correctly? | `GET /api/v1/dashboard`, `GET /api/v1/accuracy` |
 | `/automation` | May JobPilot submit for me? | `GET /api/v1/autopilot`, `PATCH /api/v1/execution-preference` |
 | `/automation/agents` | What runs in the background? | `/api/v1/agents` |
+| `/resume`, `/resume/experience`, `/resume/skills` | What does JobPilot know about me? | `GET` and `PUT /api/v1/resume` |
+| `/resume/cv` | Which CV is attached, and can it fill my resume? | `/api/v1/profile/cv`, `/api/v1/resume/import/*` |
+| `/admin…` (admins) | Health, queues, users, results, job sources, agents, accounts, audit log | `/api/v1/admin/*` |
+
+Each resume page shows part of the resume and saves the whole of it, with the version it loaded, so the other parts stay
+as they were and two open tabs cannot overwrite each other. Leaving with unsaved edits asks first.
 
 `GET /api/v1/dashboard` (web session only; extension tokens are refused) returns:
 

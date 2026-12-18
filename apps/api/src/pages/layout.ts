@@ -52,7 +52,8 @@ function navigation(current: string): string {
 <nav id="menu" class="sidebar" popover aria-label="All pages"><a class="brand" href="/dashboard">JobPilot</a>${groups}</nav>`;
 }
 
-const SHELL_SCRIPT = `fetch('/api/v1/auth/me').then((response)=>response.ok?response.json():null).then((me)=>{if(me)document.getElementById('admin-link').hidden=me.data.role==='USER';}).catch(()=>{});`;
+const SHELL_SCRIPT = `fetch('/api/v1/auth/me').then((response)=>response.ok?response.json():null).then((me)=>{if(me)document.getElementById('admin-link').hidden=me.data.role==='USER';}).catch(()=>{});
+document.querySelector('.subnav [aria-current]')?.scrollIntoView({block:'nearest',inline:'center'});`;
 
 /** `current` (a path in NAV, or any other path for a page that is not in it) turns on the wide layout with the navigation. */
 export function page(body: string, script: string, title = 'Instant Apply', current?: string): { html: string; nonce: string } {

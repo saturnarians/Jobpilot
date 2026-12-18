@@ -17,7 +17,7 @@ An agent is a part of JobPilot that acts for a user without a click. Each run is
 
 An agent acts only when all three allow it:
 
-1. **Server:** `/admin` → *Agents* → *Turn off* stops it for everyone.
+1. **Server:** `/admin/agents` → *Turn off* stops it for everyone.
 2. **Admins, per user:** *Block for this user*. The user sees "Turned off by JobPilot" and can't lift it. Admins can only do this to lower roles.
 3. **The user:** `/automation/agents`.
 

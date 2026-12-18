@@ -363,15 +363,20 @@ try {
   assert.ok(rehearsalFields.some((text) => /visa sponsorship\? · Your answer needed/.test(text)), rehearsalFields.join('\n'));
   await waitFor(() => evaluate(`(() => { const img = document.getElementById('prefill-shot'); return !img.hidden && img.complete && img.naturalWidth > 0; })()`), 'rehearsal screenshot loaded under the page CSP');
 
-  // Resume editor: save a structured resume, reload, and see it back with a new version.
-  await evaluate(`location.assign('/resume')`);
-  await waitFor(() => evaluate(`location.pathname === '/resume' && !document.getElementById('resume-form').hidden`), 'resume editor loaded');
-  await evaluate(`(() => { document.getElementById('b-name').value='Ada Lovelace'; document.getElementById('b-email').value='ada@example.com'; document.getElementById('add-work').click(); const box=document.querySelector('#work fieldset'); const inputs=box.querySelectorAll('input,textarea'); inputs[0].value='Paystack'; inputs[1].value='Senior Engineer'; inputs[3].value='2022-03'; inputs[6].value='Built payouts\\nCut failures'; document.getElementById('skills').value='Backend: TypeScript, Postgres'; document.getElementById('resume-form').requestSubmit(); })()`);
-  await waitFor(async () => /Saved · version 1/.test(await evaluate(`document.getElementById('status').textContent`)) || null, 'resume saved');
-  await evaluate(`location.reload()`);
-  await waitFor(() => evaluate(`!document.getElementById('resume-form').hidden && document.getElementById('b-name').value === 'Ada Lovelace' && document.querySelectorAll('#work fieldset').length === 1`), 'resume reloaded from the API');
+  // Resume pages: save each part of a structured resume, and see the whole of it back with a new version.
+  for (const [path, version, fill] of [
+    ['/resume', 1, `document.getElementById('b-name').value='Ada Lovelace'; document.getElementById('b-email').value='ada@example.com';`],
+    ['/resume/experience', 2, `document.getElementById('add-work').click(); const inputs=document.querySelectorAll('#work details input, #work details textarea'); inputs[0].value='Paystack'; inputs[1].value='Senior Engineer'; inputs[3].value='2022-03'; inputs[6].value='Built payouts\\nCut failures';`],
+    ['/resume/skills', 3, `document.getElementById('skills').value='Backend: TypeScript, Postgres';`],
+  ]) {
+    await evaluate(`location.assign('${path}')`);
+    await waitFor(() => evaluate(`location.pathname === '${path}' && !document.getElementById('content-body').hidden`), `${path} loaded`);
+    await evaluate(`(() => { ${fill} document.getElementById('resume-form').requestSubmit(); })()`);
+    await waitFor(async () => new RegExp(`Saved · version ${version}`).test(await evaluate(`document.getElementById('status').textContent`)) || null, `${path} saved`);
+  }
   const savedResume = await evaluate(`fetch('/api/v1/resume').then((r) => r.json()).then((r) => r.data)`);
-  assert.equal(savedResume.version, 1);
+  assert.equal(savedResume.version, 3);
+  assert.equal(savedResume.resume.basics.name, 'Ada Lovelace');
   assert.deepEqual(savedResume.resume.work[0].highlights, ['Built payouts', 'Cut failures']);
   assert.deepEqual(savedResume.resume.skills[0], { name: 'Backend', keywords: ['TypeScript', 'Postgres'] });
   await evaluate(`location.assign('/account')`);

@@ -57,10 +57,10 @@ On the server, every `pnpm admin …` command in this guide is run as `$C exec a
 |---|---|---|
 | Is every module working right now? | `/admin` (Health), or `pnpm admin status` | [monitoring.md](monitoring.md) |
 | How fast are requests? Is memory growing? | Grafana dashboard *JobPilot overview*: p95 latency per module, errors, queue depth, heartbeats, memory | [monitoring.md](monitoring.md#2-metrics-dashboards-and-alerts-on-the-server) |
-| Is a queue backing up? | `/admin` (Queues): waiting, oldest waiting, stuck, failed in 24 h | |
+| Is a queue backing up? | `/admin/queues`: waiting, oldest waiting, stuck, failed in 24 h | |
 | What broke, and where in the code? | Sentry or GlitchTip error reports (messages redacted) | [monitoring.md](monitoring.md#3-error-reports-optional) |
 | Where do people get stuck on a page? | PostHog session replays (opt-in per person, all text masked) | [session-replay.md](session-replay.md) |
-| Do people come back? Do they get matches? | `/admin` (Users, Matches), `pnpm admin retention`, `pnpm admin matches` | [monitoring.md](monitoring.md#matches) |
+| Do people come back? Do they get matches? | `/admin/users`, `/admin/results`, `pnpm admin retention`, `pnpm admin matches` | [monitoring.md](monitoring.md#matches) |
 
 Open Grafana, Prometheus and Alertmanager through an SSH tunnel; they never listen on the internet:
 
@@ -119,13 +119,13 @@ An admin is a customer account with the `ADMIN` role. Your own job search works 
 | Who | How they get in | What they can do |
 |---|---|---|
 | **Admin** | A user whose role is `ADMIN` | Everything a customer can, in their own account, **plus** the read-only reports: `/admin` and `/api/v1/admin/*`. An admin can also open a lower-ranked account for 30 minutes to help ([support-access.md](support-access.md)), and switch [agents](../features/agents.md) off. |
-| **Superadmin** | A user whose role is `SUPERADMIN` | Everything an admin can, **plus** adding and removing admins on `/admin`, confirming their password each time, opening admins' accounts, and reading sensitive answers during support access. |
+| **Superadmin** | A user whose role is `SUPERADMIN` | Everything an admin can, **plus** adding and removing admins on `/admin/accounts`, confirming their password each time, opening admins' accounts, and reading sensitive answers during support access. |
 | **Operator** | Shell access to the server | `pnpm admin`: change roles, verify, suspend, change plans, export or delete accounts, and all the reports. Every change is recorded in the audit log. |
 | **Script** | `JOBPILOT_ADMIN_TOKEN`, sent with a signed-in session | The same read-only reports, for automation. |
 
 ### Reports (read-only)
 
-The quickest way is the **Admin page**: open `/admin`, or click *Admin* on your dashboard (the link shows only for admins). It shows all six reports and refreshes Health every minute. Anyone else who opens `/admin` sees "This page is for admins" and no data, because the page loads everything from the admin API, which checks the role on every request.
+The quickest way is the **Admin pages**: open `/admin`, or click *Admin* in the menu (the link shows only for admins). The tabs are Health and Queues (both refresh every minute), Users, Results (matches and form filling), Job sources, Agents, Accounts and Audit log. Anyone else who opens `/admin` sees "This page is for admins" and no data, because the pages load everything from the admin API, which checks the role on every request.
 
 | Question | Command | API (signed in as an admin) |
 |---|---|---|
@@ -141,7 +141,7 @@ All reports show totals only; none show another user's CV, answers or applicatio
 
 ### Support (on the server, each recorded in the audit log)
 
-Apart from support access, agent switches and adding or removing admins, changes stay off the Admin page on purpose: one that can lock someone out or delete their data should need access to the server, not just a stolen admin session in a browser.
+Apart from support access, agent switches and adding or removing admins, changes stay off the Admin pages on purpose: one that can lock someone out or delete their data should need access to the server, not just a stolen admin session in a browser.
 
 | Task | Command |
 |---|---|
@@ -156,7 +156,7 @@ Apart from support access, agent switches and adding or removing admins, changes
 
 The person signs up on the site and verifies their email first. Then either:
 
-- **In the browser (superadmins):** `/admin` → *Admins*: type their email and **your** password, then press *Make admin* or *Remove admin*. The password is asked on every change, so a stolen session alone can't promote anyone. Superadmins who only use Google type their own email instead, within 15 minutes of signing in.
+- **In the browser (superadmins):** `/admin/accounts` → *Admins*: type their email and **your** password, then press *Make admin* or *Remove admin*. The password is asked on every change, so a stolen session alone can't promote anyone. Superadmins who only use Google type their own email instead, within 15 minutes of signing in.
 - **On the server:** `pnpm admin users role them@example.com ADMIN` (or `USER` to remove). `pnpm admin admins list` shows everyone with admin access.
 
 Roles are read on every request, so a change takes effect at once. Every change is in `pnpm admin audit`, with who made it and when.
@@ -170,7 +170,7 @@ Roles are read on every request, so a change takes effect at once. Every change 
 ## Customer
 
 1. **Sign up** at `/signup` with email and password, or *Continue with Google*. Verify your email with the link sent to you.
-2. **Add your CV** (`/resume`): upload a PDF or Word file (scanned for viruses), or fill in the editor; check the facts JobPilot extracted. **Matching needs this:** with an empty CV, JobPilot has nothing to judge fit on and your dashboard will ask for it.
+2. **Add your CV** (`/resume/cv`): upload a PDF or Word file (scanned for viruses), or type it in at `/resume`; check the facts JobPilot extracted. **Matching needs this:** with an empty CV, JobPilot has nothing to judge fit on and your dashboard will ask for it.
 3. **Find jobs** (`/jobs`): search and filter, or describe the job you want in a chat (`/jobs/chat`), and save it as a search. Saved searches are scored every few hours; good matches appear under **Recommended for you** and in your queue. Everyday words work: "finance" also finds "Financial Analyst".
 4. **No matches?** Your dashboard says why: no CV, a search that finds almost nothing, or a best fit below your minimum. It may also suggest one change, such as a lower minimum or dropping a city filter. **Apply** makes it; **No thanks** leaves your search as it is.
 5. **Apply:** open a job, or paste any job link at `/launch`. JobPilot reads the page, checks your fit, drafts a tailored CV, cover letter and answers, and can fill the application form. **You review everything and press submit yourself.** For a hands-off flow, see [Agents](#agents).
@@ -194,10 +194,10 @@ The parts of JobPilot that act without a click each time. Each one has an off sw
 
 **Watching the agents** (developer or admin):
 
-- **Are they running?** `/admin` → Health and *Background processes*: every worker loop reports a heartbeat, and a loop stuck for 15 minutes raises an alert.
-- **Are they doing good work?** `/admin` → *Form filling* (how many fields were filled and correct), *Matches* (median, zero-match users, coach suggestions applied or declined).
+- **Are they running?** `/admin` and `/admin/queues` (*Background processes*): every worker loop reports a heartbeat, and a loop stuck for 15 minutes raises an alert.
+- **Are they doing good work?** `/admin/results` → *Form filling* (how many fields were filled and correct), *Matches* (median, zero-match users, coach suggestions applied or declined).
 - **What did they do?** The worker logs one JSON line per pass (`recommendations_pass`, `pipeline_advanced`, `match_coach_sweep`), without job URLs, page content or personal data: `$C logs -f worker`.
-- **Stop one:** `/admin` → *Agents*, for everyone or for one user ([agents.md](../features/agents.md)). Or set `JOBPILOT_RECOMMENDATIONS_INTERVAL_MINUTES=0` (scoring), or the pipeline caps to `0`, and restart the worker. Customers can switch the pipeline off per search themselves.
+- **Stop one:** `/admin/agents`, for everyone or for one user ([agents.md](../features/agents.md)). Or set `JOBPILOT_RECOMMENDATIONS_INTERVAL_MINUTES=0` (scoring), or the pipeline caps to `0`, and restart the worker. Customers can switch the pipeline off per search themselves.
 
 ---
 
