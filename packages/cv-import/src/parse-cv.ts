@@ -6,7 +6,7 @@
  *
  * Steps: 1) find section headings; 2) the lines above the first heading are the header (name, headline, contacts);
  * 3) each section is split into entries around date ranges and bullet runs; 4) fields are picked by pattern.
- * Whatever cannot be placed is counted, so the review screen can say "check this section".
+ * Whatever cannot be placed is counted and listed, so the review screen can show what to add by hand.
  *
  * The output always passes parseResume(): every value is trimmed to its limit here.
  */
@@ -24,6 +24,8 @@ export interface ParseReport {
   unplaced: number;
   /** Headings were found: without any, only the header details can be read. */
   headingsFound: number;
+  /** The CV's own lines that went nowhere (sections JobPilot does not keep included), for the review screen. */
+  notImported: string[];
 }
 
 export interface ParsedCv { resume: Resume; report: ParseReport }
@@ -169,18 +171,24 @@ function locationOf(segment: string): { city?: string; region?: string; countryC
 // ---------------------------------------------------------------------------------------------------------------------
 // Sections
 
-interface Section { key: SectionKey; lines: CvLine[] }
+interface Section { key: SectionKey; title: string; lines: CvLine[] }
 
 function splitSections(lines: CvLine[]): { header: CvLine[]; sections: Section[]; headings: number } {
   const sizes = lines.map((line) => line.size).filter((size) => size > 0).sort((a, b) => a - b);
   const bodySize = sizes.length ? sizes[Math.floor(sizes.length / 2)]! : 0;
+  const keys = lines.map((line) => headingOf(line, bodySize));
+  // A heading JobPilot does not know ("Volunteer Work", "Mentorship") is set in the same type as the known ones: give it
+  // its own section so its lines do not run into the one above. Job titles in bold body type stay below that size.
+  const headingSize = Math.min(...lines.filter((line, index) => keys[index] && line.size > bodySize).map((line) => line.size));
+  const unknownHeading = (line: CvLine) => line.size >= headingSize - 0.1 && line.text.trim().length <= 40 && !/\d|@/.test(line.text)
+    && !BULLET.test(line.text) && line.text.trim().split(/\s+/).length <= 5;
   const header: CvLine[] = [];
   const sections: Section[] = [];
   let current: Section | null = null;
   let headings = 0;
-  for (const line of lines) {
-    const key = headingOf(line, bodySize);
-    if (key) { headings++; current = { key, lines: [] }; sections.push(current); continue; }
+  for (const [index, line] of lines.entries()) {
+    const key: SectionKey | null = keys[index] ?? (current && unknownHeading(line) ? 'other' : null);
+    if (key) { if (keys[index]) headings++; current = { key, title: line.text.trim(), lines: [] }; sections.push(current); continue; }
     (current ? current.lines : header).push(line);
   }
   return { header, sections, headings };
@@ -189,9 +197,9 @@ function splitSections(lines: CvLine[]): { header: CvLine[]; sections: Section[]
 // ---------------------------------------------------------------------------------------------------------------------
 // Basics
 
-function parseBasics(header: CvLine[], everything: CvLine[]): { basics: NonNullable<Resume['basics']>; used: number } {
+function parseBasics(header: CvLine[], everything: CvLine[]): { basics: NonNullable<Resume['basics']>; leftover: string[] } {
   const basics: NonNullable<Resume['basics']> = {};
-  let used = 0;
+  const used = new Set<number>();
   const all = everything.map((line) => line.text).join('\n');
   basics.email = all.match(EMAIL)?.[0];
   // Contacts usually sit in the header; fall back to the whole CV (some put them in a sidebar "Contact" section).
@@ -223,23 +231,25 @@ function parseBasics(header: CvLine[], everything: CvLine[]): { basics: NonNulla
       if (!contact && !/\d/.test(text) && words.length >= 2 && words.length <= 5 && text.length <= 60
         && words.every((word) => /^[\p{Lu}][\p{L}.'-]*$/u.test(word) || word === word.toUpperCase())) {
         basics.name = text === text.toUpperCase() ? titleCase(text) : text;
-        used++;
+        used.add(index);
         // The next short line that is not a contact line is the headline ("Full-Stack Engineer").
         const next = header[index + 1]?.text.trim();
         if (next && next.length <= 100 && next.split(/\s+/).length <= 12 && !EMAIL.test(next) && !phoneIn(next) && !urlsIn(next).length && !locationOf(next)) {
           basics.label = next.replace(/\s*[|·•]\s*/g, ' · ');
-          used++;
+          used.add(index + 1);
         }
         continue;
       }
     }
+    let placed = false;
     for (const segment of text.split(/\s*[|·•;]\s*|\s{3,}/)) {
       const place = !basics.location && !EMAIL.test(segment) ? locationOf(segment) : null;
-      if (place) basics.location = Object.fromEntries(Object.entries(place).filter(([, value]) => value)) as typeof basics.location;
+      if (place) { basics.location = Object.fromEntries(Object.entries(place).filter(([, value]) => value)) as typeof basics.location; placed = true; }
     }
-    if (contact || basics.location) used++;
+    if (contact || placed) used.add(index);
   }
-  return { basics: Object.fromEntries(Object.entries(basics).filter(([, value]) => value !== undefined)) as typeof basics, used };
+  const leftover = header.filter((_line, index) => !used.has(index)).map((line) => line.text.trim());
+  return { basics: Object.fromEntries(Object.entries(basics).filter(([, value]) => value !== undefined)) as typeof basics, leftover };
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
@@ -278,6 +288,46 @@ function splitEntries(lines: CvLine[], startsNew: (text: string, entry: Entry) =
   return entries.filter((item) => item.header.length || item.bullets.length || item.prose.length);
 }
 
+/** Title, company and place pieces on one line: "Software Engineer, Paystack" and "Engineer at Paystack" are two. */
+const pieces = (text: string) => text.split(new RegExp(String.raw`${SEGMENT_SPLIT.source}|,\s+|\s+(?:at|@)\s+`, 'i')).filter((piece) => piece.trim()).length;
+
+/**
+ * Entries for a section written without bullet marks (common in Word CVs): each date line anchors one entry. The short
+ * lines just above it (or just below it, when every entry starts with its dates) are its title, company and place;
+ * all other lines are its description. Returns null when no line looks like an entry's dates.
+ */
+function anchoredEntries(lines: CvLine[]): Entry[] | null {
+  const texts = lines.map((line) => line.text.trim()).filter(Boolean);
+  // A year inside a sentence ("grew sales 30% in 2021") is not an entry's dates.
+  const dated = texts.map((text) => { const dates = findDates(text); return dates && (RANGE.test(text) || text.split(/\s+/).length <= 6) ? dates : null; });
+  const anchors = dated.flatMap((dates, index) => dates ? [index] : []);
+  if (!anchors.length) return null;
+  const short = (text: string) => text.split(/\s+/).length <= 8 && !/[.!?;]$/.test(text);
+  const isPlace = (text: string) => LOCATION_WORDS.test(text) || Boolean(locationOf(text));
+  const restOf = (index: number) => removeText(texts[index]!, dated[index]!.text);
+  const datesFirst = anchors[0] === 0;
+  const starts = anchors.map((anchor, i) => {
+    if (datesFirst || i === 0) return datesFirst ? anchor : 0;
+    let start = anchor;
+    let wanted = Math.max(0, 2 - pieces(restOf(anchor)));
+    while (start > anchors[i - 1]! + 1 && short(texts[start - 1]!)) {
+      const place = isPlace(texts[start - 1]!);
+      if (!place && wanted <= 0) break;
+      start--;
+      if (!place) wanted -= pieces(texts[start]!);
+    }
+    return start;
+  });
+  return anchors.map((anchor, i) => {
+    const below = texts.slice(anchor + 1, starts[i + 1] ?? texts.length);
+    const rest = restOf(anchor);
+    const header = [...texts.slice(starts[i]!, anchor), ...(rest ? [rest] : [])];
+    let take = 0;
+    if (datesFirst) for (let wanted = 2 - pieces(rest); take < below.length && wanted > 0 && short(below[take]!); take++) wanted -= pieces(below[take]!);
+    return { header: [...header, ...below.slice(0, take)], bullets: below.slice(take), prose: [], dates: dated[anchor]! };
+  });
+}
+
 function segmentsOf(header: string[]): string[] {
   return header.flatMap((line) => line.split(SEGMENT_SPLIT)).flatMap((segment) => {
     const at = segment.match(/^(.+?)\s+(?:at|@)\s+(.+)$/i);
@@ -286,7 +336,8 @@ function segmentsOf(header: string[]): string[] {
 }
 
 function parseWork(lines: CvLine[]): NonNullable<Resume['work']> {
-  return splitEntries(lines).map((entry) => {
+  const entries = lines.some((line) => BULLET.test(line.text)) ? splitEntries(lines) : anchoredEntries(lines) ?? splitEntries(lines);
+  return entries.map((entry) => {
     const segments = segmentsOf(entry.header);
     let location: string | undefined;
     const rest: string[] = [];
@@ -352,9 +403,9 @@ function parseProjects(lines: CvLine[]): NonNullable<Resume['projects']> {
   }).filter((project) => project.name);
 }
 
-function parseSkills(lines: CvLine[]): { skills: NonNullable<Resume['skills']>; unplaced: number } {
+function parseSkills(lines: CvLine[]): { skills: NonNullable<Resume['skills']>; unplaced: string[] } {
   const groups = new Map<string, { name: string; keywords: string[] }>();
-  let unplaced = 0;
+  const unplaced: string[] = [];
   const add = (groupName: string, words: string[]) => {
     const key = groupName.toLowerCase();
     const group = groups.get(key) ?? { name: groupName, keywords: [] };
@@ -371,7 +422,7 @@ function parseSkills(lines: CvLine[]): { skills: NonNullable<Resume['skills']>; 
     if (category) { add(category[1]!.trim(), category[2]!.split(/\s*[,;|•·]\s*/)); continue; }
     const parts = text.split(/\s*[,;|•·]\s*|\s{3,}/).filter(Boolean);
     if (parts.length > 1 || text.split(/\s+/).length <= 4) add('Skills', parts);
-    else unplaced++;
+    else unplaced.push(text);
   }
   return { skills: [...groups.values()].slice(0, 40), unplaced };
 }
@@ -399,9 +450,8 @@ function parseLanguages(lines: CvLine[]): NonNullable<Resume['languages']> {
 export function parseCv(input: CvLine[]): ParsedCv {
   const lines = input.map((line) => ({ text: line.text.replace(/\s+/g, ' ').trim(), size: line.size })).filter((line) => line.text).slice(0, 2_000);
   const { header, sections, headings } = splitSections(lines);
-  const report: ParseReport = { sections: { basics: header.length }, unplaced: 0, headingsFound: headings };
-  const { basics, used } = parseBasics(header, lines);
-  report.unplaced += Math.max(0, header.length - used);
+  const { basics, leftover } = parseBasics(header, lines);
+  const report: ParseReport = { sections: { basics: header.length }, unplaced: leftover.length, headingsFound: headings, notImported: [...leftover] };
   const draft: Resume = { basics };
   const append = <K extends keyof Resume>(key: K, items: NonNullable<Resume[K]>) => {
     const existing = (draft[key] ?? []) as unknown[];
@@ -418,7 +468,8 @@ export function parseCv(input: CvLine[]): ParsedCv {
       case 'languages': append('languages', parseLanguages(section.lines)); break;
       case 'skills': {
         const { skills, unplaced } = parseSkills(section.lines);
-        report.unplaced += unplaced;
+        report.unplaced += unplaced.length;
+        report.notImported.push(...unplaced);
         for (const group of skills) {
           const existing = draft.skills?.find((item) => item.name?.toLowerCase() === group.name?.toLowerCase());
           if (existing) existing.keywords = [...new Set([...(existing.keywords ?? []), ...(group.keywords ?? [])])].slice(0, 50);
@@ -426,14 +477,15 @@ export function parseCv(input: CvLine[]): ParsedCv {
         }
         break;
       }
-      case 'other': break;
+      case 'other': report.notImported.push(section.title, ...section.lines.map((line) => line.text)); break;
     }
   }
+  report.notImported = report.notImported.slice(0, 100).map((line) => clip(line, 300)!).filter(Boolean);
   return { resume: safeResume(draft), report };
 }
 
 /** Drops anything the validator would refuse (e.g. a link it cannot parse) field by field, never the whole draft. */
-function safeResume(draft: Resume): Resume {
+export function safeResume(draft: Resume): Resume {
   try { return parseResume(draft); } catch { /* fall through to field-by-field */ }
   const keep: Resume = {};
   for (const key of Object.keys(draft) as Array<keyof Resume>) {

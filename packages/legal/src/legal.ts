@@ -39,7 +39,7 @@ export function readOperator(env: Record<string, string | undefined> = process.e
 }
 
 /** What the AI provider receives; one sentence for every provider (generation purposes in packages/generation). */
-const AI_USE = 'Receives your CV and profile details with the job description when you tailor a CV, draft a cover letter, an answer or a warm-intro note, or score jobs; the search chat messages you send; and, for form filling, the labels on a form and the names of your facts (such as "email"), never their values.';
+const AI_USE = 'Receives your CV and profile details with the job description when you tailor a CV, draft a cover letter, an answer or a warm-intro note, or score jobs; the search chat messages you send; the full text of a CV when you choose to read it with AI; and, for form filling, the labels on a form and the names of your facts (such as "email"), never their values.';
 
 /** Outside services that receive personal data, from the live configuration. Each line: who, what, why. */
 export function processorsFromEnv(env: Record<string, string | undefined> = process.env): string[] {

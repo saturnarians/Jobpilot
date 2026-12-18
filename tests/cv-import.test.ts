@@ -5,6 +5,8 @@ import { layoutPage } from '../packages/cv-import/src/extract-core.ts';
 import { extractCvLines, CvTextUnreadableError } from '../packages/cv-import/src/extract-lines.ts';
 import { compareSections, defaultChoices, mergeResume, readChoices } from '../packages/cv-import/src/merge.ts';
 import { CvImportError, CvImportService } from '../packages/cv-import/src/cv-import-service.ts';
+import { keepGrounded } from '../packages/cv-import/src/ai-parse.ts';
+import { DailyCallBudget, type GenerationRequest } from '../packages/generation/src/text-generation.ts';
 import { parseResume, type Resume } from '../packages/resume/src/resume.ts';
 import { CvStorageError } from '../packages/storage/src/cv-storage.ts';
 import { ResumeConflictError } from '../packages/resume/src/resume-service.ts';
@@ -101,6 +103,23 @@ test('parser: dates, heading variants and odd input', () => {
   const tricky = parseCv(lines('Sam Lee\n2019 - 2021\nhttp://exa mple\nEDUCATION\nCollege of Art, Diploma, 2010'));
   assert.equal(tricky.resume.basics?.phone, undefined);
   assert.equal(tricky.resume.education?.[0]?.institution, 'College of Art');
+});
+
+test('parser: jobs written without bullet marks keep every line, and unknown sections are listed, not lost', () => {
+  const titleAbove = parseCv(lines(`Jane Doe\njane@x.com\nEXPERIENCE\nSoftware Engineer\nPaystack\nLagos, Nigeria\nJan 2022 - Present\nBuilt payment APIs\nLed code reviews\nBackend Developer\nFlutterwave\nJun 2019 - Dec 2021\nWrote payout workers`));
+  assert.deepEqual(titleAbove.resume.work?.map((job) => [job.position, job.name, job.location, job.startDate, job.endDate, job.highlights]), [
+    ['Software Engineer', 'Paystack', 'Lagos, Nigeria', '2022-01', undefined, ['Built payment APIs', 'Led code reviews']],
+    ['Backend Developer', 'Flutterwave', undefined, '2019-06', '2021-12', ['Wrote payout workers']]]);
+  const datesFirst = parseCv(lines(`Jane Doe\njane@x.com\nEXPERIENCE\nJan 2022 - Present\nSoftware Engineer\nPaystack\nBuilt payment APIs\nJun 2019 - Dec 2021\nBackend Developer, Flutterwave\nGrew payouts 30% in 2021 across six markets in Africa`));
+  assert.deepEqual(datesFirst.resume.work?.map((job) => [job.position, job.name, job.highlights]), [
+    ['Software Engineer', 'Paystack', ['Built payment APIs']], ['Backend Developer', 'Flutterwave', ['Grew payouts 30% in 2021 across six markets in Africa']]]);
+
+  // A heading in the same type as the known ones starts its own section, even with a name JobPilot does not know.
+  const sized = parseCv([{ text: 'Jane Doe', size: 20 }, { text: 'jane@x.com', size: 10 }, { text: 'EXPERIENCE', size: 14 },
+    { text: 'Software Engineer | Paystack   Jan 2022 - Present', size: 11 }, { text: '• Built APIs', size: 10 },
+    { text: 'Mentorship', size: 14 }, { text: 'Taught kids to code at a library', size: 10 }, { text: 'AWARDS', size: 14 }, { text: 'Best intern 2020', size: 10 }]);
+  assert.deepEqual(sized.resume.work?.map((job) => job.highlights), [['Built APIs']]);
+  assert.deepEqual(sized.report.notImported, ['Mentorship', 'Taught kids to code at a library', 'AWARDS', 'Best intern 2020']);
 });
 
 test('layout: two columns are read one after the other, under a full-width header', () => {
@@ -223,4 +242,50 @@ test('service: preview saves nothing; apply re-parses on the server and checks t
   await assert.rejects(service.apply('ada', 't', 'cv1', preview.choices, 0), ResumeConflictError, 'a stale preview cannot overwrite');
   const again = await service.apply('ada', 't', 'cv1', readChoices({ work: 'add', skills: 'add' }), 1);
   assert.equal(again.resume.work?.length, 2, 're-importing the same CV adds nothing twice');
+});
+
+test('AI read: only text from the CV is kept, the reviewed read is applied, and any failure falls back to the rules', async () => {
+  assert.deepEqual(keepGrounded({
+    basics: { name: 'Ada Okafor', label: 'Visionary 10x Engineer', location: { city: 'Lagos', countryCode: 'NG' } },
+    work: [{ name: 'Paystack', position: 'Software Engineer', startDate: '2022-01', highlights: ['Cut p95 latency by 40% with Redis caching', 'Won a Nobel prize'] },
+      { name: 'Invented Corp', startDate: '2010' }],
+  }, CV.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '')), {
+    basics: { name: 'Ada Okafor', location: { city: 'Lagos', countryCode: 'NG' } },
+    work: [{ name: 'Paystack', position: 'Software Engineer', startDate: '2022-01', highlights: ['Cut p95 latency by 40% with Redis caching'] }],
+  });
+
+  const files = { async read() { return { bytes: toPdf(CV), fileName: 'Ada CV.pdf', mimeType: 'application/pdf' }; } };
+  let saved: Resume | null = null;
+  const resumes = { async get() { return null; }, async put(_u: string, _t: string, input: unknown) { saved = parseResume(input); return { resume: saved, version: 1, updatedAt: 'now' }; } };
+  let calls = 0;
+  let reply = JSON.stringify({ basics: { name: 'Ada Okafor', email: 'ada.okafor@example.com' }, work: [{ name: 'Flutterwave', position: 'Backend Developer Intern', highlights: ['Wrote BullMQ workers for payout retries'] }] });
+  const ai = { timeoutMs: 1000, budget: new DailyCallBudget(10), generator: { model: 'fake', async generate(request: GenerationRequest) {
+    calls++; assert.equal(request.purpose, 'CV_IMPORT'); assert.match(request.userContent, /Paystack/); return { text: reply, model: 'fake', inputTokens: null, outputTokens: null };
+  } } };
+  const service = new CvImportService(files, resumes, undefined, ai);
+
+  const rules = await service.preview('ada', 't', 'cv1');
+  assert.deepEqual([rules.reader, calls], [{ kind: 'RULES', aiAvailable: true }, 0], 'no AI call unless asked');
+  const read = await service.preview('ada', 't', 'cv1', true);
+  assert.equal(read.reader.kind, 'AI');
+  assert.deepEqual(read.proposed.work?.map((job) => job.name), ['Flutterwave']);
+  assert.ok(read.report.notImported.some((line) => line.includes('Paystack')), 'CV lines the model left out are listed');
+
+  reply = JSON.stringify({ work: [{ name: 'Something else' }] });
+  await service.apply('ada', 't', 'cv1', read.choices, read.version, true);
+  assert.deepEqual([saved!.work?.map((job) => job.name), calls], [['Flutterwave'], 1], 'apply saves the reviewed AI read without a second call');
+
+  await assert.rejects(new CvImportService(files, resumes, undefined, ai).apply('ada', 't', 'cv1', read.choices, read.version, true),
+    (error: unknown) => error instanceof CvImportError && error.code === 'AI_READ_EXPIRED', 'a lost AI read never saves the unreviewed rules read');
+
+  reply = '{}';
+  assert.equal((await service.preview('ada', 't', 'cv1', true)).reader.kind, 'RULES', 'an empty answer falls back to the rules');
+
+  reply = 'not json';
+  const failed = await service.preview('ada', 't', 'cv1', true);
+  assert.equal(failed.reader.kind, 'RULES');
+  assert.match(failed.reader.problem ?? '', /AI read failed/);
+  assert.equal(failed.proposed.work?.length, 2, 'the rules read stands in');
+  const none = await new CvImportService(files, resumes).preview('ada', 't', 'cv1', true);
+  assert.deepEqual([none.reader.kind, none.reader.aiAvailable], ['RULES', false]);
 });

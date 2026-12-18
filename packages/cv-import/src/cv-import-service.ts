@@ -1,5 +1,6 @@
 /**
- * Fill the resume from an uploaded CV (docs/features/cv-import.md). Rules only: no AI, nothing leaves the server.
+ * Fill the resume from an uploaded CV (docs/features/cv-import.md). Rules by default; the AI model only when the user asks
+ * for it on the review screen (then the CV's text goes to their AI provider).
  *
  * preview(): reads the CV, parses it and compares it with the resume. Saves nothing.
  * apply():   parses the CV again on the server (the browser's copy of the preview is never trusted), merges it with the
@@ -12,12 +13,14 @@ import type { ResumeService, StoredResume } from '../../resume/src/resume-servic
 import type { Resume } from '../../resume/src/resume.ts';
 import { extractCvLines, CvTextUnreadableError } from './extract-lines.ts';
 import { parseCv, type CvLine, type ParseReport } from './parse-cv.ts';
+import { aiParseCv } from './ai-parse.ts';
+import { aiFor, GenerationUnavailableError, type GeneratorConfig } from '../../generation/src/text-generation.ts';
 import { compareSections, defaultChoices, mergeResume, type ImportChoices, type SectionSummary } from './merge.ts';
 
 const PDF = 'application/pdf';
 const DOCX = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
 
-export type CvImportErrorCode = 'NOT_FOUND' | 'NO_TEXT' | 'UNREADABLE' | 'NEEDS_PDF' | 'NOTHING_FOUND';
+export type CvImportErrorCode = 'NOT_FOUND' | 'NO_TEXT' | 'UNREADABLE' | 'NEEDS_PDF' | 'NOTHING_FOUND' | 'AI_READ_EXPIRED';
 export class CvImportError extends Error {
   readonly code: CvImportErrorCode;
   constructor(code: CvImportErrorCode) { super(code); this.name = 'CvImportError'; this.code = code; }
@@ -32,29 +35,61 @@ export interface CvImportPreview {
   sections: SectionSummary[];
   choices: ImportChoices;
   report: ParseReport;
+  /** Who read the CV. RULES with a problem: the AI read was asked for and failed. aiAvailable: offer "Read it again with AI". */
+  reader: { kind: 'AI' | 'RULES'; problem?: string; aiAvailable: boolean };
 }
+
+/** An AI read kept for apply, so the user saves what they reviewed and the model is not paid twice. */
+const AI_READ_TTL_MS = 30 * 60_000;
 
 export class CvImportService {
   readonly #files: Pick<CvStorageService, 'read'>;
   readonly #resumes: Pick<ResumeService, 'get' | 'put'>;
   readonly #extract: typeof extractCvLines;
+  readonly #ai: GeneratorConfig | null;
+  // shortcut: in-process cache, so apply after an AI preview needs the same process; move to the store when the API runs on several nodes.
+  readonly #aiReads = new Map<string, { resume: Resume; report: ParseReport; at: number }>();
 
-  constructor(files: Pick<CvStorageService, 'read'>, resumes: Pick<ResumeService, 'get' | 'put'>, extract: typeof extractCvLines = extractCvLines) {
-    this.#files = files; this.#resumes = resumes; this.#extract = extract;
+  constructor(files: Pick<CvStorageService, 'read'>, resumes: Pick<ResumeService, 'get' | 'put'>, extract: typeof extractCvLines = extractCvLines,
+    ai: GeneratorConfig | null = null) {
+    this.#files = files; this.#resumes = resumes; this.#extract = extract; this.#ai = ai;
   }
 
-  async preview(userId: string, tenantId: string, cvId: string): Promise<CvImportPreview> {
-    const { proposed, report, name } = await this.#parse(userId, tenantId, cvId);
+  /** useAi: the user asked for an AI read and was told the CV's text goes to their AI provider. */
+  async preview(userId: string, tenantId: string, cvId: string, useAi = false): Promise<CvImportPreview> {
+    const ai = await aiFor(this.#ai, userId);
+    let reader: CvImportPreview['reader'] = { kind: 'RULES', aiAvailable: Boolean(ai) };
+    const parsed = await this.#parse(userId, tenantId, cvId, async (lines, rules) => {
+      if (!useAi) return rules;
+      if (!ai) { reader = { ...reader, problem: 'No AI model is set up, so the CV was read with rules.' }; return rules; }
+      try {
+        const { resume, notImported } = await aiParseCv(ai, lines, userId);
+        const read = { resume, report: { ...rules.report, unplaced: notImported.length, notImported } };
+        this.#rememberAiRead(userId, cvId, read);
+        reader = { ...reader, kind: 'AI' };
+        return read;
+      } catch (error) {
+        // Out of budget says whose limit and when it resets; anything else is a plain "unavailable".
+        const problem = error instanceof GenerationUnavailableError && error.reason === 'BUDGET_EXHAUSTED' ? error.message : 'The AI read failed, so the CV was read with rules.';
+        reader = { ...reader, problem };
+        return rules;
+      }
+    });
+    const { proposed, report, name } = parsed;
     const stored = await this.#resumes.get(userId, tenantId);
     const current = stored?.resume ?? null;
     return {
       source: { id: cvId, name }, version: stored?.version ?? 0, current, proposed,
-      sections: compareSections(current, proposed), choices: defaultChoices(current, proposed), report,
+      sections: compareSections(current, proposed), choices: defaultChoices(current, proposed), report, reader,
     };
   }
 
-  async apply(userId: string, tenantId: string, cvId: string, choices: ImportChoices, version: number): Promise<StoredResume> {
-    const { proposed } = await this.#parse(userId, tenantId, cvId);
+  /** useAi: apply the AI read the user reviewed; when it has expired, refuse: anything else would save a read they never saw. */
+  async apply(userId: string, tenantId: string, cvId: string, choices: ImportChoices, version: number, useAi = false): Promise<StoredResume> {
+    const remembered = useAi ? this.#aiReads.get(`${userId}:${cvId}`) : undefined;
+    const fresh = remembered && Date.now() - remembered.at < AI_READ_TTL_MS ? remembered : undefined;
+    if (useAi && !fresh) throw new CvImportError('AI_READ_EXPIRED');
+    const proposed = fresh?.resume ?? (await this.#parse(userId, tenantId, cvId)).proposed;
     const stored = await this.#resumes.get(userId, tenantId);
     // ResumeService.put checks `version` against the saved one inside its transaction.
     return this.#resumes.put(userId, tenantId, mergeResume(stored?.resume ?? null, proposed, choices), version);
@@ -66,7 +101,14 @@ export class CvImportService {
     return { resume: proposed, report };
   }
 
-  async #parse(userId: string, tenantId: string, cvId: string): Promise<{ proposed: Resume; report: ParseReport; name: string }> {
+  #rememberAiRead(userId: string, cvId: string, read: { resume: Resume; report: ParseReport }): void {
+    const now = Date.now();
+    for (const [key, entry] of this.#aiReads) if (now - entry.at >= AI_READ_TTL_MS) this.#aiReads.delete(key);
+    this.#aiReads.set(`${userId}:${cvId}`, { ...read, at: now });
+  }
+
+  async #parse(userId: string, tenantId: string, cvId: string,
+    reread?: (lines: CvLine[], rules: { resume: Resume; report: ParseReport }) => Promise<{ resume: Resume; report: ParseReport }>): Promise<{ proposed: Resume; report: ParseReport; name: string }> {
     let original;
     try { original = await this.#files.read(userId, tenantId, cvId, 'original'); }
     catch (error) { if (error instanceof CvStorageError) throw new CvImportError('NOT_FOUND'); throw error; }
@@ -79,7 +121,8 @@ export class CvImportService {
       if (error instanceof CvTextUnreadableError) throw new CvImportError(error.reason === 'NO_TEXT' ? 'NO_TEXT' : 'UNREADABLE');
       throw error;
     }
-    const { resume, report } = parseCv(lines);
+    const rules = parseCv(lines);
+    const { resume, report } = reread ? await reread(lines, rules) : rules;
     const found = Object.keys(resume).filter((key) => key !== 'basics').length + Object.keys(resume.basics ?? {}).length;
     if (!found) throw new CvImportError('NOTHING_FOUND');
     return { proposed: resume, report, name: original.fileName };

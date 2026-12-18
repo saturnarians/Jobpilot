@@ -30,8 +30,10 @@ export function renderResumePage(): { html: string; nonce: string } {
 <p id="cv-status" role="status" aria-live="polite"></p>
 <ul id="cv-list"></ul>
 <section id="cv-import" hidden aria-labelledby="cv-import-heading"><h3 id="cv-import-heading">Fill your resume from <span id="cv-import-name"></span></h3>
-<p class="muted">JobPilot read your CV with simple rules (no AI, nothing leaves this server). Check each section: CVs with columns, tables or icons are read less reliably. Nothing is saved until you press Apply.</p>
+<p class="muted" id="cv-import-how">JobPilot read your CV with simple rules (no AI, nothing leaves this server). Check each section: CVs with columns, tables or icons are read less reliably. Nothing is saved until you press Apply.</p>
+<p id="cv-import-ai" hidden><button id="cv-import-ai-button" type="button" class="secondary" aria-describedby="cv-import-ai-note">Read it again with AI</button> <span id="cv-import-ai-note" class="muted">Sends your CV's text to your AI provider to read it. Only text found in your CV is kept.</span></p>
 <p id="cv-import-warning" role="note" hidden></p>
+<details id="cv-import-left" hidden><summary>Lines not imported</summary><p class="muted">Copy anything you need into the editor after applying.</p><ul id="cv-import-left-list"></ul></details>
 <div id="cv-import-sections"></div>
 <p><button id="cv-import-apply" type="button">Apply to my resume</button> <button id="cv-import-cancel" type="button" class="secondary">Cancel</button></p></section></section>
 <details><summary>Import JSON Resume</summary><p class="muted">Paste a JSON Resume document (jsonresume.org). It replaces the form above; save to keep it.</p>
@@ -74,12 +76,15 @@ cvStatus.textContent=result.data.pdfAvailable?'Uploaded '+result.data.originalNa
 catch(error){cvStatus.textContent=error.message||'Upload failed.';}finally{button.disabled=false;}});
 let importState=null;
 const MODES={basics:[['fill','Fill only details I have not entered'],['replace','Use the CV where it has a value'],['keep','Keep mine']],list:[['add','Add entries I do not have yet'],['replace','Replace mine with the CV list'],['keep','Keep mine']]};
-async function previewImport(cvId,button){button.disabled=true;cvStatus.textContent='Reading your CV…';
-try{const response=await fetch('/api/v1/resume/import/preview',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({cvId:cvId})});const result=await response.json();if(!response.ok)throw new Error(result.error.message);
-importState={cvId:cvId,version:result.data.version};showImport(result.data);cvStatus.textContent='';}catch(error){cvStatus.textContent=error.message||'Could not read this CV.';}finally{button.disabled=false;}}
+async function previewImport(cvId,button,useAi){button.disabled=true;cvStatus.textContent=useAi?'Reading your CV with AI…':'Reading your CV…';
+try{const response=await fetch('/api/v1/resume/import/preview',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({cvId:cvId,useAi:Boolean(useAi)})});const result=await response.json();if(!response.ok)throw new Error(result.error.message);
+const reader=result.data.reader;importState={cvId:cvId,version:result.data.version,useAi:reader.kind==='AI'};showImport(result.data);
+document.getElementById('cv-import-how').textContent=reader.kind==='AI'?'Your AI model read this CV; anything not found in the CV was left out. Check each section. Nothing is saved until you press Apply.':(reader.problem?reader.problem+' ':'')+'JobPilot read your CV with simple rules (no AI, nothing leaves this server). Check each section: CVs with columns, tables or icons are read less reliably. Nothing is saved until you press Apply.';
+document.getElementById('cv-import-ai').hidden=!(reader.aiAvailable&&reader.kind!=='AI');cvStatus.textContent='';}catch(error){cvStatus.textContent=error.message||'Could not read this CV.';}finally{button.disabled=false;}}
 function showImport(preview){const panel=document.getElementById('cv-import');document.getElementById('cv-import-name').textContent=preview.source.name;
 const warning=document.getElementById('cv-import-warning');const report=preview.report;
 warning.hidden=!(report.headingsFound===0||report.unplaced>5);warning.textContent=report.headingsFound===0?'No section headings were found, so only your name and contact details could be read.':report.unplaced+' lines could not be placed. Check the sections below and add anything missing in the editor.';
+const left=document.getElementById('cv-import-left');const leftList=document.getElementById('cv-import-left-list');leftList.replaceChildren();for(const line of report.notImported||[])leftList.append(el('li',line));left.hidden=!leftList.children.length;
 const holder=document.getElementById('cv-import-sections');holder.replaceChildren();
 for(const section of preview.sections){if(!section.found)continue;const box=el('fieldset');box.append(el('legend',section.label));
 const counts=section.key==='skills'?section.found+' groups found, '+section.added+' new skills':section.key==='basics'?section.found+' details found, '+section.added+' you have not entered':section.found+' found, '+section.current+' in your resume, '+section.added+' new';
@@ -91,10 +96,11 @@ panel.hidden=false;const heading=document.getElementById('cv-import-heading');he
 document.getElementById('cv-import-cancel').addEventListener('click',()=>{document.getElementById('cv-import').hidden=true;importState=null;});
 document.getElementById('cv-import-apply').addEventListener('click',async()=>{if(!importState)return;const button=document.getElementById('cv-import-apply');button.disabled=true;
 const choices={};for(const select of document.querySelectorAll('#cv-import-sections select'))choices[select.getAttribute('data-section')]=select.value;
-try{const response=await fetch('/api/v1/resume/import/apply',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({cvId:importState.cvId,version:importState.version,choices:choices})});const result=await response.json();
+try{const response=await fetch('/api/v1/resume/import/apply',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({cvId:importState.cvId,version:importState.version,choices:choices,useAi:importState.useAi})});const result=await response.json();
 if(response.status===409&&result.error.code==='CONFLICT'){cvStatus.textContent=result.error.message;return;}if(!response.ok)throw new Error(result.error.message);
 document.getElementById('cv-import').hidden=true;importState=null;cvStatus.textContent='Your resume was updated from your CV (version '+result.data.version+'). Check it below.';load();}
 catch(error){cvStatus.textContent=error.message||'Could not update your resume.';}finally{button.disabled=false;}});
+document.getElementById('cv-import-ai-button').addEventListener('click',(event)=>{if(importState)previewImport(importState.cvId,event.currentTarget,true);});
 load();loadCvs();`;
   return page(body, script);
 }

@@ -13,6 +13,7 @@ const IMPORT_ERRORS: Record<CvImportErrorCode, [number, string]> = {
   UNREADABLE: [422, 'This CV could not be read. Try saving it again as a PDF and uploading that.'],
   NEEDS_PDF: [409, 'This .doc file has no PDF copy to read from. Upload it again, or upload a PDF or .docx.'],
   NOTHING_FOUND: [422, 'No resume details were found in this CV. Check that it has headings such as Experience and Education.'],
+  AI_READ_EXPIRED: [409, 'The AI read of this CV has expired and nothing was saved. Read the CV again and review it.'],
 };
 
 export async function resumeRoutes(ctx: AuthedContext): Promise<unknown> {
@@ -25,9 +26,9 @@ export async function resumeRoutes(ctx: AuthedContext): Promise<unknown> {
     const cvId = typeof body.cvId === 'string' && body.cvId.length <= 100 ? body.cvId : '';
     if (!cvId) return send(response, 400, { error: { code: 'VALIDATION', message: 'Choose a CV to read.' } });
     try {
-      if (url.pathname.endsWith('/preview')) return send(response, 200, { data: await cvImport.preview(userId, tenantId, cvId) });
+      if (url.pathname.endsWith('/preview')) return send(response, 200, { data: await cvImport.preview(userId, tenantId, cvId, body.useAi === true) });
       if (!Number.isInteger(body.version) || Number(body.version) < 0) return send(response, 400, { error: { code: 'VALIDATION', message: 'Send the resume version you reviewed.' } });
-      return send(response, 200, { data: await cvImport.apply(userId, tenantId, cvId, readChoices(body.choices), Number(body.version)) });
+      return send(response, 200, { data: await cvImport.apply(userId, tenantId, cvId, readChoices(body.choices), Number(body.version), body.useAi === true) });
     } catch (error) {
       if (error instanceof CvImportError) { const [status, message] = IMPORT_ERRORS[error.code]; return send(response, status, { error: { code: error.code, message } }); }
       if (error instanceof ResumeConflictError) return send(response, 409, { error: { code: 'CONFLICT', message: 'Your resume changed since this preview. Review it again.', currentVersion: error.currentVersion } });
