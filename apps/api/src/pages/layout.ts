@@ -3,6 +3,7 @@ import { randomBytes } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { stripTypeScriptTypes } from 'node:module';
 import { themeStylesheet } from '../http/theme-assets.ts';
+import { THEME_COLOR } from '../http/pwa.ts';
 import { supportScript } from '../http/support-mode.ts';
 import { replayLoader, replayMarkup } from '../http/replay.ts';
 
@@ -37,8 +38,9 @@ export function page(body: string, script: string, title = 'Instant Apply', curr
     html: `<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>JobPilot · ${escapeHtml(title)}</title>
-<link rel="stylesheet" href="${themeStylesheet.href}"></head><body>${current ? `<div class="shell">${sidebar(current)}<main>${body}</main></div>` : `<main>${body}</main>`}${replay.banner}
+<link rel="stylesheet" href="${themeStylesheet.href}"><link rel="manifest" href="/assets/manifest.webmanifest"><link rel="icon" href="/assets/icon-192.png"><link rel="apple-touch-icon" href="/assets/icon-192.png"><meta name="theme-color" content="${THEME_COLOR}"></head><body>${current ? `<div class="shell">${sidebar(current)}<main>${body}</main></div>` : `<main>${body}</main>`}${replay.banner}
 <footer class="site-footer"><a href="/privacy">Privacy</a> · <a href="/terms">Terms</a>${replay.footer}</footer><script nonce="${nonce}">${supportScript}
+navigator.serviceWorker?.register('/sw.js').catch(()=>{});
 ${script}</script>${loader ? `<script nonce="${nonce}">${loader}</script>` : ''}</body></html>`,
   };
 }

@@ -100,14 +100,14 @@ test('replay: off by default; with a key, consent first, then a recording with a
   await page.goto(`${api.base}/privacy`);
   await page.mouse.wheel(0, 600);
   const deadline = Date.now() + 20_000;
-  // Wait for the privacy page's own snapshot (its meta event carries its address), not just the first upload.
-  const privacyMeta = `"href":"${api.base}/privacy"`;
-  while (Date.now() < deadline && !posthog.received.some((item) => item.body.includes(privacyMeta))) await page.waitForTimeout(500);
+  // Wait for both pages' own snapshots (a meta event carries the address): the uploads can arrive in any order.
+  const metas = ['privacy', 'login'].map((path) => `"href":"${api.base}/${path}"`);
+  while (Date.now() < deadline && !metas.every((meta) => posthog.received.some((item) => item.body.includes(meta)))) await page.waitForTimeout(500);
 
   const sent = posthog.received.map((item) => item.body).join('\n');
   assert.ok(sent.includes('$snapshot'), `a recording was sent (got: ${posthog.received.map((item) => item.path).join(', ')})`);
   assert.ok(sent.includes('"type":2'), 'a full page snapshot was unpacked and checked');
-  assert.ok(sent.includes(privacyMeta) && sent.includes(`"href":"${api.base}/login"`), 'both pages were recorded');
+  assert.ok(metas.every((meta) => sent.includes(meta)), 'both pages were recorded');
   for (const text of [OPERATOR, 'Quokka', 'data controller', 'Sign in', 'JobPilot']) assert.ok(!sent.includes(text), `page text is masked: found "${text}"`);
   assert.ok(!sent.includes(TYPED) && !sent.includes('zebra'), 'typed text is masked');
   const events = [...sent.matchAll(/"event"\s*:\s*"([^"]+)"/g)].map((match) => match[1]);

@@ -58,7 +58,7 @@ export function sendHtml(response: ServerResponse, html: string, nonce: string):
   response.setHeader('x-content-type-options', 'nosniff');
   response.setHeader('referrer-policy', 'no-referrer');
   response.setHeader('x-frame-options', 'DENY');
-  response.setHeader('content-security-policy', `default-src 'none'; style-src 'self'; script-src 'nonce-${nonce}'; connect-src 'self'${replayConnectSource()}; img-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'`);
+  response.setHeader('content-security-policy', `default-src 'none'; style-src 'self'; script-src 'nonce-${nonce}'; connect-src 'self'${replayConnectSource()}; img-src 'self'; manifest-src 'self'; worker-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'`);
   response.end(html);
 }
 
