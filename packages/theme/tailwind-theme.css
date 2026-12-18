@@ -5,7 +5,7 @@
  * restyles Tailwind utilities and plain CSS alike.
  *
  * Utilities you get: bg-jp-surface text-jp-text border-jp-border rounded-jp rounded-jp-card shadow-jp-card
- *   font-jp max-w-jp-page bg-jp-accent text-jp-on-accent text-jp-danger/50 (opacity modifiers work) …
+ *   font-jp text-jp-md p-jp-7 max-w-jp-page bg-jp-accent text-jp-on-accent text-jp-danger/50 (opacity modifiers work) …
  */
 @import "./tokens.css";
 
@@ -34,8 +34,38 @@
   --radius-jp-sm: var(--jp-radius-sm);
   --radius-jp-card: var(--jp-radius-card);
   --radius-jp-button: var(--jp-radius-button);
+  --radius-jp-pill: var(--jp-radius-pill);
+  --radius-jp-xs: var(--jp-radius-xs);
   --shadow-jp-card: var(--jp-shadow-card);
   --font-jp: var(--jp-font-sans);
   --container-jp-page: var(--jp-page-width);
   --container-jp-app: var(--jp-app-width);
+
+  --text-jp-2xs: var(--jp-text-2xs);
+  --text-jp-xs: var(--jp-text-xs);
+  --text-jp-sm: var(--jp-text-sm);
+  --text-jp-md: var(--jp-text-md);
+  --text-jp-lg: var(--jp-text-lg);
+  --text-jp-xl: var(--jp-text-xl);
+  --text-jp-2xl: var(--jp-text-2xl);
+  --text-jp-3xl: var(--jp-text-3xl);
+  --text-jp-4xl: var(--jp-text-4xl);
+  --text-jp-5xl: var(--jp-text-5xl);
+  --text-jp-6xl: var(--jp-text-6xl);
+  --text-jp-7xl: var(--jp-text-7xl);
+  --text-jp-title-sm: var(--jp-text-title-sm);
+  --text-jp-title: var(--jp-text-title);
+  --text-jp-title-lg: var(--jp-text-title-lg);
+
+  --spacing-jp-1: var(--jp-space-1);
+  --spacing-jp-2: var(--jp-space-2);
+  --spacing-jp-3: var(--jp-space-3);
+  --spacing-jp-4: var(--jp-space-4);
+  --spacing-jp-5: var(--jp-space-5);
+  --spacing-jp-6: var(--jp-space-6);
+  --spacing-jp-7: var(--jp-space-7);
+  --spacing-jp-8: var(--jp-space-8);
+  --spacing-jp-9: var(--jp-space-9);
+  --spacing-jp-10: var(--jp-space-10);
+  --spacing-jp-11: var(--jp-space-11);
 }
