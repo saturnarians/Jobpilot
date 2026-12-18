@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { signUp, startApi } from './support/start-api.ts';
-import { extractCvLines } from '../packages/cv-import/src/extract-lines.ts';
+import { readCv } from '../packages/cv-import/src/read-cv.ts';
 
 test('every application gets a CV and cover letter tailored to the job, with no button to press', async (t) => {
   const api = await startApi({ JOBPILOT_TEST_INSTANT_APPLY_FIXTURE: '1', JOBPILOT_DISABLE_INSTANT_APPLY_WORKER: '0', JOBPILOT_LLM_PROVIDER: '' });
@@ -43,7 +43,7 @@ test('every application gets a CV and cover letter tailored to the job, with no 
   assert.equal(cv.status, 200);
   assert.equal(cv.headers.get('content-type'), 'application/pdf');
   assert.match(cv.headers.get('content-disposition') ?? '', /filename="Ada Okafor CV\.pdf"/);
-  const text = (await extractCvLines(Buffer.from(await cv.arrayBuffer()), 'pdf')).map((line) => line.text).join('\n');
+  const text = (await readCv(Buffer.from(await cv.arrayBuffer()), 'pdf')).lines.map((line) => line.text).join('\n');
   assert.match(text, /Ada Okafor/);
   assert.match(text, /\+234 801 234 5678/, 'the confirmed phone from the profile fills the header');
   assert.match(text, /Relevant to this role: TypeScript/);

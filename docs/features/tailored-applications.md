@@ -29,7 +29,7 @@ Both are **deterministic**: the same resume and job always give the same files. 
 |---|---|---|
 | Server fill (web, pipeline, Telegram, MCP): `packages/composition/src/prefill-runtime.ts` | tailored PDF; the uploaded CV if tailoring is not possible | tailored, unless the user approved one |
 | Chrome extension (`/fill-data`, one-click) | not attached (the extension does not fill file inputs) | tailored, unless the user approved one |
-| Job page | link: `/api/v1/instant-apply/sessions/{id}/application-files/cv.pdf` | link: `…/application-files/cover-letter.txt` |
+| Job page | link: `/api/v1/instant-apply/sessions/{id}/application-files/cv.pdf` | link: `…/application-files/cover-letter.txt`, the approved letter if there is one. Shown in full before Submit |
 
 Both download routes are owner-only (covered by the tenant isolation sweep), `no-store`, `nosniff` and sandboxed.
 

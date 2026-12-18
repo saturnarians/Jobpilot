@@ -422,7 +422,7 @@ export async function runPrefillRehearsal(input: RehearsalInput, openSession: ()
     // A form that continues past what JobPilot could open is never "ready": the rest is the user's.
     const unfinished = Boolean(stopNote);
     return result(open || unfinished ? 'NEEDS_USER_INPUT' : 'READY_FOR_REVIEW',
-      (open ? `${open} required field(s) need your answer before you submit.` : unfinished ? 'Filled what JobPilot could reach.' : 'Filled. Review every field, then submit on the employer site yourself.')
+      (open ? `${open} required field(s) need your answer before you submit.` : unfinished ? 'Filled what JobPilot could reach.' : 'Filled. Check every field before it is sent.')
         + stepsNote + picksNote + stopNote + draftNote,
       { adapterId: target.adapterId, formUrl: target.formUrl, fields: reports, screenshot, planFingerprint: unfinished || !everyPageShown ? null : fingerprint });
   } catch {

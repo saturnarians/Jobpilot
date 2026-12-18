@@ -3,7 +3,7 @@
  * (docs/features/tailored-applications.md). Used for the extension's cover letter and for downloading what was sent.
  */
 import { tailoredMaterials, tailoringEnabled, type TailoredMaterials } from '../../../../packages/composition/src/tailored-materials.ts';
-import { candidateProfiles, cvImport, fillFacts, instantApply, resumes } from '../composition.ts';
+import { candidateProfiles, cvImport, fillFacts, instantApply, persistence, resumes } from '../composition.ts';
 
 export async function sessionTailoredMaterials(userId: string, tenantId: string, sessionId: string): Promise<TailoredMaterials | null> {
   if (!tailoringEnabled()) return null;
@@ -14,4 +14,12 @@ export async function sessionTailoredMaterials(userId: string, tenantId: string,
   const facts = await fillFacts(userId, tenantId, (await candidateProfiles.getSessionFacts(userId, tenantId, sessionId))
     .map((fact) => ({ key: fact.key, value: fact.value, verified: Boolean(fact.verified) })));
   return tailoredMaterials({ resumes, cvReader: cvImport }, { userId, tenantId, job: session.job, facts, cvDocumentId: profile.cvDocuments[0]?.id ?? null }).catch(() => null);
+}
+
+/** The letter a fill sends: the newest one the user approved for this job and profile version, else the tailored one. */
+export async function sessionCoverLetter(userId: string, tenantId: string, sessionId: string): Promise<string | null> {
+  const profile = await candidateProfiles.getSessionProfile(userId, tenantId, sessionId);
+  const approved = profile && (await persistence.listApprovedSessionMaterials(sessionId, userId, tenantId))
+    .find((item) => item.type === 'COVER_LETTER' && item.profileId === profile.profileId && item.profileVersion === profile.version);
+  return approved ? approved.content : (await sessionTailoredMaterials(userId, tenantId, sessionId))?.coverLetter ?? null;
 }

@@ -63,8 +63,15 @@ test('open questions are answered on the page, the form is filled again, and Sub
   await store.execute(`UPDATE prefill_rehearsals SET status='FAILED',completed_at=$1 WHERE status IN ('QUEUED','RUNNING')`, [now]);
   await store.execute(`UPDATE prefill_rehearsals SET created_at='2026-01-01T00:00:00.000Z'`);
   const reviewed = '22222222-2222-4222-8222-222222222222';
-  await insert(reviewed, 'READY_FOR_REVIEW', [field({ label: 'Full name' })]);
+  await insert(reviewed, 'READY_FOR_REVIEW', [field({ label: 'Full name * name', question: 'Full name *' }),
+    field({ label: 'Cover letter cover', question: 'Cover letter', required: false, source: { type: 'MATERIAL', name: 'COVER_LETTER' } })]);
+  const letter = 'Dear Acme,\n\nThis is the letter I approved, to the very last line.';
+  await store.execute(`INSERT INTO generated_materials(id,user_id,tenant_id,instant_apply_session_id,material_type,content,claims_json,warnings_json,review_status,profile_id,profile_version,created_at,updated_at)
+    VALUES('approved-letter',$1,$2,$3,'COVER_LETTER',$4,'[]','[]','APPROVED',$5,$6,$7,$7)`, [user.id, user.tenantId, session.id, letter, profile.id, profile.version, now]);
   await page.reload();
+  await page.waitForFunction(() => document.getElementById('letter-text')!.textContent!.startsWith('Dear'));
+  assert.equal(await page.locator('#letter-text').textContent(), letter, 'the approved letter is shown in full before Submit');
+  assert.match(await page.locator('#prefill-fields li').first().innerText(), /^\* Full name ·/, 'the name a person reads, once');
   await page.click('#prefill-submit');
   await page.waitForFunction(() => !document.getElementById('prefill-submit-box')!.checkVisibility());
   assert.deepEqual({ ...await store.queryOne(`SELECT approved_from AS "from",approved_fingerprint AS seen FROM prefill_rehearsals WHERE mode='SUBMIT'`) }, { from: reviewed, seen: 'v1:seen' });

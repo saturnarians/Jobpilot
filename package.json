@@ -18,7 +18,9 @@
     "test:phase1": "node --experimental-strip-types --test tests/identity.test.ts tests/application-persistence.test.ts tests/cv-storage.test.ts",
     "test:collector": "PYTHONPATH=services/collector python3 -m unittest discover -s tests/collector -v",
     "typecheck": "tsc --noEmit",
-    "test:all": "node --experimental-strip-types --test && PYTHONPATH=services/collector python3 -m unittest discover -s tests/collector -v",
+    "test:all": "node --experimental-strip-types --test && pnpm test:collector && pnpm test:brain",
+    "test:brain": "PYTHONPATH=services/brain python3 -m unittest discover -s tests/brain",
+    "python:install": "python3 -m venv .venv && .venv/bin/python -m pip install -r services/brain/requirements.txt -r services/collector/requirements.txt",
     "test:matching": "node --experimental-strip-types --test tests/matching.test.ts tests/automation.test.ts",
     "backup:check": "node scripts/backup-restore-check.mjs",
     "load:smoke": "node scripts/load-smoke.mjs",
@@ -55,14 +57,12 @@
     "@browserbasehq/stagehand": "^4.5.0",
     "@sentry/node": "^11.27.0",
     "better-sqlite3": "^13.2.0",
-    "mammoth": "^1.13.1",
     "nodemailer": "^10.6.6",
     "openid-client": "^6.9.1",
     "pino": "^10.4.0",
     "postgres": "^4.3.0",
     "posthog-js": "1.458.9",
-    "prom-client": "^15.1.3",
-    "unpdf": "^3.1.0"
+    "prom-client": "^15.1.3"
   },
   "devDependencies": {
     "@axe-core/playwright": "4.14.1",

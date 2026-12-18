@@ -39,7 +39,7 @@ Structural guarantee: the `BrowserSession` port has no click, key-press or submi
   An option naming two job types ("Full-time or contract") or negating one ("Non-remote") is never taken. Dropdowns
   filled from profile details use the same rules (before, only the exact wording matched).
 - A general default ("Sponsorship: No") never ticks a box and never answers a question that turns it around ("Can you work here without sponsorship?"). Those need the user's answer to that exact question.
-- Uploads only use an approved CV export; the cover-letter field only uses approved letter text.
+- Uploads use the CV made for this job (or the profile's uploaded CV); the cover-letter field uses the letter the user approved, or the one made for this job. The job page shows that letter in full before Submit.
 - Existing values are never overwritten. Hidden fields (honeypots) are not listed.
 - A dropdown option is chosen only when exactly one fits your fact ("Lagos, Nigeria", not just "Lagos"); otherwise it is cleared and left for you.
 - Every filled value is read back once the whole form is done, because some pages (Greenhouse) wipe early fields when they finish loading. A lost value is written once more; if it is still missing it becomes `NEEDS_USER_INPUT`.

@@ -22,7 +22,7 @@ flowchart LR
 
   subgraph libs ["Libraries inside the processes"]
     stagehand["Stagehand + Chromium<br/>AI-assisted form filling<br/><small>packages/browser-prefill</small>"]
-    cvread["unpdf (pdf.js) + Mammoth<br/>read CV text in a worker thread<br/><small>packages/cv-import</small>"]
+    cvread["pdfminer.six + Mammoth (Python)<br/>read CVs, one process per file<br/><small>services/brain</small>"]
     oidc["openid-client<br/>Google sign-in<br/><small>packages/identity</small>"]
     mail["nodemailer<br/>account emails over SMTP<br/><small>packages/email</small>"]
     obslib["Pino logs · prom-client metrics ·<br/>Sentry SDK errors and traces<br/><small>packages/observability</small>"]
