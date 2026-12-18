@@ -18,7 +18,7 @@ Reading and writing is allowed, except: giving consent (automation, AI drafting,
 ## The record
 
 - Opening an account (`support.open`, with the reason), every change (`support.change`, method and path, never content) and each superadmin read of sensitive answers are in the audit log. A change is logged before it runs.
-- The user sees every visit and its reason under `/account` → *Support access*.
+- The user sees every visit and its reason under `/account/data` → *Support access*.
 
 ## How it works
 

@@ -31,7 +31,7 @@ The server-side Stagehand rehearsal (`docs/features/prefill-rehearsal.md`) only 
 - Password changes and 2FA on external sites don't break anything: the user's own session keeps working.
 - No product value is lost: tailoring, tracking and billing all run on data JobPilot legitimately holds.
 
-Users can download everything above and delete their account permanently from `/account` (`docs/features/account-data.md`); the resume is edited at `/resume`.
+Users can download everything above and delete their account permanently from `/account/data` (`docs/features/account-data.md`); the resume is edited at `/resume`.
 
 ## Gaps before launch
 

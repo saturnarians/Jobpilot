@@ -211,6 +211,13 @@ body:has(.shell) { background: var(--jp-color-bg); }
   .shell ~ .site-footer { padding-left: 264px; }
 }
 
+/* Tabs between the pages of one area (/account) */
+.subnav { display: flex; gap: 4px; margin: 0 0 20px; overflow-x: auto; border-bottom: 1px solid var(--jp-color-border); }
+.subnav a { flex: none; padding: 12px; border-bottom: 3px solid transparent; color: var(--jp-color-text-body); font-size: 15px; font-weight: 600; text-decoration: none; }
+.subnav a[aria-current] { border-bottom-color: var(--jp-color-accent); color: var(--jp-color-accent-soft); }
+.subnav a:focus-visible { outline-offset: -3px; }
+code { overflow-wrap: anywhere; }
+
 /* Dashboard pages (/dashboard, /queue, /applications, /form-fills, /automation) */
 .page-head h1 { margin-bottom: 4px; }
 .page-head p { margin: 0 0 20px; font-size: 14px; }

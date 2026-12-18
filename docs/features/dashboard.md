@@ -8,7 +8,8 @@ Short pages, one question each. They share the navigation in `layout.ts`.
 | `/queue` | Which matches should I act on? | `GET /api/v1/queue`, `POST /api/v1/queue/bulk` |
 | `/applications` | Where is each application? | `GET /api/v1/applications`, `POST /api/v1/applications/:id/applied` |
 | `/form-fills` | Did the forms fill correctly? | `GET /api/v1/dashboard`, `GET /api/v1/accuracy` |
-| `/automation` | What does JobPilot do for me? | `GET /api/v1/autopilot`, `/api/v1/agents` |
+| `/automation` | May JobPilot submit for me? | `GET /api/v1/autopilot`, `PATCH /api/v1/execution-preference` |
+| `/automation/agents` | What runs in the background? | `/api/v1/agents` |
 
 `GET /api/v1/dashboard` (web session only; extension tokens are refused) returns:
 

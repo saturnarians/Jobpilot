@@ -9,6 +9,11 @@ export function frame(title: string, intro: string, content: string, skeleton: '
 <div id="content-body" hidden>${content}</div>`;
 }
 
+/** Tabs between the pages of one area. */
+export function subnav(label: string, tabs: ReadonlyArray<readonly [href: string, text: string]>, current: string): string {
+  return `<nav class="subnav" aria-label="${escapeHtml(label)}">${tabs.map(([href, text]) => `<a href="${href}"${href === current ? ' aria-current="page"' : ''}>${escapeHtml(text)}</a>`).join('')}</nav>`;
+}
+
 interface ListMarkup {
   searchLabel: string;
   filterLabel: string;

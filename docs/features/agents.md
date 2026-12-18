@@ -19,7 +19,7 @@ An agent acts only when all three allow it:
 
 1. **Server:** `/admin` → *Agents* → *Turn off* stops it for everyone.
 2. **Admins, per user:** *Block for this user*. The user sees "Turned off by JobPilot" and can't lift it. Admins can only do this to lower roles.
-3. **The user:** `/automation` → *Your agents*.
+3. **The user:** `/automation/agents`.
 
 Everything is on by default. The switches add to the per-search consents ([pipeline.md](pipeline.md)); turning an agent on never gives consent. For `assistant`, off means its tokens are refused at once. They cover automatic work only: a fill or scoring the user starts by hand still runs, and work already started finishes.
 

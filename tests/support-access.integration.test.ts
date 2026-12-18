@@ -136,7 +136,7 @@ test('Chrome: the tab works as the user under a banner, another tab stays the ad
   assert.match(await page.innerText('.support-bar'), /ada@example\.com/);
   assert.match(await page.innerText('#intro'), /ada@example\.com/);
   // Turning an agent off here changes Ada's setting.
-  await page.goto(`${api.base}/automation`);
+  await page.goto(`${api.base}/automation/agents`);
   await page.click('button[aria-label="Turn off Match coach"]');
   await page.waitForSelector('button[aria-label="Turn on Match coach"]');
   assert.equal((await call(cookies.ada, 'GET', '/api/v1/agents')).data.find((agent: { id: string }) => agent.id === 'coach').enabled, false);
@@ -153,7 +153,7 @@ test('Chrome: the tab works as the user under a banner, another tab stays the ad
   const ada = await (await browser.newContext()).newPage();
   const [userCookie, userValue] = cookies.ada.split('=') as [string, string];
   await ada.context().addCookies([{ name: userCookie, value: userValue, url: api.base }]);
-  await ada.goto(`${api.base}/account`);
+  await ada.goto(`${api.base}/account/data`);
   await ada.waitForFunction(() => document.getElementById('visits')!.textContent!.includes('Asked for help'));
   assert.deepEqual(problems, []);
 });
