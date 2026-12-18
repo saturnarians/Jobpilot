@@ -1,6 +1,7 @@
 # Keep secrets, local data and host-built modules out of every image build context.
 .git
 **/node_modules
+.venv
 .data
 .private
 .env

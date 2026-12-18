@@ -1,12 +1,12 @@
 /**
- * Reads a CV with the configured AI model (docs/features/cv-import.md), for layouts the rules in parse-cv.ts miss.
+ * Reads a CV with the configured AI model (docs/features/cv-import.md), for layouts the rules (services/brain) miss.
  * Only on the user's explicit request: the CV's text goes to their model provider. The model may only copy text from
  * the CV into resume fields; any value that is not in the CV is dropped, so it cannot add a claim. Callers fall back to
  * the rules on any error.
  */
 import { GenerationUnavailableError, budgetRefusal, type GenerationRequest, type GeneratorConfig } from '../../generation/src/text-generation.ts';
 import type { Resume } from '../../resume/src/resume.ts';
-import { safeResume, type CvLine } from './parse-cv.ts';
+import { safeResume, type CvLine } from './read-cv.ts';
 
 const MAX_CV_CHARS = 24_000;
 const S = { type: 'STRING' };

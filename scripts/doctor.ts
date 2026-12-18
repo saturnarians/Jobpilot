@@ -6,6 +6,7 @@
  *
  * Exit code 1 when anything is broken; warnings alone exit 0. Secrets are never printed.
  */
+import { runPython } from '../packages/brain/src/run-python.ts';
 import { accessSync, constants, existsSync, mkdirSync, readdirSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
 import { delimiter, dirname, isAbsolute, join, resolve } from 'node:path';
@@ -166,6 +167,12 @@ await check('Warm intro search', async () => {
   const search = searchFromEnv(env); // throws with a clear message when half-configured
   if (!search) return add('ok', 'Warm intro search', 'off (posting, chosen pages and manual entry still work)');
   add('ok', 'Warm intro search', `${search.provider}${search.provider === 'searxng' ? ` at ${env.JOBPILOT_SEARCH_URL}` : ''}`);
+});
+
+await check('Python', async () => {
+  // Something that is not a PDF: a working reader answers that it cannot read it.
+  try { await runPython('cv-pdf', 'x', 15_000); add('ok', 'Python', 'reads uploaded CVs'); }
+  catch (error) { add('warn', 'Python', `CVs cannot be read: ${error instanceof Error ? error.message : 'not working'}`, 'pnpm python:install'); }
 });
 
 await check('Job collector', () => {

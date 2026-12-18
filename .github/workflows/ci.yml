@@ -52,13 +52,13 @@ jobs:
         with:
           python-version: '3.13'
           cache: pip
-          cache-dependency-path: services/collector/requirements.txt
+          cache-dependency-path: services/*/requirements.txt
 
       - name: Install Node dependencies
         run: pnpm install --frozen-lockfile
 
-      - name: Install collector dependencies
-        run: python -m pip install -r services/collector/requirements.txt
+      - name: Install Python dependencies
+        run: python -m pip install -r services/collector/requirements.txt -r services/brain/requirements.txt
 
       - name: Run hermetic HTTPS acceptance
         run: pnpm test:network
@@ -174,8 +174,10 @@ jobs:
           body=$(curl -fsS -H 'content-type: application/json' -H 'origin: https://203-0-113-5.sslip.io' \
             -d '{"email":"ci@example.com","password":"correct horse battery staple"}' http://127.0.0.1:3000/api/v1/auth/register)
           echo "$body"; echo "$body" | grep -q '"verificationRequired":true'; ! echo "$body" | grep -q developmentVerificationToken
-      - name: Admin CLI and Chromium work inside the image
+      - name: Admin CLI, Chromium and the Python CV reader work inside the image
         run: |
+          # A file that is not a PDF: the reader starts, imports its packages and says it cannot read it.
+          echo 'not a pdf' | docker exec -i -w /app/services/brain api /app/.venv/bin/python -m jobpilot_brain cv-pdf | grep -q FAILED
           docker exec api node --experimental-strip-types apps/admin-cli/src/main.ts users list
           docker run --rm --entrypoint chromium jobpilot:production --headless=new --no-sandbox --disable-gpu --dump-dom about:blank > /dev/null
       - name: Collector image builds and reaches a real source

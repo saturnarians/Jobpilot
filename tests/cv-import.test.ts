@@ -1,8 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { parseCv, normalizeDate, type CvLine } from '../packages/cv-import/src/parse-cv.ts';
-import { layoutPage } from '../packages/cv-import/src/extract-core.ts';
-import { extractCvLines, CvTextUnreadableError } from '../packages/cv-import/src/extract-lines.ts';
+import { CvTextUnreadableError, readCv } from '../packages/cv-import/src/read-cv.ts';
 import { compareSections, defaultChoices, mergeResume, readChoices } from '../packages/cv-import/src/merge.ts';
 import { CvImportError, CvImportService } from '../packages/cv-import/src/cv-import-service.ts';
 import { keepGrounded } from '../packages/cv-import/src/ai-parse.ts';
@@ -12,8 +10,6 @@ import { CvStorageError } from '../packages/storage/src/cv-storage.ts';
 import { ResumeConflictError } from '../packages/resume/src/resume-service.ts';
 import { toDocx, toPdf } from '../packages/documents/src/document-export.ts';
 import { positionedPdf } from './support/positioned-pdf.ts';
-
-const lines = (text: string): CvLine[] => text.split('\n').map((line) => ({ text: line, size: 0 }));
 
 const CV = `ADA OKAFOR
 Full-Stack Engineer
@@ -55,125 +51,38 @@ English (Native), Igbo (Fluent), French - Basic
 REFERENCES
 Available on request`;
 
-test('parser: a typical one-column CV becomes a full, valid resume', () => {
-  const { resume, report } = parseCv(lines(CV));
-  assert.deepEqual(parseResume(resume), resume, 'always passes the resume validator');
-  assert.deepEqual(resume.basics, {
-    name: 'Ada Okafor', label: 'Full-Stack Engineer', email: 'ada.okafor@example.com', phone: '+234 801 234 5678', url: 'https://adaokafor.dev/',
-    summary: 'Full-stack engineer with four years of experience building payment APIs and dashboards in TypeScript and Node.js.',
-    location: { city: 'Lagos', countryCode: 'NG' },
-    profiles: [
-      { network: 'LinkedIn', username: 'ada-okafor', url: 'https://www.linkedin.com/in/ada-okafor' },
-      { network: 'GitHub', username: 'adaokafor', url: 'https://github.com/adaokafor' },
-    ],
-  });
-  assert.deepEqual(resume.work, [
-    { name: 'Paystack', position: 'Software Engineer', location: 'Lagos, Nigeria', startDate: '2022-01',
-      highlights: ['Built a Fastify service that settles 2M transactions a day', 'Cut p95 latency by 40% with Redis caching'] },
-    { name: 'Flutterwave', position: 'Backend Developer Intern', startDate: '2020-06', endDate: '2021-12', highlights: ['Wrote BullMQ workers for payout retries'] },
-  ]);
-  assert.deepEqual(resume.education, [{ institution: 'University of Lagos', studyType: 'B.Sc.', area: 'Computer Science', startDate: '2016', endDate: '2020',
-    score: 'Second Class Upper', courses: ['Algorithms', 'Databases'] }]);
-  assert.deepEqual(resume.skills, [{ name: 'Languages', keywords: ['TypeScript', 'JavaScript', 'SQL'] }, { name: 'Tools', keywords: ['Docker', 'Redis', 'Postgres'] }]);
-  assert.deepEqual(resume.projects, [{ name: 'JobPilot', url: 'https://github.com/saturnarians/jobpilot', summary: 'AI job application assistant that fills forms.',
-    highlights: ['Built a Stagehand form filler'], keywords: ['TypeScript', 'SQLite', 'Playwright'] }]);
-  assert.deepEqual(resume.certificates, [{ name: 'AWS Certified Cloud Practitioner', issuer: 'Amazon Web Services', date: '2023' }]);
-  assert.deepEqual(resume.languages, [{ language: 'English', fluency: 'Native' }, { language: 'Igbo', fluency: 'Fluent' }, { language: 'French', fluency: 'Basic' }]);
-  assert.equal(report.headingsFound, 8);
-  assert.equal(report.unplaced, 0);
-});
-
-test('parser: dates, heading variants and odd input', () => {
-  assert.deepEqual(['Jan 2022', 'September 2019', 'sept. 2018', '03/2021', '2021-3', '2020', 'Spring'].map(normalizeDate),
-    ['2022-01', '2019-09', '2018-09', '2021-03', '2021-03', '2020', undefined]);
-
-  const variant = parseCv(lines(`John Smith\njohn@example.co.uk\n\nEmployment History:\nACME LTD — Senior Data Analyst\nMarch 2018 to Current\n* Led a team of 4\nTechnical Skills\nPython | SQL | Tableau\nWork Experience & Internships\nLead Engineer at Initech   2015 – 2018`));
-  assert.deepEqual(variant.resume.work?.map((job) => [job.position, job.name, job.startDate, job.endDate]),
-    [['Senior Data Analyst', 'ACME LTD', '2018-03', undefined], ['Lead Engineer', 'Initech', '2015', '2018']]);
-  assert.deepEqual(variant.resume.skills, [{ name: 'Skills', keywords: ['Python', 'SQL', 'Tableau'] }]);
-
-  const headerOnly = parseCv(lines('Jane Doe\njane@example.com\nSome text with no headings at all, written as a single paragraph about everything.'));
-  assert.deepEqual([headerOnly.resume.basics?.name, headerOnly.resume.basics?.email, headerOnly.report.headingsFound], ['Jane Doe', 'jane@example.com', 0]);
-
-  for (const junk of [[], lines(''), lines('%%%%\n12345\n'), lines('x'.repeat(10_000)), lines(Array.from({ length: 5_000 }, (_, i) => `EXPERIENCE\nline ${i} 2020 - 2021`).join('\n'))]) {
-    const parsed = parseCv(junk);
-    assert.deepEqual(parseResume(parsed.resume), parsed.resume, 'never throws, always valid');
-  }
-  // Year ranges are not phone numbers; bad links are dropped instead of failing the whole CV.
-  const tricky = parseCv(lines('Sam Lee\n2019 - 2021\nhttp://exa mple\nEDUCATION\nCollege of Art, Diploma, 2010'));
-  assert.equal(tricky.resume.basics?.phone, undefined);
-  assert.equal(tricky.resume.education?.[0]?.institution, 'College of Art');
-});
-
-test('parser: jobs written without bullet marks keep every line, and unknown sections are listed, not lost', () => {
-  const titleAbove = parseCv(lines(`Jane Doe\njane@x.com\nEXPERIENCE\nSoftware Engineer\nPaystack\nLagos, Nigeria\nJan 2022 - Present\nBuilt payment APIs\nLed code reviews\nBackend Developer\nFlutterwave\nJun 2019 - Dec 2021\nWrote payout workers`));
-  assert.deepEqual(titleAbove.resume.work?.map((job) => [job.position, job.name, job.location, job.startDate, job.endDate, job.highlights]), [
-    ['Software Engineer', 'Paystack', 'Lagos, Nigeria', '2022-01', undefined, ['Built payment APIs', 'Led code reviews']],
-    ['Backend Developer', 'Flutterwave', undefined, '2019-06', '2021-12', ['Wrote payout workers']]]);
-  const datesFirst = parseCv(lines(`Jane Doe\njane@x.com\nEXPERIENCE\nJan 2022 - Present\nSoftware Engineer\nPaystack\nBuilt payment APIs\nJun 2019 - Dec 2021\nBackend Developer, Flutterwave\nGrew payouts 30% in 2021 across six markets in Africa`));
-  assert.deepEqual(datesFirst.resume.work?.map((job) => [job.position, job.name, job.highlights]), [
-    ['Software Engineer', 'Paystack', ['Built payment APIs']], ['Backend Developer', 'Flutterwave', ['Grew payouts 30% in 2021 across six markets in Africa']]]);
-
-  // A heading in the same type as the known ones starts its own section, even with a name JobPilot does not know.
-  const sized = parseCv([{ text: 'Jane Doe', size: 20 }, { text: 'jane@x.com', size: 10 }, { text: 'EXPERIENCE', size: 14 },
-    { text: 'Software Engineer | Paystack   Jan 2022 - Present', size: 11 }, { text: '• Built APIs', size: 10 },
-    { text: 'Mentorship', size: 14 }, { text: 'Taught kids to code at a library', size: 10 }, { text: 'AWARDS', size: 14 }, { text: 'Best intern 2020', size: 10 }]);
-  assert.deepEqual(sized.resume.work?.map((job) => job.highlights), [['Built APIs']]);
-  assert.deepEqual(sized.report.notImported, ['Mentorship', 'Taught kids to code at a library', 'AWARDS', 'Best intern 2020']);
-});
-
-test('layout: two columns are read one after the other, under a full-width header', () => {
-  const run = (text: string, x: number, y: number, size = 10) => ({ text, x, y, width: text.length * size * 0.5, size });
-  const runs = [
-    run('Ada Okafor', 40, 800, 18), run('ada@example.com | +234 801 234 5678 | Lagos, Nigeria', 40, 780),
-    // Left sidebar (x 40-200) and main column (x 240+), side by side from y 740 down.
-    run('SKILLS', 40, 740), run('TypeScript, Node.js', 40, 725), run('Redis, Postgres', 40, 710), run('LANGUAGES', 40, 680), run('English (Native)', 40, 665),
-    run('EXPERIENCE', 240, 740), run('Software Engineer | Paystack', 240, 725), run('Jan 2022 - Present', 470, 725), run('- Built settlement APIs', 240, 710),
-    run('EDUCATION', 240, 680), run('University of Lagos', 240, 665), run('B.Sc. Computer Science 2016 - 2020', 240, 650), run('- Graduated top 5%', 240, 600),
-  ];
-  const text = layoutPage(runs, 595).map((line) => line.text);
-  assert.deepEqual(text, [
-    'Ada Okafor', 'ada@example.com | +234 801 234 5678 | Lagos, Nigeria',
-    'SKILLS', 'TypeScript, Node.js', 'Redis, Postgres', 'LANGUAGES', 'English (Native)',
-    'EXPERIENCE', 'Software Engineer | Paystack   Jan 2022 - Present', '- Built settlement APIs', 'EDUCATION', 'University of Lagos',
-    'B.Sc. Computer Science 2016 - 2020', '- Graduated top 5%',
-  ]);
-  const one = layoutPage([run('Ada Okafor', 40, 800), run('EXPERIENCE', 40, 760), run('Engineer, Acme', 40, 745), run('2020 - 2021', 400, 745)], 595);
-  assert.deepEqual(one.map((line) => line.text), ['Ada Okafor', 'EXPERIENCE', 'Engineer, Acme   2020 - 2021'], 'one column: a wide gap becomes a separator');
-});
-
-test('extraction runs in a worker: PDF (real layout), DOCX, scans and broken files', async () => {
+test('the Python reader: PDF (real layout), DOCX, scans and broken files', async () => {
   const twoColumn = positionedPdf([
     { text: 'Ada Okafor', x: 40, y: 800, size: 18 }, { text: 'ada@example.com', x: 40, y: 780 },
     { text: 'SKILLS', x: 40, y: 740 }, { text: 'TypeScript, Node.js', x: 40, y: 725 }, { text: 'Redis', x: 40, y: 710 }, { text: 'Docker', x: 40, y: 695 }, { text: 'Git', x: 40, y: 680 },
     { text: 'EXPERIENCE', x: 260, y: 740 }, { text: 'Software Engineer | Paystack', x: 260, y: 725 }, { text: '2022 - Present', x: 480, y: 725 },
     { text: '- Built settlement APIs', x: 260, y: 710 }, { text: '- Cut latency by 40%', x: 260, y: 695 }, { text: '- Wrote BullMQ workers', x: 260, y: 600 },
   ]);
-  const parsed = parseCv(await extractCvLines(twoColumn, 'pdf'));
+  const parsed = await readCv(twoColumn, 'pdf');
   assert.deepEqual(parsed.resume.skills, [{ name: 'Skills', keywords: ['TypeScript', 'Node.js', 'Redis', 'Docker', 'Git'] }]);
   assert.deepEqual(parsed.resume.work?.map((job) => [job.position, job.name, job.startDate, job.highlights?.length]), [['Software Engineer', 'Paystack', '2022', 3]]);
 
-  const literal = await extractCvLines(toDocx('Sam Lee\nNotes: <script>alert(1)</script> & 5 > 3\nEXPERIENCE'), 'docx');
+  const literal = (await readCv(toDocx('Sam Lee\nNotes: <script>alert(1)</script> & 5 > 3\nEXPERIENCE'), 'docx')).lines;
   assert.equal(literal[1]?.text, 'Notes: <script>alert(1)</script> & 5 > 3', 'DOCX text is read as text: nothing parsed as markup');
-  const docx = parseCv(await extractCvLines(toDocx(CV), 'docx'));
+  const docx = await readCv(toDocx(CV), 'docx');
   assert.equal(docx.resume.work?.length, 2);
   assert.equal(docx.resume.basics?.email, 'ada.okafor@example.com');
-  assert.equal(parseCv(await extractCvLines(toPdf(CV), 'pdf')).resume.education?.[0]?.institution, 'University of Lagos');
+  assert.equal((await readCv(toPdf(CV), 'pdf')).resume.education?.[0]?.institution, 'University of Lagos');
 
   const scan = positionedPdf([]); // a page with no text layer, like a scanned CV
-  await assert.rejects(extractCvLines(scan, 'pdf'), (error: unknown) => error instanceof CvTextUnreadableError && error.reason === 'NO_TEXT');
-  await assert.rejects(extractCvLines(Buffer.from('%PDF-1.7 broken'), 'pdf'), CvTextUnreadableError);
-  await assert.rejects(extractCvLines(Buffer.from('PK not a zip'), 'docx'), (error: unknown) => error instanceof CvTextUnreadableError && error.reason === 'FAILED');
-  await assert.rejects(extractCvLines(toPdf(CV), 'pdf', 1), (error: unknown) => error instanceof CvTextUnreadableError && error.reason === 'TIMEOUT');
+  await assert.rejects(readCv(scan, 'pdf'), (error: unknown) => error instanceof CvTextUnreadableError && error.reason === 'NO_TEXT');
+  await assert.rejects(readCv(Buffer.from('%PDF-1.7 broken'), 'pdf'), CvTextUnreadableError);
+  await assert.rejects(readCv(Buffer.from('PK not a zip'), 'docx'), (error: unknown) => error instanceof CvTextUnreadableError && error.reason === 'FAILED');
+  await assert.rejects(readCv(toPdf(CV), 'pdf', 1), (error: unknown) => error instanceof CvTextUnreadableError && error.reason === 'TIMEOUT');
 });
 
-test('merge: fill never overwrites, add only adds, replace is explicit, keep keeps', () => {
+test('merge: fill never overwrites, add only adds, replace is explicit, keep keeps', async () => {
   const current: Resume = {
     basics: { name: 'Ada O.', email: 'ada@work.example', profiles: [{ network: 'GitHub', username: 'old', url: 'https://github.com/old' }] },
     work: [{ name: 'Paystack', position: 'Software Engineer', highlights: ['My own wording'] }],
     skills: [{ name: 'Languages', keywords: ['TypeScript'] }],
   };
-  const { resume: proposed } = parseCv(lines(CV));
+  const { resume: proposed } = await readCv(toPdf(CV), 'pdf');
 
   const defaults = defaultChoices(current, proposed);
   assert.deepEqual(defaults, { basics: 'fill', work: 'add', education: 'replace', skills: 'add', projects: 'replace', certificates: 'replace', languages: 'replace' });
@@ -201,9 +110,9 @@ test('merge: fill never overwrites, add only adds, replace is explicit, keep kee
   assert.equal(mergeResume(null, proposed, defaultChoices(null, proposed)).work?.length, 2, 'first import fills everything');
 });
 
-test('compare: counts and differences for the review screen', () => {
+test('compare: counts and differences for the review screen', async () => {
   const current: Resume = { basics: { name: 'Ada O.', email: 'ada.okafor@example.com' }, work: [{ name: 'Paystack', position: 'Software Engineer' }], skills: [{ name: 'Tools', keywords: ['docker'] }] };
-  const sections = compareSections(current, parseCv(lines(CV)).resume);
+  const sections = compareSections(current, (await readCv(toPdf(CV), 'pdf')).resume);
   const by = Object.fromEntries(sections.map((section) => [section.key, section]));
   assert.deepEqual(by.basics?.differences, [{ field: 'name', current: 'Ada O.', cv: 'Ada Okafor' }], 'same email in other case is not a difference');
   assert.deepEqual([by.work?.found, by.work?.current, by.work?.added], [2, 1, 1]);
