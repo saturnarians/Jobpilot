@@ -73,7 +73,7 @@ export async function buildDashboard(userId: string, tenantId: string, role: Rol
   nextActions.sort((a, b) => (a.priority === b.priority ? 0 : a.priority === 'high' ? -1 : 1));
 
   return {
-    account: { email, role, plan: plan.plan, billingEnabled: plan.billingEnabled, usage: plan.usage, limits: plan.limits },
+    account: { email, name: resume?.basics?.name ?? null, role, plan: plan.plan, billingEnabled: plan.billingEnabled, usage: plan.usage, limits: plan.limits },
     resume: { exists: Boolean(stored), version: stored?.version ?? 0, updatedAt: stored?.updatedAt ?? null, checks: resumeChecks },
     savedAnswers: answers.length,
     applications: { total: applications.length, byStatus, started: { last7Days, previous7Days: startedSince(14) - last7Days } },

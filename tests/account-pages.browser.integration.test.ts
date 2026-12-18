@@ -54,7 +54,7 @@ test('plan, tokens, AI key and data pages work; old links still lead to the righ
 
   await open('/account/data');
   assert.match(await page.innerText('#visits'), /No one has opened your account/);
-  await page.click('summary');
+  await page.click('#content-body summary');
   await page.fill('#delete-password', 'correct horse battery staple');
   await page.click('#delete');
   await page.locator('#delete-note', { hasText: 'Type DELETE MY ACCOUNT' }).waitFor();

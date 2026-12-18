@@ -19,7 +19,7 @@ test('Chrome accepts JobPilot as an installable app', { skip: !chrome && 'no Chr
   const blocked: string[] = [];
   page.on('console', (message) => { if (/Content Security Policy/.test(message.text())) blocked.push(message.text()); });
 
-  await page.goto(`${api.base}/dashboard`);
+  await page.goto(`${api.base}/queue`); // Not the overview: it sends a new account on to setup.
   const devtools = await context.newCDPSession(page);
   const { installabilityErrors } = await devtools.send('Page.getInstallabilityErrors');
   // Test contexts are incognito windows, where Chrome never installs apps; anything else is a real problem.

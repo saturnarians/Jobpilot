@@ -4,6 +4,7 @@ Short pages, one question each. They share the navigation in `layout.ts`.
 
 | Page | Answers | Data |
 |---|---|---|
+| `/welcome` | How do I start? See [onboarding.md](onboarding.md) | resume import, saved searches, recommendations |
 | `/dashboard` (Overview) | What needs me now? | `GET /api/v1/dashboard` |
 | `/queue` | Which matches should I act on? | `GET /api/v1/queue`, `POST /api/v1/queue/bulk` |
 | `/applications` | Where is each application? | `GET /api/v1/applications`, `POST /api/v1/applications/:id/applied` |
@@ -26,7 +27,7 @@ as they were and two open tabs cannot overwrite each other. Leaving with unsaved
   - missing resume sections
   - no saved answers
   - 80% of the monthly form-fill limit reached
-- **account**: email, role, plan, usage and limits.
+- **account**: email, name (from the resume), role, plan, usage and limits.
 - **resume**: version and which of basics, work, education and skills are filled.
 - **savedAnswers**: count.
 - **applications**: total, count by status, and how many were started in the last 7 days and in the 7 days before.
@@ -49,4 +50,5 @@ That is why the Overview has no "submitted" number: neither source is complete a
   a page, 8 on a phone, where each row becomes a card. `/api/v1/queue` returns at most 200 rows; the page says so
   when there are more.
 - Text is set as DOM text, never as HTML from data, under the same nonce-based CSP as the other pages.
-- Navigation is one sidebar: fixed from 1024px, a native popover below that, plus a bottom bar on phones.
+- Navigation is one sidebar: fixed from 1024px, a native popover below that, plus a bottom bar on phones. Less used pages are
+  under *More tools*. **Go to…** (Ctrl K, or Cmd K on a Mac) finds a page by name.

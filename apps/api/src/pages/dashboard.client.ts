@@ -2,11 +2,19 @@
 import type { Dashboard } from '../application/dashboard.ts';
 
 const { byId, el, api, start, messageOf } = app;
-const SHOWN = 5;
+const SHOWN = 3;
+/** Browser storage can be switched off; then nothing is remembered. */
+const remembered = (key: string) => { try { return localStorage.getItem(key); } catch { return null; } };
 
 void start(async () => {
   const { data } = await api<{ data: Dashboard }>('/api/v1/dashboard');
   const { account, applications, queue, nextActions, suggestion } = data;
+  // A new account starts with the setup page (docs/features/onboarding.md), until it is done or skipped.
+  // An admin helping that person stays on the overview.
+  if (account.role === 'USER' && !data.resume.exists && !queue.savedSearches && !applications.total && !remembered('jobpilot.setup') && !document.querySelector('.support-bar')) { location.replace('/welcome'); return new Promise<void>(() => {}); }
+  const firstName = account.name?.split(' ')[0];
+  byId('hero-title').textContent = firstName ? `Welcome back, ${firstName}` : 'Welcome to JobPilot';
+  const settingUp = showSetup(data);
   byId('intro').textContent = `${account.email ?? 'Signed in'} · ${account.plan === 'SELF_HOSTED' ? 'Self-hosted, no limits' : `${account.plan} plan`}`;
 
   const number = (id: string, value: number, note: string) => { byId(id).textContent = value.toLocaleString(); byId(`${id}-note`).textContent = note; };
@@ -16,14 +24,39 @@ void start(async () => {
   const { last7Days, previous7Days } = applications.started;
   number('kpi-started', last7Days, `last 7 days; ${previous7Days.toLocaleString()} in the 7 days before`);
 
-  byId('action-list').replaceChildren(...nextActions.slice(0, SHOWN).map((action) => el('li', [
+  // The setup bar already asks for these.
+  const actions = settingUp ? nextActions.filter((action) => !['resume', 'saved-search'].includes(action.id)) : nextActions;
+  byId('action-list').replaceChildren(...actions.slice(0, SHOWN).map((action) => el('li', [
     el('a', action.title, { href: action.href }), el('p', action.detail, { class: 'muted' }),
   ], action.priority === 'high' ? { class: 'high' } : {})));
-  byId('no-actions').hidden = nextActions.length > 0;
-  byId('more-actions').hidden = nextActions.length <= SHOWN;
+  byId('no-actions').hidden = actions.length > 0;
+  byId('more-actions').hidden = actions.length <= SHOWN;
 
   byId('coach').hidden = !suggestion;
   if (suggestion) { byId('coach').dataset.id = suggestion.id; byId('coach-message').textContent = suggestion.message; }
+});
+
+/** The steps left before JobPilot can find and fill jobs. Returns whether the bar is showing. */
+function showSetup({ resume, queue, applications }: Dashboard): boolean {
+  const steps = [
+    { text: 'Resume', action: 'Add your resume', done: resume.exists, href: '/welcome' }, { text: 'Job search', action: 'Set up a search', done: queue.savedSearches > 0, href: resume.exists ? '/welcome' : '/jobs' },
+    { text: 'First application', action: 'Pick a job', done: applications.total > 0, href: '/jobs?view=recommended' },
+  ];
+  const left = steps.filter((step) => !step.done);
+  const showing = left.length > 0 && remembered('jobpilot.setup-bar') !== 'hidden';
+  byId('setup-bar').hidden = !showing;
+  if (!showing) return false;
+  byId('setup-title').textContent = left.length === 1 ? 'One step left' : `${left.length} steps left to finish setting up`;
+  byId<HTMLProgressElement>('setup-progress').value = steps.length - left.length;
+  byId('setup-steps').replaceChildren(...steps.map((step) => el('span', `${step.done ? '✓ ' : ''}${step.text}`, { class: step.done ? 'chip done' : 'chip' })));
+  const next = byId<HTMLAnchorElement>('setup-next');
+  next.href = left[0]!.href;
+  next.textContent = left[0]!.action;
+  return true;
+}
+byId('setup-hide').addEventListener('click', () => {
+  byId('setup-bar').hidden = true;
+  try { localStorage.setItem('jobpilot.setup-bar', 'hidden'); } catch { /* storage is off: it is back on the next visit */ }
 });
 
 async function decide(action: 'accept' | 'dismiss') {

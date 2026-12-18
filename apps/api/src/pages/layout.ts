@@ -11,28 +11,28 @@ export function escapeHtml(value: string): string {
   return value.replace(/[&<>"']/g, (character) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[character]!);
 }
 
-const icon = (path: string) => `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${path}"/></svg>`;
+export const icon = (path: string) => `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${path}"/></svg>`;
+const MORE = 'More tools';
 const NAV = [
-  ['', [
+  ['Your workspace', [
     ['/dashboard', 'Overview', 'M4 4h7v7H4zM13 4h7v4h-7zM13 11h7v9h-7zM4 14h7v6H4z'],
+    ['/jobs', 'Find jobs', 'M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14zM16 16l5 5'],
     ['/queue', 'Queue', 'M4 6h16M4 12h16M4 18h10'],
     ['/applications', 'Applications', 'M4 8h16v11H4zM9 8V5h6v3'],
     ['/form-fills', 'Form fills', 'M5 3h14v18H5zM9 8h6M9 12h6M9 16h3'],
+    ['/automation', 'Automation', 'M13 3 5 14h6l-1 7 8-11h-6z'],
+    ['/resume', 'Resume', 'M12 4a4 4 0 1 0 0 8 4 4 0 0 0 0-8zM4 21c0-4 4-6 8-6s8 2 8 6'],
+    ['/account', 'Account', 'M4 7h9M17 7h3M4 17h3M11 17h9M13 5v4M7 15v4'],
   ]],
-  ['Find work', [
-    ['/jobs', 'Find jobs', 'M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14zM16 16l5 5'],
+  [MORE, [
     ['/jobs/chat', 'Search chat', 'M4 5h16v11H9l-5 4z'],
     ['/launch', 'Analyse a job', 'M5 3h10l4 4v14H5zM9 11h6M9 15h6'],
-    ['/prepare', 'Instant preparation', 'M13 3 5 14h6l-1 7 8-11h-6z'],
-  ]],
-  ['Your setup', [
-    ['/resume', 'Resume', 'M12 4a4 4 0 1 0 0 8 4 4 0 0 0 0-8zM4 21c0-4 4-6 8-6s8 2 8 6'],
-    ['/automation', 'Automation', 'M12 3v4M7 7h10v10H7zM3 12h4M17 12h4M12 17v4'],
-    ['/account', 'Account', 'M4 7h9M17 7h3M4 17h3M11 17h9M13 5v4M7 15v4'],
+    ['/prepare', 'Instant preparation', 'M12 3v4M7 7h10v10H7zM3 12h4M17 12h4M12 17v4'],
   ]],
 ] as const;
 const ADMIN = ['/admin', 'Admin', 'M12 3l8 3v6c0 5-4 8-8 9-4-1-8-4-8-9V6z'] as const;
 const MENU = 'M4 6h16M4 12h16M4 18h16';
+const SEARCH = 'M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14zM16 16l5 5';
 /** The phone's bottom bar: the daily pages. Everything else is behind "More", which opens the same sidebar. */
 const TABS = ['/dashboard', '/queue', '/jobs', '/applications'];
 
@@ -42,18 +42,30 @@ const TABS = ['/dashboard', '/queue', '/jobs', '/applications'];
  */
 function navigation(current: string): string {
   const link = ([href, label, path]: readonly [string, string, string]) => `<a href="${href}"${href === current ? ' aria-current="page"' : ''}>${icon(path)}${label}</a>`;
-  const groups = NAV.map(([title, links]) => `${title ? `<h2>${title}</h2>` : ''}<ul>${links.map((item) => `<li>${link(item)}</li>`).join('')}${
-    title === 'Your setup' ? `<li id="admin-link" hidden>${link(ADMIN)}</li>` : ''}</ul>`).join('');
+  const groups = NAV.map(([title, links]) => {
+    const list = `<ul>${links.map((item) => `<li>${link(item)}</li>`).join('')}${title === MORE ? '' : `<li id="admin-link" hidden>${link(ADMIN)}</li>`}</ul>`;
+    return title === MORE ? `<details${links.some(([href]) => href === current) ? ' open' : ''}><summary>${title}</summary>${list}</details>` : `<h2>${title}</h2>${list}`;
+  }).join('');
   const tabs = NAV.flatMap(([, links]) => links.filter(([href]) => TABS.includes(href)))
     .sort((a, b) => TABS.indexOf(a[0]) - TABS.indexOf(b[0])).map(link).join('');
   return `<a class="skip-link" href="#content">Skip to content</a>
-<header class="topbar"><a class="brand" href="/dashboard">JobPilot</a><button type="button" class="secondary" popovertarget="menu">${icon(MENU)}Menu</button></header>
+<header class="topbar"><a class="brand" href="/dashboard">JobPilot</a><button id="palette-open" type="button" class="secondary" aria-haspopup="dialog">${icon(SEARCH)}<span>Go to…</span><kbd>Ctrl K</kbd></button><button type="button" class="secondary menu-button" popovertarget="menu">${icon(MENU)}Menu</button></header>
+<dialog id="palette" aria-label="Go to a page"><input id="palette-search" type="search" placeholder="Go to…" aria-label="Page name" autocomplete="off"><ul id="palette-list"></ul><p id="palette-none" class="muted" hidden>No page with that name.</p></dialog>
 <nav class="tabbar" aria-label="Main">${tabs}<button type="button" popovertarget="menu">${icon(MENU)}More</button></nav>
 <nav id="menu" class="sidebar" popover aria-label="All pages"><a class="brand" href="/dashboard">JobPilot</a>${groups}</nav>`;
 }
 
 const SHELL_SCRIPT = `fetch('/api/v1/auth/me').then((response)=>response.ok?response.json():null).then((me)=>{if(me)document.getElementById('admin-link').hidden=me.data.role==='USER';}).catch(()=>{});
-document.querySelector('.subnav [aria-current]')?.scrollIntoView({block:'nearest',inline:'center'});`;
+document.querySelector('.subnav [aria-current]')?.scrollIntoView({block:'nearest',inline:'center'});
+{const palette=document.getElementById('palette');const search=document.getElementById('palette-search');const list=document.getElementById('palette-list');
+const draw=()=>{const wanted=search.value.trim().toLowerCase();const found=[...document.querySelectorAll('#menu li:not([hidden]) a')].filter((link)=>link.textContent.toLowerCase().includes(wanted));
+list.replaceChildren(...found.map((link)=>{const item=document.createElement('li');item.append(link.cloneNode(true));return item;}));document.getElementById('palette-none').hidden=found.length>0;};
+const open=()=>{if(palette.open)return;search.value='';draw();palette.showModal();};
+document.getElementById('palette-open').addEventListener('click',open);search.addEventListener('input',draw);
+search.addEventListener('keydown',(event)=>{if(event.key==='Enter')list.querySelector('a')?.click();});
+palette.addEventListener('keydown',(event)=>{if(event.key!=='ArrowDown'&&event.key!=='ArrowUp')return;event.preventDefault();const stops=[search,...list.querySelectorAll('a')];stops[(stops.indexOf(document.activeElement)+(event.key==='ArrowDown'?1:-1)+stops.length)%stops.length].focus();});
+palette.addEventListener('click',(event)=>{if(event.target===palette)palette.close();});
+document.addEventListener('keydown',(event)=>{if((event.ctrlKey||event.metaKey)&&event.key.toLowerCase()==='k'){event.preventDefault();open();}});}`;
 
 /** `current` (a path in NAV, or any other path for a page that is not in it) turns on the wide layout with the navigation. */
 export function page(body: string, script: string, title = 'Instant Apply', current?: string): { html: string; nonce: string } {
