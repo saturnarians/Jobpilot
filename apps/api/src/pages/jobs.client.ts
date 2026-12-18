@@ -7,6 +7,7 @@ interface Pay { payMin?: number | null; payMax?: number | null; payCurrency?: st
 interface Job extends Pay {
   id: string; title: string; company: string; location: string | null; workMode: string | null; applyUrl: string | null; sourceUrl: string | null;
   postedAt: string | null; firstSeenAt?: string; attribution: string | null; sourceName: string; description?: string | null;
+  companyLogo?: string | null; companyEmployees?: number | null; companyEmployeesYear?: number | null;
   fit?: Fit | null; missing?: string[]; queueStatus?: QueueStatus | null;
 }
 type AiToday = 'OK' | 'USER_LIMIT' | 'DAILY_LIMIT';
@@ -61,10 +62,20 @@ const scoreBadge = ({ score, method }: Fit) => el('span', `${score}/10${method =
   title: method === 'AI' ? 'Scored by AI against your resume' : 'Estimate from matching words in your resume' });
 const facts = (job: Job) => [job.location, MODE[job.workMode ?? ''], pay(job), ago(job.postedAt ?? job.firstSeenAt)].filter((fact): fact is string => Boolean(fact));
 
+const detailFacts = (job: Job) => [...facts(job), ...(job.companyEmployees ? [`About ${job.companyEmployees.toLocaleString()} employees (Wikidata, ${job.companyEmployeesYear})`] : [])];
+/** The company's logo, or its first letter when there is none or it does not load. */
+function logo(job: Job) {
+  const letter = el('span', job.company.trim().charAt(0).toUpperCase() || '?', { class: 'round-icon', 'aria-hidden': 'true' });
+  if (!job.companyLogo) return letter;
+  const image = el('img', '', { src: job.companyLogo, alt: '', loading: 'lazy', class: 'round-icon' });
+  image.addEventListener('error', () => image.replaceWith(letter));
+  return image;
+}
+
 // ---- The list
 
 function card(job: Job) {
-  const open = el('button', [
+  const open = el('button', [logo(job),
     el('span', [el('strong', job.title), el('span', job.company, { class: 'muted' })], { class: 'job-name' }), ...(job.fit ? [scoreBadge(job.fit)] : []),
     el('span', facts(job).map(chip), { class: 'chips' }),
   ], { type: 'button', class: 'job-card' });
@@ -112,9 +123,9 @@ function showDetail(job: Job) {
   const credit = job.attribution ?? job.sourceName ?? 'Original posting';
   const description = el('div', '');
   const result = el('p', '', { class: 'muted', role: 'status' });
-  detail.replaceChildren(back, el('div', [el('span', job.company.trim().charAt(0).toUpperCase() || '?', { class: 'round-icon', 'aria-hidden': 'true' }),
+  detail.replaceChildren(back, el('div', [logo(job),
     el('div', [el('h2', job.title, { id: 'detail-title', tabindex: '-1' }), el('p', job.company, { class: 'muted' })]), ...(job.fit ? [scoreBadge(job.fit)] : [])], { class: 'job-head' }),
-  el('p', facts(job).map(chip), { class: 'chips' }), actions(job, result), result);
+  el('p', detailFacts(job).map(chip), { class: 'chips' }), actions(job, result), result);
   if (job.fit?.reasons.length) detail.append(el('div', [el('h3', 'How it fits you'), el('p', job.fit.reasons.join(' '))], { class: 'job-fit' }));
   if (job.missing?.length) detail.append(el('h3', 'Not shown in your profile'), el('p', job.missing.map(chip), { class: 'chips' }));
   detail.append(description, el('p', source ? el('a', credit, { href: source, target: '_blank', rel: 'noopener noreferrer' }) : credit, { class: 'muted attribution' }));
@@ -131,7 +142,7 @@ async function loadRest(job: Job, holder: HTMLElement) {
     const { data } = await api<{ data: Job }>(`/api/v1/jobs/${encodeURIComponent(job.id)}`);
     Object.assign(job, { description: data.description ?? null, payMin: data.payMin, payMax: data.payMax, payCurrency: data.payCurrency, payPeriod: data.payPeriod, paySource: data.paySource });
     if (chosen !== job) return; // another job was opened meanwhile
-    detail.querySelector('.chips')?.replaceWith(el('p', facts(job).map(chip), { class: 'chips' }));
+    detail.querySelector('.chips')?.replaceWith(el('p', detailFacts(job).map(chip), { class: 'chips' }));
     showDescription(job, holder);
   } catch (error) { holder.replaceChildren(el('p', `The description could not be loaded. ${messageOf(error)}`, { class: 'muted' })); }
 }

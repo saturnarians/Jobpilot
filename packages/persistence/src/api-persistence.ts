@@ -62,6 +62,10 @@ export function trigramMatchQuery(phrases: string[]): string | null {
  * HTTP-facing persistence operations. SQL stays here rather than in request handlers;
  * every owner-scoped operation includes both user and tenant predicates.
  */
+/** Logo and size of a job's company, for queries that select from `jobs j` (041_company_details.sql). */
+export const COMPANY_COLUMNS = `'/api/v1/company-logos/' || c.logo_id AS "companyLogo",c.employees AS "companyEmployees",c.employees_year AS "companyEmployeesYear"`;
+export const COMPANY_JOIN = `LEFT JOIN company_details c ON c.source_id=j.source_id AND c.company IN (j.company,'')`;
+
 export class ApiPersistence {
   private readonly database: DatabasePort;
   constructor(database: DatabasePort) { this.database = database; }
@@ -185,8 +189,8 @@ export class ApiPersistence {
       const rows = await tx.query(`SELECT j.id,j.title,j.company,j.location,j.work_mode AS "workMode",j.description,
         j.apply_url AS "applyUrl",j.source_url AS "sourceUrl",j.posted_at AS "postedAt",j.first_seen_at AS "firstSeenAt",
         j.last_seen_at AS "lastSeenAt",s.id AS "sourceId",s.name AS "sourceName",s.attribution,
-        j.pay_min AS "payMin",j.pay_max AS "payMax",j.pay_currency AS "payCurrency",j.pay_period AS "payPeriod",j.pay_source AS "paySource"
-        FROM jobs j JOIN job_sources s ON s.id=j.source_id WHERE ${whereSql}
+        j.pay_min AS "payMin",j.pay_max AS "payMax",j.pay_currency AS "payCurrency",j.pay_period AS "payPeriod",j.pay_source AS "paySource",${COMPANY_COLUMNS}
+        FROM jobs j JOIN job_sources s ON s.id=j.source_id ${COMPANY_JOIN} WHERE ${whereSql}
         ORDER BY COALESCE(j.posted_at,j.last_seen_at) DESC,j.id ASC LIMIT ${limit} OFFSET ${offset}`,
         [...params,search.limit,search.offset]);
       return cap && counted > cap ? { rows, total: cap, totalIsLowerBound: true } : { rows, total: counted };
@@ -228,8 +232,12 @@ export class ApiPersistence {
     return this.database.queryOne(`SELECT j.id,j.title,j.company,j.location,j.work_mode AS "workMode",j.description,
       j.apply_url AS "applyUrl",j.source_url AS "sourceUrl",j.posted_at AS "postedAt",j.first_seen_at AS "firstSeenAt",
       j.last_seen_at AS "lastSeenAt",s.id AS "sourceId",s.name AS "sourceName",s.attribution,
-      j.pay_min AS "payMin",j.pay_max AS "payMax",j.pay_currency AS "payCurrency",j.pay_period AS "payPeriod",j.pay_source AS "paySource"
-      FROM jobs j JOIN job_sources s ON s.id=j.source_id WHERE j.id=$1 AND j.active=1`, [jobId]);
+      j.pay_min AS "payMin",j.pay_max AS "payMax",j.pay_currency AS "payCurrency",j.pay_period AS "payPeriod",j.pay_source AS "paySource",${COMPANY_COLUMNS}
+      FROM jobs j JOIN job_sources s ON s.id=j.source_id ${COMPANY_JOIN} WHERE j.id=$1 AND j.active=1`, [jobId]);
+  }
+
+  async getCompanyLogo(logoId: string): Promise<{ type: string; image: Uint8Array } | undefined> {
+    return this.database.queryOne('SELECT logo_type AS "type",logo_image AS "image" FROM company_details WHERE logo_id=$1 LIMIT 1', [logoId]);
   }
 
   async getJobForPreparation(jobId: string): Promise<Record<string, unknown> | undefined> {

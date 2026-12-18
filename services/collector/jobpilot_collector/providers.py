@@ -5,6 +5,7 @@ Every provider here publishes a documented, keyless, read-only API intended for 
 JSON of one response and return canonical dicts, so they can be tested offline against saved fixtures.
 
 Canonical record: id, title, company, location, work_mode, description, apply_url, source_url, posted_at.
+Optional: pay (pay.py), company_logo (companies.py).
 """
 from __future__ import annotations
 
@@ -373,6 +374,7 @@ def _himalayas(payload: Any, _company: str | None) -> list[dict[str, Any]]:
             "id": _text(job.get("guid")) or link,
             "title": _text(job.get("title")),
             "company": _text(job.get("companyName")),
+            "company_logo": _text(job.get("companyLogo")),
             "location": _location(location),
             "work_mode": "REMOTE",  # Himalayas lists remote jobs only.
             "description": _html_to_text(_text(job.get("description")) or _text(job.get("excerpt")) or ""),

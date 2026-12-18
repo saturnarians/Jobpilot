@@ -89,6 +89,17 @@ export async function jobRoutes(ctx: AuthedContext): Promise<unknown> {
     return send(response, 200, { data: { deleted: true } });
   }
 
+  // A logo's address is the hash of its bytes, so a browser may keep it forever.
+  const logoMatch = url.pathname.match(/^\/api\/v1\/company-logos\/([0-9a-f]{64})$/);
+  if (logoMatch && method === 'GET') {
+    const logo = await persistence.getCompanyLogo(logoMatch[1]!);
+    if (!logo) return send(response, 404, { error: { code: 'NOT_FOUND', message: 'Logo not found.' } });
+    response.setHeader('content-type', logo.type);
+    response.setHeader('cache-control', 'private, max-age=31536000, immutable');
+    response.end(logo.image);
+    return;
+  }
+
   const jobMatch = url.pathname.match(/^\/api\/v1\/jobs\/([^/]+)$/);
   if (jobMatch && method === 'GET') {
     const row = await persistence.getJob(decodeURIComponent(jobMatch[1]));

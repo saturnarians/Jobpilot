@@ -23,6 +23,9 @@ async function setup(t: test.TestContext, width: number) {
     const posted = new Date(Date.now() - i * 86_400_000).toISOString();
     job.run(`job-${i}`, `${i}`, `Frontend Developer ${i}`, `Company ${i}`, `Build page ${i} with TypeScript and React. <b>Not bold</b>\n\n${'Long text. '.repeat(200)}`, i % 2 ? 'REMOTE' : 'ONSITE', `https://example.com/${i}/apply`, `https://example.com/${i}`, posted, now, now, `${i}`);
   }
+  // A one-pixel logo for the whole board, and its size.
+  db.prepare(`INSERT INTO company_details (source_id, company, employees, employees_year, logo_id, logo_type, logo_image) VALUES ('s', '', 1200, 2026, ?, 'image/png', ?)`)
+    .run('a'.repeat(64), Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64'));
   db.close();
   const call = (method: string, path: string, body?: unknown) => fetch(api.base + path, { method, headers: { cookie, origin: api.base, 'content-type': 'application/json' }, body: body ? JSON.stringify(body) : undefined });
   assert.equal((await call('PUT', '/api/v1/resume', { resume: { basics: { name: 'Ada', label: 'Frontend Developer' }, skills: [{ name: 'Web', keywords: ['TypeScript', 'React'] }] }, expectedVersion: 0 })).status, 200);
@@ -54,6 +57,8 @@ test('wide screen: the chosen job is shown beside the list; search, more, save a
   assert.equal(await page.isVisible('#results'), true);
   assert.equal(await page.locator('.job-card[aria-current]').count(), 1);
   assert.match(await page.innerText('#detail'), /USD 60K–90K \/ year/i);
+  assert.match(await page.innerText('#detail'), /About 1,200 employees \(Wikidata, 2026\)/);
+  assert.equal(await page.locator('#detail img').evaluate(async (image: HTMLImageElement) => { await image.decode(); return image.naturalWidth; }), 1, 'the logo is served and drawn');
   assert.match(await page.innerText('#detail pre'), /<b>Not bold<\/b>/, 'a description is shown as text');
   await page.getByRole('button', { name: 'Save', exact: true }).click();
   await page.getByRole('button', { name: 'Saved', exact: true }).waitFor();
@@ -69,6 +74,7 @@ test('wide screen: the chosen job is shown beside the list; search, more, save a
   await page.locator('#jobs-status', { hasText: '25 matched jobs' }).waitFor();
   await page.locator('#detail pre').waitFor();
   assert.match(await page.innerText('#detail'), /USD 60K/i);
+  assert.match(await page.innerText('#detail'), /About 1,200 employees/);
   const gone = await page.innerText('#detail-title');
   await page.getByRole('button', { name: 'Not for me' }).click();
   await page.locator('#jobs-status', { hasText: '24 left' }).waitFor();
@@ -77,6 +83,14 @@ test('wide screen: the chosen job is shown beside the list; search, more, save a
   assert.match(await page.innerText('#prepare-note'), /I agree that JobPilot may retrieve/);
   await fits('matched');
   assert.deepEqual(errors, []);
+});
+
+test('a logo that does not load becomes the first letter of the company', { skip }, async (t) => {
+  const { page, open } = await setup(t, 1280);
+  await page.route('**/api/v1/company-logos/*', (route) => route.fulfill({ status: 404, body: '' }));
+  await open('/jobs');
+  await page.locator('#detail span.round-icon', { hasText: 'C' }).waitFor();
+  await page.locator('.job-card').first().locator('span.round-icon', { hasText: 'C' }).waitFor();
 });
 
 test('answers that arrive late do not touch the job or the list opened since', { skip }, async (t) => {

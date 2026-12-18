@@ -13,6 +13,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import re
 import sys
 import time
 import uuid
@@ -38,6 +39,8 @@ class RegistrySource:
     policy: SourcePolicy
     board: str | None
     region: str | None
+    # The company's Wikidata item, checked by hand (companies.py).
+    wikidata: str | None = None
 
 
 def load_registry(path: Path = DEFAULT_REGISTRY) -> list[RegistrySource]:
@@ -48,7 +51,8 @@ def load_registry(path: Path = DEFAULT_REGISTRY) -> list[RegistrySource]:
     sources: list[RegistrySource] = []
     for entry in document["sources"]:
         source = build_source(providers, entry["provider"], entry.get("board"), entry.get("region"),
-                              company=entry.get("company"), source_id=entry.get("id"), enabled=bool(entry.get("enabled", True)))
+                              company=entry.get("company"), source_id=entry.get("id"), enabled=bool(entry.get("enabled", True)),
+                              wikidata=entry.get("wikidata"))
         if source.policy.source_id in seen:
             raise ValueError(f"Duplicate source id {source.policy.source_id} in {path}.")
         seen.add(source.policy.source_id)
@@ -62,9 +66,12 @@ def load_providers(path: Path = DEFAULT_REGISTRY) -> dict[str, dict[str, Any]]:
 
 
 def build_source(providers: dict[str, dict[str, Any]], provider: str, board: str | None, region: str | None, *,
-                 company: str | None = None, source_id: str | None = None, enabled: bool = True) -> RegistrySource:
+                 company: str | None = None, source_id: str | None = None, enabled: bool = True,
+                 wikidata: str | None = None) -> RegistrySource:
     """One validated source. Registry entries and suggested boards (suggestions.py) are built the same way, so a
     suggested board gets exactly the provider's terms, host allowlist and limits."""
+    if wikidata is not None and not re.fullmatch(r"Q[1-9]\d*", wikidata):
+        raise ValueError(f"{wikidata!r} is not a Wikidata item id.")
     rules = providers[provider]
     source_id = source_id or (f"{provider}-{board}" if board else provider)
     url = feed_url(provider, board)
@@ -92,7 +99,7 @@ def build_source(providers: dict[str, dict[str, Any]], provider: str, board: str
         board=board,
     )
     policy.validate()
-    return RegistrySource(policy=policy, board=board, region=region)
+    return RegistrySource(policy=policy, board=board, region=region, wikidata=wikidata)
 
 
 def is_due(store: JobStore, policy: SourcePolicy, now: datetime) -> bool:
@@ -272,6 +279,7 @@ def main(argv: list[str] | None = None) -> int:
     instance = f"collector:{uuid.uuid4()}"
     started_at = datetime.now(timezone.utc).isoformat(timespec="seconds")
     # Boards suggested by pasted links (suggestions.py) join a full pass; `--only` runs exactly what was named.
+    from .companies import refresh_companies
     from .suggestions import added_sources, check_suggestions
     providers = load_providers(args.registry)
     registry_ids = {source.policy.source_id for source in load_registry(args.registry)}
@@ -285,6 +293,7 @@ def main(argv: list[str] | None = None) -> int:
                 suggested = added_sources(store, providers, registry_ids)
             totals = collect_pass(store, sources + suggested)
             totals["suggestedSources"] = len(suggested)
+            totals.update(refresh_companies(store, sources))
             store.record_heartbeat(instance, started_at, {"lastPass": totals, "suggestionsChecked": checked, "loopSeconds": args.loop})
         finally:
             store.close()

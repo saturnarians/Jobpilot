@@ -417,7 +417,7 @@ main:has(.setup) { width: auto; max-width: 800px; margin: 0 auto; padding: 16px 
 .job-search :is(input, select) { height: 46px; margin: 0; padding: 8px 12px; border-radius: var(--jp-radius-sm); font-size: 16px; }
 .job-search button { margin: 0; min-height: 46px; padding: 10px 20px; }
 .job-list ol { display: grid; gap: 12px; margin: 0 0 16px; padding: 0; list-style: none; }
-.job-card { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 12px; align-items: start; width: 100%; margin: 0; padding: 16px; border: 1px solid var(--jp-color-border); border-radius: var(--jp-radius-card);
+.job-card { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 12px; align-items: start; width: 100%; margin: 0; padding: 16px; border: 1px solid var(--jp-color-border); border-radius: var(--jp-radius-card);
   background: var(--jp-color-surface); color: var(--jp-color-text); font: inherit; text-align: left; }
 .job-card:hover { border-color: var(--jp-color-accent); }
 .job-card[aria-current] { border-color: var(--jp-color-accent); background: color-mix(in srgb, var(--jp-color-accent) 6%, var(--jp-color-surface)); box-shadow: inset 4px 0 0 var(--jp-color-accent); }
@@ -427,7 +427,8 @@ main:has(.setup) { width: auto; max-width: 800px; margin: 0 auto; padding: 16px 
 :is(.job-card, .job-head) .score { margin: 0; font-size: 14px; white-space: nowrap; }
 .job-head { display: flex; gap: 14px; align-items: start; margin-bottom: 16px; }
 .job-head > div { flex: 1; min-width: 0; }
-.job-head .round-icon { font-weight: 800; font-size: 18px; }
+:is(.job-card, .job-head) .round-icon { font-weight: 800; font-size: 18px; }
+img.round-icon { box-sizing: border-box; padding: 5px; border: 1px solid var(--jp-color-border); border-radius: 10px; background: var(--jp-color-logo-bg); object-fit: contain; }
 .shell .job-head h2 { margin: 0 0 4px; font-size: 22px; line-height: 1.25; overflow-wrap: anywhere; }
 .job-head p { margin: 0; }
 #detail h3 { margin: 24px 0 8px; font-size: 16px; }

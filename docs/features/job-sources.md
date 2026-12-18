@@ -205,6 +205,29 @@ When a job appears in more than one source (an aggregator and the employer's own
 
 The collector stores `dedupe_key` and `dedupe_rank` on each job (migration 019).
 
+## Company logos and sizes
+
+Job cards show the company's logo, and the open job its size, when a source allows it
+(`companies.py`, table `company_details`). Without a logo the card shows the company's first letter.
+
+| What | From | Rules |
+|---|---|---|
+| Logo, Himalayas jobs | `companyLogo` in the feed | Downloaded from Himalayas' image host. |
+| Logo, company boards | Wikidata (P154), file from Wikimedia Commons | Only files marked public domain or CC0, so no credit is owed. The logo stays the company's trademark; JobPilot only uses it to show whose job it is. |
+| Number of employees, company boards | Wikidata (P1128, CC0) | Only counts dated within the last 3 years, shown with their year. |
+
+- **Company boards need `"wikidata": "Q…"` in the registry** (119 have it). Check the item by hand: it must be the
+  company, with its website. Matching by name picked a film for Calm and a person for HubSpot. Leave it out when unsure.
+- **Served by JobPilot** (`/api/v1/company-logos/{hash}`), so a job page never tells another site who is looking.
+  PNG, JPEG and WebP up to 200 KB, recognised by their bytes; never SVG, which can carry scripts.
+- **Polite:** 60 logos per pass, one a second. Facts are asked again after 30 days, a failed logo after 7.
+  Details of companies without open jobs are deleted.
+- **Not collected:**
+  - *Company ratings.* Glassdoor, Indeed and LinkedIn forbid collecting theirs, and no open source has them. They need
+    a licensed data provider.
+  - *Jobicy logos.* Its feed names them, but its site refuses to let programs download them.
+  - *Arbeitnow, Greenhouse, Lever, Ashby* send no logo.
+
 ## Pay
 
 Each job card shows the pay range when the posting has one, with where the figure came from.
