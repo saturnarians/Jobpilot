@@ -323,6 +323,29 @@ label.choice:has(input:disabled) { cursor: not-allowed; background: var(--jp-col
 label.choice input { flex: none; width: 18px; height: 18px; margin: 2px 0 0; }
 label.choice .muted { display: block; margin-top: 4px; line-height: 1.5; }
 
+/* Automation: folded answers with their state, and the fit score slider */
+.fold { margin-top: 10px; border: 1px solid var(--jp-color-border); border-radius: var(--jp-radius); }
+.shell .fold summary { display: flex; align-items: center; gap: 12px; min-height: 56px; padding: 8px 16px; color: var(--jp-color-text); list-style: none; }
+.fold summary::-webkit-details-marker { display: none; }
+.fold summary::after { content: ""; flex: none; width: 8px; height: 8px; margin: -4px 4px 0 0; border: solid var(--jp-color-text-muted); border-width: 0 2px 2px 0; transform: rotate(45deg); }
+.fold[open] summary::after { margin-top: 4px; transform: rotate(225deg); }
+.fold-title { flex: 1; min-width: 0; }
+.fold :is(.state, select) { margin: 0; }
+.fold .state { font-size: 14px; font-weight: 400; text-align: right; }
+.fold .tick { flex: none; width: 26px; height: 26px; border: 2px solid var(--jp-color-border); border-radius: 50%; line-height: 22px; text-align: center; font-size: 14px; }
+.fold.done .tick { border-color: transparent; background: color-mix(in srgb, var(--jp-color-success) 14%, transparent); color: var(--jp-color-success); }
+.fold.done .tick::before { content: "✓"; }
+.fold > :not(summary) { margin: 8px 16px 16px; }
+.fold > [role=status]:empty, #score-result:empty { display: none; }
+.form-grid p.wide { margin: 0; }
+.setting { display: grid; gap: 8px 32px; align-items: center; }
+.setting label { margin: 0; }
+.setting p { margin: 4px 0 0; }
+.slider { display: flex; gap: 16px; align-items: center; }
+.slider input { flex: 1; min-width: 0; height: 44px; padding: 0; border: 0; background: none; accent-color: var(--jp-color-accent); }
+.slider .chip { min-width: 64px; justify-content: center; font-weight: 700; font-variant-numeric: tabular-nums; }
+@media (min-width: 700px) { .setting { grid-template-columns: 1fr 1.4fr; } }
+
 /* Shared by the overview and the first-run setup */
 a.button:not(.quiet, #google) { display: inline-block; padding: 12px 20px; border-radius: var(--jp-radius-button); background: var(--jp-color-accent); color: var(--jp-color-on-accent); font-weight: 700; font-size: 15px; text-decoration: none; }
 .round-icon { display: inline-grid; flex: none; place-items: center; width: 44px; height: 44px; border-radius: 50%; background: color-mix(in srgb, var(--jp-color-accent) 10%, transparent); color: var(--jp-color-accent-soft); }

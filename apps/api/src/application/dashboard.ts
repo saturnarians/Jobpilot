@@ -66,7 +66,7 @@ export async function buildDashboard(userId: string, tenantId: string, role: Rol
   if (missing.length && noMatches?.reason !== 'NO_CV') nextActions.push({ id: 'resume', title: stored ? 'Complete your resume' : 'Build your resume',
     detail: `Missing: ${missing.join(', ')}. Forms and tailored answers are filled from it.`, href: missing[0] === 'basics' ? '/resume' : missing[0] === 'skills' ? '/resume/skills' : '/resume/experience', priority: stored ? 'normal' : 'high' });
   if (answers.length === 0) nextActions.push({ id: 'answers', title: 'Save answers to common questions',
-    detail: 'Notice period, work authorisation and similar answers are reused across applications.', href: '/resume', priority: 'normal' });
+    detail: 'Notice period, work authorisation and similar answers are reused across applications.', href: '/automation', priority: 'normal' });
   const limit = plan.limits.rehearsalsPerMonth;
   if (limit !== null && plan.usage.rehearsals >= limit * 0.8) nextActions.push({ id: 'plan', title: 'You are close to this month\'s limit',
     detail: `${plan.usage.rehearsals} of ${limit} form fills used.`, href: '/account', priority: 'normal' });

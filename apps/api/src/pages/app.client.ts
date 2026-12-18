@@ -52,7 +52,7 @@ const appHelpers = (() => {
   };
 
   /** Runs what a button does: the button is off and `note` says so until it ends, then shows the result or the reason it failed. */
-  const act = async (button: HTMLButtonElement, note: HTMLElement, working: string, work: () => Promise<string>): Promise<void> => {
+  const act = async (button: HTMLButtonElement | HTMLInputElement, note: HTMLElement, working: string, work: () => Promise<string>): Promise<void> => {
     button.disabled = true;
     note.textContent = working;
     try { note.textContent = await work(); } catch (error) { note.textContent = messageOf(error); } finally { button.disabled = false; }

@@ -17,7 +17,7 @@ These are the ApplyPilot-style behaviours JobPilot can now represent, each gated
 
 JobPilot does not store passwords or session cookies for LinkedIn, Workday, Indeed or any other site (`docs/architecture/data-boundaries.md`). Users sign in in their own Chrome; the extension fetches profile data and saved answers (`fill-data`, same switches as above) and fills the page in that tab. The server rehearsal only opens public forms and hands sign-in pages back to the user. `GET /api/v1/autopilot` tells the session page what is available to the signed-in user.
 
-Saved answers are managed at `GET/PUT /api/v1/application-answers` and `DELETE /api/v1/application-answers/:id` (`docs/api_contract.md` §7.7). They are only ever what the user typed; nothing is inferred from facts.
+Users set the category answers on `/automation` (*Work authorization*; EEO answers have no page yet). Saved answers are managed at `GET/PUT /api/v1/application-answers` and `DELETE /api/v1/application-answers/:id` (`docs/api_contract.md` §7.7). They are only ever what the user typed; nothing is inferred from facts.
 
 ## 1b. Approved submit (Telegram, application page)
 
