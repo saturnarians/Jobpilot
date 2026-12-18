@@ -11,7 +11,6 @@ import { renderDashboardPage } from '../pages/dashboard.ts';
 import { renderJobsPage } from '../pages/jobs.ts';
 import { renderSearchChatPage } from '../pages/search-chat.ts';
 import { renderAdminPage } from '../pages/admin.ts';
-import { renderOfflinePage } from '../pages/offline.ts';
 import { renderResumePage } from '../pages/resume.ts';
 import { renderSessionPage } from '../pages/session.ts';
 import { auth, googleSignIn } from '../composition.ts';
@@ -32,10 +31,6 @@ export async function pageRoutes(ctx: PublicContext): Promise<unknown> {
   if ((method === 'GET' || method === 'HEAD') && url.pathname === '/assets/replay.js') return sendReplayScript(response);
   // Installing JobPilot as an app (docs/features/pwa.md).
   if ((method === 'GET' || method === 'HEAD') && sendPwaFile(response, url.pathname)) return;
-  if (method === 'GET' && url.pathname === '/offline') {
-    const page = renderOfflinePage();
-    return sendHtml(response, page.html, page.nonce);
-  }
   // Privacy policy and terms: public, no sign-in, no personal data (docs/operations/legal.md).
   if ((method === 'GET' || method === 'HEAD') && (url.pathname === '/privacy' || url.pathname === '/terms')) {
     const name = url.pathname === '/privacy' ? 'privacy' : 'terms';

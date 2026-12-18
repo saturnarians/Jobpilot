@@ -40,7 +40,6 @@ export function page(body: string, script: string, title = 'Instant Apply', curr
 <title>JobPilot · ${escapeHtml(title)}</title>
 <link rel="stylesheet" href="${themeStylesheet.href}"><link rel="manifest" href="/assets/manifest.webmanifest"><link rel="icon" href="/assets/icon-192.png"><link rel="apple-touch-icon" href="/assets/icon-192.png"><meta name="theme-color" content="${THEME_COLOR}"></head><body>${current ? `<div class="shell">${sidebar(current)}<main>${body}</main></div>` : `<main>${body}</main>`}${replay.banner}
 <footer class="site-footer"><a href="/privacy">Privacy</a> · <a href="/terms">Terms</a>${replay.footer}</footer><script nonce="${nonce}">${supportScript}
-navigator.serviceWorker?.register('/sw.js').catch(()=>{});
 ${script}</script>${loader ? `<script nonce="${nonce}">${loader}</script>` : ''}</body></html>`,
   };
 }

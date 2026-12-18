@@ -10,11 +10,13 @@ It needs HTTPS (or `localhost`). Pages still come from the server, so it needs a
 
 ## How it works
 
-`apps/api/src/http/pwa.ts` serves `/assets/manifest.webmanifest`, the icons (`packages/theme/icons/`) and `/sw.js`; every page links them.
+`apps/api/src/http/pwa.ts` serves `/assets/manifest.webmanifest` and the icons (`packages/theme/icons/`); every page links them.
 
-- **The service worker stores no personal data**: only the `/offline` page and the stylesheet. Do not add pages or API answers to its cache: they would stay on a shared device after sign-out.
-- **While online it does not touch any request**, so the `SameSite=Strict` session cookie and Google sign-in behave as without it.
-- A theme change gives the cache a new name; the old one is deleted.
+**There is no service worker, on purpose.** Browsers do not need one to install an app. One was tried that only showed an
+offline page and ignored every other request. On a slow machine the browser then lost uploads sent while leaving a page
+(8 of 16 runs of `tests/session-replay.browser.integration.test.ts` on two CPU cores, against 0 of 16 without it). Before adding one for offline
+use or push notifications, repeat that measurement, and never store pages or API answers: they hold personal data and
+would stay on a shared device after sign-out.
 
 Not built: offline use, push notifications, an install button inside JobPilot.
 
