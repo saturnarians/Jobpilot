@@ -61,7 +61,6 @@ document.getElementById('mode').hidden=false;if(location.hash==='#mode')document
 document.getElementById('mode-save').addEventListener('click',async()=>{const result=document.getElementById('mode-result');const button=document.getElementById('mode-save');const chosen=modeInputs.find((input)=>input.checked);if(!chosen)return;button.disabled=true;result.textContent='Saving…';
 try{await api('/api/v1/execution-preference',{method:'PATCH',body:JSON.stringify({mode:chosen.value})});await loadMode();result.textContent='Saved.';}catch(error){await loadMode();result.textContent=error.message;}button.disabled=false;});
 for(const input of modeInputs)input.addEventListener('change',()=>{document.getElementById('mode-result').textContent='Not saved yet.';});
-async function loadAdminLink(){try{document.getElementById('admin-link').hidden=(await api('/api/v1/auth/me')).role==='USER';}catch{}}
 async function loadVisits(){const list=document.getElementById('visits');try{const visits=await api('/api/v1/account/support-access');
 list.replaceChildren(...(visits.length?visits.map((visit)=>el('li',new Date(visit.startedAt).toLocaleString()+' to '+new Date(visit.endedAt).toLocaleTimeString()+': '+visit.reason)):[el('li','No one has opened your account.')]));}catch{list.replaceChildren(el('li','Could not load this list.'));}}
 async function loadTelegram(){try{const info=await api('/api/v1/telegram');const section=document.getElementById('telegram');section.hidden=!info.available&&!info.linked;
@@ -96,6 +95,6 @@ try{renderOwnAi(await api('/api/v1/own-ai',{method:'DELETE'}));statusNode.textCo
 document.getElementById('upgrade').addEventListener('click',async()=>{statusNode.textContent='Opening Paystack…';try{const data=await api('/api/v1/billing/checkout',{method:'POST',body:'{}'});const target=new URL(data.authorizationUrl);if(target.protocol!=='https:'||!/(^|\\.)paystack\\.(com|co)$/.test(target.hostname))throw new Error('Unexpected checkout address.');location.assign(target.toString());}catch(error){statusNode.textContent=error.message;}});
 document.getElementById('cancel').addEventListener('click',async()=>{if(!confirm('Stop renewing Pro? You keep Pro until the end of the paid period.'))return;try{await api('/api/v1/billing/cancel',{method:'POST',body:'{}'});statusNode.textContent='Renewal stopped.';await load();}catch(error){statusNode.textContent=error.message;}});
 document.getElementById('delete').addEventListener('click',async()=>{const password=document.getElementById('delete-password').value;const confirmText=document.getElementById('delete-confirm').value.trim();if(confirmText!=='DELETE MY ACCOUNT'){statusNode.textContent='Type DELETE MY ACCOUNT to confirm.';return;}try{await api('/api/v1/account/delete',{method:'POST',body:JSON.stringify({password,confirm:confirmText})});location.assign('/login');}catch(error){statusNode.textContent=error.message;}});
-load();loadMode();loadAdminLink();loadVisits();loadOwnAi();loadTelegram();loadTokens();`;
+load();loadMode();loadVisits();loadOwnAi();loadTelegram();loadTokens();`;
   return page(body, script, 'Account', '/account');
 }

@@ -9,6 +9,7 @@
 | `apps/api/src/composition.ts` | — | The API's composition root: every service is constructed once here |
 | `apps/api/src/routes/` | — | One file per feature (`auth`, `instant-apply`, `profile`, `resume`, `billing`, `prefill`, …). Each exports functions that take a context and return `NEXT` when a request is not theirs |
 | `apps/api/src/routes/context.ts` | — | `PublicContext`, `SessionContext`, `AuthedContext`, `NEXT` |
+| `apps/api/src/pages/{dashboard,queue,applications,form-fills,automation}.ts` | — | The dashboard pages (docs/features/dashboard.md); shared markup in `list.ts`, shared browser code in `app.client.ts` |
 | `apps/api/src/pages/jobs.ts` | — | `/jobs`: browse collected jobs, check fit, save, prepare an application |
 | `services/collector/sources/registry.json` | — | The 325 job sources and each provider's terms (docs/features/job-sources.md) |
 | `services/collector/jobpilot_collector/providers.py` | — | Official job APIs → canonical job records |

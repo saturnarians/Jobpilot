@@ -1,28 +1,45 @@
-# Dashboard (`/dashboard`)
+# Dashboard pages
 
-Status: implemented (PR C). One page that answers "what needs me, and how am I doing?"
+Short pages, one question each. They share the navigation in `layout.ts`.
+
+| Page | Answers | Data |
+|---|---|---|
+| `/dashboard` (Overview) | What needs me now? | `GET /api/v1/dashboard` |
+| `/queue` | Which matches should I act on? | `GET /api/v1/queue`, `POST /api/v1/queue/bulk` |
+| `/applications` | Where is each application? | `GET /api/v1/applications`, `POST /api/v1/applications/:id/applied` |
+| `/form-fills` | Did the forms fill correctly? | `GET /api/v1/dashboard`, `GET /api/v1/accuracy` |
+| `/automation` | What does JobPilot do for me? | `GET /api/v1/autopilot`, `/api/v1/agents` |
 
 `GET /api/v1/dashboard` (web session only; extension tokens are refused) returns:
 
 - **nextActions**, high priority first:
   - prefill runs needing the person: `SUBMISSION_UNKNOWN` (check by hand; never retried), `NEEDS_USER_INPUT`,
     `BLOCKED` (sign-in page or verification check) and `READY_FOR_REVIEW`
+  - ready and new queue items, and why there are no matches
   - missing resume sections
   - no saved answers
   - 80% of the monthly form-fill limit reached
 - **account**: email, role, plan, usage and limits.
 - **resume**: version and which of basics, work, education and skills are filled.
 - **savedAnswers**: count.
-- **applications**: total, count by status, and the 10 most recent.
-- **prefill**: the latest run per Instant Apply session (site host, result, link back to the session).
+- **applications**: total, count by status, and how many were started in the last 7 days and in the 7 days before.
+- **queue**: count by status and number of saved searches.
+- **prefill**: the latest run per Instant Apply session, newest 100 (site host, result, whether it needs the person).
 
-The page has the signed-in sidebar (`layout.ts`, also on `/account`), the queue and recent applications in the main
-column, and two cards at the side: **Autopilot** (the person's execution mode, from `GET /api/v1/autopilot`, with a link
-to change it) and **Your progress** (submitted applications out of all of them, and counts by group).
-
-The page renders with `textContent` only (no HTML from data), under the same nonce-based CSP as the other pages.
 It composes existing services in `apps/api/src/application/dashboard.ts` and owns no tables.
 
-Trade-off: one aggregate read rather than one call per widget. It means fewer round trips on a phone, and every
-query is bounded (20 runs, 10 recent applications). If the page grows, split it rather than letting it grow
-unbounded.
+## What counts as submitted
+
+An application becomes `SUBMITTED` when the person presses **I applied** (or an operator marks it with `pnpm admin`).
+A form JobPilot submitted itself is recorded on the form fill, not on the application, so it shows under Form fills.
+That is why the Overview has no "submitted" number: neither source is complete alone.
+
+## How the pages are built
+
+- `list.ts` has the shared markup (header, skeleton, failure message, searchable list), `app.client.ts` the shared
+  browser code. Each page adds its columns and actions in its own `*.client.ts`.
+- Search and filter run in the browser and are kept in the address (`/queue?status=READY&q=acme`). Lists show 20 rows
+  a page, 8 on a phone, where each row becomes a card. `/api/v1/queue` returns at most 200 rows; the page says so
+  when there are more.
+- Text is set as DOM text, never as HTML from data, under the same nonce-based CSP as the other pages.
+- Navigation is one sidebar: fixed from 1024px, a native popover below that, plus a bottom bar on phones.

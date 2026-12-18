@@ -39,8 +39,34 @@
   --jp-radius: 12px;
   --jp-radius-sm: 10px;
   --jp-radius-card: 16px;
-  --jp-shadow-card: 0 6px 24px #1e3a6b14;
+  --jp-shadow-card: 0 1px 3px #0f172a12;
   --jp-font-sans: Inter, ui-sans-serif, system-ui, sans-serif;
   --jp-page-width: 760px;
-  --jp-app-width: 1320px;                /* signed-in pages with the sidebar */
+  --jp-app-width: 1120px;                /* content of the signed-in pages, beside the navigation */
+}
+
+/* Dark: follows the device setting. Colors only; shape and type are shared. */
+@media (prefers-color-scheme: dark) {
+  :root {
+    color-scheme: dark;
+    --jp-color-bg: #0b1220;
+    --jp-color-bg-glow: #16233f;
+    --jp-color-surface: #131c2e;
+    --jp-color-border: #2a3750;
+    --jp-color-text: #f1f5f9;
+    --jp-color-text-body: #cbd5e1;
+    --jp-color-text-muted: #9fb0c8;
+    --jp-color-label: #aebcd0;
+    --jp-color-field: #0e1728;
+    --jp-color-field-border: #64748b;
+    --jp-color-field-text: #f1f5f9;
+    --jp-color-accent: #7aa9ff;
+    --jp-color-accent-soft: #93b8ff;
+    --jp-color-on-accent: #0b1220;
+    --jp-color-focus: #ffffff;
+    --jp-color-success: #6fdc9a;
+    --jp-color-warning: #f5b26b;
+    --jp-color-danger: #ff8a80;
+    --jp-shadow-card: 0 1px 3px #00000066;
+  }
 }

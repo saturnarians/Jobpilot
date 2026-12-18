@@ -17,7 +17,7 @@ const password = process.env.JOBPILOT_CHECK_PASSWORD;
 
 const PUBLIC = ['/login', '/signup', '/reset-password', '/verify-email', '/privacy', '/terms'];
 // /admin is checked with data when the check account is an admin (as in CI), else as the "admins only" message.
-const SIGNED_IN = ['/dashboard', '/jobs', '/jobs?view=recommended', '/jobs/chat', '/resume', '/account', '/launch', '/admin'];
+const SIGNED_IN = ['/dashboard', '/queue', '/applications', '/form-fills', '/automation', '/jobs', '/jobs?view=recommended', '/jobs/chat', '/resume', '/account', '/launch', '/admin'];
 const BLOCKING = new Set(['serious', 'critical']);
 
 const browser = await chromium.launch({ executablePath: process.env.CHROME_BIN || undefined });
