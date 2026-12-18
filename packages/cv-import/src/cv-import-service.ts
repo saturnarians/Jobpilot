@@ -11,8 +11,7 @@ import type { CvStorageService } from '../../storage/src/cv-storage.ts';
 import { CvStorageError } from '../../storage/src/cv-storage.ts';
 import type { ResumeService, StoredResume } from '../../resume/src/resume-service.ts';
 import type { Resume } from '../../resume/src/resume.ts';
-import { extractCvLines, CvTextUnreadableError } from './extract-lines.ts';
-import { parseCv, type CvLine, type ParseReport } from './parse-cv.ts';
+import { CvTextUnreadableError, readCv, type CvLine, type ParseReport, type ReadCv } from './read-cv.ts';
 import { aiParseCv } from './ai-parse.ts';
 import { aiFor, GenerationUnavailableError, type GeneratorConfig } from '../../generation/src/text-generation.ts';
 import { compareSections, defaultChoices, mergeResume, type ImportChoices, type SectionSummary } from './merge.ts';
@@ -45,14 +44,14 @@ const AI_READ_TTL_MS = 30 * 60_000;
 export class CvImportService {
   readonly #files: Pick<CvStorageService, 'read'>;
   readonly #resumes: Pick<ResumeService, 'get' | 'put'>;
-  readonly #extract: typeof extractCvLines;
+  readonly #readCv: typeof readCv;
   readonly #ai: GeneratorConfig | null;
   // shortcut: in-process cache, so apply after an AI preview needs the same process; move to the store when the API runs on several nodes.
   readonly #aiReads = new Map<string, { resume: Resume; report: ParseReport; at: number }>();
 
-  constructor(files: Pick<CvStorageService, 'read'>, resumes: Pick<ResumeService, 'get' | 'put'>, extract: typeof extractCvLines = extractCvLines,
+  constructor(files: Pick<CvStorageService, 'read'>, resumes: Pick<ResumeService, 'get' | 'put'>, read: typeof readCv = readCv,
     ai: GeneratorConfig | null = null) {
-    this.#files = files; this.#resumes = resumes; this.#extract = extract; this.#ai = ai;
+    this.#files = files; this.#resumes = resumes; this.#readCv = read; this.#ai = ai;
   }
 
   /** useAi: the user asked for an AI read and was told the CV's text goes to their AI provider. */
@@ -112,29 +111,28 @@ export class CvImportService {
     let original;
     try { original = await this.#files.read(userId, tenantId, cvId, 'original'); }
     catch (error) { if (error instanceof CvStorageError) throw new CvImportError('NOT_FOUND'); throw error; }
-    let lines: CvLine[];
+    let rules: ReadCv;
     try {
-      if (original.mimeType === PDF) lines = await this.#extract(original.bytes, 'pdf');
-      else if (original.mimeType === DOCX) lines = await this.#docxWithFallback(userId, tenantId, cvId, original.bytes);
-      else lines = await this.#extract(await this.#pdfCopy(userId, tenantId, cvId), 'pdf'); // .doc: read its PDF copy
+      if (original.mimeType === PDF) rules = await this.#readCv(original.bytes, 'pdf');
+      else if (original.mimeType === DOCX) rules = await this.#docxWithFallback(userId, tenantId, cvId, original.bytes);
+      else rules = await this.#readCv(await this.#pdfCopy(userId, tenantId, cvId), 'pdf'); // .doc: read its PDF copy
     } catch (error) {
       if (error instanceof CvTextUnreadableError) throw new CvImportError(error.reason === 'NO_TEXT' ? 'NO_TEXT' : 'UNREADABLE');
       throw error;
     }
-    const rules = parseCv(lines);
-    const { resume, report } = reread ? await reread(lines, rules) : rules;
+    const { resume, report } = reread ? await reread(rules.lines, rules) : rules;
     const found = Object.keys(resume).filter((key) => key !== 'basics').length + Object.keys(resume.basics ?? {}).length;
     if (!found) throw new CvImportError('NOTHING_FOUND');
     return { proposed: resume, report, name: original.fileName };
   }
 
   /** DOCX through Mammoth; text boxes and some templates hide text from it, so fall back to the PDF copy when thin. */
-  async #docxWithFallback(userId: string, tenantId: string, cvId: string, bytes: Buffer): Promise<CvLine[]> {
-    let lines: CvLine[] = [];
-    try { lines = await this.#extract(bytes, 'docx'); } catch (error) { if (!(error instanceof CvTextUnreadableError)) throw error; }
-    if (lines.length >= 8) return lines;
-    try { return await this.#extract(await this.#pdfCopy(userId, tenantId, cvId), 'pdf'); }
-    catch (error) { if (lines.length) return lines; throw error; }
+  async #docxWithFallback(userId: string, tenantId: string, cvId: string, bytes: Buffer): Promise<ReadCv> {
+    let word: ReadCv | null = null;
+    try { word = await this.#readCv(bytes, 'docx'); } catch (error) { if (!(error instanceof CvTextUnreadableError)) throw error; }
+    if (word && word.lines.length >= 8) return word;
+    try { return await this.#readCv(await this.#pdfCopy(userId, tenantId, cvId), 'pdf'); }
+    catch (error) { if (word) return word; throw error; }
   }
 
   async #pdfCopy(userId: string, tenantId: string, cvId: string): Promise<Buffer> {
