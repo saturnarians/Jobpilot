@@ -9,6 +9,15 @@ On **Resume → Your CV files**, each CV has **Fill my resume from this CV**. Jo
 - **Edits survive re-imports.** Uploading a newer CV and importing again adds the new job or skills; the user's own wording on existing entries stays.
 - **What a CV does not hold stays untouched**: profile facts, saved screening answers, work authorisation, salary, everything outside the resume.
 
+## Reading with AI (optional)
+
+When an AI model is set up (the platform's `JOBPILOT_LLM_*` or the user's own key), the review screen offers **Read it again with AI**, which says the CV's text goes to the AI provider. Only that click sends it; the first preview, and the background reads used to tailor applications (`read()`), are always the rules.
+
+- `ai-parse.ts` asks the model for a JSON Resume, copying text only. Every value not found in the CV text (letters and digits compared) is dropped, so the model cannot add a claim; dates, country codes and links are exempt because the model normalises them.
+- CV lines whose words are mostly missing from the result are listed under "Lines not imported".
+- Any failure (no model, budget, timeout, bad output) shows the rules read with a note. Each AI read counts once against the `CV_IMPORT` budget purpose.
+- Apply saves the AI read the user reviewed, kept in memory for 30 minutes; after that (or an API restart) it refuses with 409 and saves nothing, so an unreviewed read is never saved.
+
 ## How a CV is read
 
 1. **Text with its layout** (`packages/cv-import/src/extract-core.ts`), in a **worker thread** with a 256 MB memory ceiling and a 15-second timeout, so a hostile or huge file cannot block or exhaust the API.
@@ -16,15 +25,15 @@ On **Resume → Your CV files**, each CV has **Fill my resume from this CV**. Jo
    - **DOCX**: [Mammoth](https://github.com/mwilliamson/mammoth.js) (BSD-2), read from its document tree (never from HTML, so there is no markup to strip): paragraphs, list items (as bullets), headings (larger size), Word's "All caps" formatting, and table rows. Images dropped. If Mammoth finds fewer than 8 lines (text boxes, some templates), the PDF copy is read instead.
    - **DOC**: the PDF copy made at upload (docs/features/cv-files.md).
    - **Scans** (no text layer): refused with "upload the PDF or Word file you made it from"; there is no OCR.
-2. **Sections by their headings** (`parse-cv.ts`): Summary, Experience, Education, Skills, Projects, Certifications, Languages, with common variants ("Employment History", "Technical Skills", "Work Experience & Internships"). Headings JobPilot does not keep (References, Hobbies, Awards…) end the previous section. Lines above the first heading are the header.
+2. **Sections by their headings** (`parse-cv.ts`): Summary, Experience, Education, Skills, Projects, Certifications, Languages, with common variants ("Employment History", "Technical Skills", "Work Experience & Internships"). Headings JobPilot does not keep (References, Hobbies, Awards…) end the previous section, and so does any unknown heading set in the same type as the known ones. Lines above the first heading are the header.
 3. **Fields by pattern**:
    - Header: name (first 2-5 word capitalised line, all-caps turned into title case), headline (the next short line), email, phone (10-15 digits, or `+` and 8+; year ranges are not phones), LinkedIn and GitHub profiles (anywhere), personal website (header only, so a project link is not mistaken for it), location ("City, Country", with the country turned into its ISO code).
    - Entries (work, education, projects) are split around date ranges and bullet runs. Dates like `Jan 2022`, `03/2021`, `2021-03`, `2020` and `Present/Current` become JSON Resume dates.
-   - Work: job title found by job words (engineer, developer, intern, manager…), the other part is the employer; `Remote` or a "City, Country" segment is the location. Bullets are highlights; long sentences are the summary.
+   - Work: job title found by job words (engineer, developer, intern, manager…), the other part is the employer; `Remote` or a "City, Country" segment is the location. Bullets are highlights; long sentences are the summary. A section with no bullet marks at all is split at each entry's date line instead: the short lines around it are title, employer and place, every other line a highlight.
    - Education: school by school words (university, college, institute, polytechnic…), degree (B.Sc., BEng, MSc, PhD, HND, OND, Diploma…), area after it, grade (GPA/CGPA, First Class, Second Class Upper, 2:1…), `Relevant coursework:` lists.
    - Skills: `Category: a, b, c` makes a group; plain lists go into "Skills".
    - Projects, certificates (name, issuer, date) and languages ("English (Native)", "French - Basic").
-4. The result always passes `parseResume` (limits trimmed; an invalid section is dropped, never the whole CV). Lines that could not be placed are counted; the review screen warns when there are many or when no headings were found.
+4. The result always passes `parseResume` (limits trimmed; an invalid section is dropped, never the whole CV). Lines that could not be placed, and the lines of sections JobPilot does not keep, are listed under "Lines not imported" on the review screen; it also warns when there are many or when no headings were found.
 
 The approach follows the one [OpenResume](https://github.com/xitanggg/open-resume) describes, written fresh: OpenResume is AGPL-3.0, so none of its code is used.
 

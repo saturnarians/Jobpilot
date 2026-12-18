@@ -88,7 +88,7 @@ test('profile details fill the header only where the resume has none, and never 
 });
 
 test('source: saved resume, else a cleanly read uploaded CV, else nothing (the original file is attached)', async () => {
-  const cleanRead = { read: async () => ({ resume, report: { sections: {}, unplaced: 0, headingsFound: 4 } }) };
+  const cleanRead = { read: async () => ({ resume, report: { sections: {}, unplaced: 0, headingsFound: 4, notImported: [] } }) };
   const fromResume = await tailoredMaterials({ resumes: { get: async () => ({ resume }) }, cvReader: { read: async () => { throw new Error('not called'); } } },
     { userId: 'u', tenantId: 't', job, facts: [], cvDocumentId: 'cv' });
   assert.equal(fromResume?.source, 'RESUME');
@@ -98,7 +98,7 @@ test('source: saved resume, else a cleanly read uploaded CV, else nothing (the o
   const fromCv = await tailoredMaterials({ resumes: { get: async () => null }, cvReader: cleanRead }, { userId: 'u', tenantId: 't', job, facts: [], cvDocumentId: 'cv' });
   assert.equal(fromCv?.source, 'UPLOADED_CV');
 
-  const messy = { read: async () => ({ resume, report: { sections: {}, unplaced: 30, headingsFound: 1 } }) };
+  const messy = { read: async () => ({ resume, report: { sections: {}, unplaced: 30, headingsFound: 1, notImported: [] } }) };
   assert.equal(await tailoredMaterials({ resumes: { get: async () => null }, cvReader: messy }, { userId: 'u', tenantId: 't', job, facts: [], cvDocumentId: 'cv' }), null,
     'a CV that did not read cleanly is never rebuilt and sent');
   const scan = { read: async () => { throw new Error('NO_TEXT'); } };

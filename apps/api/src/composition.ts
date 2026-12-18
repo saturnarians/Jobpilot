@@ -119,7 +119,7 @@ export const instantApply = new InstantApplyService(store, useInstantApplyTestFi
 export const secretBox = SecretBox.fromEnv();
 export const { service: prefill, resumes, applicationAnswers } = createPrefillRuntime(store);
 // Fill the resume from an uploaded CV, rules only (docs/features/cv-import.md).
-export const cvImport = new CvImportService(cvStorage, resumes);
+export const cvImport = new CvImportService(cvStorage, resumes, undefined, textGeneration);
 // Billing (Paystack, off unless configured) and account export/deletion; shared with apps/admin-cli.
 export const { billing, accountData } = createAccountRuntime(store, { applicationAnswers, cvStorage });
 // Fit scores, saved searches, recommendations and the queue (docs/features/recommendations.md). Shares the drafting model and its budget.
