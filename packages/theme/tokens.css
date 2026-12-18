@@ -29,6 +29,7 @@
   --jp-color-accent-soft: #114fc0;       /* links, eyebrow text */
   --jp-color-on-accent: #ffffff;         /* text on accent buttons */
   --jp-color-focus: #0f172a;             /* keyboard focus ring */
+  --jp-color-logo-bg: #ffffff;           /* behind company logos, in dark mode too: most are made for white */
 
   /* Status */
   --jp-color-success: #116a39;

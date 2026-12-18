@@ -29,6 +29,10 @@ class JobStore:
                 self.connection.executescript(migration.read_text(encoding="utf-8"))
         if fresh and not migrations_dir:
             raise RuntimeError("Database has no JobPilot schema; start the API once or pass migrations_dir.")
+        if migrations_dir:  # Runs once: the file creates its table only when missing and records its version.
+            company_details = self.connection.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='company_details'").fetchone()
+            if company_details is None:
+                self.connection.executescript((Path(migrations_dir) / "041_company_details.sql").read_text(encoding="utf-8"))
         job_columns = {row["name"] for row in self.connection.execute("PRAGMA table_info(jobs)").fetchall()}
         for name, definition in {"dedupe_key": "TEXT", "dedupe_rank": "INTEGER NOT NULL DEFAULT 1",
                                  # Pay range (pay.py); migration 024 adds the same columns on the API side.
@@ -120,7 +124,21 @@ class JobStore:
                     )
                     if current["content_hash"] != job.content_hash:
                         updated += 1
+                if job.company_logo:
+                    self.set_logo_url(source_id, job.company, job.company_logo)
         return inserted, updated
+
+    def set_logo_url(self, source_id: str, company: str, url: str | None) -> None:
+        """Remembers where a company's logo is. A new address is due for download; the old image stays until then."""
+        if url:
+            self.connection.execute(
+                """INSERT INTO company_details (source_id, company, logo_url, logo_due_at) VALUES (?,?,?,?)
+                ON CONFLICT (source_id, company) DO UPDATE SET logo_url=excluded.logo_url, logo_due_at=excluded.logo_due_at
+                WHERE company_details.logo_url IS NOT excluded.logo_url""", (source_id, company, url, utc_now()))
+        else:
+            self.connection.execute(
+                """UPDATE company_details SET logo_url=NULL, logo_due_at=NULL, logo_id=NULL, logo_type=NULL, logo_image=NULL
+                WHERE source_id=? AND company=?""", (source_id, company))
 
     def expire_stale_jobs(self, source_id: str, retention_days: int) -> int:
         """Deactivate jobs unseen beyond the source's configured retention window."""

@@ -115,6 +115,7 @@ Generation defaults to disabled. A user must enable the preference and grant a s
 |---|---|---|
 | `GET /api/v1/jobs` | Query params: `query`, `location`, `workMode`, `limit`, `offset` | `200 { data: Job[], pagination: { limit, offset, total, hasMore } }` |
 | `GET /api/v1/jobs/:id` | — | `200 { data: Job }` |
+| `GET /api/v1/company-logos/:hash` | `companyLogo` of a job (also on jobs and recommendations: `companyEmployees`, `companyEmployeesYear`; each may be `null`) | `200` image, cached forever; `404` |
 | `POST /api/v1/jobs/:id/save` | — | `201 { data: { jobId, status: "SAVED" } }` |
 | `GET /api/v1/jobs/saved` | Optional `status=SAVED\|APPLIED\|DISMISSED` | `200 { data: SavedJob[] }` |
 | `PATCH /api/v1/jobs/:id/save` | `{ status: "SAVED"\|"APPLIED"\|"DISMISSED" }` | `200 { data: { jobId, status } }` |

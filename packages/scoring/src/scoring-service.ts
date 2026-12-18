@@ -12,7 +12,7 @@
 import { agentAllowedSql } from '../../agents/src/agent-service.ts';
 import { randomUUID } from 'node:crypto';
 import type { DatabasePort } from '../../persistence/src/database-port.ts';
-import type { ApiPersistence } from '../../persistence/src/api-persistence.ts';
+import { COMPANY_COLUMNS, COMPANY_JOIN, type ApiPersistence } from '../../persistence/src/api-persistence.ts';
 import type { ResumeService } from '../../resume/src/resume-service.ts';
 import { aiFor, GenerationUnavailableError, type GeneratorConfig } from '../../generation/src/text-generation.ts';
 import { aiFitScore, buildScoringProfile, jobHash, rulesScore, rulesToTen, type ScorableJob, type ScoringProfile } from './scoring.ts';
@@ -48,7 +48,8 @@ export interface PassResult { searches: number; candidates: number; reused: numb
 
 export interface Recommendation {
   id: string; title: string; company: string; location: string | null; workMode: string | null; applyUrl: string | null; sourceUrl: string | null;
-  postedAt: string | null; attribution: string | null; sourceName: string; score: number; method: 'AI' | 'RULES'; model: string | null;
+  postedAt: string | null; attribution: string | null; sourceName: string; companyLogo: string | null; companyEmployees: number | null; companyEmployeesYear: number | null;
+  score: number; method: 'AI' | 'RULES'; model: string | null;
   reasons: string[]; missing: string[]; scoredAt: string; queueStatus: QueueStatus | null;
 }
 
@@ -362,10 +363,10 @@ export class ScoringService {
         AND (d.dedupe_rank < j.dedupe_rank OR (d.dedupe_rank = j.dedupe_rank AND d.source_id < j.source_id)))`;
     const total = await this.database.queryOne<{ count: number }>(`SELECT COUNT(*) AS count FROM job_scores sc JOIN jobs j ON j.id = sc.job_id WHERE ${where}`, [userId, tenantId, minScore]);
     const rows = await this.database.query<Omit<Recommendation, 'reasons' | 'missing'> & { reasonsJson: string; missingJson: string }>(`SELECT j.id, j.title, j.company, j.location, j.work_mode AS "workMode",
-        j.apply_url AS "applyUrl", j.source_url AS "sourceUrl", j.posted_at AS "postedAt", s.attribution, s.name AS "sourceName",
+        j.apply_url AS "applyUrl", j.source_url AS "sourceUrl", j.posted_at AS "postedAt", s.attribution, s.name AS "sourceName", ${COMPANY_COLUMNS},
         sc.score, sc.method, sc.model, sc.reasons_json AS "reasonsJson", sc.missing_json AS "missingJson", sc.scored_at AS "scoredAt",
         (SELECT q.status FROM application_queue q WHERE q.user_id = sc.user_id AND q.tenant_id = sc.tenant_id AND q.job_id = sc.job_id) AS "queueStatus"
-      FROM job_scores sc JOIN jobs j ON j.id = sc.job_id JOIN job_sources s ON s.id = j.source_id
+      FROM job_scores sc JOIN jobs j ON j.id = sc.job_id JOIN job_sources s ON s.id = j.source_id ${COMPANY_JOIN}
       WHERE ${where} ORDER BY sc.score DESC, (sc.method = 'AI') DESC, COALESCE(j.posted_at, j.last_seen_at) DESC LIMIT $4 OFFSET $5`,
       [userId, tenantId, minScore, limit, offset]);
     return {

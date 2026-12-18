@@ -144,7 +144,8 @@
     {
       "provider": "ashby",
       "board": "1password",
-      "company": "1Password"
+      "company": "1Password",
+      "wikidata": "Q2150861"
     },
     {
       "provider": "ashby",
@@ -154,7 +155,8 @@
     {
       "provider": "ashby",
       "board": "alan",
-      "company": "Alan"
+      "company": "Alan",
+      "wikidata": "Q54880786"
     },
     {
       "provider": "ashby",
@@ -204,7 +206,8 @@
     {
       "provider": "ashby",
       "board": "beamery",
-      "company": "Beamery"
+      "company": "Beamery",
+      "wikidata": "Q116675044"
     },
     {
       "provider": "ashby",
@@ -219,7 +222,8 @@
     {
       "provider": "ashby",
       "board": "brainly",
-      "company": "Brainly"
+      "company": "Brainly",
+      "wikidata": "Q16971795"
     },
     {
       "provider": "ashby",
@@ -229,7 +233,8 @@
     {
       "provider": "ashby",
       "board": "character",
-      "company": "Character.AI"
+      "company": "Character.AI",
+      "wikidata": "Q115517493"
     },
     {
       "provider": "ashby",
@@ -244,7 +249,8 @@
     {
       "provider": "ashby",
       "board": "clickhouse",
-      "company": "ClickHouse"
+      "company": "ClickHouse",
+      "wikidata": "Q27825826"
     },
     {
       "provider": "ashby",
@@ -264,7 +270,8 @@
     {
       "provider": "ashby",
       "board": "cohere",
-      "company": "Cohere"
+      "company": "Cohere",
+      "wikidata": "Q110363143"
     },
     {
       "provider": "ashby",
@@ -284,17 +291,20 @@
     {
       "provider": "ashby",
       "board": "docker",
-      "company": "Docker"
+      "company": "Docker",
+      "wikidata": "Q15206305"
     },
     {
       "provider": "ashby",
       "board": "doctolib",
-      "company": "Doctolib"
+      "company": "Doctolib",
+      "wikidata": "Q22248343"
     },
     {
       "provider": "ashby",
       "board": "elevenlabs",
-      "company": "ElevenLabs"
+      "company": "ElevenLabs",
+      "wikidata": "Q116798355"
     },
     {
       "provider": "ashby",
@@ -319,7 +329,8 @@
     {
       "provider": "ashby",
       "board": "getyourguide",
-      "company": "GetYourGuide"
+      "company": "GetYourGuide",
+      "wikidata": "Q16839994"
     },
     {
       "provider": "ashby",
@@ -389,17 +400,20 @@
     {
       "provider": "ashby",
       "board": "langchain",
-      "company": "LangChain"
+      "company": "LangChain",
+      "wikidata": "Q117340550"
     },
     {
       "provider": "ashby",
       "board": "ledger",
-      "company": "Ledger"
+      "company": "Ledger",
+      "wikidata": "Q65770312"
     },
     {
       "provider": "ashby",
       "board": "lemfi",
-      "company": "LemFi"
+      "company": "LemFi",
+      "wikidata": "Q140638609"
     },
     {
       "provider": "ashby",
@@ -439,7 +453,8 @@
     {
       "provider": "ashby",
       "board": "mercury",
-      "company": "Mercury"
+      "company": "Mercury",
+      "wikidata": "Q108554731"
     },
     {
       "provider": "ashby",
@@ -449,7 +464,8 @@
     {
       "provider": "ashby",
       "board": "midjourney",
-      "company": "Midjourney"
+      "company": "Midjourney",
+      "wikidata": "Q113070628"
     },
     {
       "provider": "ashby",
@@ -479,7 +495,8 @@
     {
       "provider": "ashby",
       "board": "n8n",
-      "company": "n8n"
+      "company": "n8n",
+      "wikidata": "Q130305687"
     },
     {
       "provider": "ashby",
@@ -489,17 +506,20 @@
     {
       "provider": "ashby",
       "board": "nerdwallet",
-      "company": "NerdWallet"
+      "company": "NerdWallet",
+      "wikidata": "Q6995964"
     },
     {
       "provider": "ashby",
       "board": "notion",
-      "company": "Notion"
+      "company": "Notion",
+      "wikidata": "Q60747998"
     },
     {
       "provider": "ashby",
       "board": "openai",
-      "company": "OpenAI"
+      "company": "OpenAI",
+      "wikidata": "Q21708200"
     },
     {
       "provider": "ashby",
@@ -549,7 +569,8 @@
     {
       "provider": "ashby",
       "board": "pinecone",
-      "company": "Pinecone"
+      "company": "Pinecone",
+      "wikidata": "Q122196662"
     },
     {
       "provider": "ashby",
@@ -589,7 +610,8 @@
     {
       "provider": "ashby",
       "board": "ramp",
-      "company": "Ramp"
+      "company": "Ramp",
+      "wikidata": "Q123190361"
     },
     {
       "provider": "ashby",
@@ -599,7 +621,8 @@
     {
       "provider": "ashby",
       "board": "redis",
-      "company": "Redis"
+      "company": "Redis",
+      "wikidata": "Q17086822"
     },
     {
       "provider": "ashby",
@@ -609,12 +632,14 @@
     {
       "provider": "ashby",
       "board": "replit",
-      "company": "Replit"
+      "company": "Replit",
+      "wikidata": "Q60768699"
     },
     {
       "provider": "ashby",
       "board": "resend",
-      "company": "Resend"
+      "company": "Resend",
+      "wikidata": "Q123921042"
     },
     {
       "provider": "ashby",
@@ -644,12 +669,14 @@
     {
       "provider": "ashby",
       "board": "snowflake",
-      "company": "Snowflake"
+      "company": "Snowflake",
+      "wikidata": "Q22078063"
     },
     {
       "provider": "ashby",
       "board": "snyk",
-      "company": "Snyk"
+      "company": "Snyk",
+      "wikidata": "Q108282404"
     },
     {
       "provider": "ashby",
@@ -669,12 +696,14 @@
     {
       "provider": "ashby",
       "board": "suno",
-      "company": "Suno"
+      "company": "Suno",
+      "wikidata": "Q124313865"
     },
     {
       "provider": "ashby",
       "board": "supabase",
-      "company": "Supabase"
+      "company": "Supabase",
+      "wikidata": "Q136776342"
     },
     {
       "provider": "ashby",
@@ -709,7 +738,8 @@
     {
       "provider": "ashby",
       "board": "uniswap",
-      "company": "Uniswap Labs"
+      "company": "Uniswap Labs",
+      "wikidata": "Q104438477"
     },
     {
       "provider": "ashby",
@@ -744,7 +774,8 @@
     {
       "provider": "ashby",
       "board": "webflow",
-      "company": "Webflow"
+      "company": "Webflow",
+      "wikidata": "Q20160951"
     },
     {
       "provider": "ashby",
@@ -764,7 +795,8 @@
     {
       "provider": "ashby",
       "board": "zed",
-      "company": "Zed"
+      "company": "Zed",
+      "wikidata": "Q112301707"
     },
     {
       "provider": "ashby",
@@ -774,27 +806,32 @@
     {
       "provider": "greenhouse",
       "board": "adyen",
-      "company": "Adyen"
+      "company": "Adyen",
+      "wikidata": "Q4686934"
     },
     {
       "provider": "greenhouse",
       "board": "affirm",
-      "company": "Affirm"
+      "company": "Affirm",
+      "wikidata": "Q65085822"
     },
     {
       "provider": "greenhouse",
       "board": "agoda",
-      "company": "Agoda"
+      "company": "Agoda",
+      "wikidata": "Q395182"
     },
     {
       "provider": "greenhouse",
       "board": "airbnb",
-      "company": "Airbnb"
+      "company": "Airbnb",
+      "wikidata": "Q63327"
     },
     {
       "provider": "greenhouse",
       "board": "airtable",
-      "company": "Airtable"
+      "company": "Airtable",
+      "wikidata": "Q23016614"
     },
     {
       "provider": "greenhouse",
@@ -809,12 +846,14 @@
     {
       "provider": "greenhouse",
       "board": "andurilindustries",
-      "company": "Anduril"
+      "company": "Anduril",
+      "wikidata": "Q61918830"
     },
     {
       "provider": "greenhouse",
       "board": "anthropic",
-      "company": "Anthropic"
+      "company": "Anthropic",
+      "wikidata": "Q116758847"
     },
     {
       "provider": "greenhouse",
@@ -824,7 +863,8 @@
     {
       "provider": "greenhouse",
       "board": "asana",
-      "company": "Asana"
+      "company": "Asana",
+      "wikidata": "Q4468073"
     },
     {
       "provider": "greenhouse",
@@ -839,7 +879,8 @@
     {
       "provider": "greenhouse",
       "board": "backblaze",
-      "company": "Backblaze"
+      "company": "Backblaze",
+      "wikidata": "Q4839566"
     },
     {
       "provider": "greenhouse",
@@ -849,12 +890,14 @@
     {
       "provider": "greenhouse",
       "board": "betterhelp",
-      "company": "BetterHelp"
+      "company": "BetterHelp",
+      "wikidata": "Q26263169"
     },
     {
       "provider": "greenhouse",
       "board": "bitwarden",
-      "company": "Bitwarden"
+      "company": "Bitwarden",
+      "wikidata": "Q56319818"
     },
     {
       "provider": "greenhouse",
@@ -889,7 +932,8 @@
     {
       "provider": "greenhouse",
       "board": "cabify",
-      "company": "Cabify"
+      "company": "Cabify",
+      "wikidata": "Q26235033"
     },
     {
       "provider": "greenhouse",
@@ -904,7 +948,8 @@
     {
       "provider": "greenhouse",
       "board": "canonical",
-      "company": "Canonical"
+      "company": "Canonical",
+      "wikidata": "Q39064"
     },
     {
       "provider": "greenhouse",
@@ -914,7 +959,8 @@
     {
       "provider": "greenhouse",
       "board": "celonis",
-      "company": "Celonis"
+      "company": "Celonis",
+      "wikidata": "Q63725648"
     },
     {
       "provider": "greenhouse",
@@ -944,7 +990,8 @@
     {
       "provider": "greenhouse",
       "board": "cloudflare",
-      "company": "Cloudflare"
+      "company": "Cloudflare",
+      "wikidata": "Q4778915"
     },
     {
       "provider": "greenhouse",
@@ -954,12 +1001,14 @@
     {
       "provider": "greenhouse",
       "board": "coinbase",
-      "company": "Coinbase"
+      "company": "Coinbase",
+      "wikidata": "Q16972754"
     },
     {
       "provider": "greenhouse",
       "board": "consensys",
-      "company": "Consensys"
+      "company": "Consensys",
+      "wikidata": "Q24192769"
     },
     {
       "provider": "greenhouse",
@@ -969,12 +1018,14 @@
     {
       "provider": "greenhouse",
       "board": "coursera",
-      "company": "Coursera"
+      "company": "Coursera",
+      "wikidata": "Q499962"
     },
     {
       "provider": "greenhouse",
       "board": "dashlane",
-      "company": "Dashlane"
+      "company": "Dashlane",
+      "wikidata": "Q18149120"
     },
     {
       "provider": "greenhouse",
@@ -1004,12 +1055,14 @@
     {
       "provider": "greenhouse",
       "board": "discord",
-      "company": "Discord"
+      "company": "Discord",
+      "wikidata": "Q22907849"
     },
     {
       "provider": "greenhouse",
       "board": "doordashusa",
-      "company": "DoorDash"
+      "company": "DoorDash",
+      "wikidata": "Q20714323"
     },
     {
       "provider": "greenhouse",
@@ -1019,7 +1072,8 @@
     {
       "provider": "greenhouse",
       "board": "dropbox",
-      "company": "Dropbox"
+      "company": "Dropbox",
+      "wikidata": "Q142539"
     },
     {
       "provider": "greenhouse",
@@ -1044,22 +1098,26 @@
     {
       "provider": "greenhouse",
       "board": "epicgames",
-      "company": "Epic Games"
+      "company": "Epic Games",
+      "wikidata": "Q739711"
     },
     {
       "provider": "greenhouse",
       "board": "fastly",
-      "company": "Fastly"
+      "company": "Fastly",
+      "wikidata": "Q34045622"
     },
     {
       "provider": "greenhouse",
       "board": "feedzai",
-      "company": "Feedzai"
+      "company": "Feedzai",
+      "wikidata": "Q111920377"
     },
     {
       "provider": "greenhouse",
       "board": "figma",
-      "company": "Figma"
+      "company": "Figma",
+      "wikidata": "Q96186334"
     },
     {
       "provider": "greenhouse",
@@ -1079,7 +1137,8 @@
     {
       "provider": "greenhouse",
       "board": "flexport",
-      "company": "Flexport"
+      "company": "Flexport",
+      "wikidata": "Q23016856"
     },
     {
       "provider": "greenhouse",
@@ -1099,7 +1158,8 @@
     {
       "provider": "greenhouse",
       "board": "ghost",
-      "company": "Ghost"
+      "company": "Ghost",
+      "wikidata": "Q16251204"
     },
     {
       "provider": "greenhouse",
@@ -1129,7 +1189,8 @@
     {
       "provider": "greenhouse",
       "board": "gusto",
-      "company": "Gusto"
+      "company": "Gusto",
+      "wikidata": "Q20540697"
     },
     {
       "provider": "greenhouse",
@@ -1139,12 +1200,14 @@
     {
       "provider": "greenhouse",
       "board": "hellofresh",
-      "company": "HelloFresh"
+      "company": "HelloFresh",
+      "wikidata": "Q23014836"
     },
     {
       "provider": "greenhouse",
       "board": "honeycomb",
-      "company": "Honeycomb"
+      "company": "Honeycomb",
+      "wikidata": "Q113682321"
     },
     {
       "provider": "greenhouse",
@@ -1154,7 +1217,8 @@
     {
       "provider": "greenhouse",
       "board": "instacart",
-      "company": "Instacart"
+      "company": "Instacart",
+      "wikidata": "Q22909236"
     },
     {
       "provider": "greenhouse",
@@ -1169,7 +1233,8 @@
     {
       "provider": "greenhouse",
       "board": "jfrog",
-      "company": "JFrog"
+      "company": "JFrog",
+      "wikidata": "Q98608948"
     },
     {
       "provider": "greenhouse",
@@ -1179,12 +1244,14 @@
     {
       "provider": "greenhouse",
       "board": "khanacademy",
-      "company": "Khan Academy"
+      "company": "Khan Academy",
+      "wikidata": "Q94887"
     },
     {
       "provider": "greenhouse",
       "board": "klaviyo",
-      "company": "Klaviyo"
+      "company": "Klaviyo",
+      "wikidata": "Q106631196"
     },
     {
       "provider": "greenhouse",
@@ -1194,7 +1261,8 @@
     {
       "provider": "greenhouse",
       "board": "lastpass",
-      "company": "LastPass"
+      "company": "LastPass",
+      "wikidata": "Q2418462"
     },
     {
       "provider": "greenhouse",
@@ -1209,32 +1277,38 @@
     {
       "provider": "greenhouse",
       "board": "lucidmotors",
-      "company": "Lucid Motors"
+      "company": "Lucid Motors",
+      "wikidata": "Q28027517"
     },
     {
       "provider": "greenhouse",
       "board": "luno",
-      "company": "Luno"
+      "company": "Luno",
+      "wikidata": "Q22906784"
     },
     {
       "provider": "greenhouse",
       "board": "lyft",
-      "company": "Lyft"
+      "company": "Lyft",
+      "wikidata": "Q17077936"
     },
     {
       "provider": "greenhouse",
       "board": "masterclass",
-      "company": "MasterClass"
+      "company": "MasterClass",
+      "wikidata": "Q48966640"
     },
     {
       "provider": "greenhouse",
       "board": "mattermost",
-      "company": "Mattermost"
+      "company": "Mattermost",
+      "wikidata": "Q55478510"
     },
     {
       "provider": "greenhouse",
       "board": "mirakl",
-      "company": "Mirakl"
+      "company": "Mirakl",
+      "wikidata": "Q17530951"
     },
     {
       "provider": "greenhouse",
@@ -1249,22 +1323,26 @@
     {
       "provider": "greenhouse",
       "board": "mongodb",
-      "company": "MongoDB"
+      "company": "MongoDB",
+      "wikidata": "Q4546965"
     },
     {
       "provider": "greenhouse",
       "board": "moniepoint",
-      "company": "Moniepoint"
+      "company": "Moniepoint",
+      "wikidata": "Q116873326"
     },
     {
       "provider": "greenhouse",
       "board": "monzo",
-      "company": "Monzo"
+      "company": "Monzo",
+      "wikidata": "Q25206290"
     },
     {
       "provider": "greenhouse",
       "board": "mozilla",
-      "company": "Mozilla"
+      "company": "Mozilla",
+      "wikidata": "Q169925"
     },
     {
       "provider": "greenhouse",
@@ -1274,7 +1352,8 @@
     {
       "provider": "greenhouse",
       "board": "netlify",
-      "company": "Netlify"
+      "company": "Netlify",
+      "wikidata": "Q56102498"
     },
     {
       "provider": "greenhouse",
@@ -1289,7 +1368,8 @@
     {
       "provider": "greenhouse",
       "board": "okta",
-      "company": "Okta"
+      "company": "Okta",
+      "wikidata": "Q55627388"
     },
     {
       "provider": "greenhouse",
@@ -1314,12 +1394,14 @@
     {
       "provider": "greenhouse",
       "board": "pingidentity",
-      "company": "Ping Identity"
+      "company": "Ping Identity",
+      "wikidata": "Q85793376"
     },
     {
       "provider": "greenhouse",
       "board": "pinterest",
-      "company": "Pinterest"
+      "company": "Pinterest",
+      "wikidata": "Q96095585"
     },
     {
       "provider": "greenhouse",
@@ -1334,17 +1416,20 @@
     {
       "provider": "greenhouse",
       "board": "public",
-      "company": "Public"
+      "company": "Public",
+      "wikidata": "Q136107251"
     },
     {
       "provider": "greenhouse",
       "board": "raisin",
-      "company": "Raisin"
+      "company": "Raisin",
+      "wikidata": "Q140839433"
     },
     {
       "provider": "greenhouse",
       "board": "reddit",
-      "company": "Reddit"
+      "company": "Reddit",
+      "wikidata": "Q1136"
     },
     {
       "provider": "greenhouse",
@@ -1359,22 +1444,26 @@
     {
       "provider": "greenhouse",
       "board": "riotgames",
-      "company": "Riot Games"
+      "company": "Riot Games",
+      "wikidata": "Q1060165"
     },
     {
       "provider": "greenhouse",
       "board": "ripple",
-      "company": "Ripple"
+      "company": "Ripple",
+      "wikidata": "Q16904931"
     },
     {
       "provider": "greenhouse",
       "board": "robinhood",
-      "company": "Robinhood"
+      "company": "Robinhood",
+      "wikidata": "Q18155123"
     },
     {
       "provider": "greenhouse",
       "board": "roblox",
-      "company": "Roblox"
+      "company": "Roblox",
+      "wikidata": "Q692989"
     },
     {
       "provider": "greenhouse",
@@ -1399,12 +1488,14 @@
     {
       "provider": "greenhouse",
       "board": "singlestore",
-      "company": "SingleStore"
+      "company": "SingleStore",
+      "wikidata": "Q15275385"
     },
     {
       "provider": "greenhouse",
       "board": "smartsheet",
-      "company": "Smartsheet"
+      "company": "Smartsheet",
+      "wikidata": "Q7544153"
     },
     {
       "provider": "greenhouse",
@@ -1424,12 +1515,14 @@
     {
       "provider": "greenhouse",
       "board": "sourcegraph91",
-      "company": "Sourcegraph"
+      "company": "Sourcegraph",
+      "wikidata": "Q108106907"
     },
     {
       "provider": "greenhouse",
       "board": "squarespace",
-      "company": "Squarespace"
+      "company": "Squarespace",
+      "wikidata": "Q7582097"
     },
     {
       "provider": "greenhouse",
@@ -1454,7 +1547,8 @@
     {
       "provider": "greenhouse",
       "board": "stripe",
-      "company": "Stripe"
+      "company": "Stripe",
+      "wikidata": "Q7624104"
     },
     {
       "provider": "greenhouse",
@@ -1464,12 +1558,14 @@
     {
       "provider": "greenhouse",
       "board": "sumup",
-      "company": "SumUp"
+      "company": "SumUp",
+      "wikidata": "Q30589666"
     },
     {
       "provider": "greenhouse",
       "board": "tailscale",
-      "company": "Tailscale"
+      "company": "Tailscale",
+      "wikidata": "Q108766392"
     },
     {
       "provider": "greenhouse",
@@ -1489,17 +1585,20 @@
     {
       "provider": "greenhouse",
       "board": "tripadvisor",
-      "company": "Tripadvisor"
+      "company": "Tripadvisor",
+      "wikidata": "Q1770710"
     },
     {
       "provider": "greenhouse",
       "board": "trivago",
-      "company": "trivago"
+      "company": "trivago",
+      "wikidata": "Q265286"
     },
     {
       "provider": "greenhouse",
       "board": "trustpilot",
-      "company": "Trustpilot"
+      "company": "Trustpilot",
+      "wikidata": "Q7848226"
     },
     {
       "provider": "greenhouse",
@@ -1539,7 +1638,8 @@
     {
       "provider": "greenhouse",
       "board": "vonage",
-      "company": "Vonage"
+      "company": "Vonage",
+      "wikidata": "Q866972"
     },
     {
       "provider": "greenhouse",
@@ -1549,27 +1649,32 @@
     {
       "provider": "greenhouse",
       "board": "wikimedia",
-      "company": "Wikimedia Foundation"
+      "company": "Wikimedia Foundation",
+      "wikidata": "Q180"
     },
     {
       "provider": "greenhouse",
       "board": "wise",
-      "company": "Wise"
+      "company": "Wise",
+      "wikidata": "Q7833987"
     },
     {
       "provider": "greenhouse",
       "board": "wolt",
-      "company": "Wolt"
+      "company": "Wolt",
+      "wikidata": "Q30024526"
     },
     {
       "provider": "greenhouse",
       "board": "wrike",
-      "company": "Wrike"
+      "company": "Wrike",
+      "wikidata": "Q7337792"
     },
     {
       "provider": "greenhouse",
       "board": "yubico",
-      "company": "Yubico"
+      "company": "Yubico",
+      "wikidata": "Q61453272"
     },
     {
       "provider": "greenhouse",
@@ -1579,7 +1684,8 @@
     {
       "provider": "greenhouse",
       "board": "zoominfo",
-      "company": "ZoomInfo"
+      "company": "ZoomInfo",
+      "wikidata": "Q8074134"
     },
     {
       "provider": "greenhouse",
@@ -1589,7 +1695,8 @@
     {
       "provider": "lever",
       "board": "anchorage",
-      "company": "Anchorage Digital"
+      "company": "Anchorage Digital",
+      "wikidata": "Q110660778"
     },
     {
       "provider": "lever",
@@ -1609,7 +1716,8 @@
     {
       "provider": "lever",
       "board": "contentsquare",
-      "company": "Contentsquare"
+      "company": "Contentsquare",
+      "wikidata": "Q86676634"
     },
     {
       "provider": "lever",
@@ -1639,7 +1747,8 @@
     {
       "provider": "lever",
       "board": "kavak",
-      "company": "Kavak"
+      "company": "Kavak",
+      "wikidata": "Q110938496"
     },
     {
       "provider": "lever",
@@ -1674,7 +1783,8 @@
     {
       "provider": "lever",
       "board": "palantir",
-      "company": "Palantir"
+      "company": "Palantir",
+      "wikidata": "Q2047336"
     },
     {
       "provider": "lever",
@@ -1684,12 +1794,14 @@
     {
       "provider": "lever",
       "board": "rover",
-      "company": "Rover"
+      "company": "Rover",
+      "wikidata": "Q18168341"
     },
     {
       "provider": "lever",
       "board": "scaleway",
-      "company": "Scaleway"
+      "company": "Scaleway",
+      "wikidata": "Q3352745"
     },
     {
       "provider": "lever",
@@ -1704,7 +1816,8 @@
     {
       "provider": "lever",
       "board": "spotify",
-      "company": "Spotify"
+      "company": "Spotify",
+      "wikidata": "Q60269744"
     },
     {
       "provider": "lever",
@@ -1714,7 +1827,8 @@
     {
       "provider": "lever",
       "board": "swile",
-      "company": "Swile"
+      "company": "Swile",
+      "wikidata": "Q97368566"
     },
     {
       "provider": "lever",
@@ -1734,7 +1848,8 @@
     {
       "provider": "lever",
       "board": "wealthfront",
-      "company": "Wealthfront"
+      "company": "Wealthfront",
+      "wikidata": "Q18394708"
     },
     {
       "provider": "lever",
@@ -1744,12 +1859,14 @@
     {
       "provider": "lever",
       "board": "zoox",
-      "company": "Zoox"
+      "company": "Zoox",
+      "wikidata": "Q65121026"
     },
     {
       "provider": "lever",
       "board": "zopa",
-      "company": "Zopa"
+      "company": "Zopa",
+      "wikidata": "Q2524499"
     },
     {
       "provider": "smartrecruiters",
@@ -1764,7 +1881,8 @@
     {
       "provider": "smartrecruiters",
       "board": "Wise",
-      "company": "Wise"
+      "company": "Wise",
+      "wikidata": "Q7833987"
     },
     {
       "provider": "personio",
@@ -1794,7 +1912,8 @@
     {
       "provider": "recruitee",
       "board": "bunq",
-      "company": "bunq"
+      "company": "bunq",
+      "wikidata": "Q24084541"
     }
   ]
 }

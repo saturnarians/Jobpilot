@@ -96,6 +96,8 @@ class NormalizedJob:
     pay_currency: str | None = None
     pay_period: str | None = None
     pay_source: str | None = None
+    # A logo the feed sends with the job (companies.py); only from hosts JobPilot downloads logos from.
+    company_logo: str | None = None
 
 
 def normalize_job(raw: Any, *, allowed_hosts: tuple[str, ...], allow_loopback_http: bool = False) -> NormalizedJob:
@@ -151,7 +153,9 @@ def normalize_job(raw: Any, *, allowed_hosts: tuple[str, ...], allow_loopback_ht
     }
     digest = hashlib.sha256(json.dumps(canonical, sort_keys=True, ensure_ascii=False).encode()).hexdigest()
     from .pay import from_record  # local import: pay.py has no dependency on models
+    from .companies import is_logo_url  # local import: companies.py imports the store, which imports models
     pay = from_record(raw, description) or {}
+    logo = raw.get("company_logo")
     return NormalizedJob(
         external_id=external_id, title=title, company=company,
         location=canonical["location"], work_mode=work_mode,
@@ -159,6 +163,7 @@ def normalize_job(raw: Any, *, allowed_hosts: tuple[str, ...], allow_loopback_ht
         posted_at=posted_at, content_hash=digest,
         pay_min=pay.get("min"), pay_max=pay.get("max"), pay_currency=pay.get("currency"),
         pay_period=pay.get("period"), pay_source=pay.get("source"),
+        company_logo=logo if is_logo_url(logo) else None,
     )
 
 
