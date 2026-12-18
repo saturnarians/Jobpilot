@@ -95,6 +95,8 @@ test('replay: off by default; with a key, consent first, then a recording with a
   await page.click('#replay-allow');
   await page.goto(`${api.base}/login`);
   assert.ok(!(await page.isVisible('#replay-consent')), 'the choice is remembered');
+  // Recording starts once PostHog's config reply arrives; leaving the page before that records nothing.
+  await page.waitForFunction(() => (window as unknown as { posthog?: { sessionRecordingStarted?(): boolean } }).posthog?.sessionRecordingStarted?.());
   await page.fill('input[type=email]', TYPED);
   await page.mouse.wheel(0, 300);
   await page.goto(`${api.base}/privacy`);
