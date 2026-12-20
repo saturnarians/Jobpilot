@@ -1,0 +1,12 @@
+# Private production stack on one PC: http://localhost:3000, reachable from this machine only.
+#   docker compose -f deploy/compose.production.yml -f deploy/compose.local.yml --env-file deploy/.env.production up -d --build
+# No Caddy: browsers accept Secure cookies on localhost, and the extension knows http://localhost:3000.
+services:
+  api:
+    environment:
+      JOBPILOT_TRUST_PROXY: "0" # nothing in front of the API, so a client's X-Forwarded-For is not trusted
+    ports: ["127.0.0.1:3000:3000"]
+  caddy:
+    profiles: [public]
+  backup:
+    profiles: [backup] # add --profile backup once deploy/.env.backup exists

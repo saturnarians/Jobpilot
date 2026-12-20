@@ -31,6 +31,7 @@ const NAV = [
   ]],
 ] as const;
 const ADMIN = ['/admin', 'Admin', 'M12 3l8 3v6c0 5-4 8-8 9-4-1-8-4-8-9V6z'] as const;
+const LOG_OUT = 'M10 4H5v16h5M15 8l4 4-4 4M9 12h10';
 const MENU = 'M4 6h16M4 12h16M4 18h16';
 const SEARCH = 'M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14zM16 16l5 5';
 /** The phone's bottom bar: the daily pages. Everything else is behind "More", which opens the same sidebar. */
@@ -52,10 +53,13 @@ function navigation(current: string): string {
 <header class="topbar"><a class="brand" href="/dashboard">JobPilot</a><button id="palette-open" type="button" class="secondary" aria-haspopup="dialog">${icon(SEARCH)}<span>Go to…</span><kbd>Ctrl K</kbd></button><button type="button" class="secondary menu-button" popovertarget="menu">${icon(MENU)}Menu</button></header>
 <dialog id="palette" aria-label="Go to a page"><input id="palette-search" type="search" placeholder="Go to…" aria-label="Page name" autocomplete="off"><ul id="palette-list"></ul><p id="palette-none" class="muted" hidden>No page with that name.</p></dialog>
 <nav class="tabbar" aria-label="Main">${tabs}<button type="button" popovertarget="menu">${icon(MENU)}More</button></nav>
-<nav id="menu" class="sidebar" popover aria-label="All pages"><a class="brand" href="/dashboard">JobPilot</a>${groups}</nav>`;
+<nav id="menu" class="sidebar" popover aria-label="All pages"><a class="brand" href="/dashboard">JobPilot</a>${groups}<ul><li><button type="button" id="log-out">${icon(LOG_OUT)}<span role="status">Log out</span></button></li></ul></nav>`;
 }
 
 const SHELL_SCRIPT = `fetch('/api/v1/auth/me').then((response)=>response.ok?response.json():null).then((me)=>{if(me)document.getElementById('admin-link').hidden=me.data.role==='USER';}).catch(()=>{});
+document.getElementById('log-out').addEventListener('click',async(event)=>{const label=event.currentTarget.querySelector('span');label.textContent='Logging out…';
+const response=await fetch('/api/v1/auth/logout',{method:'POST'}).catch(()=>null);if(!response||!response.ok){label.textContent='Could not log out. Try again.';return;}
+sessionStorage.removeItem('jobpilot_support');location.replace('/login');});
 document.querySelector('.subnav [aria-current]')?.scrollIntoView({block:'nearest',inline:'center'});
 {const palette=document.getElementById('palette');const search=document.getElementById('palette-search');const list=document.getElementById('palette-list');
 const draw=()=>{const wanted=search.value.trim().toLowerCase();const found=[...document.querySelectorAll('#menu li:not([hidden]) a')].filter((link)=>link.textContent.toLowerCase().includes(wanted));
