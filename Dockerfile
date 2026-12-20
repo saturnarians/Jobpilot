@@ -8,7 +8,8 @@ WORKDIR /app
 RUN apt-get update && apt-get install -y --no-install-recommends python3 make g++ ca-certificates && rm -rf /var/lib/apt/lists/*
 RUN npm install -g pnpm@10.18.3
 COPY package.json pnpm-workspace.yaml pnpm-lock.yaml ./
-RUN pnpm install --frozen-lockfile --prod
+# The image sets up its own Python below or in its stage, so skip the postinstall one.
+RUN JOBPILOT_SKIP_PYTHON_INSTALL=1 pnpm install --frozen-lockfile --prod
 
 # ---- Theme build: compiles the Tailwind utilities used in the page templates (needs dev dependencies;
 # --ignore-scripts skips the native SQLite build, which this stage does not use).
@@ -74,7 +75,7 @@ COPY types ./types
 COPY docs ./docs
 COPY PHASES.md README.md memory.md ./
 RUN python3 -m venv .venv && .venv/bin/pip install --no-cache-dir -r services/brain/requirements.txt
-RUN pnpm install --frozen-lockfile
+RUN JOBPILOT_SKIP_PYTHON_INSTALL=1 pnpm install --frozen-lockfile
 RUN mkdir -p /app/.data /app/.private/cvs && chown -R node:node /app
 USER node
 EXPOSE 3000
