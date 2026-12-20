@@ -19,8 +19,8 @@ node --version   # needs 24 or newer
 sudo dnf install -y git chromium python3              # Chromium is the browser the worker fills forms in
 corepack enable && corepack prepare pnpm@10.18.3 --activate
 git clone https://github.com/saturnarians/Jobpilot.git && cd Jobpilot
-pnpm install --frozen-lockfile
-pnpm python:install                          # Python packages (.venv) that read uploaded CVs and collect jobs
+pnpm install --frozen-lockfile               # also sets up .venv, the Python packages that read CVs and collect jobs
+                                             # (skipped when CI or JOBPILOT_SKIP_PYTHON_INSTALL is set; rerun: pnpm python:install)
 cp .env.example .env
 ```
 
