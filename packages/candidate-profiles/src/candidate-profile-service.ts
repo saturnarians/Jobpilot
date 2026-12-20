@@ -24,9 +24,23 @@ export class CandidateProfileService {
   private readonly database: DatabasePort;
   constructor(database: DatabasePort) { this.database = database; }
 
-  list(userId: string, tenantId: string) {
+  async list(userId: string, tenantId: string) {
+    await this.createFromResume(userId,tenantId);
     return this.database.query(`SELECT ${PROFILE_COLUMNS} FROM candidate_profiles
       WHERE user_id=$1 AND tenant_id=$2 AND archived_at IS NULL ORDER BY updated_at DESC`,[userId,tenantId]);
+  }
+
+  /** Someone with a resume or a CV and no profile yet (archived ones count) gets "My resume": all their facts and newest CVs. */
+  private async createFromResume(userId: string, tenantId: string) {
+    const counts = await this.database.queryOne<{profiles:number|string;sources:number|string}>(`SELECT
+      (SELECT COUNT(*) FROM candidate_profiles WHERE user_id=$1 AND tenant_id=$2) AS profiles,
+      (SELECT COUNT(*) FROM resume_profiles WHERE user_id=$1 AND tenant_id=$2) + (SELECT COUNT(*) FROM cv_documents WHERE user_id=$1 AND tenant_id=$2) AS sources`,
+      [userId,tenantId]);
+    if (Number(counts?.profiles) > 0 || !Number(counts?.sources)) return;
+    const facts = await this.database.query<{id:string}>('SELECT id FROM profile_facts WHERE user_id=$1 AND tenant_id=$2 ORDER BY created_at LIMIT 100',[userId,tenantId]);
+    const cvs = await this.database.query<{id:string}>('SELECT id FROM cv_documents WHERE user_id=$1 AND tenant_id=$2 ORDER BY created_at DESC LIMIT 10',[userId,tenantId]);
+    try { await this.create(userId,tenantId,{name:'My resume',facts:facts.map((fact) => ({factId:fact.id})),cvDocumentIds:cvs.map((cv) => cv.id)}); }
+    catch (error) { if (!(error instanceof CandidateProfileError && error.code === 'CONFLICT')) throw error; } // another request made it first
   }
 
   async get(userId: string, tenantId: string, profileId: string) {
