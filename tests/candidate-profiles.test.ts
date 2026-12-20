@@ -114,3 +114,26 @@ test('profile cannot select another user or tenant fact', async () => {
     assert.equal((await profiles.list(owner.userId,owner.tenantId)).length,0);
   } finally { store.close(); }
 });
+
+test('a resume or CV and no profile yet: listing makes "My resume" once, and never again after that', async () => {
+  const store = new SqliteStore(':memory:');
+  try {
+    const auth = new AuthService(store);
+    const account = await auth.register('default-profile@example.test','correct-horse-battery-52');
+    const profiles = new CandidateProfileService(store);
+    assert.deepEqual(await profiles.list(account.userId,account.tenantId),[],'nothing to build from yet');
+    const factId = addFact(store,account.userId,account.tenantId,'skills','TypeScript');
+    const now = new Date().toISOString();
+    store.db.prepare(`INSERT INTO resume_profiles(user_id,tenant_id,resume_json,version,created_at,updated_at) VALUES(?,?,'{}',1,?,?)`).run(account.userId,account.tenantId,now,now);
+    store.db.prepare(`INSERT INTO cv_documents(id,user_id,tenant_id,original_name,storage_key,mime_type,size_bytes,sha256,scan_status,created_at)
+      VALUES('cv-1',?,?,'cv.pdf','k.pdf','application/pdf',1,'x','CLEAN',?)`).run(account.userId,account.tenantId,now);
+    const [listed, again] = await Promise.all([profiles.list(account.userId,account.tenantId),profiles.list(account.userId,account.tenantId)]);
+    assert.equal(listed.length,1); assert.equal(again.length,1);
+    const made = await profiles.get(account.userId,account.tenantId,(listed[0] as {id:string}).id);
+    assert.equal(made.name,'My resume');
+    assert.deepEqual(made.facts.map((fact) => fact.id),[factId]);
+    assert.deepEqual(made.cvDocuments.map((cv) => cv.id),['cv-1']);
+    store.db.prepare('UPDATE candidate_profiles SET archived_at=? WHERE id=?').run(now,made.id);
+    assert.deepEqual(await profiles.list(account.userId,account.tenantId),[],'a removed default is not made again');
+  } finally { store.close(); }
+});

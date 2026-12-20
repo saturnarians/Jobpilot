@@ -10,7 +10,7 @@
 | Send | The page is captured and sent to JobPilot; the panel waits until it is read. | The button text says the job is sent. The snapshot is bounded and credential-like URL parameters are stripped, as before. |
 | Same job? | A page of a job you already sent (Lever `/apply`, Ashby `/application`, the next Workday step) reuses that job. | Kept in `chrome.storage.session` only. |
 | Open the form | On a Lever or Ashby posting with no form, the tab goes to its application page. | A navigation by URL, never a click on the employer's page. |
-| Profile | Your candidate profile is picked if you have exactly one. | With several, JobPilot asks you to choose: no guessing. |
+| Profile | Your candidate profile is picked if you have exactly one. The first time you have a resume or a CV and no profile, JobPilot makes one called "My resume" with all your facts and newest CVs. | With several, JobPilot asks you to choose: no guessing. |
 | Fill | Empty fields get your confirmed facts, approved drafts and saved answers (autopilot flags). | Same values and rules as before: no overwriting, no logins, no equal-opportunity steps. |
 | Draft (optional) | Open questions still empty are drafted in one call and outlined in orange. | Needs the Settings switch, generation on in JobPilot settings and `JOBPILOT_PREFILL_AI_DRAFTS=true`. Grants that job a screening-answers consent (24 h, ≤ 2 drafts). Sensitive questions are never sent. Drafts are saved as *needs your review*. |
 | Report | Lists what was filled, the drafts, and what is still yours. | It never submits. |
