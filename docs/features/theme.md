@@ -1,15 +1,25 @@
 # Theme: change the look with CSS or Tailwind
 
-All page styling lives in `packages/theme/`. Every color, radius, font and width is a CSS variable in
-**`tokens.css`**. Plain CSS and Tailwind both read those variables, so you change a value once.
+All page styling lives in `packages/theme/`. Every color, font size, corner, common spacing step, font and width is a CSS
+variable in **`tokens.css`**. Plain CSS and Tailwind both read those variables, so you change a value once.
 
 | File | What it is |
 |---|---|
 | `tokens.css` | The design tokens (`--jp-color-accent`, `--jp-radius`, …). **Edit here to restyle everything.** |
-| `jobpilot.css` | Page styles. Uses only `var(--jp-…)`, never raw colors (a test enforces this). |
+| `jobpilot.css` | Page styles. Uses only `var(--jp-…)`, never raw colors, font sizes, corners or common spacing (a test enforces this). |
 | `tailwind-theme.css` | Maps each token to Tailwind v4 utilities (`bg-jp-accent`, `rounded-jp-card`, …). |
 | `tailwind.css` | Full Tailwind with the theme, for a new Tailwind front end. |
 | `tailwind-pages.css` | Tailwind utilities for the server-rendered pages: no reset, only classes used in `apps/api/src/pages`. |
+
+Sizes run from small to large:
+
+- **Font sizes:** `--jp-text-2xs` (11px) to `--jp-text-7xl` (30px), and `--jp-text-title-sm`, `-title` and `-title-lg`,
+  which grow with the screen. Keep `--jp-text-xl` at 16px or more: form fields use it, and below that iPhones zoom in.
+- **Corners:** `--jp-radius-xs`, `-sm`, `--jp-radius`, `-card`, `-button` and `-pill` (chips, badges, bars).
+- **Spacing:** `--jp-space-1` (4px) to `--jp-space-11` (32px), for padding, margins and gaps. A size used only once or
+  twice, such as room left for the sidebar, stays in `jobpilot.css`, like position and layout.
+
+The browser extension has its own styles in `apps/extension`, and emails carry theirs inline (`packages/email`).
 
 The server combines them into one file, `/assets/jobpilot.css?v=<content hash>`, cached for a year. Any change
 gives a new URL, so browsers never show a stale theme. Later entries win:
