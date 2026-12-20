@@ -43,5 +43,15 @@ test('signed out: every app page sends you to sign in; signed in: your own dashb
     if (isAdmin) await page.waitForSelector('#admin-link:not([hidden])');
     assert.equal(await page.isVisible('#admin-link'), isAdmin);
     assert.equal(await page.evaluate(async () => (await fetch('/api/v1/admin/accuracy')).status), isAdmin ? 200 : 403);
+
+    // A failed log out says so and keeps you here; a successful one ends the session, not just the page.
+    const [session] = await page.context().cookies();
+    await page.route('**/api/v1/auth/logout', (route) => route.abort());
+    await page.click('#log-out');
+    await page.getByText('Could not log out. Try again.').waitFor();
+    await page.unroute('**/api/v1/auth/logout');
+    await page.click('#log-out');
+    await page.waitForURL(`${api.base}/login`);
+    assert.equal((await fetch(`${api.base}/api/v1/auth/me`, { headers: { cookie: `${session!.name}=${session!.value}` } })).status, 401);
   }
 });

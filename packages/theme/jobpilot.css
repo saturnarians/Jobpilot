@@ -183,8 +183,9 @@ body:has(.shell) { background: var(--jp-color-bg); }
 .shell .sidebar h2 { margin: 20px 12px 6px; font-size: 12px; font-weight: 700; color: var(--jp-color-text-muted); }
 .sidebar ul { list-style: none; margin: 0; padding: 0; }
 .shell .sidebar summary { margin-top: 12px; padding: 12px; font-size: 14px; color: var(--jp-color-text-muted); }
-.sidebar li a { display: flex; gap: 12px; align-items: center; min-height: 44px; padding: 8px 12px; border-radius: var(--jp-radius-sm); color: var(--jp-color-text-body); font-weight: 600; font-size: 15px; text-decoration: none; }
-.sidebar li a:hover { background: var(--jp-color-bg); }
+.sidebar li button { width: 100%; margin: 0; background: none; text-align: left; }
+.sidebar li :is(a, button) { display: flex; gap: 12px; align-items: center; min-height: 44px; padding: 8px 12px; border-radius: var(--jp-radius-sm); color: var(--jp-color-text-body); font-weight: 600; font-size: 15px; text-decoration: none; }
+.sidebar li :is(a, button):hover { background: var(--jp-color-bg); }
 .sidebar li a[aria-current] { background: color-mix(in srgb, var(--jp-color-accent) 12%, transparent); color: var(--jp-color-accent-soft); }
 
 @media (min-width: 700px) {
