@@ -38,13 +38,45 @@
 
   /* Shape and type */
   --jp-radius: 12px;
+  --jp-radius-xs: 6px;                   /* keyboard keys */
   --jp-radius-sm: 10px;
   --jp-radius-card: 16px;
   --jp-radius-button: 999px;
+  --jp-radius-pill: 999px;               /* chips, badges and bars: apart from buttons, so either can change alone */
   --jp-shadow-card: 0 1px 3px #0f172a12;
   --jp-font-sans: Inter, ui-sans-serif, system-ui, sans-serif;
   --jp-page-width: 760px;
   --jp-app-width: 1120px;                /* content of the signed-in pages, beside the navigation */
+
+  /* Font sizes */
+  --jp-text-2xs: 11px;
+  --jp-text-xs: 12px;
+  --jp-text-sm: 13px;
+  --jp-text-md: 14px;                    /* most secondary text */
+  --jp-text-lg: 15px;
+  --jp-text-xl: 16px;                    /* body text, and form fields: below 16px an iPhone zooms in when one is tapped */
+  --jp-text-2xl: 18px;
+  --jp-text-3xl: 20px;
+  --jp-text-4xl: 22px;
+  --jp-text-5xl: 24px;
+  --jp-text-6xl: 28px;
+  --jp-text-7xl: 30px;
+  --jp-text-title-sm: clamp(22px, 5vw, 30px); /* titles that grow with the screen */
+  --jp-text-title: clamp(24px, 5vw, 32px);
+  --jp-text-title-lg: clamp(30px, 6vw, 48px);
+
+  /* Spacing: padding, margins and gaps. A size used once or twice stays in jobpilot.css. */
+  --jp-space-1: 4px;
+  --jp-space-2: 6px;
+  --jp-space-3: 8px;
+  --jp-space-4: 10px;
+  --jp-space-5: 12px;
+  --jp-space-6: 14px;
+  --jp-space-7: 16px;
+  --jp-space-8: 20px;
+  --jp-space-9: 24px;
+  --jp-space-10: 28px;
+  --jp-space-11: 32px;
 }
 
 /* Dark: follows the device setting. Colors only; shape and type are shared. */

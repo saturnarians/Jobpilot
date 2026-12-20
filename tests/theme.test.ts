@@ -30,6 +30,19 @@ test('page styles contain no raw colors outside tokens (except Google\'s fixed b
   assert.deepEqual(values.match(/#[0-9a-fA-F]{3,8}\b|rgba?\(|hsla?\(/g) ?? [], []);
 });
 
+test('font sizes, corners and the common spacing come from tokens', () => {
+  const css = theme('jobpilot.css');
+  const spacing = new Set([...theme('tokens.css').matchAll(/--jp-space-\d+: (\d+px)/g)].map((match) => match[1]!));
+  assert.equal(spacing.size, 11);
+  const raw: string[] = [];
+  for (const [whole, property, value] of css.matchAll(/(?<=[\s{;])([a-z-]+):\s*([^;{}]+)/g)) {
+    if (/^(font|font-size|border-radius)$/.test(property!) && /\d(px|r?em)\b/.test(value!)) raw.push(whole);
+    // Inside clamp() and calc() a size is a limit or a sum, not a step of the scale.
+    if (/^(padding|margin|gap|row-gap|column-gap)(-|$)/.test(property!) && value!.replace(/(clamp|calc)\([^)]*\)/g, '').match(/(?<![\w.-])\d+px/g)?.some((size) => spacing.has(size))) raw.push(whole);
+  }
+  assert.deepEqual(raw, [], 'use var(--jp-text-…), var(--jp-radius…) or var(--jp-space-…)');
+});
+
 test('page templates use no inline style attributes (the CSP allows only the served stylesheet)', () => {
   const pages = new URL('../apps/api/src/pages/', import.meta.url);
   for (const file of readdirSync(pages).filter((name) => name.endsWith('.ts'))) {
@@ -67,13 +80,13 @@ test('a bad override fails at startup with a clear message', () => {
 
 test('Tailwind compiles the shared theme: utilities read the same variables, opacity modifiers work', () => {
   const directory = mkdtempSync(join(tmpdir(), 'jobpilot-tailwind-'));
-  writeFileSync(join(directory, 'sample.html'), '<div class="bg-jp-accent text-jp-on-accent rounded-jp-card shadow-jp-card font-jp max-w-jp-page text-jp-danger/50"></div>');
+  writeFileSync(join(directory, 'sample.html'), '<div class="bg-jp-accent text-jp-on-accent rounded-jp-card shadow-jp-card font-jp max-w-jp-page text-jp-danger/50 text-jp-md p-jp-7"></div>');
   const root = new URL('..', import.meta.url).pathname;
   writeFileSync(join(directory, 'in.css'), `@import "${root}packages/theme/tailwind.css";\n@source "${directory}/sample.html";\n`);
   execFileSync(join(root, 'node_modules/.bin/tailwindcss'), ['-i', join(directory, 'in.css'), '-o', join(directory, 'out.css')], { cwd: directory, stdio: 'pipe' });
   const css = readFileSync(join(directory, 'out.css'), 'utf8');
   const rule = (selector: string) => new RegExp(`\\.${selector} \\{[^}]*var\\(--jp-`).test(css);
-  for (const selector of ['bg-jp-accent', 'text-jp-on-accent', 'rounded-jp-card', 'shadow-jp-card', 'font-jp', 'max-w-jp-page']) assert.ok(rule(selector), `${selector} uses a token`);
+  for (const selector of ['bg-jp-accent', 'text-jp-on-accent', 'rounded-jp-card', 'shadow-jp-card', 'font-jp', 'max-w-jp-page', 'text-jp-md', 'p-jp-7']) assert.ok(rule(selector), `${selector} uses a token`);
   assert.match(css, /color-mix\(in oklab, var\(--jp-color-danger\) 50%, transparent\)/);
   assert.match(css, /--jp-color-accent: #1259d6/, 'tokens are included');
 
