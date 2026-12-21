@@ -97,6 +97,16 @@ export class CandidateProfileService {
     return this.get(userId,tenantId,profileId);
   }
 
+  /** Hides a profile from every list. Jobs already using it keep their snapshot; the name is freed for a new profile. */
+  async archive(userId: string, tenantId: string, profileId: string) {
+    const now = new Date().toISOString();
+    const result = await this.database.execute(`UPDATE candidate_profiles SET archived_at=$1,updated_at=$1,
+      name=substr(name,1,60)||' · archived '||substr(id,1,8) WHERE id=$2 AND user_id=$3 AND tenant_id=$4 AND archived_at IS NULL`,
+      [now,profileId,userId,tenantId]);
+    if (!result.changes) throw new CandidateProfileError('NOT_FOUND','Candidate profile not found.');
+    return { archived: true };
+  }
+
   async confirmPresentation(userId: string, tenantId: string, profileId: string, factId: string) {
     await this.database.transaction(async (tx) => {
       const result = await tx.execute(`UPDATE candidate_profile_facts SET presentation_verified=1

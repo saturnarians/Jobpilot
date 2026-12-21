@@ -27,6 +27,7 @@ export async function profileRoutes(ctx: AuthedContext): Promise<unknown> {
     const body = await readJson(request);
     return send(response, 200, { data: await candidateProfiles.update(userId, candidateTenantId, decodeURIComponent(profileRoute[1]), body) });
   }
+  if (profileRoute && method === 'DELETE') return send(response, 200, { data: await candidateProfiles.archive(userId, candidateTenantId, decodeURIComponent(profileRoute[1])) });
   const presentationRoute = url.pathname.match(/^\/api\/v1\/candidate-profiles\/([^/]+)\/facts\/([^/]+)\/confirm-presentation$/);
   if (presentationRoute && method === 'POST') return send(response, 200, { data: await candidateProfiles.confirmPresentation(userId, candidateTenantId, decodeURIComponent(presentationRoute[1]), decodeURIComponent(presentationRoute[2])) });
 

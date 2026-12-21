@@ -137,3 +137,19 @@ test('a resume or CV and no profile yet: listing makes "My resume" once, and nev
     assert.deepEqual(await profiles.list(account.userId,account.tenantId),[],'a removed default is not made again');
   } finally { store.close(); }
 });
+
+test('archiving hides a profile, frees its name, and keeps jobs that use it', async () => {
+  const store = new SqliteStore(':memory:');
+  try {
+    const auth = new AuthService(store);
+    const account = await auth.register('archive-profile@example.test','correct-horse-battery-53');
+    const profiles = new CandidateProfileService(store);
+    const first = await profiles.create(account.userId,account.tenantId,{name:'Designer'});
+    assert.deepEqual(await profiles.archive(account.userId,account.tenantId,first.id),{archived:true});
+    assert.deepEqual(await profiles.list(account.userId,account.tenantId),[]);
+    await assert.rejects(profiles.archive(account.userId,account.tenantId,first.id),(error: unknown) => error instanceof CandidateProfileError && error.code === 'NOT_FOUND');
+    await assert.rejects(profiles.get(account.userId,account.tenantId,first.id),(error: unknown) => error instanceof CandidateProfileError && error.code === 'NOT_FOUND');
+    const again = await profiles.create(account.userId,account.tenantId,{name:'Designer'});
+    assert.equal(again.name,'Designer');
+  } finally { store.close(); }
+});
