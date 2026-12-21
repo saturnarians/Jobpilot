@@ -1,11 +1,12 @@
-/** Resume pages: contact details (/resume), experience and education, skills and the rest, and CV files. */
+/** Resume pages: contact details (/resume), experience and education, skills and the rest, CV files and candidate profiles. */
 import { clientScript, page } from './layout.ts';
 import { frame, subnav } from './list.ts';
 
 const shared = clientScript('app.client.ts');
 const editScript = shared + clientScript('resume.client.ts');
 const filesScript = shared + clientScript('resume-cv.client.ts');
-const TABS = [['/resume', 'Details'], ['/resume/experience', 'Experience'], ['/resume/skills', 'Skills'], ['/resume/cv', 'CV files']] as const;
+const profilesScript = shared + clientScript('profiles.client.ts');
+const TABS = [['/resume', 'Details'], ['/resume/experience', 'Experience'], ['/resume/skills', 'Skills'], ['/resume/cv', 'CV files'], ['/resume/profiles', 'Profiles']] as const;
 
 function resumePage(path: typeof TABS[number][0], title: string, intro: string, content: string, script: string): { html: string; nonce: string } {
   return page(subnav('Resume', TABS, path) + frame(title, intro, content), script, title, '/resume');
@@ -63,4 +64,11 @@ export function renderResumeCvPage(): { html: string; nonce: string } {
 <a id="download" class="button quiet" href="/api/v1/resume/export" download>Download JSON</a>
 <details><summary>Replace it with a JSON Resume</summary><label for="import-json">JSON Resume document</label><textarea id="import-json" rows="8" maxlength="200000"></textarea>
 <button id="import" type="button">Replace my resume</button><p id="import-note" role="status"></p></details></section>`, filesScript);
+}
+
+export function renderResumeProfilesPage(): { html: string; nonce: string } {
+  return resumePage('/resume/profiles', 'Profiles', 'A profile picks the facts and CV JobPilot uses for one kind of job. You choose a profile on each job.', `<section aria-labelledby="new-profile-title"><h2 id="new-profile-title">New profile</h2>
+<label for="profile-name">Name</label><input id="profile-name" maxlength="80" placeholder="e.g. Backend Engineer">
+<button id="profile-create" type="button">Create profile</button><p id="profile-status" role="status"></p></section>
+<section aria-labelledby="profiles-title"><h2 id="profiles-title">Your profiles</h2><div id="profiles"></div></section>`, profilesScript);
 }

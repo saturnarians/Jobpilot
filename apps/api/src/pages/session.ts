@@ -11,7 +11,7 @@ export function renderSessionPage(sessionId: string, mode: 'analysis' | 'instant
 <section id="job" hidden><dl id="details"></dl><p class="muted">Job-page content is third-party information and may be incomplete. Verify important requirements with the employer.</p><a id="source" rel="noopener noreferrer" target="_blank">Open original job page ↗</a>
 <p class="muted" id="sent-files">JobPilot applies with a CV and cover letter tailored to this job from your resume: <a id="sent-cv" download>CV (PDF)</a> · <a id="sent-letter" download>cover letter</a>.</p></section>
 <section id="prepare" hidden>
-<h2>Choose your candidate profile</h2><p class="muted">A profile selects facts and CVs from your shared library. JobPilot will not choose one for you or use facts outside the selected profile.</p>
+<h2>Choose your candidate profile</h2><p class="muted">A profile selects facts and CVs from your shared library. JobPilot will not choose one for you or use facts outside the selected profile. <a href="/resume/profiles">Manage your profiles</a></p>
 <label for="profile-select">Candidate profile</label><select id="profile-select"><option value="">Choose a profile…</option></select><button id="select-profile" type="button">Use this profile for this job</button><div id="profile-status" class="muted" role="status"></div>
 <div id="profile-create"><label for="profile-name">Create a career profile</label><input id="profile-name" maxlength="80" placeholder="e.g. Backend Engineer"><button id="create-profile" type="button">Create profile</button></div>
 <div id="profile-workspace" hidden>
