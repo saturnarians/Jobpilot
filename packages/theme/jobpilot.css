@@ -323,6 +323,9 @@ label.choice:has(input:checked) { border-color: var(--jp-color-accent); backgrou
 label.choice:has(input:disabled) { cursor: not-allowed; background: var(--jp-color-bg); }
 label.choice input { flex: none; width: 18px; height: 18px; margin: 2px 0 0; }
 label.choice .muted { display: block; margin-top: var(--jp-space-1); line-height: 1.5; }
+#apply-form div.choices { display: grid; gap: var(--jp-space-4); }
+#apply-mode { margin-top: var(--jp-space-8); }
+#apply-mode legend { margin-bottom: var(--jp-space-3); font-weight: 650; }
 
 /* Automation: folded answers with their state, and the fit score slider */
 .fold { margin-top: var(--jp-space-4); border: 1px solid var(--jp-color-border); border-radius: var(--jp-radius); }

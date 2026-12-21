@@ -2,7 +2,7 @@
 import type { Resume } from '../../../../packages/resume/src/resume.ts';
 import type { StoredResume } from '../../../../packages/resume/src/resume-service.ts';
 import type { CvImportPreview } from '../../../../packages/cv-import/src/cv-import-service.ts';
-import type { PassResult, Recommendation, SavedSearch } from '../../../../packages/scoring/src/scoring-service.ts';
+import type { PassResult, PIPELINE_CONSENT, Recommendation, SavedSearch } from '../../../../packages/scoring/src/scoring-service.ts';
 import type { Dashboard } from '../application/dashboard.ts';
 
 const { byId, el, api, act, start, messageOf } = app;
@@ -16,12 +16,12 @@ let hadSearches = false;
 const saved = new Map<string, string>();
 
 /** Shows one part of a step and moves focus to its heading, so screen readers hear what changed. */
-function show(step: 1 | 2 | 3, part?: string) {
-  for (const number of [1, 2, 3]) byId(`step-${number}`).hidden = number !== step;
+function show(step: 1 | 2 | 3 | 4, part?: string) {
+  for (const number of [1, 2, 3, 4]) byId(`step-${number}`).hidden = number !== step;
   if (part) for (const child of byId(`step-${step}`).children) (child as HTMLElement).hidden = child.id !== part;
-  byId('step-text').textContent = `Step ${step} of 3`;
+  byId('step-text').textContent = `Step ${step} of 4`;
   document.querySelectorAll('.dots i').forEach((dot, index) => { dot.className = index + 1 < step ? 'done' : index + 1 === step ? 'now' : ''; });
-  byId('skip-line').hidden = step === 3;
+  byId('skip-line').hidden = step === 4;
   [...document.querySelectorAll<HTMLElement>(`#step-${step} h1`)].find((heading) => heading.offsetParent)?.focus();
 }
 
@@ -76,7 +76,7 @@ byId<HTMLButtonElement>('cv-next').addEventListener('click', () => void act(byId
     resume = (await api<{ data: StoredResume }>('/api/v1/resume/import/apply', 'POST', { cvId, version, choices, useAi: false })).data.resume;
     unsaved = null;
   }
-  if (hadSearches) void findMatches(); else openSearch();
+  if (hadSearches) void openApply(); else openSearch();
   return '';
 }));
 
@@ -142,15 +142,60 @@ byId('search-form').addEventListener('submit', (event) => {
       if (id) await api(`/api/v1/saved-searches/${id}`, 'PATCH', settings);
       else saved.set(title, (await api<{ data: SavedSearch }>('/api/v1/saved-searches', 'POST', { name: title, query: title, ...settings })).data.id);
     }
+    void openApply();
+    return '';
+  });
+});
+
+// ---- Step 3: how JobPilot applies (the same settings as Automation and each saved search's Automate)
+
+let pipeline: { consent: typeof PIPELINE_CONSENT & { version: string }; fillPortals: string[] } | null = null;
+let profileId: string | null = null;
+
+async function openApply() {
+  show(3);
+  const note = byId('apply-note');
+  note.textContent = 'Loading…';
+  try {
+    // Listing profiles makes "My resume" when there is a resume or CV and no profile yet.
+    const [{ data }, profiles] = await Promise.all([api<{ data: NonNullable<typeof pipeline> }>('/api/v1/pipeline'), api<{ data: Array<{ id: string }> }>('/api/v1/candidate-profiles')]);
+    pipeline = data;
+    profileId = profiles.data[0]?.id ?? null;
+    byId('auto-prepare-consent').textContent = data.consent.prepare;
+    const why = !profileId ? 'Add your resume first: forms are filled from it.' : !data.fillPortals.length ? 'Form filling is not switched on for this server yet.' : '';
+    byId('auto-fill-consent').textContent = why || `${data.consent.fill} Sites: ${data.fillPortals.join(', ')}.`;
+    input('auto-fill').disabled = Boolean(why) || !input('auto-prepare').checked;
+    if (why) input('auto-fill').checked = false;
+    note.textContent = '';
+  } catch (error) { note.textContent = messageOf(error); }
+}
+input('auto-prepare').addEventListener('change', () => {
+  input('auto-fill').disabled = !input('auto-prepare').checked || !profileId || !pipeline?.fillPortals.length;
+  if (!input('auto-prepare').checked) input('auto-fill').checked = false;
+});
+byId('apply-back').addEventListener('click', () => openSearch());
+byId('apply-form').addEventListener('submit', (event) => {
+  event.preventDefault();
+  void act(byId<HTMLButtonElement>('apply-next'), byId('apply-note'), 'Saving…', async () => {
+    if (!pipeline) throw new Error('This step did not load. Go back and try again.');
+    const mode = document.querySelector<HTMLInputElement>('input[name="apply-mode"]:checked')!.value;
+    await api('/api/v1/execution-preference', 'PATCH', { mode });
+    const [prepare, fill] = [input('auto-prepare').checked, input('auto-fill').checked];
+    for (const search of (await api<{ data: SavedSearch[] }>('/api/v1/saved-searches')).data) {
+      if (!prepare && !search.autoPrepare) continue;
+      // Ticking the box above the agreement text is the consent; only newly switched-on parts send it.
+      await api(`/api/v1/saved-searches/${search.id}/automation`, 'PUT', { autoPrepare: prepare, autoFill: fill, candidateProfileId: fill ? profileId : undefined,
+        consent: { version: pipeline.consent.version, prepare: prepare && !search.autoPrepare ? true : undefined, fill: fill && !search.autoFill ? true : undefined } });
+    }
     void findMatches();
     return '';
   });
 });
 
-// ---- Step 3: the first matches
+// ---- Step 4: apply to the first matches
 
 async function findMatches() {
-  show(3, 'finding');
+  show(4, 'finding');
   const minimum = input('score').value;
   let title = '', text = '', matches: Recommendation[] = [];
   try {
@@ -167,14 +212,47 @@ async function findMatches() {
   byId('matches').replaceChildren(...matches.map((job) => el('li', [
     el('span', `${job.score}/10${job.method === 'AI' ? '' : ' est.'}`, { class: `score${job.method === 'AI' ? '' : ' estimate'}`, ...(job.method === 'AI' ? {} : { title: 'Estimate from matching words' }) }),
     el('span', [el('strong', job.title), el('span', [job.company, job.location].filter(Boolean).join(' · '), { class: 'muted' })]),
+    applyButton(job),
   ])));
+  byId('apply-consent').hidden = !matches.length;
   byId('see-all').hidden = !matches.length;
   byId('change').hidden = hadSearches;
   byId('searched').hidden = matches.length > 0 || !saved.size;
   byId('searched-for').replaceChildren(...[...saved.keys(), input('where').value.trim()].filter(Boolean).map((word) => el('span', word, { class: 'chip' })));
-  show(3, 'found');
+  show(4, 'found');
 }
 byId('change').addEventListener('click', () => openSearch());
+
+/** Same as Prepare on the Jobs page: the first click shows the agreement, the second agrees and opens the job. */
+function applyButton(job: Recommendation) {
+  const button = el('button', 'Apply', { type: 'button', class: 'secondary', 'aria-label': `Apply: ${job.title} at ${job.company}` });
+  const consent = { processJobPage: true, policyVersion: '1' };
+  button.addEventListener('click', async () => {
+    const note = byId('apply-consent');
+    const link = /^https:\/\//.test(job.applyUrl ?? '') ? job.applyUrl! : null;
+    if (!link && !job.queueStatus) { note.textContent = `${job.title} has no usable application link. Find it under See all matches.`; return; }
+    if (button.dataset.confirm !== '1') {
+      button.dataset.confirm = '1';
+      button.textContent = 'I agree, apply';
+      note.textContent = 'I agree that JobPilot may retrieve and extract this public job page for my review.';
+      return;
+    }
+    button.disabled = true;
+    note.textContent = 'Reading the job page…';
+    try {
+      const { data } = job.queueStatus ? await api<{ data: { sessionId: string } }>(`/api/v1/queue/${encodeURIComponent(job.id)}/prepare`, 'POST', { consent }) : await intake(link!, consent);
+      location.assign(`/instant-apply/sessions/${encodeURIComponent(data.sessionId)}`);
+    } catch (error) { button.disabled = false; note.textContent = messageOf(error); }
+  });
+  return button;
+}
+/** Not app.api(): this one call needs an idempotency key. */
+async function intake(sourceUrl: string, consent: object): Promise<{ data: { sessionId: string } }> {
+  const response = await fetch('/api/v1/instant-apply/intakes', { method: 'POST', headers: { 'content-type': 'application/json', 'idempotency-key': crypto.randomUUID() }, body: JSON.stringify({ sourceUrl, consent }) });
+  const body = await response.json().catch(() => ({})) as { data?: { sessionId: string }; error?: { message?: string } };
+  if (!response.ok || !body.data) throw new Error(body.error?.message || 'The job page could not be read. Try again in a moment.');
+  return { data: body.data };
+}
 
 byId('skip').addEventListener('click', () => {
   try { localStorage.setItem('jobpilot.setup', 'later'); } catch { /* storage is off: the overview brings them back here */ }
