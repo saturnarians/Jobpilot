@@ -1,5 +1,6 @@
 /** Sign-up and email-verification pages. */
-import { page } from './layout.ts';
+import { authPage } from './layout.ts';
+import { GOOGLE_LOGO } from './login.ts';
 
 export interface SignupPageOptions {
   /** Shows "Continue with Google" when Google sign-in is configured. */
@@ -12,9 +13,9 @@ export interface SignupPageOptions {
  */
 export function renderSignupPage(options: SignupPageOptions = {}): { html: string; nonce: string } {
   const google = options.googleEnabled
-    ? '<p><a class="button" id="google" href="/api/v1/auth/google/start?returnTo=%2Fdashboard">Continue with Google</a></p><p class="muted">or create an account with your email</p>'
+    ? `<a class="button" id="google" href="/api/v1/auth/google/start?returnTo=%2Fdashboard">${GOOGLE_LOGO}Continue with Google</a><p class="auth-or">or</p>`
     : '';
-  const body = `<div class="eyebrow">JobPilot · Account</div><h1>Create your account</h1>
+  const body = `<h1>Create your account</h1>
 ${google}
 <form id="signup"><label for="email">Email</label><input id="email" name="email" type="email" autocomplete="email" required>
 <label for="password">Password</label><input id="password" name="password" type="password" autocomplete="new-password" minlength="12" maxlength="256" required aria-describedby="password-help">
@@ -36,7 +37,7 @@ if(!response.ok)throw new Error(result.error?.message||'Could not create the acc
 form.hidden=true;status.textContent='';document.getElementById('sent-to').textContent=email;document.getElementById('sent').hidden=false;
 const devToken=result.data?.developmentVerificationToken;if(devToken){document.getElementById('dev-link').href='/verify-email#token='+encodeURIComponent(devToken);document.getElementById('dev').hidden=false;}}
 catch(error){status.textContent=error instanceof Error?error.message:'Could not create the account.';button.disabled=false;}});`;
-  return page(body, script);
+  return authPage(body, script, 'Create account');
 }
 
 /**
@@ -45,7 +46,7 @@ catch(error){status.textContent=error instanceof Error?error.message:'Could not 
  * removes it from the address bar before calling the API. Without a token, the page offers to resend the email.
  */
 export function renderVerifyEmailPage(): { html: string; nonce: string } {
-  const body = `<div class="eyebrow">JobPilot · Account</div><h1>Verify your email</h1>
+  const body = `<h1>Verify your email</h1>
 <div id="status" role="status" aria-live="polite"></div>
 <section id="done" hidden><p>Your email is verified.</p><p><a class="button" href="/login?returnTo=%2Fdashboard">Sign in</a></p></section>
 <form id="resend" hidden><p>Enter your email and we will send a new verification link. Links expire, and each works once.</p>
@@ -65,7 +66,7 @@ catch(error){status.textContent=error.message;}finally{button.disabled=false;}})
 document.getElementById('dev-link').addEventListener('click',(event)=>{event.preventDefault();const token=new URLSearchParams(new URL(event.currentTarget.href).hash.slice(1)).get('token');document.getElementById('dev').hidden=true;resend.hidden=true;if(token)verify(token);});
 const token=new URLSearchParams(location.hash.slice(1)).get('token');history.replaceState(null,'',location.pathname);
 if(token)verify(token);else resend.hidden=false;`;
-  return page(body, script);
+  return authPage(body, script, 'Verify email');
 }
 
 /**
@@ -74,7 +75,7 @@ if(token)verify(token);else resend.hidden=false;`;
  * a reset ends every existing session.
  */
 export function renderResetPasswordPage(): { html: string; nonce: string } {
-  const body = `<div class="eyebrow">JobPilot · Account</div><h1>Reset your password</h1>
+  const body = `<h1>Reset your password</h1>
 <div id="status" role="status" aria-live="polite"></div>
 <form id="request" hidden><p>Enter your account email and we will send a link to choose a new password.</p>
 <label for="email">Email</label><input id="email" type="email" autocomplete="email" required>
@@ -103,5 +104,5 @@ catch(error){status.textContent=error.status===400&&/12/.test(error.message)?err
 finally{button.disabled=false;}});
 const fromLink=new URLSearchParams(location.hash.slice(1)).get('token');history.replaceState(null,'',location.pathname);
 if(fromLink)useToken(fromLink);else requestForm.hidden=false;`;
-  return page(body, script);
+  return authPage(body, script, 'Reset password');
 }
