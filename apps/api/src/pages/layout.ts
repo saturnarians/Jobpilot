@@ -87,6 +87,11 @@ ${script}</script>${loader ? `<script nonce="${nonce}">${loader}</script>` : ''}
   };
 }
 
+/** Signed-out account pages (sign in, sign up, verify, reset): the logo above one centred card. */
+export function authPage(body: string, script: string, title: string): { html: string; nonce: string } {
+  return page(`<div class="auth"><a class="auth-brand" href="/"><img src="/assets/icon-192.png" alt="" width="40" height="40">JobPilot</a><div class="auth-card">${body}</div></div>`, script, title);
+}
+
 /** A page's browser script from a type-checked file in this folder, as plain JavaScript for page(). Read once at startup. */
 export function clientScript(file: string): string {
   return stripTypeScriptTypes(readFileSync(new URL(file, import.meta.url), 'utf8'));

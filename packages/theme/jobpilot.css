@@ -477,3 +477,22 @@ img.round-icon { box-sizing: border-box; padding: 5px; border: 1px solid var(--j
   #detail { position: sticky; top: 16px; max-height: calc(100vh - 32px); overflow-y: auto; margin: 0; padding: var(--jp-space-10); }
   #detail .back { display: none; }
 }
+
+/* Signed-out account pages (authPage): logo above one centred card, pill fields and full-width buttons */
+main:has(.auth) { width: min(450px, calc(100% - 32px)); margin: 6vh auto; padding: 0; border: 0; background: none; box-shadow: none; }
+.auth-brand { display: flex; gap: var(--jp-space-4); align-items: center; justify-content: center; margin-bottom: var(--jp-space-9); color: var(--jp-color-accent); font-size: var(--jp-text-6xl); font-weight: 800; text-decoration: none; }
+.auth-brand img { border-radius: var(--jp-radius-sm); }
+.auth-card { padding: clamp(22px, 6vw, 48px); border: 1px solid var(--jp-color-border); border-radius: var(--jp-radius-card); background: var(--jp-color-surface); box-shadow: var(--jp-shadow-card); }
+.auth h1 { text-align: center; font-size: var(--jp-text-title); margin: 0 0 var(--jp-space-10); }
+.auth input:not([type=checkbox]) { border-radius: var(--jp-radius-pill); padding: var(--jp-space-6) var(--jp-space-8); }
+.auth form > button[type=submit], .auth a#google { display: flex; width: 100%; gap: var(--jp-space-4); align-items: center; justify-content: center; margin-top: var(--jp-space-7); padding: var(--jp-space-6); border-radius: var(--jp-radius-button); font-size: var(--jp-text-xl); }
+.auth a#google svg { width: 22px; height: 22px; }
+.auth-or { margin: var(--jp-space-7) 0; text-align: center; font-size: var(--jp-text-sm); text-transform: uppercase; letter-spacing: .08em; color: var(--jp-color-text-muted); }
+.auth-password { position: relative; margin-top: var(--jp-space-7); }
+.auth-password input { padding-right: 52px; }
+.auth-password button { position: absolute; top: 50%; right: var(--jp-space-4); transform: translateY(-50%); display: grid; place-items: center; width: 36px; height: 36px; margin: 0; padding: 0; border-radius: var(--jp-radius-pill); background: none; color: var(--jp-color-text-muted); }
+.auth-password button svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 2; }
+.auth-password button[aria-pressed=true] { color: var(--jp-color-accent); }
+.auth-forgot { margin: var(--jp-space-3) 0 0; text-align: right; font-size: var(--jp-text-sm); }
+.auth-card > p.muted { text-align: center; }
+.auth #status:empty { display: none; }
