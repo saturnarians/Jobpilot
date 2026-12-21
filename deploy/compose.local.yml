@@ -9,7 +9,10 @@ services:
   caddy:
     profiles: [public]
   backup:
-    profiles: [backup] # add --profile backup once deploy/.env.backup exists
+    # Encrypted backups to a folder on this PC (deploy/.env.backup: RESTIC_REPOSITORY=/repo). This guards against
+    # mistakes and a broken database, not a dead disk: copy the folder to another drive now and then.
+    volumes:
+      - ${JOBPILOT_BACKUP_DIR:?set JOBPILOT_BACKUP_DIR in deploy/.env.production}:/repo:Z
   # AI on this PC: Ollama listens on 127.0.0.1 only, which containers cannot reach. This relay listens on the Docker
   # bridge address (not the network), so set JOBPILOT_LLM_BASE_URL=http://172.17.0.1:11434/v1 in deploy/.env.production.
   ollama-relay:
