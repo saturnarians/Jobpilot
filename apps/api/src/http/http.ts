@@ -77,12 +77,24 @@ export function safeTokenEqual(expected: string, actual: string): boolean {
 
 export function send(response: ServerResponse, status: number, body: unknown): void { response.statusCode = status; response.end(JSON.stringify(body)); }
 
-export function setSessionCookie(response: ServerResponse, token: string, expiresAt: string): void {
+/** Marks a sign-in without "Remember me", so renewals keep its session cookie one that ends when the browser closes. */
+const SESSION_ONLY = 'jobpilot_session_only';
+
+export function setSessionCookie(response: ServerResponse, token: string, expiresAt: string, remember = true): void {
   const maxAge = Math.max(0, Math.floor((Date.parse(expiresAt) - Date.now()) / 1000));
-  appendSetCookie(response, `${COOKIE_NAME}=${token}; HttpOnly; SameSite=Strict; Path=/; Max-Age=${maxAge}${isProduction ? '; Secure' : ''}`);
+  const secure = isProduction ? '; Secure' : '';
+  appendSetCookie(response, `${COOKIE_NAME}=${token}; HttpOnly; SameSite=Strict; Path=/${remember ? `; Max-Age=${maxAge}` : ''}${secure}`);
+  appendSetCookie(response, remember ? `${SESSION_ONLY}=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0${secure}` : `${SESSION_ONLY}=1; HttpOnly; SameSite=Strict; Path=/${secure}`);
 }
 
-export function clearSessionCookie(response: ServerResponse): void { appendSetCookie(response, `${COOKIE_NAME}=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0${isProduction ? '; Secure' : ''}`); }
+/** False when the session was signed in without "Remember me". */
+export function rememberedSession(request: IncomingMessage): boolean { return readCookie(request.headers.cookie, SESSION_ONLY) !== '1'; }
+
+export function clearSessionCookie(response: ServerResponse): void {
+  const attributes = `HttpOnly; SameSite=Strict; Path=/; Max-Age=0${isProduction ? '; Secure' : ''}`;
+  appendSetCookie(response, `${COOKIE_NAME}=; ${attributes}`);
+  appendSetCookie(response, `${SESSION_ONLY}=; ${attributes}`);
+}
 
 export function readCookie(cookieHeader: string | undefined, name: string): string | undefined {
   for (const part of (cookieHeader ?? '').split(';')) {
