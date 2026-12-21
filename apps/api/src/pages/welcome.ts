@@ -47,6 +47,7 @@ ${chips('avoid', 'Words to avoid', 'Jobs with these words in the title or compan
 <form id="apply-form"><div class="choices">
 <label class="choice"><input id="auto-prepare" type="checkbox" checked aria-describedby="auto-prepare-consent"><span><strong>Prepare my matches automatically</strong><span id="auto-prepare-consent" class="muted"></span></span></label>
 <label class="choice"><input id="auto-fill" type="checkbox" checked aria-describedby="auto-fill-consent"><span><strong>Also fill their application forms</strong><span id="auto-fill-consent" class="muted"></span></span></label>
+<label class="choice"><input id="digest" type="checkbox" checked><span><strong>Email me when jobs are waiting</strong><span class="muted">At most once a day, only when there are new matches or filled forms.</span></span></label>
 </div>
 <fieldset id="apply-mode" class="choices"><legend>Who presses Submit?</legend>
 <label class="choice"><input type="radio" name="apply-mode" value="APPROVAL_REQUIRED" checked><span><strong>Ask me before submitting</strong><span class="muted">JobPilot fills the form and shows it to you. It submits only after you check it and press Submit.</span></span></label>

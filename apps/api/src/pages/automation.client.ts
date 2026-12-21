@@ -134,7 +134,15 @@ save.addEventListener('click', () => void act(save, result, 'Saving…', async (
   return 'Saved.';
 }));
 
+const digest = byId<HTMLInputElement>('digest');
+digest.addEventListener('change', () => void act(digest, byId('digest-note'), 'Saving…', async () => {
+  try { await api('/api/v1/daily-digest', 'PUT', { enabled: digest.checked }); }
+  catch (error) { digest.checked = !digest.checked; throw error; }
+  return digest.checked ? 'On. Only sent when something is waiting.' : 'Off.';
+}));
+
 void start(async () => {
+  digest.checked = (await api<{ data: { enabled: boolean } }>('/api/v1/daily-digest')).data.enabled;
   const [autopilot, resume, answers] = await Promise.all([loadMode(), api<{ data: StoredResume | null }>('/api/v1/resume'), api<{ data: Answer[] }>('/api/v1/application-answers'), loadSearches()]);
   for (const fold of ['personal', 'address', 'links']) for (const box of boxes(fold)) box.value = readBasics(resume.data?.resume.basics ?? {}, box.id.slice(2));
   showAnswers(answers.data, autopilot);

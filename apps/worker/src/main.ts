@@ -19,6 +19,8 @@ import { errorReporterFromEnv } from '../../../packages/observability/src/errors
 import { tracerFromEnv } from '../../../packages/observability/src/traces.ts';
 import { createRemoteApplyRuntime } from '../../../packages/composition/src/remote-apply-runtime.ts';
 import { TelegramBotApi } from '../../../packages/telegram/src/telegram-api.ts';
+import { emailSenderFromEnv } from '../../../packages/email/src/email-sender.ts';
+import { DailyDigest } from '../../../packages/email/src/daily-digest.ts';
 
 const pollMs = readBoundedInteger(process.env.JOBPILOT_WORKER_POLL_MS, 1_000, 100, 30_000);
 const workerId = 'instant-apply:' + randomUUID();
@@ -114,6 +116,10 @@ const workerStartedAt = new Date().toISOString();
 const { remoteApply, telegram } = createRemoteApplyRuntime(store, { instantApply: service, candidateProfiles: prefillRuntime.candidateProfiles, prefill, billing,
   executionSettings: prefillRuntime.executionSettings, onError: (error) => failed('remote_apply_failed', error) });
 let lastInboxPurge = 0;
+// The daily email about waiting jobs (docs/features/daily-digest.md); off when no email delivery is configured.
+const emailSender = emailSenderFromEnv(process.env, process.env.NODE_ENV === 'production');
+const digest = emailSender ? new DailyDigest(store, emailSender, process.env.APP_ORIGIN || 'http://127.0.0.1:3000') : null;
+let lastDigestSweep = 0;
 
 let stopping = false;
 // Every idle wait ends at once on SIGTERM/SIGINT, so a deploy never waits out a 30 s sleep (Docker kills after 10 s).
@@ -272,6 +278,11 @@ async function schedulerTick(): Promise<boolean> {
     lastCoachSweep = Date.now();
     const sweep = await matchCoach.sweep();
     if (sweep.offered || sweep.expired) log('info', 'match_coach_sweep', sweep);
+  }
+  if (digest && Date.now() - lastDigestSweep > 60 * 60_000) {
+    lastDigestSweep = Date.now();
+    const result = await digest.sendDue().catch((error) => { failed('daily_digest_failed', error); return null; });
+    if (result && (result.sent || result.failed)) log(result.failed ? 'error' : 'info', 'daily_digest_sweep', result);
   }
   for (const user of await pipeline.usersWithWork()) {
     // One user's failure must not stop the users after them.

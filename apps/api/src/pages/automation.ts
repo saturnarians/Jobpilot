@@ -32,7 +32,9 @@ ${fold('links', 'Links', box('p-linkedin', 'LinkedIn URL', 'type="url"') + box('
 <label class="choice"><input type="radio" name="mode" value="APPROVAL_REQUIRED"><span><strong>Ask me before submitting</strong><span class="muted">JobPilot fills the form and shows it to you. It submits only after you check that form and press Submit.</span></span></label>
 <label class="choice"><input type="radio" name="mode" value="AUTONOMOUS"><span><strong>Let me skip the review</strong><span class="muted">On supported sites, each job gets a box you can tick to fill and submit in one go, without showing you the form first. Jobs you do not tick still wait for you.</span></span></label></fieldset>
 <p id="mode-note" class="muted"></p>
-<button id="mode-save" type="button">Save choice</button> <span id="mode-result" role="status"></span></section>`), modeScript, 'Automation', '/automation');
+<button id="mode-save" type="button">Save choice</button> <span id="mode-result" role="status"></span></section>
+<section aria-labelledby="digest-title"><h2 id="digest-title">Email</h2>
+<label class="check"><input id="digest" type="checkbox"> Email me once a day when new matches or filled forms are waiting</label><p id="digest-note" class="muted" role="status"></p></section>`), modeScript, 'Automation', '/automation');
 }
 
 export function renderAgentsPage(): { html: string; nonce: string } {

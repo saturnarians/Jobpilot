@@ -6,7 +6,8 @@
 export type AccountEmail =
   | { template: 'jobpilot-email-verification'; to: string; link?: string; token: string; expiresAt: string }
   | { template: 'jobpilot-password-reset'; to: string; link?: string; token: string; expiresAt: string }
-  | { template: 'jobpilot-account-exists'; to: string; link?: string };
+  | { template: 'jobpilot-account-exists'; to: string; link?: string }
+  | { template: 'jobpilot-daily-digest'; to: string; link: string; settingsLink: string; matches: number; forms: number };
 
 export interface RenderedEmail { to: string; subject: string; text: string; html: string }
 
@@ -28,6 +29,14 @@ export function renderAccountEmail(email: AccountEmail): RenderedEmail {
         'If it was you, sign in, or use "Forgot password" on the sign-in page.',
       ], email.link ? { label: 'Sign in to JobPilot', href: email.link } : undefined, undefined, undefined,
       'If it was not you, you do not need to do anything. Nothing about your account changed.');
+    case 'jobpilot-daily-digest': {
+      const waiting = [email.matches && plural(email.matches, 'new match', 'new matches'), email.forms && plural(email.forms, 'form ready for you', 'forms ready for you')].filter(Boolean).join(' and ');
+      return build(email.to, `${waiting[0]!.toUpperCase()}${waiting.slice(1)} on JobPilot`, [
+        `Since yesterday, JobPilot found ${waiting}.`,
+        'Nothing is sent to an employer until you choose to.',
+      ], { label: 'Open my queue', href: email.link }, undefined, undefined,
+      `You get this at most once a day, only when something is waiting. Turn it off under Automation: ${email.settingsLink}`);
+    }
   }
 }
 
@@ -54,6 +63,8 @@ function expiryLine(expiresAt: string): string {
   const minutes = Math.max(1, Math.round((Date.parse(expiresAt) - Date.now()) / 60_000));
   return minutes >= 120 ? `This link expires in about ${Math.round(minutes / 60)} hours.` : `This link expires in about ${minutes} minutes.`;
 }
+
+const plural = (count: number, one: string, many: string) => `${count} ${count === 1 ? one : many}`;
 
 function escapeHtml(value: string): string {
   return value.replace(/[&<>"']/g, (character) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[character]!);

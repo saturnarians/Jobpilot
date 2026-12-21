@@ -180,6 +180,7 @@ byId('apply-form').addEventListener('submit', (event) => {
     if (!pipeline) throw new Error('This step did not load. Go back and try again.');
     const mode = document.querySelector<HTMLInputElement>('input[name="apply-mode"]:checked')!.value;
     await api('/api/v1/execution-preference', 'PATCH', { mode });
+    await api('/api/v1/daily-digest', 'PUT', { enabled: input('digest').checked });
     const [prepare, fill] = [input('auto-prepare').checked, input('auto-fill').checked];
     for (const search of (await api<{ data: SavedSearch[] }>('/api/v1/saved-searches')).data) {
       if (!prepare && !search.autoPrepare) continue;

@@ -80,6 +80,7 @@ test('a new account uploads a resume, saves searches, chooses how to apply and a
   await page.waitForSelector('#found:visible', { timeout: 30_000 });
   assert.equal((await get('/api/v1/autopilot')).executionMode, 'APPROVAL_REQUIRED');
   assert.equal((await get('/api/v1/saved-searches'))[0].autoPrepare, true);
+  assert.equal((await get('/api/v1/daily-digest')).enabled, true);
   assert.deepEqual((await get('/api/v1/candidate-profiles')).map((profile: { name: string }) => profile.name), ['My resume']);
   assert.deepEqual(await page.locator('#matches li strong').allInnerTexts(), ['Frontend Developer']);
   assert.equal(await page.isVisible('#see-all'), true);
