@@ -40,7 +40,20 @@ and a look at the site's terms for automated applications. Record the date and r
 
 | Site | Rehearsal on real forms | Terms checked | Enabled on |
 |---|---|---|---|
-| (none yet) | | | |
+| Greenhouse | 2026-12-21, 2 forms: form reached, one submit button; both left employer questions and legal agreements for the user | No | 2026-12-21, local production |
+| Ashby | 2026-12-21, 2 forms: one submit button; 2 questions left on each | No | 2026-12-21, local production |
+| Lever | 2026-12-21, 2 forms: one submit button; one form complete (READY_FOR_REVIEW), one with 1 question left | No | 2026-12-21, local production |
+| Personio | 2026-12-21, 2 forms: one submit button (disabled until complete); 2 questions left on each | No | 2026-12-21, local production |
+| Breezy | 2026-12-21, 2 forms: one submit button; 5 questions left on each | No | 2026-12-21, local production |
+| SmartRecruiters | 2026-12-21: CAPTCHA on both forms, so never submittable from the server | — | Not enabled |
+| BambooHR | 2026-12-21: CAPTCHA on one form, no form found on the other | — | Not enabled |
+| Recruitee | 2026-12-21: both postings sent to a page JobPilot will not fill | — | Not enabled |
+| Workable, Teamtailor, JazzHR, Jobvite | No collected postings to test | — | Not enabled |
+
+Run with `pnpm eval:forms --urls` on 16 recent collected postings, made-up applicant, never submitted. Terms of each site
+for automated applications were not reviewed; the operator enabled these sites knowing that. Only 1 of 16 forms was
+complete enough to submit: most stop on employer-specific questions, legal agreements (never ticked for the user) and
+equal-opportunity options, and wait for the user.
 
 ## Consequences
 
