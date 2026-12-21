@@ -38,7 +38,7 @@ async function setup(t: test.TestContext) {
   return { ...api, page, errors, get };
 }
 
-test('a new account uploads a resume, saves searches and sees its first matches', { skip }, async (t) => {
+test('a new account uploads a resume, saves searches, chooses how to apply and applies to its first matches', { skip }, async (t) => {
   const { base, dbPath, page, errors, get } = await setup(t);
   const now = new Date().toISOString();
   const db = new DatabaseSync(dbPath);
@@ -72,7 +72,15 @@ test('a new account uploads a resume, saves searches and sees its first matches'
   await page.selectOption('#score', '5');
   await page.click('#search-next');
 
+  await page.waitForSelector('#step-3:visible');
+  await page.waitForFunction(() => document.getElementById('auto-prepare-consent')!.textContent!.startsWith('I agree'));
+  assert.equal(await page.isChecked('input[value="APPROVAL_REQUIRED"]'), true, 'nothing is submitted without the person by default');
+  await page.click('#apply-next');
+
   await page.waitForSelector('#found:visible', { timeout: 30_000 });
+  assert.equal((await get('/api/v1/autopilot')).executionMode, 'APPROVAL_REQUIRED');
+  assert.equal((await get('/api/v1/saved-searches'))[0].autoPrepare, true);
+  assert.deepEqual((await get('/api/v1/candidate-profiles')).map((profile: { name: string }) => profile.name), ['My resume']);
   assert.deepEqual(await page.locator('#matches li strong').allInnerTexts(), ['Frontend Developer']);
   assert.equal(await page.isVisible('#see-all'), true);
 
@@ -80,10 +88,19 @@ test('a new account uploads a resume, saves searches and sees its first matches'
   await page.click('#change');
   await page.fill('#where', 'Lagos');
   await page.click('#search-next');
+  await page.waitForSelector('#step-3:visible');
+  await page.click('#apply-next');
   await page.waitForSelector('#found:visible', { timeout: 30_000 });
   const searches = await get('/api/v1/saved-searches');
   assert.deepEqual(searches.map((search: Record<string, unknown>) => [search.query, search.location, search.workMode, search.minScore, search.exclude]), [['Frontend Developer', 'Lagos', 'REMOTE', 5, ['Senior']]]);
   assert.equal((await get('/api/v1/resume')).resume.basics.name, 'Ada Okafor');
+
+  // Apply: the first click shows the agreement, the second opens the job to prepare it.
+  const apply = page.getByRole('button', { name: 'Apply: Frontend Developer at Acme' });
+  await apply.click();
+  assert.match(await page.innerText('#apply-consent'), /I agree that JobPilot may retrieve/);
+  await apply.click();
+  await page.waitForURL('**/instant-apply/sessions/*');
 
   // Done once: setup now leads to the overview, which names the one step left.
   await page.goto(`${base}/welcome`).catch(() => {});
