@@ -15,16 +15,21 @@ export const GOOGLE_LOGO = '<svg viewBox="0 0 48 48" aria-hidden="true"><path fi
 
 const GOOGLE_ERRORS: Record<string, string> = {
   google: 'Google sign-in did not complete. Try again.',
+  google_off: 'Google sign-in is not switched on yet. Use your email and password.',
   email_unverified: 'Google has not verified that email address, so it cannot be used to sign in.',
   suspended: 'This account is suspended. Contact support if you think this is a mistake.',
 };
 
+/** Until Google sign-in is configured, the button stays and leads back to sign in with a short explanation. */
+export function googleHref(enabled: boolean | undefined, returnTo: string): string {
+  const query = `returnTo=${encodeURIComponent(returnTo)}`;
+  return enabled ? `/api/v1/auth/google/start?${query}` : `/login?error=google_off&amp;${query}`;
+}
+
 export function renderLoginPage(returnTo: string | null, options: LoginPageOptions = {}): { html: string; nonce: string } {
   const safeReturnTo = safeReturnToPath(returnTo);
   const errorMessage = options.error ? GOOGLE_ERRORS[options.error] ?? GOOGLE_ERRORS.google : '';
-  const google = options.googleEnabled
-    ? `<a class="button" id="google" href="/api/v1/auth/google/start?returnTo=${encodeURIComponent(safeReturnTo)}">${GOOGLE_LOGO}Continue with Google</a><p class="muted">New to JobPilot? Continuing with Google creates an account, and means you agree to the <a href="/terms">terms</a> and <a href="/privacy">privacy policy</a>.</p><p class="auth-or">or</p>`
-    : '';
+  const google = `<a class="button" id="google" href="${googleHref(options.googleEnabled, safeReturnTo)}">${GOOGLE_LOGO}Continue with Google</a><p class="muted">New to JobPilot? Continuing with Google creates an account, and means you agree to the <a href="/terms">terms</a> and <a href="/privacy">privacy policy</a>.</p><p class="auth-or">or</p>`;
   const body = `<h1>Welcome back</h1>
 ${errorMessage ? `<p class="error" role="alert">${escapeHtml(errorMessage)}</p>` : ''}${google}
 <form id="login"><label for="email" class="visually-hidden">Email address</label><input id="email" name="email" type="email" autocomplete="username" placeholder="Email address" required>

@@ -125,13 +125,14 @@ test('Google sign-in end to end: start → consent → callback → signed-in se
   assert.match(message, /has not verified that email address/);
 });
 
-test('Google routes report disabled, and the login page hides the button, when not configured', async (t) => {
+test('Google routes report disabled, and the button leads back to sign in with an explanation, when not configured', async (t) => {
   const api = await startApi({});
   t.after(() => api.stop());
   const start = await fetch(`${api.base}/api/v1/auth/google/start`, { redirect: 'manual' });
   assert.equal(start.status, 404);
   assert.equal((await start.json()).error.code, 'GOOGLE_SIGNIN_DISABLED');
-  assert.doesNotMatch(await (await fetch(`${api.base}/login`)).text(), /Continue with Google/);
+  for (const path of ['/login', '/signup']) assert.match(await (await fetch(`${api.base}${path}`)).text(), /id="google" href="\/login\?error=google_off&amp;returnTo=%2Fdashboard"/);
+  assert.match(await (await fetch(`${api.base}/login?error=google_off`)).text(), /Google sign-in is not switched on yet/);
 });
 
 test('admin routes: a USER session is refused; an ADMIN session reads the audit log', async (t) => {

@@ -1,6 +1,6 @@
 /** Sign-up and email-verification pages. */
 import { authPage } from './layout.ts';
-import { GOOGLE_LOGO } from './login.ts';
+import { GOOGLE_LOGO, googleHref } from './login.ts';
 
 export interface SignupPageOptions {
   /** Shows "Continue with Google" when Google sign-in is configured. */
@@ -12,9 +12,7 @@ export interface SignupPageOptions {
  * so the page offers a one-click "verify now" link. In production it only says "check your email".
  */
 export function renderSignupPage(options: SignupPageOptions = {}): { html: string; nonce: string } {
-  const google = options.googleEnabled
-    ? `<a class="button" id="google" href="/api/v1/auth/google/start?returnTo=%2Fdashboard">${GOOGLE_LOGO}Continue with Google</a><p class="auth-or">or</p>`
-    : '';
+  const google = `<a class="button" id="google" href="${googleHref(options.googleEnabled, '/dashboard')}">${GOOGLE_LOGO}Continue with Google</a><p class="auth-or">or</p>`;
   const body = `<h1>Create your account</h1>
 ${google}
 <form id="signup"><label for="email">Email</label><input id="email" name="email" type="email" autocomplete="email" required>
