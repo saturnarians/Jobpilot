@@ -10,3 +10,10 @@ services:
     profiles: [public]
   backup:
     profiles: [backup] # add --profile backup once deploy/.env.backup exists
+  # AI on this PC: Ollama listens on 127.0.0.1 only, which containers cannot reach. This relay listens on the Docker
+  # bridge address (not the network), so set JOBPILOT_LLM_BASE_URL=http://172.17.0.1:11434/v1 in deploy/.env.production.
+  ollama-relay:
+    image: alpine/socat@sha256:9377a8c05fe81402d2f68885eb417d485c02c1456b9ca6b8b60ce09064252908
+    network_mode: host
+    command: TCP-LISTEN:11434,bind=172.17.0.1,fork,reuseaddr TCP:127.0.0.1:11434
+    restart: unless-stopped
