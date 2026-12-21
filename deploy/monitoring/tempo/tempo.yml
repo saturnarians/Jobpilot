@@ -12,6 +12,7 @@ storage:
     backend: local
     wal: { path: /var/tempo/wal }
     local: { path: /var/tempo/blocks }
-compactor:
+# Tempo 3 moved compaction and retention from the compactor to the backend worker.
+backend_worker:
   compaction: { block_retention: 72h } # 3 days of traces
 usage_report: { reporting_enabled: false }
