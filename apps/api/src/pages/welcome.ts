@@ -52,7 +52,7 @@ ${chips('avoid', 'Words to avoid', 'Jobs with these words in the title or compan
 <fieldset id="apply-mode" class="choices"><legend>Who presses Submit?</legend>
 <label class="choice"><input type="radio" name="apply-mode" value="APPROVAL_REQUIRED" checked><span><strong>Ask me before submitting</strong><span class="muted">JobPilot fills the form and shows it to you. It submits only after you check it and press Submit.</span></span></label>
 <label class="choice"><input type="radio" name="apply-mode" value="MANUAL"><span><strong>I submit everything myself</strong><span class="muted">JobPilot finds jobs, drafts and fills forms. It never presses Submit.</span></span></label>
-<label class="choice"><input type="radio" name="apply-mode" value="AUTONOMOUS"><span><strong>Let me skip the review</strong><span class="muted">On supported sites, each job gets a box you can tick to fill and submit in one go. Jobs you do not tick still wait for you.</span></span></label></fieldset>
+<label class="choice"><input type="radio" name="apply-mode" value="AUTONOMOUS" aria-describedby="auto-submit-consent"><span><strong>Let JobPilot submit for me</strong><span id="auto-submit-consent" class="muted">On supported sites, JobPilot fills and submits your matches without showing you the form first, up to the daily limit. Forms that need your input still wait for you.</span></span></label></fieldset>
 <div class="setup-foot"><span id="apply-note" role="status" class="muted"></span><button id="apply-back" type="button" class="secondary">Previous</button><button id="apply-next" type="submit">Continue</button></div></form></section>
 
 <section id="step-4" hidden>
@@ -63,6 +63,6 @@ ${chips('avoid', 'Words to avoid', 'Jobs with these words in the title or compan
 <p class="center actions"><a id="see-all" class="button" href="/jobs?view=recommended">See all matches</a> <button id="change" type="button" class="secondary">Change my search</button></p>
 <p class="center"><a href="/dashboard">Go to my dashboard</a></p></div></section>
 
-<p id="skip-line" class="center muted"><button id="skip" type="button" class="link">Skip setup and look around</button></p>
+<p id="skip-line" class="center muted"><button id="skip" type="button" class="link">Skip setup and look around</button> <span id="skip-note" role="status"></span></p>
 </div></div>`, script, 'Set up');
 }

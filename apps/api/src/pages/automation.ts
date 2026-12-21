@@ -30,7 +30,7 @@ ${fold('links', 'Links', box('p-linkedin', 'LinkedIn URL', 'type="url"') + box('
 <fieldset id="mode-choices" class="choices"><legend class="visually-hidden">How much should JobPilot do?</legend>
 <label class="choice"><input type="radio" name="mode" value="MANUAL"><span><strong>I submit everything myself</strong><span class="muted">JobPilot finds jobs, drafts and fills forms. It never presses Submit.</span></span></label>
 <label class="choice"><input type="radio" name="mode" value="APPROVAL_REQUIRED"><span><strong>Ask me before submitting</strong><span class="muted">JobPilot fills the form and shows it to you. It submits only after you check that form and press Submit.</span></span></label>
-<label class="choice"><input type="radio" name="mode" value="AUTONOMOUS"><span><strong>Let me skip the review</strong><span class="muted">On supported sites, each job gets a box you can tick to fill and submit in one go, without showing you the form first. Jobs you do not tick still wait for you.</span></span></label></fieldset>
+<label class="choice"><input type="radio" name="mode" value="AUTONOMOUS"><span><strong>Let JobPilot submit for me</strong><span class="muted">On supported sites, JobPilot fills and submits matching jobs without showing you the form first, for searches with “Also submit” on, up to the daily limit. You can also tick a box on any job to fill and submit it in one go. Forms that need your input still wait for you.</span></span></label></fieldset>
 <p id="mode-note" class="muted"></p>
 <button id="mode-save" type="button">Save choice</button> <span id="mode-result" role="status"></span></section>
 <section aria-labelledby="digest-title"><h2 id="digest-title">Email</h2>

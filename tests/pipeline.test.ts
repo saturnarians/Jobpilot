@@ -10,10 +10,12 @@ import { ResumeService } from '../packages/resume/src/resume-service.ts';
 import { ApiPersistence } from '../packages/persistence/src/api-persistence.ts';
 import { PIPELINE_CONSENT_VERSION, ScoringError, ScoringService } from '../packages/scoring/src/scoring-service.ts';
 import { PipelineService, readCap, type PipelineDeps } from '../packages/scoring/src/pipeline-service.ts';
+import { createPipelineService } from '../packages/composition/src/scoring-runtime.ts';
+import { PrefillError } from '../packages/browser-prefill/src/prefill-service.ts';
 
 const CONSENT = { version: PIPELINE_CONSENT_VERSION, prepare: true, fill: true };
 
-async function setup(caps = { preparePerDay: 20, fillPerDay: 10 }, jobs = 4) {
+async function setup(caps = { preparePerDay: 20, fillPerDay: 10, submitPerDay: 10 }, jobs = 4) {
   const store = new SqliteStore(join(mkdtempSync(join(tmpdir(), 'jobpilot-pipeline-')), 'db.sqlite'));
   const { userId } = await new AuthService(store).register('ada@example.com', 'correct horse battery staple');
   const tenantId = (await store.queryOne<{ tenantId: string }>('SELECT tenant_id AS "tenantId" FROM users WHERE id = $1', [userId]))!.tenantId;
@@ -35,8 +37,8 @@ async function setup(caps = { preparePerDay: 20, fillPerDay: 10 }, jobs = 4) {
   const search = await scoring.createSearch(userId, tenantId, { name: 'Backend', query: 'backend', minScore: 1 });
   await scoring.runPass(userId, tenantId);
 
-  const calls = { prepare: [] as string[], fill: [] as string[] };
-  let fillOutcome: Awaited<ReturnType<PipelineDeps['fill']>> = { prefillId: 'prefill-1' };
+  const calls = { prepare: [] as string[], fill: [] as string[], submit: [] as boolean[] };
+  let fillOutcome: Awaited<ReturnType<PipelineDeps['fill']>> | null = null;
   const pipeline = new PipelineService(store, {
     scoring, caps,
     prepare: async (_user, _tenant, url, key) => {
@@ -46,10 +48,10 @@ async function setup(caps = { preparePerDay: 20, fillPerDay: 10 }, jobs = 4) {
         VALUES ($1, $2, $3, $4, 'example.com', '1', $5, 'PENDING', $5, $5)`, [sessionId, userId, tenantId, url, new Date().toISOString()]);
       return { sessionId };
     },
-    fill: async ({ idempotencyKey }) => { calls.fill.push(idempotencyKey); return fillOutcome; },
+    fill: async ({ idempotencyKey, submit }) => { calls.fill.push(idempotencyKey); calls.submit.push(submit); return fillOutcome ?? { prefillId: 'prefill-1', submitted: submit }; },
   });
   const extractAll = () => store.execute(`UPDATE instant_apply_sessions SET status = 'EXTRACTED'`);
-  return { store, scoring, pipeline, search, calls, userId, tenantId, profileId, extractAll, setFill: (outcome: typeof fillOutcome) => { fillOutcome = outcome; } };
+  return { store, scoring, pipeline, search, calls, userId, tenantId, profileId, extractAll, setFill: (outcome: NonNullable<typeof fillOutcome>) => { fillOutcome = outcome; } };
 }
 
 test('nothing happens until the user turns the pipeline on for a search', async () => {
@@ -88,7 +90,7 @@ test('turning automation on needs the exact consent and a profile the user owns'
 });
 
 test('prepares best first within the daily cap, then fills what was read, never twice', async () => {
-  const { store, scoring, pipeline, search, calls, userId, tenantId, profileId, extractAll } = await setup({ preparePerDay: 3, fillPerDay: 2 });
+  const { store, scoring, pipeline, search, calls, userId, tenantId, profileId, extractAll } = await setup({ preparePerDay: 3, fillPerDay: 2, submitPerDay: 10 });
   await scoring.setAutomation(userId, tenantId, search.id, { autoPrepare: true, autoFill: true, candidateProfileId: profileId, consent: CONSENT }, async () => true);
   assert.deepEqual(await pipeline.usersWithWork(), [{ userId, tenantId }]);
 
@@ -104,6 +106,7 @@ test('prepares best first within the daily cap, then fills what was read, never 
   assert.equal(second.fillsRequested, 2);
   assert.equal(second.stoppedBecause, 'PREPARE_CAP');
   assert.deepEqual(calls.fill, ['queue:job-0:fill', 'queue:job-1:fill']);
+  assert.deepEqual(calls.submit, [false, false], 'without auto-submit, fills never ask to submit');
 
   const third = await pipeline.advance(userId, tenantId);
   assert.equal(third.fillsRequested, 0, 'the fill cap holds, and filled jobs are not filled again');
@@ -114,7 +117,7 @@ test('prepares best first within the daily cap, then fills what was read, never 
 });
 
 test('unsupported portals and the plan limit are handled without retry storms', async () => {
-  const { store, scoring, pipeline, search, calls, userId, tenantId, profileId, extractAll, setFill } = await setup({ preparePerDay: 10, fillPerDay: 10 }, 2);
+  const { store, scoring, pipeline, search, calls, userId, tenantId, profileId, extractAll, setFill } = await setup({ preparePerDay: 10, fillPerDay: 10, submitPerDay: 10 }, 2);
   await scoring.setAutomation(userId, tenantId, search.id, { autoPrepare: true, autoFill: true, candidateProfileId: profileId, consent: CONSENT }, async () => true);
   await pipeline.advance(userId, tenantId);
   await extractAll();
@@ -135,9 +138,9 @@ test('unsupported portals and the plan limit are handled without retry storms', 
 });
 
 test('a refused URL fails that item only; a paused search stops the pipeline', async () => {
-  const { store, scoring, search, userId, tenantId } = await setup({ preparePerDay: 10, fillPerDay: 10 }, 3);
+  const { store, scoring, search, userId, tenantId } = await setup({ preparePerDay: 10, fillPerDay: 10, submitPerDay: 10 }, 3);
   let attempts = 0;
-  const pipeline = new PipelineService(store, { scoring, caps: { preparePerDay: 10, fillPerDay: 10 },
+  const pipeline = new PipelineService(store, { scoring, caps: { preparePerDay: 10, fillPerDay: 10, submitPerDay: 10 },
     prepare: async () => { attempts++; throw new Error('blocked host'); }, fill: async () => ({ reason: 'UNSUPPORTED' }) });
   await scoring.setAutomation(userId, tenantId, search.id, { autoPrepare: true, consent: CONSENT }, async () => true);
   const result = await pipeline.advance(userId, tenantId);
@@ -153,4 +156,51 @@ test('caps are read safely from the environment', () => {
   assert.equal(readCap({ X: '0' }, 'X', 20, 500), 0);
   assert.throws(() => readCap({ X: '501' }, 'X', 20, 500), /0 to 500/);
   assert.throws(() => readCap({ X: 'many' }, 'X', 20, 500));
+});
+
+test('auto-submit needs auto-fill and its own consent, then asks to submit within the daily submit cap', async () => {
+  const { store, scoring, pipeline, search, calls, userId, tenantId, profileId, extractAll } = await setup({ preparePerDay: 10, fillPerDay: 10, submitPerDay: 2 }, 3);
+  const owns = async () => true;
+  await assert.rejects(scoring.setAutomation(userId, tenantId, search.id, { autoPrepare: true, autoSubmit: true, consent: { ...CONSENT, submit: true } }, owns), /filling on too/);
+  await assert.rejects(scoring.setAutomation(userId, tenantId, search.id, { autoPrepare: true, autoFill: true, autoSubmit: true, candidateProfileId: profileId, consent: CONSENT }, owns), /submit/);
+  const on = await scoring.setAutomation(userId, tenantId, search.id, { autoPrepare: true, autoFill: true, autoSubmit: true, candidateProfileId: profileId, consent: { ...CONSENT, submit: true } }, owns);
+  assert.equal(on.autoSubmit, true);
+  assert.ok((await store.queryOne<{ at: string | null }>('SELECT auto_submit_consented_at AS at FROM saved_searches WHERE id = $1', [search.id]))?.at);
+
+  await pipeline.advance(userId, tenantId);
+  await extractAll();
+  const result = await pipeline.advance(userId, tenantId);
+  assert.deepEqual([result.fillsRequested, result.submitsRequested], [3, 2]);
+  assert.deepEqual(calls.submit, [true, true, false], 'past the submit cap, the form is still filled for the user');
+
+  // Turning filling off turns submitting off and clears its consent.
+  const off = await scoring.setAutomation(userId, tenantId, search.id, { autoFill: false }, owns);
+  assert.equal(off.autoSubmit, false);
+  assert.equal((await store.queryOne<{ at: string | null }>('SELECT auto_submit_consented_at AS at FROM saved_searches WHERE id = $1', [search.id]))?.at, null);
+  store.close();
+});
+
+test('the runtime asks for a submit run when allowed, and falls back to a fill when a submit gate says no', async () => {
+  const modes: string[] = [];
+  let refuse: PrefillError | null = null;
+  const pipeline = createPipelineService({} as never, {
+    scoring: {} as never, instantApply: { createIntake: async () => { throw new Error('unused'); }, getSession: async () => ({ sourceUrl: 'https://jobs.lever.co/acme/1' }) } as never,
+    candidateProfiles: { getSessionProfile: async () => ({}), selectForSession: async () => {} } as never, billing: { assertWithinLimit: async () => {} } as never,
+    prefill: { request: async (input: { mode?: string; submitConsent?: unknown }) => {
+      modes.push(`${input.mode}:${input.submitConsent}`);
+      if (input.mode === 'SUBMIT' && refuse) throw refuse;
+      return { record: { id: `run-${modes.length}` }, created: true } as never;
+    } },
+  }, {});
+  const fill = (submit: boolean) => (pipeline as unknown as { deps: PipelineDeps }).deps.fill({ userId: 'u', tenantId: 't', sessionId: 's', profileId: 'p', idempotencyKey: 'k', submit });
+  assert.deepEqual(await fill(true), { prefillId: 'run-1', submitted: true });
+  refuse = new PrefillError('Automatic submission is turned off on this server.', 'PREFILL_DISABLED');
+  assert.deepEqual(await fill(true), { prefillId: 'run-3', submitted: false });
+  refuse = new PrefillError('Already submitted.', 'CONFLICT');
+  assert.deepEqual(await fill(true), { prefillId: 'run-5', submitted: false });
+  assert.deepEqual(await fill(false), { prefillId: 'run-6', submitted: false });
+  assert.deepEqual(modes, ['SUBMIT:true', 'SUBMIT:true', 'REHEARSAL:false', 'SUBMIT:true', 'REHEARSAL:false', 'REHEARSAL:false']);
+  // Any other error is not a gate answer, so it is not hidden behind a fill.
+  refuse = new PrefillError('bad', 'VALIDATION');
+  await assert.rejects(fill(true), /bad/);
 });

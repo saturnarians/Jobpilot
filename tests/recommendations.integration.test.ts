@@ -100,6 +100,10 @@ test('pipeline API: consent-gated automation and bulk actions with a daily cap',
   assert.equal(on.body.data.autoPrepare, true);
   assert.equal((await call('PUT', `/api/v1/saved-searches/${search.id}/automation`,
     { autoFill: true, candidateProfileId: '00000000-0000-4000-8000-000000000000', consent: { version: status.consent.version, fill: true } })).status, 400, 'not your profile');
+  assert.deepEqual(status.submitPortals, [], 'submitting is off on this server');
+  const notAutonomous = await call('PUT', `/api/v1/saved-searches/${search.id}/automation`, { autoSubmit: true, consent: { version: status.consent.version, submit: true } });
+  assert.equal(notAutonomous.status, 400);
+  assert.match(notAutonomous.body.error.message, /Let JobPilot submit for me/);
 
   assert.equal((await call('POST', '/api/v1/queue/bulk', { action: 'prepare', jobIds: ['a', 'b', 'c'] })).body.error.code, 'CONSENT_REQUIRED');
   assert.equal((await call('POST', '/api/v1/queue/bulk', { action: 'launch', jobIds: ['a'] })).status, 400);
@@ -108,7 +112,7 @@ test('pipeline API: consent-gated automation and bulk actions with a daily cap',
   assert.equal(bulk.status, 200);
   assert.deepEqual(bulk.body.data.results.map((item: { jobId: string; ok: boolean; error?: string }) => [item.jobId, item.ok, item.error ?? null]),
     [['a', true, null], ['b', true, null], ['c', false, 'DAILY_CAP'], ['nope', false, 'NOT_FOUND']]);
-  assert.deepEqual((await call('GET', '/api/v1/pipeline')).body.data.today, { prepared: 2, fills: 0 });
+  assert.deepEqual((await call('GET', '/api/v1/pipeline')).body.data.today, { prepared: 2, fills: 0, submits: 0 });
 
   const dismissed = await call('POST', '/api/v1/queue/bulk', { action: 'dismiss', jobIds: ['c'] });
   assert.equal(dismissed.body.data.succeeded, 1);

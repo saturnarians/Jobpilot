@@ -35,7 +35,7 @@ async function setup(t: test.TestContext) {
   const errors: string[] = [];
   page.on('pageerror', (error) => errors.push(error.message));
   const get = async (path: string) => (await (await fetch(api.base + path, { headers: { cookie } })).json()).data;
-  return { ...api, page, errors, get };
+  return { ...api, page, errors, get, cookie };
 }
 
 test('a new account uploads a resume, saves searches, chooses how to apply and applies to its first matches', { skip }, async (t) => {
@@ -132,5 +132,20 @@ test('setup can be skipped, and Ctrl K goes to any page', { skip }, async (t) =>
   await page.keyboard.type('autom');
   await page.keyboard.press('Enter');
   await page.waitForURL('**/automation');
+  assert.deepEqual(errors, []);
+});
+
+test('skipping setup with a resume but no search still gives JobPilot the resume\'s job titles to look for', { skip }, async (t) => {
+  const { base, page, errors, get, cookie } = await setup(t);
+  const put = await fetch(`${base}/api/v1/resume`, { method: 'PUT', headers: { cookie, origin: base, 'content-type': 'application/json' },
+    body: JSON.stringify({ expectedVersion: 0, resume: { basics: { name: 'Ada', label: 'Frontend Developer (React.js) | Remote' }, work: [{ name: 'Paystack', position: 'Web Developer' }] } }) });
+  assert.equal(put.status, 200, await put.text());
+  await page.goto(`${base}/welcome`);
+  await page.waitForSelector('#step-2:not([hidden])');
+  await page.click('#skip');
+  await page.waitForURL('**/dashboard');
+  const searches = await get('/api/v1/saved-searches') as Array<{ query: string; autoPrepare: boolean; autoSubmit: boolean }>;
+  assert.deepEqual(searches.map((search) => search.query).sort(), ['Frontend Developer', 'Web Developer']);
+  assert.ok(searches.every((search) => !search.autoPrepare && !search.autoSubmit), 'no automation without the user agreeing to it');
   assert.deepEqual(errors, []);
 });
