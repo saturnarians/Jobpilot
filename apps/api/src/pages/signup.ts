@@ -1,5 +1,5 @@
 /** Sign-up and email-verification pages. */
-import { authPage } from './layout.ts';
+import { authPage, passwordField } from './layout.ts';
 import { GOOGLE_LOGO, googleHref } from './login.ts';
 
 export interface SignupPageOptions {
@@ -15,11 +15,11 @@ export function renderSignupPage(options: SignupPageOptions = {}): { html: strin
   const google = `<a class="button" id="google" href="${googleHref(options.googleEnabled, '/dashboard')}">${GOOGLE_LOGO}Continue with Google</a><p class="auth-or">or</p>`;
   const body = `<h1>Create your account</h1>
 ${google}
-<form id="signup"><label for="email">Email</label><input id="email" name="email" type="email" autocomplete="email" required>
-<label for="password">Password</label><input id="password" name="password" type="password" autocomplete="new-password" minlength="12" maxlength="256" required aria-describedby="password-help">
-<p id="password-help" class="muted">At least 12 characters. A few random words is easier to remember than symbols.</p>
-<label for="confirm">Repeat password</label><input id="confirm" name="confirm" type="password" autocomplete="new-password" required>
-<p class="muted">By creating an account you agree to the <a href="/terms">terms of use</a> and the <a href="/privacy">privacy policy</a>.</p>
+<form id="signup"><label for="email" class="visually-hidden">Email address</label><input id="email" name="email" type="email" autocomplete="email" placeholder="Email address" required>
+<label for="password" class="visually-hidden">Password</label>${passwordField('id="password" name="password" autocomplete="new-password" minlength="12" maxlength="256" placeholder="Password" required aria-describedby="password-help"')}
+<p id="password-help" class="muted auth-help">At least 12 characters. A few random words is easier to remember than symbols.</p>
+<label for="confirm" class="visually-hidden">Repeat password</label>${passwordField('id="confirm" name="confirm" autocomplete="new-password" placeholder="Repeat password" required')}
+<p class="muted auth-help">By creating an account you agree to the <a href="/terms">terms of use</a> and the <a href="/privacy">privacy policy</a>.</p>
 <button id="submit" type="submit">Create account</button></form>
 <div id="status" role="status" aria-live="polite"></div>
 <section id="sent" hidden><h2>Check your email</h2><p>We sent a verification link to <strong id="sent-to"></strong>. Open it to finish, then sign in.</p>
@@ -48,7 +48,7 @@ export function renderVerifyEmailPage(): { html: string; nonce: string } {
 <div id="status" role="status" aria-live="polite"></div>
 <section id="done" hidden><p>Your email is verified.</p><p><a class="button" href="/login?returnTo=%2Fdashboard">Sign in</a></p></section>
 <form id="resend" hidden><p>Enter your email and we will send a new verification link. Links expire, and each works once.</p>
-<label for="email">Email</label><input id="email" type="email" autocomplete="email" required>
+<label for="email" class="visually-hidden">Email address</label><input id="email" type="email" autocomplete="email" placeholder="Email address" required>
 <button id="send" type="submit">Send verification email</button></form>
 <p id="dev" hidden class="muted">Development server: <a id="dev-link" href="#">verify now</a>.</p>
 <p class="muted"><a href="/signup">Create an account</a> · <a href="/login">Sign in</a></p>`;
@@ -76,12 +76,12 @@ export function renderResetPasswordPage(): { html: string; nonce: string } {
   const body = `<h1>Reset your password</h1>
 <div id="status" role="status" aria-live="polite"></div>
 <form id="request" hidden><p>Enter your account email and we will send a link to choose a new password.</p>
-<label for="email">Email</label><input id="email" type="email" autocomplete="email" required>
+<label for="email" class="visually-hidden">Email address</label><input id="email" type="email" autocomplete="email" placeholder="Email address" required>
 <button id="send" type="submit">Send reset link</button></form>
 <p id="dev" hidden class="muted">Development server: <a id="dev-link" href="#">open the reset link</a>.</p>
-<form id="choose" hidden><label for="password">New password</label><input id="password" type="password" autocomplete="new-password" minlength="12" maxlength="256" required aria-describedby="password-help">
-<p id="password-help" class="muted">At least 12 characters. Signing out everywhere else is part of the reset.</p>
-<label for="confirm">Repeat new password</label><input id="confirm" type="password" autocomplete="new-password" required>
+<form id="choose" hidden><label for="password" class="visually-hidden">New password</label>${passwordField('id="password" autocomplete="new-password" minlength="12" maxlength="256" placeholder="New password" required aria-describedby="password-help"')}
+<p id="password-help" class="muted auth-help">At least 12 characters. Signing out everywhere else is part of the reset.</p>
+<label for="confirm" class="visually-hidden">Repeat new password</label>${passwordField('id="confirm" autocomplete="new-password" placeholder="Repeat new password" required')}
 <button id="save" type="submit">Save new password</button></form>
 <section id="done" hidden><p>Your password is changed and every other session is signed out.</p><p><a class="button" href="/login?returnTo=%2Fdashboard">Sign in</a></p></section>
 <p class="muted"><a href="/login">Sign in</a> · <a href="/signup">Create an account</a></p>`;

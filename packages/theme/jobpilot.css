@@ -493,6 +493,7 @@ main:has(.auth) { width: min(450px, calc(100% - 32px)); margin: 6vh auto; paddin
 .auth-password button { position: absolute; top: 50%; right: var(--jp-space-4); transform: translateY(-50%); display: grid; place-items: center; width: 36px; height: 36px; margin: 0; padding: 0; border-radius: var(--jp-radius-pill); background: none; color: var(--jp-color-text-muted); }
 .auth-password button svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 2; }
 .auth-password button[aria-pressed=true] { color: var(--jp-color-accent); }
+.auth-help { margin: var(--jp-space-3) 0 0; padding: 0 var(--jp-space-3); line-height: 1.5; }
 .auth-options { display: flex; justify-content: space-between; align-items: center; gap: var(--jp-space-4); margin-top: var(--jp-space-5); font-size: var(--jp-text-sm); }
 .auth-options label.check { margin: 0; align-items: center; font-weight: 500; color: var(--jp-color-text-body); }
 .auth-options input[type=checkbox] { width: 18px; height: 18px; margin: 0; }
