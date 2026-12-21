@@ -87,9 +87,17 @@ ${script}</script>${loader ? `<script nonce="${nonce}">${loader}</script>` : ''}
   };
 }
 
+const EYE = 'M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12zM12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6z';
+
+/** A password input with a show/hide button; authPage wires the button. `attributes` go on the input (id, autocomplete, …). */
+export const passwordField = (attributes: string) =>
+  `<div class="auth-password"><input type="password" ${attributes}><button type="button" aria-label="Show password" aria-pressed="false">${icon(EYE)}</button></div>`;
+
+const PASSWORD_TOGGLE = `for(const button of document.querySelectorAll('.auth-password button'))button.addEventListener('click',()=>{const input=button.previousElementSibling;const show=input.type==='password';input.type=show?'text':'password';button.setAttribute('aria-pressed',String(show));button.setAttribute('aria-label',show?'Hide password':'Show password');});`;
+
 /** Signed-out account pages (sign in, sign up, verify, reset): the logo above one centred card. */
 export function authPage(body: string, script: string, title: string): { html: string; nonce: string } {
-  return page(`<div class="auth"><a class="auth-brand" href="/"><img src="/assets/icon-192.png" alt="" width="40" height="40">JobPilot</a><div class="auth-card">${body}</div></div>`, script, title);
+  return page(`<div class="auth"><a class="auth-brand" href="/"><img src="/assets/icon-192.png" alt="" width="40" height="40">JobPilot</a><div class="auth-card">${body}</div></div>`, PASSWORD_TOGGLE + script, title);
 }
 
 /** A page's browser script from a type-checked file in this folder, as plain JavaScript for page(). Read once at startup. */
