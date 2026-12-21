@@ -76,7 +76,7 @@ test('users at their daily limit do not keep the pipeline from reaching the othe
     await store.execute(`INSERT INTO application_queue (id,user_id,tenant_id,job_id,saved_search_id,status,score,created_at,updated_at) VALUES ($1,$2,$3,'job-1',$4,'QUEUED',8,$5,$5)`,
       [`q${index}`, user.userId, user.tenantId, user.searchId, `2026-01-${String(index + 1).padStart(2, '0')}T00:00:00.000Z`]);
   }
-  const pipeline = new PipelineService(store, { caps: { preparePerDay: 0, fillPerDay: 0 }, scoring: { counts: async () => ({}) } as never, prepare: async () => ({ sessionId: 'x' }), fill: async () => ({ reason: 'ERROR' }) });
+  const pipeline = new PipelineService(store, { caps: { preparePerDay: 0, fillPerDay: 0, submitPerDay: 0 }, scoring: { counts: async () => ({}) } as never, prepare: async () => ({ sessionId: 'x' }), fill: async () => ({ reason: 'ERROR' }) });
   assert.equal((await pipeline.usersWithWork()).length, 25);
 });
 

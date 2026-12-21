@@ -2,31 +2,34 @@
  * The hands-off pipeline (docs/features/pipeline.md). For saved searches the user opted in:
  *
  *   QUEUED  --auto-prepare-->  PREPARING  --(page read)-->  READY  --auto-fill-->  form filled, waiting for review
+ *                                                                              (--auto-submit--> submitted)
  *
- * Each step is capped per user per UTC day, best score first. Filling never submits: it queues the same
- * prefill rehearsal a user can start by hand, and the user reviews and submits. Plan limits still apply.
+ * Each step is capped per user per UTC day, best score first. Filling queues the same prefill rehearsal a user can
+ * start by hand. A search with auto-submit asks for a submit run instead, which still passes every autopilot gate
+ * (docs/features/autopilot.md) or falls back to a fill that waits for the user. Plan limits still apply.
  */
 import type { DatabasePort } from '../../persistence/src/database-port.ts';
 import { agentAllowedSql, recordAgentRun } from '../../agents/src/agent-service.ts';
 import type { ScoringService } from './scoring-service.ts';
 
-export interface PipelineCaps { preparePerDay: number; fillPerDay: number }
+export interface PipelineCaps { preparePerDay: number; fillPerDay: number; submitPerDay: number }
 
 export interface PipelineDeps {
   scoring: Pick<ScoringService, 'markPreparing' | 'counts'>;
   /** Starts page extraction; same as the user's Prepare button. */
   prepare(userId: string, tenantId: string, sourceUrl: string, idempotencyKey: string): Promise<{ sessionId: string }>;
   /**
-   * Queues a fill rehearsal with the chosen profile. Resolves the rehearsal id, or a reason it cannot run.
+   * Queues a fill rehearsal with the chosen profile, or with `submit` a submit run when every submit gate allows it
+   * (`submitted` says which). Resolves the run id, or a reason it cannot run.
    * UNSUPPORTED: not a portal this server can fill. PLAN_LIMIT: monthly form fills used up. NO_PROFILE: profile gone. ERROR: session gone.
    */
-  fill(input: { userId: string; tenantId: string; sessionId: string; profileId: string; idempotencyKey: string }):
-    Promise<{ prefillId: string } | { reason: 'UNSUPPORTED' | 'PLAN_LIMIT' | 'NO_PROFILE' | 'ERROR' }>;
+  fill(input: { userId: string; tenantId: string; sessionId: string; profileId: string; idempotencyKey: string; submit: boolean }):
+    Promise<{ prefillId: string; submitted: boolean } | { reason: 'UNSUPPORTED' | 'PLAN_LIMIT' | 'NO_PROFILE' | 'ERROR' }>;
   caps: PipelineCaps;
   now?: () => Date;
 }
 
-export interface AdvanceResult { prepared: number; fillsRequested: number; skipped: number; stoppedBecause: 'PREPARE_CAP' | 'FILL_CAP' | 'PLAN_LIMIT' | null }
+export interface AdvanceResult { prepared: number; fillsRequested: number; submitsRequested: number; skipped: number; stoppedBecause: 'PREPARE_CAP' | 'FILL_CAP' | 'PLAN_LIMIT' | null }
 
 export class PipelineService {
   private readonly database: DatabasePort;
@@ -66,9 +69,16 @@ export class PipelineService {
     return Number(row?.count ?? 0);
   }
 
+  /** Submit runs JobPilot started on its own today (approved submits from a review are the user's, so they do not count). */
+  async submitsToday(userId: string, tenantId: string): Promise<number> {
+    const row = await this.database.queryOne<{ count: number }>(`SELECT COUNT(*) AS count FROM prefill_rehearsals
+      WHERE user_id = $1 AND tenant_id = $2 AND mode = 'SUBMIT' AND approved_from IS NULL AND created_at >= $3`, [userId, tenantId, this.dayStart()]);
+    return Number(row?.count ?? 0);
+  }
+
   /** Moves one user's opted-in queue forward as far as today's caps allow. Safe to call repeatedly. */
   async advance(userId: string, tenantId: string): Promise<AdvanceResult> {
-    const result: AdvanceResult = { prepared: 0, fillsRequested: 0, skipped: 0, stoppedBecause: null };
+    const result: AdvanceResult = { prepared: 0, fillsRequested: 0, submitsRequested: 0, skipped: 0, stoppedBecause: null };
     await this.deps.scoring.counts(userId, tenantId); // syncs PREPARING items with their extraction sessions
 
     // 1. Prepare: QUEUED items from searches with auto-prepare, best first.
@@ -96,8 +106,9 @@ export class PipelineService {
 
     // 2. Fill: READY items from searches with auto-fill that have not been tried yet.
     let fillLeft = this.deps.caps.fillPerDay - await this.fillsToday(userId, tenantId);
-    const toFill = await this.database.query<{ jobId: string; sessionId: string; profileId: string | null }>(`SELECT q.job_id AS "jobId", q.session_id AS "sessionId",
-        s.candidate_profile_id AS "profileId"
+    let submitLeft = this.deps.caps.submitPerDay - await this.submitsToday(userId, tenantId);
+    const toFill = await this.database.query<{ jobId: string; sessionId: string; profileId: string | null; autoSubmit: number }>(`SELECT q.job_id AS "jobId", q.session_id AS "sessionId",
+        s.candidate_profile_id AS "profileId", s.auto_submit AS "autoSubmit"
       FROM application_queue q JOIN saved_searches s ON s.id = q.saved_search_id AND s.active = 1 AND s.auto_fill = 1
       WHERE q.user_id = $1 AND q.tenant_id = $2 AND q.status = 'READY' AND q.fill_state IS NULL AND q.session_id IS NOT NULL AND ${agentAllowedSql('filler', 'q.user_id')}
       ORDER BY q.score DESC, q.created_at ASC LIMIT 50`, [userId, tenantId]);
@@ -105,19 +116,22 @@ export class PipelineService {
       if (fillLeft <= 0) { result.stoppedBecause = result.stoppedBecause ?? 'FILL_CAP'; break; }
       const now = this.now().toISOString();
       const outcome = item.profileId
-        ? await this.deps.fill({ userId, tenantId, sessionId: item.sessionId, profileId: item.profileId, idempotencyKey: `queue:${item.jobId}:fill` })
+        ? await this.deps.fill({ userId, tenantId, sessionId: item.sessionId, profileId: item.profileId, idempotencyKey: `queue:${item.jobId}:fill`,
+            submit: Boolean(item.autoSubmit) && submitLeft > 0 })
             .catch(() => ({ reason: 'ERROR' as const }))
         : { reason: 'NO_PROFILE' as const };
       if ('prefillId' in outcome) {
         await this.setFill(userId, tenantId, item.jobId, 'REQUESTED', outcome.prefillId, now);
         result.fillsRequested++; fillLeft--;
+        if (outcome.submitted) { result.submitsRequested++; submitLeft--; }
         continue;
       }
       if (outcome.reason === 'PLAN_LIMIT') { result.stoppedBecause = 'PLAN_LIMIT'; break; } // retried next month or after an upgrade
       await this.setFill(userId, tenantId, item.jobId, outcome.reason, null, now);
       result.skipped++;
     }
-    if (result.fillsRequested) await recordAgentRun(this.database, 'filler', userId, `Started ${result.fillsRequested} form fill${result.fillsRequested === 1 ? '' : 's'}`);
+    if (result.fillsRequested) await recordAgentRun(this.database, 'filler', userId, `Started ${result.fillsRequested} form fill${result.fillsRequested === 1 ? '' : 's'}`
+      + (result.submitsRequested ? `, ${result.submitsRequested} to submit` : ''));
     return result;
   }
 

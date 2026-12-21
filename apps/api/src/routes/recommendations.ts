@@ -4,7 +4,8 @@
  */
 import { PIPELINE_CONSENT, PIPELINE_CONSENT_VERSION, ScoringError, type QueueStatus } from '../../../../packages/scoring/src/scoring-service.ts';
 import { enabledPrefillAdapters } from '../../../../packages/browser-prefill/src/prefill-rehearsal.ts';
-import { aiToday, candidateProfiles, enableInlineTestWorker, instantApply, matchCoach, pipeline, pipelineCaps, scoring } from '../composition.ts';
+import { autopilotFlagsFromEnv } from '../../../../packages/browser-prefill/src/autopilot.ts';
+import { aiToday, candidateProfiles, enableInlineTestWorker, executionSettings, instantApply, matchCoach, pipeline, pipelineCaps, scoring } from '../composition.ts';
 import { boundedInteger, rateLimit, readJson, send } from '../http/http.ts';
 import { NEXT, type AuthedContext } from './context.ts';
 import { logger } from '../http/log.ts';
@@ -30,6 +31,10 @@ export async function recommendationRoutes(ctx: AuthedContext): Promise<unknown>
     if (automationMatch && method === 'PUT') {
       const body = await readJson(request);
       const ownsProfile = async (profileId: string) => Boolean(await candidateProfiles.get(userId, tenantId, profileId).catch(() => null));
+      // The submit gate checks the mode again on every run; asking here says why up front instead of filling forever.
+      if (body.autoSubmit === true && (await executionSettings.getPreference(userId, tenantId)).mode !== 'AUTONOMOUS') {
+        return send(response, 400, { error: { code: 'VALIDATION', message: 'Set "Who presses Submit" to "Let JobPilot submit for me" first (Automation page).' } });
+      }
       return send(response, 200, { data: await scoring.setAutomation(userId, tenantId, automationMatch[1], body, ownsProfile) });
     }
     if (searchMatch && method === 'DELETE') {
@@ -62,10 +67,14 @@ export async function recommendationRoutes(ctx: AuthedContext): Promise<unknown>
     }
 
     if (path === '/api/v1/pipeline' && method === 'GET') {
-      const [prepared, fills] = await Promise.all([pipeline.preparedToday(userId, tenantId), pipeline.fillsToday(userId, tenantId)]);
+      const [prepared, fills, submits] = await Promise.all([pipeline.preparedToday(userId, tenantId), pipeline.fillsToday(userId, tenantId), pipeline.submitsToday(userId, tenantId)]);
+      const flags = autopilotFlagsFromEnv();
+      const enabled = enabledPrefillAdapters();
       return send(response, 200, { data: {
         consent: { version: PIPELINE_CONSENT_VERSION, ...PIPELINE_CONSENT },
-        caps: pipelineCaps, today: { prepared, fills },
+        caps: pipelineCaps, today: { prepared, fills, submits },
+        // Sites where JobPilot may press Submit itself; sites it does not recognise never are (prefill-service.ts).
+        submitPortals: flags.submit ? [...enabled].filter((id) => id !== 'generic-rehearsal' && flags.submitAdapters.has(id)).map((id) => id.replace(/-rehearsal$/, '')) : [],
         // Forms this server can fill; other jobs stop at READY for the user to apply by hand or with the extension.
         fillPortals: [...enabledPrefillAdapters()].map((id) => id.replace(/-rehearsal$/, '')),
       } });

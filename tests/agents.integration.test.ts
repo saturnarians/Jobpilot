@@ -65,7 +65,7 @@ test('switches at each level stop the agent for the right people', async (t) => 
   }
   const prepared: string[] = [];
   const filled: string[] = [];
-  const pipeline = new PipelineService(store, { caps: { preparePerDay: 5, fillPerDay: 5 }, scoring: { counts: async () => ({}), markPreparing: async () => {} } as never,
+  const pipeline = new PipelineService(store, { caps: { preparePerDay: 5, fillPerDay: 5, submitPerDay: 5 }, scoring: { counts: async () => ({}), markPreparing: async () => {} } as never,
     prepare: async (userId) => { prepared.push(emailOf(userId)); return { sessionId: 'x' }; }, fill: async ({ userId }) => { filled.push(emailOf(userId)); return { reason: 'UNSUPPORTED' }; } });
   await call(cookies.ada, 'PUT', '/api/v1/agents/preparer', { enabled: false });
   assert.deepEqual((await pipeline.usersWithWork()).map((user) => emailOf(user.userId)), ['ben']);

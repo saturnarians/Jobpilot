@@ -21,19 +21,20 @@ export type WorkMode = '' | 'REMOTE' | 'HYBRID' | 'ONSITE';
 export interface SavedSearch {
   id: string; name: string; query: string; location: string; workMode: WorkMode; minScore: number; active: boolean; lastRunAt: string | null; createdAt: string; updatedAt: string;
   /** Pipeline opt-ins (docs/features/pipeline.md). */
-  autoPrepare: boolean; autoFill: boolean; candidateProfileId: string | null;
+  autoPrepare: boolean; autoFill: boolean; autoSubmit: boolean; candidateProfileId: string | null;
   /** Pay floor per year in payCurrency; jobs with no stated pay are kept unless includeUnstatedPay is false. */
   minPay: number | null; payCurrency: string | null; includeUnstatedPay: boolean;
   /** Words that hide a job when found in its title or company. */
   exclude: string[];
 }
-export interface AutomationInput { autoPrepare?: unknown; autoFill?: unknown; candidateProfileId?: unknown; consent?: unknown }
+export interface AutomationInput { autoPrepare?: unknown; autoFill?: unknown; autoSubmit?: unknown; candidateProfileId?: unknown; consent?: unknown }
 
 /** What the user agrees to when turning each pipeline step on. Shown verbatim in the UI; the version is stored. */
-export const PIPELINE_CONSENT_VERSION = 'pipeline-1';
+export const PIPELINE_CONSENT_VERSION = 'pipeline-2';
 export const PIPELINE_CONSENT = {
   prepare: 'I agree that JobPilot may automatically retrieve and extract the public job pages of jobs this search adds to my queue, for my review.',
   fill: 'I agree that JobPilot may automatically fill, but never submit, supported application forms for these jobs with the confirmed facts in the profile I chose.',
+  submit: 'I agree that JobPilot may submit those filled forms for me, without showing them to me first, when every required field is filled and checked, up to the daily limit. Forms that need my input still wait for me.',
 } as const;
 export interface SavedSearchInput { name?: unknown; query?: unknown; location?: unknown; workMode?: unknown; minScore?: unknown; active?: unknown;
   minPay?: unknown; payCurrency?: unknown; includeUnstatedPay?: unknown; exclude?: unknown }
@@ -85,12 +86,12 @@ export class ScoringService {
   // ---- Saved searches ---------------------------------------------------------------------------------------
 
   async listSearches(userId: string, tenantId: string): Promise<SavedSearch[]> {
-    const rows = await this.database.query<Omit<SavedSearch, 'active' | 'autoPrepare' | 'autoFill' | 'includeUnstatedPay' | 'exclude'>
-      & { active: number; autoPrepare: number; autoFill: number; includeUnstatedPay: number; excludeJson: string }>(`SELECT id, name, query, location, work_mode AS "workMode", min_score AS "minScore",
-      active, auto_prepare AS "autoPrepare", auto_fill AS "autoFill", candidate_profile_id AS "candidateProfileId",
+    const rows = await this.database.query<Omit<SavedSearch, 'active' | 'autoPrepare' | 'autoFill' | 'autoSubmit' | 'includeUnstatedPay' | 'exclude'>
+      & { active: number; autoPrepare: number; autoFill: number; autoSubmit: number; includeUnstatedPay: number; excludeJson: string }>(`SELECT id, name, query, location, work_mode AS "workMode", min_score AS "minScore",
+      active, auto_prepare AS "autoPrepare", auto_fill AS "autoFill", auto_submit AS "autoSubmit", candidate_profile_id AS "candidateProfileId",
       min_pay AS "minPay", pay_currency AS "payCurrency", include_unstated_pay AS "includeUnstatedPay", exclude_json AS "excludeJson", last_run_at AS "lastRunAt", created_at AS "createdAt", updated_at AS "updatedAt"
       FROM saved_searches WHERE user_id = $1 AND tenant_id = $2 ORDER BY created_at ASC`, [userId, tenantId]);
-    return rows.map(({ excludeJson, ...row }) => ({ ...row, active: Boolean(row.active), autoPrepare: Boolean(row.autoPrepare), autoFill: Boolean(row.autoFill),
+    return rows.map(({ excludeJson, ...row }) => ({ ...row, active: Boolean(row.active), autoPrepare: Boolean(row.autoPrepare), autoFill: Boolean(row.autoFill), autoSubmit: Boolean(row.autoSubmit),
       includeUnstatedPay: Boolean(row.includeUnstatedPay), exclude: JSON.parse(excludeJson || '[]') as string[] }));
   }
 
@@ -125,8 +126,8 @@ export class ScoringService {
   }
 
   /**
-   * Turns the pipeline steps on or off for one search. Turning a step on needs `consent: { version, prepare?: true, fill?: true }`
-   * matching PIPELINE_CONSENT; auto-fill also needs auto-prepare and a candidate profile owned by the user.
+   * Turns the pipeline steps on or off for one search. Turning a step on needs `consent: { version, prepare?: true, fill?: true, submit?: true }`
+   * matching PIPELINE_CONSENT; auto-fill also needs auto-prepare and a candidate profile owned by the user; auto-submit needs auto-fill.
    * Turning a step off clears its consent.
    */
   async setAutomation(userId: string, tenantId: string, id: string, input: AutomationInput,
@@ -141,6 +142,8 @@ export class ScoringService {
     const autoPrepare = flag(input.autoPrepare, 'autoPrepare', current.autoPrepare);
     const autoFill = flag(input.autoFill, 'autoFill', current.autoFill) && autoPrepare;
     if (input.autoFill === true && !autoPrepare) throw new ScoringError('VALIDATION', 'Automatic form filling needs automatic preparation on too.');
+    const autoSubmit = flag(input.autoSubmit, 'autoSubmit', current.autoSubmit) && autoFill;
+    if (input.autoSubmit === true && !autoFill) throw new ScoringError('VALIDATION', 'Automatic submitting needs automatic form filling on too.');
     let profileId = current.candidateProfileId;
     if (input.candidateProfileId !== undefined) {
       if (input.candidateProfileId !== null && (typeof input.candidateProfileId !== 'string' || !await ownsProfile(input.candidateProfileId))) {
@@ -152,17 +155,21 @@ export class ScoringService {
     const consent = (input.consent ?? {}) as Record<string, unknown>;
     const newlyPrepare = autoPrepare && !current.autoPrepare;
     const newlyFill = autoFill && !current.autoFill;
-    if ((newlyPrepare || newlyFill) && consent.version !== PIPELINE_CONSENT_VERSION) throw new ScoringError('VALIDATION', 'Confirm the automation consent first.');
+    const newlySubmit = autoSubmit && !current.autoSubmit;
+    if ((newlyPrepare || newlyFill || newlySubmit) && consent.version !== PIPELINE_CONSENT_VERSION) throw new ScoringError('VALIDATION', 'Confirm the automation consent first.');
     if (newlyPrepare && consent.prepare !== true) throw new ScoringError('VALIDATION', 'Confirm that JobPilot may prepare matches automatically.');
     if (newlyFill && consent.fill !== true) throw new ScoringError('VALIDATION', 'Confirm that JobPilot may fill forms automatically.');
+    if (newlySubmit && consent.submit !== true) throw new ScoringError('VALIDATION', 'Confirm that JobPilot may submit applications automatically.');
     const now = this.now().toISOString();
     await this.database.execute(`UPDATE saved_searches SET auto_prepare = $1,
         auto_prepare_consented_at = CASE WHEN $1 = 0 THEN NULL WHEN $2 = 1 THEN $3 ELSE auto_prepare_consented_at END,
         auto_fill = $4, auto_fill_consented_at = CASE WHEN $4 = 0 THEN NULL WHEN $5 = 1 THEN $3 ELSE auto_fill_consented_at END,
-        auto_consent_version = CASE WHEN $1 = 0 THEN NULL WHEN ($2 = 1 OR $5 = 1) THEN $6 ELSE auto_consent_version END,
+        auto_submit = $11, auto_submit_consented_at = CASE WHEN $11 = 0 THEN NULL WHEN $12 = 1 THEN $3 ELSE auto_submit_consented_at END,
+        auto_consent_version = CASE WHEN $1 = 0 THEN NULL WHEN ($2 = 1 OR $5 = 1 OR $12 = 1) THEN $6 ELSE auto_consent_version END,
         candidate_profile_id = $7, updated_at = $3
       WHERE id = $8 AND user_id = $9 AND tenant_id = $10`,
-      [autoPrepare ? 1 : 0, newlyPrepare ? 1 : 0, now, autoFill ? 1 : 0, newlyFill ? 1 : 0, PIPELINE_CONSENT_VERSION, profileId, id, userId, tenantId]);
+      [autoPrepare ? 1 : 0, newlyPrepare ? 1 : 0, now, autoFill ? 1 : 0, newlyFill ? 1 : 0, PIPELINE_CONSENT_VERSION, profileId, id, userId, tenantId,
+        autoSubmit ? 1 : 0, newlySubmit ? 1 : 0]);
     return (await this.listSearches(userId, tenantId)).find((search) => search.id === id)!;
   }
 

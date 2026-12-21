@@ -13,7 +13,7 @@ interface Job extends Pay {
 type AiToday = 'OK' | 'USER_LIMIT' | 'DAILY_LIMIT';
 interface Listing { data: Job[]; fitStatus: string; aiToday?: AiToday; pagination: { total: number; totalIsLowerBound?: boolean; hasMore: boolean } }
 interface Pipeline {
-  consent: typeof PIPELINE_CONSENT & { version: string }; caps: { preparePerDay: number; fillPerDay: number }; today: { prepared: number; fills: number }; fillPortals: string[];
+  consent: typeof PIPELINE_CONSENT & { version: string }; caps: { preparePerDay: number; fillPerDay: number; submitPerDay: number }; today: { prepared: number; fills: number; submits: number }; fillPortals: string[]; submitPortals: string[];
 }
 
 const { byId, el, api, act, start, messageOf } = app;
@@ -312,7 +312,7 @@ async function loadSearches() {
 }
 function searchRow(search: SavedSearch, pipeline: Pipeline, profiles: Array<{ id: string; name: string }>) {
   const note = byId('searches-status');
-  const flags = [search.active ? '' : 'paused', search.autoPrepare ? 'auto-prepare' : '', search.autoFill ? 'auto-fill' : ''].filter(Boolean).join(', ');
+  const flags = [search.active ? '' : 'paused', search.autoPrepare ? 'auto-prepare' : '', search.autoFill ? 'auto-fill' : '', search.autoSubmit ? 'auto-submit' : ''].filter(Boolean).join(', ');
   const wants = [search.query, search.location, MODE[search.workMode], search.minPay && search.payCurrency ? `${search.payCurrency} ${Math.round(search.minPay / 1000)}K+/yr` : '', search.exclude.length ? `not ${search.exclude.join(', ')}` : ''].filter(Boolean).join(', ');
   const toggle = el('button', search.active ? 'Pause' : 'Resume', { type: 'button', class: 'secondary', 'aria-label': `${search.active ? 'Pause' : 'Resume'} ${search.name}` });
   const remove = el('button', 'Delete', { type: 'button', class: 'secondary', 'aria-label': `Delete ${search.name}` });
@@ -328,7 +328,7 @@ function searchRow(search: SavedSearch, pipeline: Pipeline, profiles: Array<{ id
   return el('li', [el('span', [el('strong', search.name), ` · ${[wants, `${search.minScore}+`, flags].filter(Boolean).join(' · ')}`]), el('span', [toggle, ' ', remove]), automation(search, pipeline, profiles)]);
 }
 /** Automation for one search: each step is off until the user ticks it and agrees to the statement shown beside it. */
-function automation(search: SavedSearch, { consent, caps, today, fillPortals }: Pipeline, profiles: Array<{ id: string; name: string }>) {
+function automation(search: SavedSearch, { consent, caps, today, fillPortals, submitPortals }: Pipeline, profiles: Array<{ id: string; name: string }>) {
   const tick = (text: string, on: boolean) => {
     const box = el('input', '', { type: 'checkbox' });
     box.checked = on;
@@ -336,7 +336,9 @@ function automation(search: SavedSearch, { consent, caps, today, fillPortals }: 
   };
   const prepare = tick('Prepare matches automatically', search.autoPrepare);
   const fill = tick(`Also fill supported forms (never submits)${profiles.length ? '' : '. Create a candidate profile first'}`, search.autoFill);
-  const [prepareConsent, fillConsent] = [el('p', consent.prepare, { class: 'muted' }), el('p', consent.fill, { class: 'muted' })];
+  const submit = tick(submitPortals.length ? 'Also submit them for me' : 'Also submit them for me (turned off on this server)', search.autoSubmit);
+  const [prepareConsent, fillConsent, submitConsent] = [el('p', consent.prepare, { class: 'muted' }), el('p', consent.fill, { class: 'muted' }),
+    el('p', `${consent.submit} Sites: ${submitPortals.join(', ')}. Needs “Let JobPilot submit for me” on the Automation page.`, { class: 'muted' })];
   const profile = el('select', [el('option', 'Choose a profile', { value: '' }), ...profiles.map((item) => el('option', item.name, { value: item.id }))], { id: `auto-profile-${search.id}` });
   profile.value = search.candidateProfileId ?? '';
   const profileRow = el('div', [el('label', 'Profile whose facts fill the forms', { for: profile.id }), profile]);
@@ -345,23 +347,28 @@ function automation(search: SavedSearch, { consent, caps, today, fillPortals }: 
   const sync = () => {
     fill.box.disabled = !prepare.box.checked;
     if (!prepare.box.checked) fill.box.checked = false;
+    submit.box.disabled = !fill.box.checked || (!submitPortals.length && !search.autoSubmit);
+    if (!fill.box.checked) submit.box.checked = false;
+    submitConsent.hidden = !submit.box.checked || search.autoSubmit;
     prepareConsent.hidden = !prepare.box.checked || search.autoPrepare;
     fillConsent.hidden = !fill.box.checked || search.autoFill;
     profileRow.hidden = !fill.box.checked;
   };
   prepare.box.addEventListener('change', sync);
   fill.box.addEventListener('change', sync);
+  submit.box.addEventListener('change', sync);
   sync();
   save.addEventListener('click', () => void act(save, result, 'Saving…', async () => {
-    const agreed = { version: consent.version, prepare: prepare.box.checked && !search.autoPrepare ? true : undefined, fill: fill.box.checked && !search.autoFill ? true : undefined };
-    await api(`/api/v1/saved-searches/${search.id}/automation`, 'PUT', { autoPrepare: prepare.box.checked, autoFill: fill.box.checked, candidateProfileId: fill.box.checked ? profile.value || null : undefined, consent: agreed });
+    const agreed = { version: consent.version, prepare: prepare.box.checked && !search.autoPrepare ? true : undefined, fill: fill.box.checked && !search.autoFill ? true : undefined,
+      submit: submit.box.checked && !search.autoSubmit ? true : undefined };
+    await api(`/api/v1/saved-searches/${search.id}/automation`, 'PUT', { autoPrepare: prepare.box.checked, autoFill: fill.box.checked, autoSubmit: submit.box.checked, candidateProfileId: fill.box.checked ? profile.value || null : undefined, consent: agreed });
     await loadSearches();
     byId('searches-status').textContent = `Automation saved for ${search.name}.`;
     return '';
   }));
-  return el('details', [el('summary', `Automate${search.autoPrepare ? ' (on)' : ''}`), prepare.label, prepareConsent, fill.label, fillConsent,
+  return el('details', [el('summary', `Automate${search.autoPrepare ? ' (on)' : ''}`), prepare.label, prepareConsent, fill.label, fillConsent, submit.label, submitConsent,
     el('p', fillPortals.length ? `Forms this server can fill: ${fillPortals.join(', ')}. Other jobs stop at Ready for you.` : 'Form filling is not enabled on this server; jobs stop at Ready for you.', { class: 'muted' }),
-    profileRow, el('p', `Daily limits: ${caps.preparePerDay} prepared, ${caps.fillPerDay} forms filled. Used today: ${today.prepared} and ${today.fills}.`, { class: 'muted' }), save, result]);
+    profileRow, el('p', `Daily limits: ${caps.preparePerDay} prepared, ${caps.fillPerDay} forms filled, ${caps.submitPerDay} submitted. Used today: ${today.prepared}, ${today.fills} and ${today.submits}.`, { class: 'muted' }), save, result]);
 }
 
 // ---- Start

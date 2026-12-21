@@ -149,7 +149,7 @@ byId('search-form').addEventListener('submit', (event) => {
 
 // ---- Step 3: how JobPilot applies (the same settings as Automation and each saved search's Automate)
 
-let pipeline: { consent: typeof PIPELINE_CONSENT & { version: string }; fillPortals: string[] } | null = null;
+let pipeline: { consent: typeof PIPELINE_CONSENT & { version: string }; fillPortals: string[]; submitPortals: string[]; caps: { submitPerDay: number } } | null = null;
 let profileId: string | null = null;
 
 async function openApply() {
@@ -166,6 +166,11 @@ async function openApply() {
     byId('auto-fill-consent').textContent = why || `${data.consent.fill} Sites: ${data.fillPortals.join(', ')}.`;
     input('auto-fill').disabled = Boolean(why) || !input('auto-prepare').checked;
     if (why) input('auto-fill').checked = false;
+    // Choosing "Let JobPilot submit for me" is agreeing to this text; with no site allowed on this server it cannot be chosen.
+    const autonomous = document.querySelector<HTMLInputElement>('input[name="apply-mode"][value="AUTONOMOUS"]')!;
+    autonomous.disabled = !data.submitPortals.length;
+    byId('auto-submit-consent').textContent = data.submitPortals.length
+      ? `${data.consent.submit} Up to ${data.caps.submitPerDay} a day. Sites: ${data.submitPortals.join(', ')}.` : 'Submitting is turned off on this server, so for now you always submit yourself.';
     note.textContent = '';
   } catch (error) { note.textContent = messageOf(error); }
 }
@@ -182,11 +187,13 @@ byId('apply-form').addEventListener('submit', (event) => {
     await api('/api/v1/execution-preference', 'PATCH', { mode });
     await api('/api/v1/daily-digest', 'PUT', { enabled: input('digest').checked });
     const [prepare, fill] = [input('auto-prepare').checked, input('auto-fill').checked];
+    const submit = fill && mode === 'AUTONOMOUS';
     for (const search of (await api<{ data: SavedSearch[] }>('/api/v1/saved-searches')).data) {
       if (!prepare && !search.autoPrepare) continue;
       // Ticking the box above the agreement text is the consent; only newly switched-on parts send it.
-      await api(`/api/v1/saved-searches/${search.id}/automation`, 'PUT', { autoPrepare: prepare, autoFill: fill, candidateProfileId: fill ? profileId : undefined,
-        consent: { version: pipeline.consent.version, prepare: prepare && !search.autoPrepare ? true : undefined, fill: fill && !search.autoFill ? true : undefined } });
+      await api(`/api/v1/saved-searches/${search.id}/automation`, 'PUT', { autoPrepare: prepare, autoFill: fill, autoSubmit: submit, candidateProfileId: fill ? profileId : undefined,
+        consent: { version: pipeline.consent.version, prepare: prepare && !search.autoPrepare ? true : undefined, fill: fill && !search.autoFill ? true : undefined,
+          submit: submit && !search.autoSubmit ? true : undefined } });
     }
     void findMatches();
     return '';

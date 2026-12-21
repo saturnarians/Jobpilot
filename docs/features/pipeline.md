@@ -3,11 +3,11 @@
 The pipeline moves good matches forward while you're away, and stops where you need to decide:
 
 ```
-saved search ──score──▶ QUEUED ──auto-prepare──▶ PREPARING ──page read──▶ READY ──auto-fill──▶ form filled
-                         (≥ your minimum)          (job page read)                        (never submitted)
+saved search ──score──▶ QUEUED ──auto-prepare──▶ PREPARING ──page read──▶ READY ──auto-fill──▶ form filled ──auto-submit──▶ submitted
+                         (≥ your minimum)          (job page read)                                               (opt-in, ADR-0004)
 ```
 
-You still review every application and submit it yourself. Auto-submit stays off, as before: it is a separate, per-user and per-server setting ([autopilot](autopilot.md)) that this pipeline never turns on.
+Without auto-submit you review every application and submit it yourself. With it, JobPilot presses Submit when every [autopilot gate](autopilot.md#2-submit-gates-all-must-pass-else-the-run-stays-a-rehearsal) passes; otherwise the form is filled and waits for you ([ADR-0004](../adr/0004-pipeline-auto-submit.md)).
 
 ## Turning it on
 
@@ -18,8 +18,10 @@ Each step is **off** for every saved search until you turn it on (Find jobs → 
 | **Prepare matches automatically** | Reads the public job page of each queued job, best score first. | "I agree that JobPilot may automatically retrieve and extract the public job pages of jobs this search adds to my queue, for my review." |
 | **Also fill supported forms** | Runs a form-fill rehearsal in a server-side Chrome with the facts in the profile you choose, then waits for you. | "I agree that JobPilot may automatically fill, but never submit, supported application forms for these jobs with the confirmed facts in the profile I chose." |
 
-- Filling needs preparing on, and a candidate profile you own.
-- Turning preparing off also turns filling off and clears both consents.
+| **Also submit them for me** | Asks for a submit run in place of a fill. Needs "Let JobPilot submit for me" (Autonomous mode), and the site allowed on this server (`JOBPILOT_AUTOPILOT_SUBMIT_ADAPTERS`). | "I agree that JobPilot may submit those filled forms for me, without showing them to me first, when every required field is filled and checked, up to the daily limit. Forms that need my input still wait for me." (version `pipeline-2`) |
+
+- Filling needs preparing on, and a candidate profile you own. Submitting needs filling on.
+- Turning preparing off also turns filling and submitting off and clears their consents; turning filling off turns submitting off.
 - Pausing or deleting the search stops both.
 - A profile you already picked for a job is kept; the search's profile is only used when none was chosen.
 - Sensitive and EEO questions are always left for you, as in every other fill.
@@ -32,6 +34,7 @@ Form filling covers the portals the server has enabled (`JOBPILOT_PREFILL_ADAPTE
 |---|---|---|
 | `JOBPILOT_AUTO_PREPARE_PER_USER_PER_DAY` | 20 | Shared with bulk *Prepare selected*. A single *Prepare* click is not capped, only rate-limited. |
 | `JOBPILOT_AUTO_FILL_PER_USER_PER_DAY` | 10 | Also bound by the plan's monthly form fills. At the plan limit the pipeline pauses fills; it does not fail them. |
+| `JOBPILOT_AUTO_SUBMIT_PER_USER_PER_DAY` | 10 | Submit runs JobPilot starts itself; past it, forms are filled and wait for you. Approved submits after a review do not count. |
 | `JOBPILOT_WORKER_CONCURRENCY` | 2 | Job pages read at once. Light and network-bound. |
 | `JOBPILOT_SCORING_CONCURRENCY` | 4 (1 with Ollama or llama.cpp) | Users scored at once. Each lane mostly waits for AI answers. |
 | `JOBPILOT_PREFILL_CONCURRENCY` | 1 | Chrome browsers at once, about 300–500 MB of RAM each. `pnpm doctor` warns when the machine is too small. |
