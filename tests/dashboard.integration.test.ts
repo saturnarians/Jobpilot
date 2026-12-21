@@ -50,3 +50,24 @@ test('"I applied" settles your own application and nobody else\'s; the dashboard
   const { applications } = (await call(mine, 'GET', '/api/v1/dashboard')).data;
   assert.deepEqual(applications, { total: 1, byStatus: { SUBMITTED: 1 }, started: { last7Days: 1, previous7Days: 0 } });
 });
+
+test('sign in without "Remember me": the session cookie ends with the browser, and renewals keep it that way', async (t) => {
+  const api = await startApi();
+  t.after(() => api.stop());
+  await signUp(api.base, 'brief@example.com');
+  const login = await fetch(`${api.base}/api/v1/auth/login`, { method: 'POST', headers: { 'content-type': 'application/json', origin: api.base },
+    body: JSON.stringify({ email: 'brief@example.com', password: 'correct horse battery staple', remember: false }) });
+  assert.equal(login.status, 200);
+  const set = login.headers.getSetCookie();
+  const session = set.find((value) => value.startsWith('jobpilot_session='))!;
+  assert.doesNotMatch(session, /Max-Age/, 'no Max-Age: the browser drops it when it closes');
+  assert.ok(set.some((value) => value.startsWith('jobpilot_session_only=1;')));
+
+  const cookie = `${session.split(';')[0]}; jobpilot_session_only=1`;
+  for (const renewed of [await fetch(`${api.base}/api/v1/dashboard`, { headers: { cookie } }),
+    await fetch(`${api.base}/api/v1/auth/renew`, { method: 'POST', headers: { cookie, origin: api.base } })]) {
+    assert.equal(renewed.status, 200);
+    const again = renewed.headers.getSetCookie().find((value) => value.startsWith('jobpilot_session='))!;
+    assert.doesNotMatch(again, /Max-Age/);
+  }
+});

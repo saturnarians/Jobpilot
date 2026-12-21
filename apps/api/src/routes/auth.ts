@@ -1,6 +1,6 @@
 /** Routes: auth. Each function returns NEXT when the request is not one of its routes. */
 import { auth, extensionAuth, isProduction } from '../composition.ts';
-import { rateLimit, send, setSessionCookie, clearSessionCookie, readJson } from '../http/http.ts';
+import { rateLimit, send, setSessionCookie, clearSessionCookie, readJson, rememberedSession } from '../http/http.ts';
 import { deliverAccountExistsNotice, deliverAccountToken, sendInBackground } from '../application/account-tokens.ts';
 import { NEXT, type PublicContext, type SessionContext } from './context.ts';
 
@@ -37,7 +37,8 @@ export async function authRoutes(ctx: PublicContext): Promise<unknown> {
     if (!await rateLimit(response, `login:${ip}`, 10, 15 * 60_000)) return;
     const body = await readJson(request);
     const login = await auth.login(body.email, body.password);
-    setSessionCookie(response, login.token, login.expiresAt);
+    // Clients that do not send `remember` (the extension, scripts) keep the lasting cookie they always had.
+    setSessionCookie(response, login.token, login.expiresAt, body.remember !== false);
     return send(response, 200, { data: { userId: login.userId, tenantId: login.tenantId, expiresAt: login.expiresAt } });
   }
 
@@ -71,7 +72,7 @@ export async function authRoutes(ctx: PublicContext): Promise<unknown> {
     if (!sessionToken) return send(response, 401, { error: { code: 'AUTH_REQUIRED', message: 'Sign in to continue.' } });
     const renewed = await auth.renewSession(sessionToken);
     if (!renewed) { clearSessionCookie(response); return send(response, 401, { error: { code: 'SESSION_INVALID', message: 'Sign in to continue.' } }); }
-    setSessionCookie(response, renewed.token, renewed.expiresAt);
+    setSessionCookie(response, renewed.token, renewed.expiresAt, rememberedSession(request));
     return send(response, 200, { data: { userId: renewed.userId, tenantId: renewed.tenantId, expiresAt: renewed.expiresAt } });
   }
 
