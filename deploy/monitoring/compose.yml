@@ -129,7 +129,7 @@ services:
   # Traces: the API sends one span per request to tempo:4318 on the production network (OTEL_EXPORTER_OTLP_ENDPOINT).
   tempo:
     <<: *hardening
-    image: grafana/tempo:2.10.11
+    image: grafana/tempo:3.1.2
     command: [-config.file=/etc/tempo/tempo.yml]
     volumes:
       - ./tempo:/etc/tempo:ro,Z
