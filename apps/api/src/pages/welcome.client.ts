@@ -262,10 +262,15 @@ async function intake(sourceUrl: string, consent: object): Promise<{ data: { ses
   return { data: body.data };
 }
 
-byId('skip').addEventListener('click', () => {
+byId('skip').addEventListener('click', () => void act(byId<HTMLButtonElement>('skip'), byId('skip-note'), 'Saving…', async () => {
+  // Skipping the search step still leaves JobPilot something to look for: the resume's job titles, editable under Find jobs.
+  if (resume && !hadSearches && !saved.size) {
+    for (const title of [...new Set(suggestedTitles(resume))].slice(0, 4)) await api('/api/v1/saved-searches', 'POST', { name: title, query: title });
+  }
   try { localStorage.setItem('jobpilot.setup', 'later'); } catch { /* storage is off: the overview brings them back here */ }
   location.assign('/dashboard');
-});
+  return '';
+}));
 
 void start(async () => {
   const { data } = await api<{ data: Dashboard }>('/api/v1/dashboard');

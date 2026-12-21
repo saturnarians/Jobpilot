@@ -63,6 +63,6 @@ ${chips('avoid', 'Words to avoid', 'Jobs with these words in the title or compan
 <p class="center actions"><a id="see-all" class="button" href="/jobs?view=recommended">See all matches</a> <button id="change" type="button" class="secondary">Change my search</button></p>
 <p class="center"><a href="/dashboard">Go to my dashboard</a></p></div></section>
 
-<p id="skip-line" class="center muted"><button id="skip" type="button" class="link">Skip setup and look around</button></p>
+<p id="skip-line" class="center muted"><button id="skip" type="button" class="link">Skip setup and look around</button> <span id="skip-note" role="status"></span></p>
 </div></div>`, script, 'Set up');
 }
