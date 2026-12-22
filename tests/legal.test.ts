@@ -33,6 +33,11 @@ test('the outside services listed follow the configuration exactly', () => {
   const own = processorsFromEnv({ JOBPILOT_LLM_PROVIDER: 'ollama', JOBPILOT_OWN_AI_KEYS: 'true' }).join('\n');
   assert.match(own, /Your own AI provider:.*under your own account/, 'users who add their own key are told who receives their data');
   assert.match(processorsFromEnv({ JOBPILOT_LLM_PROVIDER: 'openai-compatible', JOBPILOT_LLM_BASE_URL: 'https://api.groq.com/openai/v1' }).join('\n'), /api\.groq\.com/);
+  const staged = processorsFromEnv({ JOBPILOT_LLM_PROVIDER: 'ollama', JOBPILOT_LLM_TAILOR_PROVIDER: 'openai-compatible', JOBPILOT_LLM_TAILOR_BASE_URL: 'https://openrouter.ai/api/v1',
+    JOBPILOT_FIRECRAWL_API_KEY: 'fc-secret' }).join('\n');
+  assert.match(staged, /cover letter writing:\*\* openrouter\.ai/);
+  assert.doesNotMatch(staged, /nothing is sent to an outside AI company|fc-secret/);
+  assert.match(staged, /Firecrawl/);
 });
 
 test('documents never promise less automation than the server does', () => {

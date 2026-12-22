@@ -81,21 +81,22 @@ await check('Email', async () => {
 });
 
 await check('AI model', async () => {
-  const { generatorFromEnv, OpenAiCompatibleTextGenerator } = await import('../packages/generation/src/text-generation.ts');
+  const { AI_STAGE_NAMES, generatorFromEnv, OpenAiCompatibleTextGenerator, StagedTextGenerator, stageGeneratorFromEnv } = await import('../packages/generation/src/text-generation.ts');
   const config = generatorFromEnv(env);
   if (!config) {
     const hint = env.JOBPILOT_LLM_PROVIDER ? 'set JOBPILOT_LLM_DATA_USE_REVIEWED=true after reading the provider\'s data-use terms'
       : 'JOBPILOT_LLM_PROVIDER=gemini|openai|ollama|llamacpp|openai-compatible (docs/llm-strategy.md)';
     return add('warn', 'AI model', 'off; templates are used for drafts', hint);
   }
-  const generator = config.generator;
+  const generator = config.generator instanceof StagedTextGenerator ? config.generator.main : config.generator;
   const label = generator instanceof OpenAiCompatibleTextGenerator ? `${generator.flavor} · ${generator.model}` : `gemini · ${generator.model}`;
   if (network && generator instanceof OpenAiCompatibleTextGenerator && (generator.flavor === 'ollama' || generator.flavor === 'llamacpp')) {
     const base = (env.JOBPILOT_LLM_BASE_URL || (generator.flavor === 'ollama' ? 'http://127.0.0.1:11434/v1' : 'http://127.0.0.1:8080/v1')).replace(/\/+$/, '');
     const response = await fetch(`${base}/models`, { signal: AbortSignal.timeout(5_000) }).catch(() => null);
     if (!response?.ok) return add('fail', 'AI model', `${label}: no server at ${base}`, generator.flavor === 'ollama' ? `ollama serve, then ollama pull ${generator.model}` : 'llama-server -m <model.gguf> --port 8080');
   }
-  add('ok', 'AI model', `${label}, ${config.budget.limit} calls/day`);
+  const stages = AI_STAGE_NAMES.flatMap((stage) => { const own = stageGeneratorFromEnv(env, stage); return own ? [`${stage}: ${own.model}`] : []; });
+  add('ok', 'AI model', `${[label, ...stages].join(', ')}, ${config.budget.limit} calls/day`);
 });
 
 await check('Recommendations', async () => {

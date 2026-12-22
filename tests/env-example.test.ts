@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
+import { AI_STAGE_NAMES, stageEnv } from '../packages/generation/src/text-generation.ts';
 
 /**
  * Every environment variable the code reads must be listed in .env.example (commented or not), so a new setting
@@ -32,6 +33,8 @@ const PATTERNS = [
 
 /** Names built at run time, e.g. f"JOBPILOT_ADAPTER_{name.upper()}_ENABLED" over ADAPTERS = ("httpx", …). */
 function builtNames(source: string): string[] {
+  // JOBPILOT_LLM_<stage>_<setting>, from stageEnv in packages/generation.
+  if (source.includes('export function stageEnv(')) return AI_STAGE_NAMES.flatMap((stage) => Object.keys(stageEnv({}, stage)).map((name) => name.replace('LLM_', `LLM_${stage}_`)));
   if (!source.includes('JOBPILOT_ADAPTER_{name.upper()}_ENABLED')) return [];
   const list = source.match(/^ADAPTERS = \(([^)]*)\)/m)?.[1] ?? '';
   return [...list.matchAll(/"([a-z0-9]+)"/g)].map((match) => `JOBPILOT_ADAPTER_${match[1].toUpperCase()}_ENABLED`);

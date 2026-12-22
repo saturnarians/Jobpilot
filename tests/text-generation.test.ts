@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  DailyCallBudget, GeminiTextGenerator, GenerationUnavailableError, OpenAiCompatibleTextGenerator, buildRequest, generateGroundedMaterial, generatorFromEnv, validateGrounding,
+  DailyCallBudget, GeminiTextGenerator, GenerationUnavailableError, OpenAiCompatibleTextGenerator, StagedTextGenerator, buildRequest, generateGroundedMaterial, generatorFromEnv, validateGrounding,
   type GenerationEvidence, type GenerationRequest, type GeneratorConfig, type TextGenerationPort,
 } from '../packages/generation/src/text-generation.ts';
 
@@ -167,4 +167,47 @@ test('Gemini adapter sends the key in a header and parses JSON text', async () =
   const failing = new GeminiTextGenerator({ apiKey: 'k', model: 'm', fetchImpl: (async () => new Response('{}', { status: 429 })) as unknown as typeof fetch });
   await assert.rejects(failing.generate(buildRequest('TAILORED_CV', job, evidence), new AbortController().signal), (error: GenerationUnavailableError) => error.reason === 'PROVIDER_ERROR');
   assert.throws(() => new GeminiTextGenerator({ apiKey: 'k', model: '../etc' }));
+});
+
+test('each pipeline stage can use its own model; the rest stays on the main one', async () => {
+  const sent: string[] = [];
+  const port = (model: string) => ({ model, generate: async () => { sent.push(model); return { text: '{}', model, inputTokens: null, outputTokens: null }; } });
+  const staged = new StagedTextGenerator(port('main'), { FIND: port('find'), FILL: port('fill') });
+  const request = buildRequest('COVER_LETTER', job, evidence);
+  for (const purpose of ['JOB_FIT', 'FIELD_MAP', 'COVER_LETTER', 'CV_IMPORT'] as const) await staged.generate({ ...request, purpose }, new AbortController().signal);
+  assert.deepEqual(sent, ['find', 'fill', 'main', 'main']);
+
+  const main = { JOBPILOT_LLM_PROVIDER: 'ollama', JOBPILOT_LLM_MODEL: 'm', JOBPILOT_LLM_API_KEY: 'main-key', JOBPILOT_LLM_DATA_USE_REVIEWED: 'true' };
+  const find = { JOBPILOT_LLM_FIND_PROVIDER: 'openai-compatible', JOBPILOT_LLM_FIND_MODEL: 'qwen/qwen3.8-27b', JOBPILOT_LLM_FIND_BASE_URL: 'https://api.groq.com/openai/v1' };
+  const ready = { ...main, ...find, JOBPILOT_LLM_FIND_DATA_USE_REVIEWED: 'true', JOBPILOT_LLM_FIND_API_KEY: 'k' };
+  assert.ok(generatorFromEnv(ready)?.generator instanceof StagedTextGenerator);
+  assert.throws(() => generatorFromEnv({ ...ready, JOBPILOT_LLM_FIND_API_KEY: '' }), /JOBPILOT_LLM_FIND_API_KEY is empty/);
+  assert.throws(() => generatorFromEnv({ ...main, ...find }), /JOBPILOT_LLM_FIND_DATA_USE_REVIEWED/, 'the main review does not cover another provider');
+  assert.throws(() => generatorFromEnv({ ...main, ...find, JOBPILOT_LLM_FIND_MODEL: '' }), /JOBPILOT_LLM_FIND_MODEL/);
+  assert.throws(() => generatorFromEnv(find), /needs JOBPILOT_LLM_PROVIDER/);
+  assert.throws(() => generatorFromEnv({ ...main, JOBPILOT_LLM_TAILOR_PROVIDER: 'openai', JOBPILOT_LLM_TAILOR_MODEL: 'm', JOBPILOT_LLM_TAILOR_DATA_USE_REVIEWED: 'true' }),
+    /API key/, 'the main key is never sent to a stage provider');
+});
+
+test('reasoning effort is sent, with room for the thinking', async () => {
+  const bodies: Array<Record<string, unknown>> = [];
+  const fetchImpl = (async (_url: string, init: RequestInit) => {
+    bodies.push(JSON.parse(String(init.body)));
+    return new Response(JSON.stringify({ choices: [{ message: { content: '{}' } }] }));
+  }) as unknown as typeof fetch;
+  const request = buildRequest('COVER_LETTER', job, evidence);
+  for (const reasoningEffort of [undefined, 'none', 'low']) {
+    await new OpenAiCompatibleTextGenerator({ flavor: 'openai-compatible', baseUrl: 'https://api.groq.com/openai/v1', model: 'm', reasoningEffort, fetchImpl })
+      .generate(request, new AbortController().signal);
+  }
+  assert.deepEqual(bodies.map((body) => [body.reasoning_effort, body.max_tokens]),
+    [[undefined, request.maxOutputTokens], ['none', request.maxOutputTokens], ['low', request.maxOutputTokens + 2_000]]);
+});
+
+test('citation markers written into the text are removed; other numbers are still checked', () => {
+  const allowed = new Map([['f1', { id: 'f1', key: 'experience', value: 'Built APIs in TypeScript', verified: true }]]);
+  const check = (text: string) => validateGrounding(JSON.stringify({ paragraphs: [{ text, factIds: ['f1'] }] }), 'paragraphs', allowed);
+  assert.deepEqual(check('I built APIs [f1]. In TypeScript [f1].').items.map((item) => item.text), ['I built APIs. In TypeScript.']);
+  assert.equal(check('I built 40 APIs [f1].').rejected, 1);
+  assert.equal(check('I built APIs [f2].').rejected, 1, 'a marker the item does not cite is not removed');
 });

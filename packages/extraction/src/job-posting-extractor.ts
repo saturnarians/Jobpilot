@@ -50,7 +50,35 @@ const readWithPython = (input: object) => runPython('job-page', JSON.stringify(i
 
 export async function extractJobPosting(input: string): Promise<JobExtractionResult> {
   const page = await fetchPublicJobPage(input);
-  return extractJobPostingFromHtml(page.html, input, page.finalUrl);
+  const result = await extractJobPostingFromHtml(page.html, input, page.finalUrl);
+  // A script-only page under /jobs/ passes as a job with hardly any text, so its length counts too.
+  const needsBrowser = result.notAJob === UNREADABLE_PAGE || (result.pageText !== undefined && result.pageText.length < MIN_READABLE);
+  return needsBrowser ? await readRenderedPage(result) ?? result : result;
+}
+
+const FIRECRAWL_TIMEOUT_MS = 20_000; // The worker holds the page for 60 seconds.
+const MAX_RENDERED_CHARS = 1_000_000;
+
+/**
+ * A page that only fills itself in with scripts, rendered by Firecrawl when the operator set JOBPILOT_FIRECRAWL_API_KEY
+ * (docs/features/job-sources.md). Asks for the page's HTML, not Markdown, because Markdown loses its JobPosting data.
+ * Null on any failure: the first reading stands.
+ */
+export async function readRenderedPage(unreadable: JobExtractionResult, key = process.env.JOBPILOT_FIRECRAWL_API_KEY?.trim(),
+  fetcher: typeof fetch = fetch): Promise<JobExtractionResult | null> {
+  if (!key) return null;
+  const { sourceUrl, finalUrl } = unreadable.job;
+  try {
+    const response = await fetcher('https://api.firecrawl.dev/v2/scrape', {
+      method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${key}` },
+      body: JSON.stringify({ url: finalUrl, formats: ['rawHtml'], onlyMainContent: false, timeout: FIRECRAWL_TIMEOUT_MS }),
+      signal: AbortSignal.timeout(FIRECRAWL_TIMEOUT_MS + 2_000),
+    });
+    if (!response.ok) return null;
+    const html = (await response.json() as { data?: { rawHtml?: string | null } }).data?.rawHtml;
+    if (!html || html.length > MAX_RENDERED_CHARS) return null;
+    return await extractJobPostingFromHtml(html, sourceUrl, finalUrl);
+  } catch { return null; }
 }
 
 export async function extractJobPostingFromHtml(html: string, sourceUrl: string, finalUrl = sourceUrl): Promise<JobExtractionResult> {
@@ -68,11 +96,13 @@ export async function extractJobPostingFromSnapshot(snapshot: JobPageSnapshot, s
 /** Below this there is nothing to judge: the page is empty or fills itself in with scripts. */
 const MIN_READABLE = 400;
 
+const UNREADABLE_PAGE = 'JobPilot can’t read the text of this page; it may only appear once the page runs in a browser. Open the job in your browser and use the JobPilot extension there.';
+
 function notAJobMessage(kind: PageKind | 'UNREADABLE', title: string | null): string | undefined {
   switch (kind) {
     case 'JOB': return undefined;
     case 'JOB_LIST': return 'This looks like a list of jobs, not one job. Open the job you want and paste the link of that page.';
-    case 'UNREADABLE': return 'JobPilot can’t read the text of this page; it may only appear once the page runs in a browser. Open the job in your browser and use the JobPilot extension there.';
+    case 'UNREADABLE': return UNREADABLE_PAGE;
     case 'OTHER': return `This doesn’t look like a job posting${title ? `. The page is “${title.slice(0, 120)}”` : ''}. Paste the link of one specific job, usually the page with the Apply button.`;
   }
 }

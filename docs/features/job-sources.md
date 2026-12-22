@@ -31,6 +31,13 @@ Each provider's terms are recorded in the registry (`permission_basis`, `terms_u
 the collector refuses to enable a source without them. Terms change, so **re-read them before relying on a
 source commercially**, and update `terms_reviewed_at` when you do.
 
+## Pasted links that need a browser
+
+A link you paste is read directly. Some pages stay empty until their scripts run; with `JOBPILOT_FIRECRAWL_API_KEY` set,
+[Firecrawl](https://www.firecrawl.dev/pricing) renders those (1 credit a page, 1,000 free a month) and the same reader
+takes the job from the result. It is used only for a pasted link that came back without readable text, never to collect
+jobs, and never for a page that refused JobPilot. Without a key, or if it fails, you are pointed to the extension.
+
 ## How a source is fetched
 
 - **Cooldown per source:** company boards every 6 hours, Jobicy and Arbeitnow every 6 hours, Himalayas daily
