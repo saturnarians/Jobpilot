@@ -4,7 +4,7 @@ JobPilot scores collected jobs from 1 to 10 against your resume. It shows the be
 
 ## How it works
 
-1. **Save a search** (Jobs → search → *Save this search*): a role or skill, a location, remote only, and a minimum score (default 7). You can keep up to 10 searches and pause or delete them.
+1. **Save a search** (Jobs → search → *Save this search*): a role or skill, a location ([how places are matched](location-matching.md)), remote only, and a minimum score (default 7). You can keep up to 10 searches and pause or delete them.
 2. **Scoring pass.** The worker runs this for each user every `JOBPILOT_RECOMMENDATIONS_INTERVAL_MINUTES` (default 6 h). You can also start it from *Score new jobs now*, or run `pnpm admin recommendations run <user>`.
    - Candidates are up to 1,500 recent jobs matching each search. The same opening from several sources counts once ([duplicates](job-sources.md#duplicates)).
    - **Stage 1: rules (free).** A 0–100 score from title similarity (up to 50) plus skills from your resume found in the posting (up to 50). Skills only count as whole words, so "Go" does not match "Google".

@@ -13,6 +13,8 @@ import { agentAllowedSql } from '../../agents/src/agent-service.ts';
 import { randomUUID } from 'node:crypto';
 import type { DatabasePort } from '../../persistence/src/database-port.ts';
 import { COMPANY_COLUMNS, COMPANY_JOIN, type ApiPersistence } from '../../persistence/src/api-persistence.ts';
+import { PLACE_KEY, placeKeys } from '../../persistence/src/place-filter.ts';
+import { homePlaces, matchPlace, wantedPlaces, type Place, type PlaceMatch } from '../../matching/src/places.ts';
 import type { ResumeService } from '../../resume/src/resume-service.ts';
 import { aiFor, GenerationUnavailableError, type GeneratorConfig } from '../../generation/src/text-generation.ts';
 import { aiFitScore, buildScoringProfile, jobHash, rulesScore, rulesToTen, type ScorableJob, type ScoringProfile } from './scoring.ts';
@@ -39,6 +41,11 @@ export const PIPELINE_CONSENT = {
 export interface SavedSearchInput { name?: unknown; query?: unknown; location?: unknown; workMode?: unknown; minScore?: unknown; active?: unknown;
   minPay?: unknown; payCurrency?: unknown; includeUnstatedPay?: unknown; exclude?: unknown }
 export type QueueStatus = 'QUEUED' | 'PREPARING' | 'READY' | 'APPROVED' | 'DISMISSED' | 'FAILED';
+interface QueueRow {
+  id: string; status: QueueStatus; score: number; sessionId: string | null; errorCode: string | null; createdAt: string; updatedAt: string;
+  preparedBy: 'USER' | 'PIPELINE' | null; fillState: string | null; fillStatus: string | null; jobId: string; title: string; company: string;
+  location: string | null; workMode: string | null; applyUrl: string | null; sourceUrl: string | null; attribution: string | null; searchName: string | null; searchLocation: string | null;
+}
 /** Why a searching user got no matches recently, so the dashboard can say what to change (docs/features/recommendations.md#no-matches). */
 export type NoMatchReason =
   | { reason: 'NO_CV' }
@@ -52,6 +59,8 @@ export interface Recommendation {
   postedAt: string | null; attribution: string | null; sourceName: string; companyLogo: string | null; companyEmployees: number | null; companyEmployeesYear: number | null;
   score: number; method: 'AI' | 'RULES'; model: string | null;
   reasons: string[]; missing: string[]; scoredAt: string; queueStatus: QueueStatus | null;
+  /** True when the posting does not say whether the job is open where the user looks. */
+  placeUnclear: boolean;
 }
 
 export class ScoringError extends Error {
@@ -208,9 +217,10 @@ export class ScoringService {
     }
 
     // 1. Candidates, each tied to the most permissive search that found it.
+    const home = homePlaces(resume?.basics?.location);
     const candidates = new Map<string, { job: ScorableJob; search: SavedSearch }>();
     for (const search of searches) {
-      const { rows } = await this.deps.persistence.listJobs({ query: search.query, location: search.location, workMode: search.workMode,
+      const { rows } = await this.deps.persistence.listJobs({ query: search.query, location: search.location, home, unclearPlaces: true, workMode: search.workMode,
         minPayYearly: search.minPay, payCurrency: search.payCurrency, includeUnstatedPay: search.includeUnstatedPay, exclude: search.exclude,
         limit: Math.min(5000, options.candidateLimit ?? 1500), offset: 0 });
       for (const row of rows as unknown as ScorableJob[]) {
@@ -359,26 +369,46 @@ export class ScoringService {
 
   // ---- Reading ----------------------------------------------------------------------------------------------
 
+  /** The user's country, where searches without a location look. */
+  async home(userId: string, tenantId: string): Promise<Place[]> {
+    return homePlaces((await this.deps.resumes.get(userId, tenantId))?.resume.basics?.location);
+  }
+
+  /** Whether each job is open where its search looks (or, for "Anywhere", in the user's country). Unknown is UNCLEAR. */
+  async placeMatches(userId: string, tenantId: string, jobs: Array<{ location: string | null; workMode: string | null; searchLocation: string | null }>): Promise<PlaceMatch[]> {
+    const home = await this.home(userId, tenantId);
+    return jobs.map((job) => {
+      const wanted = wantedPlaces(job.searchLocation ?? '', home) ?? home;
+      return wanted.length ? matchPlace(job, wanted) : 'UNCLEAR';
+    });
+  }
+
   /** Best-scoring active jobs for this user, excluding dismissed ones and duplicates hidden by the listing. */
   async recommendations(userId: string, tenantId: string, options: { minScore?: number; limit?: number; offset?: number } = {}): Promise<{ total: number; rows: Recommendation[] }> {
     const minScore = clampInt(options.minScore ?? 7, 1, 10);
     const limit = clampInt(options.limit ?? 20, 1, 100);
     const offset = clampInt(options.offset ?? 0, 0, 100_000);
-    const where = `sc.user_id = $1 AND sc.tenant_id = $2 AND sc.score >= $3 AND j.active = 1
+    // Only jobs where one of the active searches looks; a job scored before the user moved or narrowed a search drops out.
+    const home = await this.home(userId, tenantId);
+    const areas = (await this.listSearches(userId, tenantId)).filter((search) => search.active).map((search) => wantedPlaces(search.location, home));
+    const wanted = areas.length && areas.every((area) => area !== null) ? areas.flat() as Place[] : null;
+    const keys = wanted ? await placeKeys(this.database, wanted, true) : [];
+    const inPlace = !wanted ? '' : keys.length ? `AND ${PLACE_KEY('j')} IN (${keys.map((_, index) => `$${index + 4}`).join(',')})` : 'AND 1 = 0';
+    const where = `sc.user_id = $1 AND sc.tenant_id = $2 AND sc.score >= $3 AND j.active = 1 ${inPlace}
       AND NOT EXISTS (SELECT 1 FROM application_queue q WHERE q.user_id = sc.user_id AND q.tenant_id = sc.tenant_id AND q.job_id = sc.job_id AND q.status = 'DISMISSED')
       AND NOT EXISTS (SELECT 1 FROM jobs d WHERE +d.active = 1 AND d.dedupe_key = j.dedupe_key AND d.source_id <> j.source_id
         AND (d.dedupe_rank < j.dedupe_rank OR (d.dedupe_rank = j.dedupe_rank AND d.source_id < j.source_id)))`;
-    const total = await this.database.queryOne<{ count: number }>(`SELECT COUNT(*) AS count FROM job_scores sc JOIN jobs j ON j.id = sc.job_id WHERE ${where}`, [userId, tenantId, minScore]);
-    const rows = await this.database.query<Omit<Recommendation, 'reasons' | 'missing'> & { reasonsJson: string; missingJson: string }>(`SELECT j.id, j.title, j.company, j.location, j.work_mode AS "workMode",
+    const total = await this.database.queryOne<{ count: number }>(`SELECT COUNT(*) AS count FROM job_scores sc JOIN jobs j ON j.id = sc.job_id WHERE ${where}`, [userId, tenantId, minScore, ...keys]);
+    const rows = await this.database.query<Omit<Recommendation, 'reasons' | 'missing' | 'placeUnclear'> & { reasonsJson: string; missingJson: string }>(`SELECT j.id, j.title, j.company, j.location, j.work_mode AS "workMode",
         j.apply_url AS "applyUrl", j.source_url AS "sourceUrl", j.posted_at AS "postedAt", s.attribution, s.name AS "sourceName", ${COMPANY_COLUMNS},
         sc.score, sc.method, sc.model, sc.reasons_json AS "reasonsJson", sc.missing_json AS "missingJson", sc.scored_at AS "scoredAt",
         (SELECT q.status FROM application_queue q WHERE q.user_id = sc.user_id AND q.tenant_id = sc.tenant_id AND q.job_id = sc.job_id) AS "queueStatus"
       FROM job_scores sc JOIN jobs j ON j.id = sc.job_id JOIN job_sources s ON s.id = j.source_id ${COMPANY_JOIN}
-      WHERE ${where} ORDER BY sc.score DESC, (sc.method = 'AI') DESC, COALESCE(j.posted_at, j.last_seen_at) DESC LIMIT $4 OFFSET $5`,
-      [userId, tenantId, minScore, limit, offset]);
+      WHERE ${where} ORDER BY sc.score DESC, (sc.method = 'AI') DESC, COALESCE(j.posted_at, j.last_seen_at) DESC LIMIT $${keys.length + 4} OFFSET $${keys.length + 5}`,
+      [userId, tenantId, minScore, ...keys, limit, offset]);
     return {
       total: Number(total?.count ?? 0),
-      rows: rows.map(({ reasonsJson, missingJson, ...row }) => ({ ...row, reasons: JSON.parse(reasonsJson) as string[], missing: JSON.parse(missingJson) as string[] })),
+      rows: rows.map(({ reasonsJson, missingJson, ...row }) => ({ ...row, placeUnclear: Boolean(wanted) && matchPlace(row, wanted!) === 'UNCLEAR', reasons: JSON.parse(reasonsJson) as string[], missing: JSON.parse(missingJson) as string[] })),
     };
   }
 
@@ -386,12 +416,14 @@ export class ScoringService {
     if (!statuses.length) return [];
     await this.syncPreparing(userId, tenantId);
     const marks = statuses.map((_, index) => `$${index + 3}`).join(', ');
-    return this.database.query(`SELECT q.id, q.status, q.score, q.session_id AS "sessionId", q.error_code AS "errorCode", q.created_at AS "createdAt", q.updated_at AS "updatedAt",
+    const rows = await this.database.query<QueueRow>(`SELECT q.id, q.status, q.score, q.session_id AS "sessionId", q.error_code AS "errorCode", q.created_at AS "createdAt", q.updated_at AS "updatedAt",
         q.prepared_by AS "preparedBy", q.fill_state AS "fillState", (SELECT p.status FROM prefill_rehearsals p WHERE p.id = q.prefill_id) AS "fillStatus",
         j.id AS "jobId", j.title, j.company, j.location, j.work_mode AS "workMode", j.apply_url AS "applyUrl", j.source_url AS "sourceUrl", s.attribution,
-        ss.name AS "searchName"
+        ss.name AS "searchName", ss.location AS "searchLocation"
       FROM application_queue q JOIN jobs j ON j.id = q.job_id JOIN job_sources s ON s.id = j.source_id LEFT JOIN saved_searches ss ON ss.id = q.saved_search_id
       WHERE q.user_id = $1 AND q.tenant_id = $2 AND q.status IN (${marks}) ORDER BY q.score DESC, q.created_at ASC LIMIT 200`, [userId, tenantId, ...statuses]);
+    const matches = await this.placeMatches(userId, tenantId, rows);
+    return rows.map(({ searchLocation: _, ...row }, index) => ({ ...row, placeUnclear: matches[index] !== 'YES' }));
   }
 
   /**
@@ -409,8 +441,9 @@ export class ScoringService {
     const profile = await this.profileFor(userId, tenantId);
     if (!profile.titles.length && !profile.skills.length) return { reason: 'NO_CV' };
     let found = 0;
+    const home = await this.home(userId, tenantId);
     for (const search of searches) {
-      found += (await this.deps.persistence.listJobs({ query: search.query, location: search.location, workMode: search.workMode,
+      found += (await this.deps.persistence.listJobs({ query: search.query, location: search.location, home, unclearPlaces: true, workMode: search.workMode,
         minPayYearly: search.minPay, payCurrency: search.payCurrency, includeUnstatedPay: search.includeUnstatedPay, exclude: search.exclude, limit: 1, offset: 0 })).total;
     }
     if (found < 5) return { reason: 'FEW_RESULTS', found };

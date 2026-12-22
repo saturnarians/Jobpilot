@@ -1,6 +1,8 @@
 import { randomUUID } from 'node:crypto';
 import { titleSearchTerms } from '../../matching/src/roles.ts';
+import { readPlaces, wantedPlaces, type Place } from '../../matching/src/places.ts';
 import type { DatabasePort } from './database-port.ts';
+import { PLACE_KEY, placeKeys } from './place-filter.ts';
 
 export interface ProfileFactRow {
   id: string; key: string; value: string; source: string; verified: number | boolean;
@@ -20,6 +22,10 @@ export interface SaveMaterialInput {
 }
 export interface JobSearch {
   query: string; location: string; workMode: string; limit: number; offset: number;
+  /** Where to look when `location` is empty (the person's country). */
+  home?: Place[];
+  /** Also return jobs whose location does not say whether they fit. */
+  unclearPlaces?: boolean;
   /** Minimum pay per year in `payCurrency` (compared with the top of the job's range, made yearly). */
   minPayYearly?: number | null; payCurrency?: string | null;
   /** Keep jobs that state no pay, or pay in another currency (no conversion is done). Default true. */
@@ -155,7 +161,10 @@ export class ApiPersistence {
     // Indexed candidates (job_search, migration 030) narrow the scan; the LIKE filters below still decide exactly.
     const matchQuery = search.query && this.database.jobSearchIndex ? trigramMatchQuery([search.query, ...titleTermText]) : null;
     const indexed = matchQuery ? add(matchQuery) : null;
-    const location = search.location ? add(likePattern(search.location)) : null;
+    // A place JobPilot knows is matched by country and state; other words are looked for in the location text.
+    const wanted = wantedPlaces(search.location, search.home ?? []);
+    const places = wanted ? (await placeKeys(this.database, wanted, search.unclearPlaces === true)).map(add) : null;
+    const location = search.location && !wanted && !readPlaces(search.location).worldwide ? add(likePattern(search.location)) : null;
     const workMode = search.workMode ? add(search.workMode) : null;
     const minPay = typeof search.minPayYearly === 'number' && search.minPayYearly > 0 ? add(search.minPayYearly) : null;
     const currency = search.payCurrency && /^[A-Z]{3}$/.test(search.payCurrency) ? add(search.payCurrency) : null;
@@ -168,6 +177,7 @@ export class ApiPersistence {
       ...(indexed && alias === 'j' ? [`j.id IN (SELECT m.job_id FROM job_search s JOIN job_search_ids m ON m.rowid = s.rowid WHERE job_search MATCH ${indexed})`] : []),
       ...(query ? [`(lower(${alias}.title) LIKE ${query} ESCAPE '!' OR lower(${alias}.company) LIKE ${query} ESCAPE '!' OR lower(COALESCE(${alias}.description, '')) LIKE ${query} ESCAPE '!'${titleTerms.map((term) => ` OR lower(${alias}.title) LIKE ${term} ESCAPE '!'`).join('')})`] : []),
       ...(location ? [`lower(COALESCE(${alias}.location, '')) LIKE ${location} ESCAPE '!'`] : []),
+      ...(places ? [places.length ? `${PLACE_KEY(alias)} IN (${places.join(',')})` : '1 = 0'] : []),
       ...(workMode ? [`${alias}.work_mode = ${workMode}`] : []),
       ...(minPay !== null && currency ? [`((${alias}.pay_currency = ${currency} AND ${alias}.pay_max * ${YEARLY_SQL(alias)} >= ${minPay})${
         search.includeUnstatedPay === false ? '' : ` OR ${alias}.pay_max IS NULL OR ${alias}.pay_currency IS NULL OR ${alias}.pay_currency <> ${currency}`})`] : []),
@@ -283,6 +293,18 @@ export class ApiPersistence {
     return this.database.query(`SELECT id,name,enabled,last_status AS status,last_fetched_at AS "lastFetchedAt",
       next_allowed_at AS "nextAllowedAt",last_error AS "lastError",requests_used AS "requestsUsed",retention_days AS "retentionDays"
       FROM job_sources ORDER BY name`);
+  }
+
+  async findCvRewording(userId: string, tenantId: string, hash: string): Promise<string[] | null> {
+    const row = await this.database.queryOne<{ points: string }>('SELECT points_json AS points FROM cv_rewordings WHERE user_id=$1 AND tenant_id=$2 AND content_hash=$3', [userId, tenantId, hash]);
+    return row ? JSON.parse(row.points) as string[] : null;
+  }
+
+  /** Keeps the first wording saved for this CV and job and returns it, so two runs at once end up with the same one. */
+  async saveCvRewording(userId: string, tenantId: string, hash: string, points: string[], model: string | null): Promise<string[]> {
+    await this.database.execute(`INSERT INTO cv_rewordings (user_id,tenant_id,content_hash,points_json,model,created_at) VALUES ($1,$2,$3,$4,$5,$6)
+      ON CONFLICT (user_id,content_hash) DO NOTHING`, [userId, tenantId, hash, JSON.stringify(points), model, new Date().toISOString()]);
+    return await this.findCvRewording(userId, tenantId, hash) ?? points;
   }
 
   async saveMaterial(input: SaveMaterialInput): Promise<string> {

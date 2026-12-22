@@ -15,6 +15,7 @@
  */
 import { randomUUID } from 'node:crypto';
 import { agentAllowedSql, recordAgentRun } from '../../agents/src/agent-service.ts';
+import type { Place } from '../../matching/src/places.ts';
 import type { DatabasePort } from '../../persistence/src/database-port.ts';
 import type { ApiPersistence } from '../../persistence/src/api-persistence.ts';
 import { ScoringError, type SavedSearch, type ScoringService } from './scoring-service.ts';
@@ -67,7 +68,7 @@ export class MatchCoach {
     const why = await this.scoring.whyNoMatches(userId, tenantId);
     if (!why || why.reason === 'NO_CV') return null;
     const searches = (await this.scoring.listSearches(userId, tenantId)).filter((search) => search.active);
-    const proposal = why.reason === 'BELOW_MINIMUM' ? await this.lowerMinimum(userId, tenantId, searches) : await this.broaden(searches);
+    const proposal = why.reason === 'BELOW_MINIMUM' ? await this.lowerMinimum(userId, tenantId, searches) : await this.broaden(searches, await this.scoring.home(userId, tenantId));
     if (!proposal) return null;
     const id = randomUUID();
     const createdAt = this.now().toISOString();
@@ -92,14 +93,14 @@ export class MatchCoach {
     return null;
   }
 
-  private async broaden(searches: SavedSearch[]) {
+  private async broaden(searches: SavedSearch[], home: Place[]) {
     let best: { kind: SuggestionKind; search: SavedSearch; change: MatchSuggestion['change']; expected: number } | null = null;
     for (const search of searches) {
       const options: Array<[SuggestionKind, MatchSuggestion['change']]> = [];
       if (search.location) options.push(['DROP_LOCATION', { location: '' }]);
       if (search.workMode) options.push(['DROP_WORK_MODE', { workMode: '' }]);
       for (const [kind, change] of options) {
-        const { total } = await this.persistence.listJobs({ query: search.query, location: change.location ?? search.location, workMode: change.workMode ?? search.workMode,
+        const { total } = await this.persistence.listJobs({ query: search.query, location: change.location ?? search.location, home, unclearPlaces: true, workMode: change.workMode ?? search.workMode,
           minPayYearly: search.minPay, payCurrency: search.payCurrency, includeUnstatedPay: search.includeUnstatedPay, exclude: search.exclude, limit: 1, offset: 0 });
         if (total >= 5 && (!best || total > best.expected)) best = { kind, search, change, expected: total };
       }

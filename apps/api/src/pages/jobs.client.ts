@@ -5,7 +5,7 @@ interface Fit { score: number; method: 'AI' | 'RULES'; reasons: string[] }
 interface Pay { payMin?: number | null; payMax?: number | null; payCurrency?: string | null; payPeriod?: keyof typeof PER | null; paySource?: string | null }
 /** A job of either list. Matched jobs come without description and pay; those are fetched when one is opened. */
 interface Job extends Pay {
-  id: string; title: string; company: string; location: string | null; workMode: string | null; applyUrl: string | null; sourceUrl: string | null;
+  id: string; title: string; company: string; location: string | null; placeUnclear?: boolean; workMode: string | null; applyUrl: string | null; sourceUrl: string | null;
   postedAt: string | null; firstSeenAt?: string; attribution: string | null; sourceName: string; description?: string | null;
   companyLogo?: string | null; companyEmployees?: number | null; companyEmployeesYear?: number | null;
   fit?: Fit | null; missing?: string[]; queueStatus?: QueueStatus | null;
@@ -60,7 +60,7 @@ function pay(job: Job) {
 }
 const scoreBadge = ({ score, method }: Fit) => el('span', `${score}/10${method === 'AI' ? '' : ' est.'}`, { class: method === 'AI' ? 'score' : 'score estimate',
   title: method === 'AI' ? 'Scored by AI against your resume' : 'Estimate from matching words in your resume' });
-const facts = (job: Job) => [job.location, MODE[job.workMode ?? ''], pay(job), ago(job.postedAt ?? job.firstSeenAt)].filter((fact): fact is string => Boolean(fact));
+const facts = (job: Job) => [job.location, job.placeUnclear ? 'Location not confirmed' : '', MODE[job.workMode ?? ''], pay(job), ago(job.postedAt ?? job.firstSeenAt)].filter((fact): fact is string => Boolean(fact));
 
 const detailFacts = (job: Job) => [...facts(job), ...(job.companyEmployees ? [`About ${job.companyEmployees.toLocaleString()} employees (Wikidata, ${job.companyEmployeesYear})`] : [])];
 /** The company's logo, or its first letter when there is none or it does not load. */

@@ -20,7 +20,7 @@ async function setup(caps = { preparePerDay: 20, fillPerDay: 10, submitPerDay: 1
   const { userId } = await new AuthService(store).register('ada@example.com', 'correct horse battery staple');
   const tenantId = (await store.queryOne<{ tenantId: string }>('SELECT tenant_id AS "tenantId" FROM users WHERE id = $1', [userId]))!.tenantId;
   const resumes = new ResumeService(store);
-  await resumes.put(userId, tenantId, { basics: { label: 'Backend Engineer' }, skills: [{ name: 'TypeScript', keywords: ['Node.js', 'PostgreSQL'] }] });
+  await resumes.put(userId, tenantId, { basics: { label: 'Backend Engineer', location: { countryCode: 'NG' } }, skills: [{ name: 'TypeScript', keywords: ['Node.js', 'PostgreSQL'] }] });
   const now = new Date().toISOString();
   await store.execute(`INSERT INTO job_sources (id,name,feed_url,permission_basis,terms_url,terms_reviewed_at,attribution,allowed_hosts_json,enabled,created_at,updated_at)
     VALUES ('greenhouse-acme','Acme','https://example.com/feed','Public API','https://example.com/terms',$1,'Acme','["example.com"]',1,$1,$1)`, [now]);
@@ -28,7 +28,7 @@ async function setup(caps = { preparePerDay: 20, fillPerDay: 10, submitPerDay: 1
     // Descriptions with fewer matching skills score lower, so the order is deterministic: job-0 best.
     const description = ['TypeScript, Node.js and PostgreSQL.', 'TypeScript and Node.js.', 'TypeScript.', 'Backend work.'][index % 4];
     await store.execute(`INSERT INTO jobs (id,source_id,external_id,title,company,location,work_mode,description,apply_url,source_url,posted_at,first_seen_at,last_seen_at,content_hash,dedupe_key,dedupe_rank)
-      VALUES ($1,'greenhouse-acme',$1,'Backend Engineer','Acme','Remote','REMOTE',$2,'https://boards.greenhouse.io/acme/jobs/' || $1,'https://example.com/s/' || $1,$3,$3,$3,$1,$1,0)`,
+      VALUES ($1,'greenhouse-acme',$1,'Backend Engineer','Acme','Remote, Nigeria','REMOTE',$2,'https://boards.greenhouse.io/acme/jobs/' || $1,'https://example.com/s/' || $1,$3,$3,$3,$1,$1,0)`,
       [`job-${index}`, description, now]);
   }
   const profileId = randomUUID();
@@ -177,6 +177,26 @@ test('auto-submit needs auto-fill and its own consent, then asks to submit withi
   const off = await scoring.setAutomation(userId, tenantId, search.id, { autoFill: false }, owns);
   assert.equal(off.autoSubmit, false);
   assert.equal((await store.queryOne<{ at: string | null }>('SELECT auto_submit_consented_at AS at FROM saved_searches WHERE id = $1', [search.id]))?.at, null);
+  store.close();
+});
+
+test('auto-submit only sends jobs clearly open where the user looks; the others are filled and wait', async () => {
+  const { store, scoring, pipeline, search, calls, userId, tenantId, profileId, extractAll } = await setup(undefined, 3);
+  await scoring.setAutomation(userId, tenantId, search.id, { autoPrepare: true, autoFill: true, autoSubmit: true, candidateProfileId: profileId, consent: { ...CONSENT, submit: true } }, async () => true);
+  await store.execute(`UPDATE jobs SET location = 'Remote' WHERE id = 'job-0'`);
+  await store.execute(`UPDATE jobs SET location = 'Remote - US' WHERE id = 'job-1'`);
+  await pipeline.advance(userId, tenantId);
+  await extractAll();
+  const result = await pipeline.advance(userId, tenantId);
+  assert.deepEqual([result.fillsRequested, result.submitsRequested], [3, 1]);
+  assert.deepEqual(calls.submit, [false, false, true]);
+  assert.deepEqual((await scoring.queue(userId, tenantId)).map((item) => item.placeUnclear), [true, true, false]);
+
+  // "Anywhere" widens what is found, never what is sent without asking; and with no country known nothing is sent.
+  const job = [{ location: 'Remote - US', workMode: 'REMOTE', searchLocation: 'Anywhere' }];
+  assert.deepEqual(await scoring.placeMatches(userId, tenantId, job), ['NO']);
+  await store.execute('DELETE FROM resume_profiles');
+  assert.deepEqual(await scoring.placeMatches(userId, tenantId, job), ['UNCLEAR']);
   store.close();
 });
 
