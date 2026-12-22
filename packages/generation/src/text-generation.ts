@@ -88,13 +88,16 @@ export class GeminiTextGenerator implements TextGenerationPort {
 // speaks the Chat Completions API (Groq, OpenRouter, vLLM, LM Studio, …). Plain fetch, no SDK.
 
 export type OpenAiCompatibleFlavor = 'openai' | 'ollama' | 'llamacpp' | 'openai-compatible';
-export interface OpenAiCompatibleOptions { flavor: OpenAiCompatibleFlavor; baseUrl: string; model: string; apiKey?: string; fetchImpl?: typeof fetch }
+export interface OpenAiCompatibleOptions { flavor: OpenAiCompatibleFlavor; baseUrl: string; model: string; apiKey?: string; reasoningEffort?: string; fetchImpl?: typeof fetch }
+/** Room for a reasoning model's thinking, which providers count toward the output limit. */
+const REASONING_TOKENS = 2_000;
 
 export class OpenAiCompatibleTextGenerator implements TextGenerationPort {
   readonly model: string;
   readonly flavor: OpenAiCompatibleFlavor;
   readonly #baseUrl: string;
   readonly #apiKey: string | undefined;
+  readonly #reasoningEffort: string | undefined;
   readonly #fetch: typeof fetch;
 
   constructor(options: OpenAiCompatibleOptions) {
@@ -111,6 +114,7 @@ export class OpenAiCompatibleTextGenerator implements TextGenerationPort {
     this.model = options.model;
     this.#baseUrl = base.href.replace(/\/+$/, '');
     this.#apiKey = options.apiKey || undefined;
+    this.#reasoningEffort = options.reasoningEffort || undefined;
     this.#fetch = options.fetchImpl ?? fetch;
   }
 
@@ -120,11 +124,14 @@ export class OpenAiCompatibleTextGenerator implements TextGenerationPort {
       messages: [{ role: 'system', content: request.systemInstruction }, { role: 'user', content: request.userContent }],
       response_format: { type: 'json_schema', json_schema: { name: request.purpose.toLowerCase(), schema: toJsonSchema(request.responseSchema), strict: false } },
     };
+    const thinks = this.#reasoningEffort && this.#reasoningEffort !== 'none';
+    const maxTokens = request.maxOutputTokens + (thinks ? REASONING_TOKENS : 0);
+    if (this.#reasoningEffort) body.reasoning_effort = this.#reasoningEffort;
     if (this.flavor === 'openai') {
       // Current OpenAI models take max_completion_tokens and only their default temperature.
-      body.max_completion_tokens = request.maxOutputTokens;
+      body.max_completion_tokens = maxTokens;
     } else {
-      body.max_tokens = request.maxOutputTokens;
+      body.max_tokens = maxTokens;
       body.temperature = 0.3;
     }
     const response = await this.#fetch(`${this.#baseUrl}/chat/completions`, {
@@ -295,6 +302,9 @@ const DEFAULT_BASE_URL: Record<Exclude<LlmProvider, 'gemini' | 'openai-compatibl
  *   JOBPILOT_LLM_MODEL      model name (Gemini also accepts the older JOBPILOT_GEMINI_MODEL)
  *   JOBPILOT_LLM_API_KEY    key for hosted providers (Gemini also accepts JOBPILOT_GEMINI_API_KEY)
  *   JOBPILOT_LLM_BASE_URL   server URL; defaults for openai, ollama and llamacpp; required for openai-compatible
+ *   JOBPILOT_LLM_REASONING_EFFORT   optional, sent as reasoning_effort (none, low, …); not for gemini
+ *
+ * A pipeline stage can use its own model: the same names with FIND_, TAILOR_ or FILL_ after JOBPILOT_LLM_ (AI_STAGES).
  *
  * Fails closed: a hosted provider also needs JOBPILOT_LLM_DATA_USE_REVIEWED=true (the operator confirmed its
  * data-use terms). A model server on this machine or a private network keeps the data there, so it does not.
@@ -302,34 +312,93 @@ const DEFAULT_BASE_URL: Record<Exclude<LlmProvider, 'gemini' | 'openai-compatibl
  */
 export function generatorFromEnv(env: Record<string, string | undefined> = process.env, options: { budget?: CallBudget } = {}): GeneratorConfig | null {
   const provider = env.JOBPILOT_LLM_PROVIDER?.trim();
-  if (!provider) return null;
-  if (!(LLM_PROVIDERS as readonly string[]).includes(provider)) throw new Error(`JOBPILOT_LLM_PROVIDER must be one of ${LLM_PROVIDERS.join(', ')}.`);
+  const stages = AI_STAGE_NAMES.filter((stage) => stageEnv(env, stage).JOBPILOT_LLM_PROVIDER);
+  if (!provider) {
+    if (stages.length) throw new Error(`JOBPILOT_LLM_${stages[0]}_PROVIDER needs JOBPILOT_LLM_PROVIDER too: the main model does the work outside the stages.`);
+    return null;
+  }
   const isLocal = provider === 'ollama' || provider === 'llamacpp' || provider === 'openai-compatible';
   // Local models are slower; allow up to two minutes per call for them.
   const maxTimeout = isLocal ? 120_000 : 60_000;
   const timeoutMs = Number(env.JOBPILOT_LLM_TIMEOUT_MS ?? (isLocal ? 60_000 : 15_000));
-  let generator: TextGenerationPort;
+  const main = textGeneratorFromEnv(env);
+  if (!main) return null;
+  return {
+    generator: stages.length ? new StagedTextGenerator(main, Object.fromEntries(stages.map((stage) => [stage, stageGeneratorFromEnv(env, stage)]))) : main,
+    // Pass the shared database budget in production (composition's aiFromEnv); in-memory otherwise.
+    budget: options.budget ?? (() => { const { limit, perUserLimit } = aiLimitsFromEnv(env); return new DailyCallBudget(limit, undefined, perUserLimit); })(),
+    timeoutMs: Number.isFinite(timeoutMs) && timeoutMs >= 1000 && timeoutMs <= maxTimeout ? timeoutMs : (isLocal ? 60_000 : 15_000),
+  };
+}
+
+/** One model from its JOBPILOT_LLM_* settings; null when a hosted provider's data-use terms are not reviewed. */
+function textGeneratorFromEnv(env: Record<string, string | undefined>): TextGenerationPort | null {
+  const provider = env.JOBPILOT_LLM_PROVIDER?.trim();
+  if (!(LLM_PROVIDERS as readonly string[]).includes(provider ?? '')) throw new Error(`JOBPILOT_LLM_PROVIDER must be one of ${LLM_PROVIDERS.join(', ')}.`);
   if (provider === 'gemini') {
     const apiKey = env.JOBPILOT_LLM_API_KEY || env.JOBPILOT_GEMINI_API_KEY;
     const model = env.JOBPILOT_LLM_MODEL || env.JOBPILOT_GEMINI_MODEL;
     if (!apiKey || !model) throw new Error('Gemini needs JOBPILOT_LLM_API_KEY (or JOBPILOT_GEMINI_API_KEY) and JOBPILOT_LLM_MODEL.');
     if (env.JOBPILOT_LLM_DATA_USE_REVIEWED !== 'true') return null;
-    generator = new GeminiTextGenerator({ apiKey, model });
-  } else {
-    const flavor = provider as OpenAiCompatibleFlavor;
-    const baseUrl = env.JOBPILOT_LLM_BASE_URL || (flavor === 'openai-compatible' ? '' : DEFAULT_BASE_URL[flavor]);
-    if (!baseUrl) throw new Error('openai-compatible needs JOBPILOT_LLM_BASE_URL (e.g. https://api.groq.com/openai/v1).');
-    if (!env.JOBPILOT_LLM_MODEL) throw new Error(`${provider} needs JOBPILOT_LLM_MODEL (e.g. ${flavor === 'ollama' ? 'llama3.1:8b' : flavor === 'openai' ? 'gpt-4.1-mini' : 'the model your server runs'}).`);
-    generator = new OpenAiCompatibleTextGenerator({ flavor, baseUrl, model: env.JOBPILOT_LLM_MODEL, apiKey: env.JOBPILOT_LLM_API_KEY });
-    const staysLocal = isLocalOrPrivateHost(new URL(baseUrl).hostname);
-    if (!staysLocal && env.JOBPILOT_LLM_DATA_USE_REVIEWED !== 'true') return null;
+    return new GeminiTextGenerator({ apiKey, model });
   }
-  return {
-    generator,
-    // Pass the shared database budget in production (composition's aiFromEnv); in-memory otherwise.
-    budget: options.budget ?? (() => { const { limit, perUserLimit } = aiLimitsFromEnv(env); return new DailyCallBudget(limit, undefined, perUserLimit); })(),
-    timeoutMs: Number.isFinite(timeoutMs) && timeoutMs >= 1000 && timeoutMs <= maxTimeout ? timeoutMs : (isLocal ? 60_000 : 15_000),
-  };
+  const flavor = provider as OpenAiCompatibleFlavor;
+  const baseUrl = env.JOBPILOT_LLM_BASE_URL || (flavor === 'openai-compatible' ? '' : DEFAULT_BASE_URL[flavor]);
+  if (!baseUrl) throw new Error('openai-compatible needs JOBPILOT_LLM_BASE_URL (e.g. https://api.groq.com/openai/v1).');
+  if (!env.JOBPILOT_LLM_MODEL) throw new Error(`${provider} needs JOBPILOT_LLM_MODEL (e.g. ${flavor === 'ollama' ? 'llama3.1:8b' : flavor === 'openai' ? 'gpt-4.1-mini' : 'the model your server runs'}).`);
+  const generator = new OpenAiCompatibleTextGenerator({ flavor, baseUrl, model: env.JOBPILOT_LLM_MODEL, apiKey: env.JOBPILOT_LLM_API_KEY,
+    reasoningEffort: env.JOBPILOT_LLM_REASONING_EFFORT?.trim() });
+  const staysLocal = isLocalOrPrivateHost(new URL(baseUrl).hostname);
+  return staysLocal || env.JOBPILOT_LLM_DATA_USE_REVIEWED === 'true' ? generator : null;
+}
+
+// ---------------------------------------------------------------------------------------------------
+// One model per pipeline stage (docs/llm-strategy.md). Work not listed here stays on the main model, including reading
+// a whole CV (CV_IMPORT), so naming a stage never sends more than that stage needs to its provider.
+
+export const AI_STAGES = {
+  FIND: ['JOB_FIT', 'PAGE_KIND', 'SEARCH_CHAT'],
+  TAILOR: ['TAILORED_CV', 'COVER_LETTER', 'SCREENING_ANSWERS'],
+  FILL: ['FIELD_MAP'],
+} as const satisfies Record<string, readonly GenerationPurpose[]>;
+export type AiStage = keyof typeof AI_STAGES;
+export const AI_STAGE_NAMES = Object.keys(AI_STAGES) as AiStage[];
+
+/** The stage's own settings under the main names. The main key is never carried over: it belongs to another provider. */
+export function stageEnv(env: Record<string, string | undefined>, stage: AiStage): Record<string, string | undefined> {
+  return Object.fromEntries(['PROVIDER', 'MODEL', 'API_KEY', 'BASE_URL', 'DATA_USE_REVIEWED', 'REASONING_EFFORT']
+    .map((name) => [`JOBPILOT_LLM_${name}`, env[`JOBPILOT_LLM_${stage}_${name}`]?.trim()]));
+}
+
+/** The stage's own model, or null when it uses the main one. Throws when set but incomplete or not reviewed. */
+export function stageGeneratorFromEnv(env: Record<string, string | undefined>, stage: AiStage): TextGenerationPort | null {
+  const own = stageEnv(env, stage);
+  if (!own.JOBPILOT_LLM_PROVIDER) return null;
+  let generator: TextGenerationPort | null;
+  try { generator = textGeneratorFromEnv(own); }
+  catch (error) { throw new Error(`AI stage ${stage}: ${(error as Error).message.replaceAll('JOBPILOT_LLM_', `JOBPILOT_LLM_${stage}_`)}`); }
+  if (!generator) throw new Error(`JOBPILOT_LLM_${stage}_DATA_USE_REVIEWED must be true: read the provider's data-use terms first.`);
+  const baseUrl = own.JOBPILOT_LLM_BASE_URL;
+  if (!own.JOBPILOT_LLM_API_KEY && baseUrl && !isLocalOrPrivateHost(new URL(baseUrl).hostname)) throw new Error(`JOBPILOT_LLM_${stage}_API_KEY is empty: ${new URL(baseUrl).host} needs a key.`);
+  return generator;
+}
+
+/** Sends each request to its stage's model; everything else goes to the main model. */
+export class StagedTextGenerator implements TextGenerationPort {
+  readonly model: string;
+  readonly main: TextGenerationPort;
+  readonly #byPurpose = new Map<GenerationPurpose, TextGenerationPort>();
+  constructor(main: TextGenerationPort, stages: Partial<Record<AiStage, TextGenerationPort | null>>) {
+    this.main = main;
+    this.model = main.model;
+    for (const stage of AI_STAGE_NAMES) {
+      const own = stages[stage];
+      if (own) for (const purpose of AI_STAGES[stage]) this.#byPurpose.set(purpose, own);
+    }
+  }
+  generate(request: GenerationRequest, signal: AbortSignal): Promise<GenerationResponse> {
+    return (this.#byPurpose.get(request.purpose) ?? this.main).generate(request, signal);
+  }
 }
 
 // ---------------------------------------------------------------------------------------------------
@@ -413,8 +482,9 @@ export function validateGrounding(raw: string, listField: 'highlights' | 'paragr
 /** One model item → a grounded item, or null if it cites unknown ids or adds numbers its sources lack. */
 function groundItem(entry: unknown, allowed: Map<string, GenerationFact>): GroundedItem | null {
   const record = entry as { text?: unknown; factIds?: unknown } | null;
-  const text = typeof record?.text === 'string' ? record.text.replace(/\s+/g, ' ').trim() : '';
   const ids: string[] = Array.isArray(record?.factIds) ? [...new Set<string>(record.factIds.filter((id: unknown): id is string => typeof id === 'string'))] : [];
+  // Some models also write the citation into the sentence ("… in TypeScript [f1]."); the ids are kept in factIds.
+  const text = typeof record?.text === 'string' ? ids.reduce((value, id) => value.replaceAll(`[${id}]`, ''), record.text).replace(/\s+/g, ' ').replace(/ ([.,;:!?])/g, '$1').trim() : '';
   const facts = ids.map((id) => allowed.get(id));
   if (!text || text.length > MAX_ITEM_CHARS || !ids.length || !facts.every(Boolean)) return null;
   const sourceNumbers = new Set(numbersIn(facts.map((fact) => `${fact?.key} ${fact?.value}`).join(' ')));

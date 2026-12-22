@@ -6,6 +6,7 @@
  * Not legal advice: the operator should have the text reviewed for their situation.
  */
 import { readFileSync } from 'node:fs';
+import { AI_STAGE_NAMES, stageEnv, type AiStage } from '../../generation/src/text-generation.ts';
 import { renderMarkdown } from './markdown.ts';
 
 /** Bump when the meaning of either document changes; recorded on each account at sign-up. */
@@ -41,19 +42,37 @@ export function readOperator(env: Record<string, string | undefined> = process.e
 /** What the AI provider receives; one sentence for every provider (generation purposes in packages/generation). */
 const AI_USE = 'Receives your CV and profile details with the job description when you tailor a CV, draft a cover letter, an answer or a warm-intro note, or score jobs; the search chat messages you send; the full text of a CV when you choose to read it with AI; and, for form filling, the labels on a form and the names of your facts (such as "email"), never their values.';
 
+/** What each stage's own provider receives (AI_STAGES in packages/generation). */
+const STAGE_USE: Record<AiStage, { name: string; use: string }> = {
+  FIND: { name: 'AI job search and scoring', use: 'Receives your target titles, skills and a short summary with job descriptions, the search chat messages you send, and the text of job pages you paste.' },
+  TAILOR: { name: 'AI CV and cover letter writing', use: 'Receives your profile and CV details with the job description when you tailor a CV or draft a cover letter or an answer.' },
+  FILL: { name: 'AI form filling', use: 'Receives the labels on a form and the names of your facts (such as "email"), never their values.' },
+};
+
+/** The outside company behind an AI provider setting, or null for a model on the operator's own machine. */
+function aiCompany(provider: string, baseUrl: string | undefined): string | null {
+  if (provider === 'gemini') return 'Google (Gemini API)';
+  if (provider === 'openai') return 'OpenAI';
+  if (provider !== 'openai-compatible') return null;
+  try { return new URL(baseUrl ?? '').host || 'the AI service configured by the operator'; } catch { return 'the AI service configured by the operator'; }
+}
+
 /** Outside services that receive personal data, from the live configuration. Each line: who, what, why. */
 export function processorsFromEnv(env: Record<string, string | undefined> = process.env): string[] {
   const list: string[] = [
     '**Hosting:** the server this JobPilot runs on, chosen by the operator. It stores everything listed above.',
   ];
-  const ai = env.JOBPILOT_LLM_PROVIDER?.trim();
-  if (ai === 'gemini' || (!ai && env.JOBPILOT_GEMINI_API_KEY)) list.push(`**AI drafting and scoring:** Google (Gemini API). ${AI_USE}`);
-  else if (ai === 'openai') list.push(`**AI drafting and scoring:** OpenAI. ${AI_USE}`);
-  else if (ai === 'openai-compatible') {
-    let host = 'the AI service configured by the operator';
-    try { host = new URL(env.JOBPILOT_LLM_BASE_URL ?? '').host || host; } catch { /* keep the generic name */ }
-    list.push(`**AI drafting and scoring:** ${host}. ${AI_USE}`);
-  } else if (ai === 'ollama' || ai === 'llamacpp') list.push('**AI drafting and scoring:** a model running on the operator\'s own machine; nothing is sent to an outside AI company.');
+  const ai = env.JOBPILOT_LLM_PROVIDER?.trim() || (env.JOBPILOT_GEMINI_API_KEY ? 'gemini' : '');
+  const stages = AI_STAGE_NAMES.flatMap((stage) => {
+    const own = stageEnv(env, stage);
+    const company = own.JOBPILOT_LLM_PROVIDER ? aiCompany(own.JOBPILOT_LLM_PROVIDER, own.JOBPILOT_LLM_BASE_URL) : null;
+    return company ? [`**${STAGE_USE[stage].name}:** ${company}. ${STAGE_USE[stage].use}`] : [];
+  });
+  const company = ai ? aiCompany(ai, env.JOBPILOT_LLM_BASE_URL) : null;
+  if (company) list.push(`**AI drafting and scoring:** ${company}. ${AI_USE}`);
+  else if (ai) list.push(`**AI drafting and scoring:** a model running on the operator's own machine; ${stages.length ? 'only the AI services listed next receive anything' : 'nothing is sent to an outside AI company'}.`);
+  list.push(...stages);
+  if (env.JOBPILOT_FIRECRAWL_API_KEY?.trim()) list.push('**Reading job pages:** Firecrawl. Only when you paste a job link that JobPilot cannot read itself: receives that link, not your details.');
   if (env.JOBPILOT_OWN_AI_KEYS === 'true') {
     list.push(`**Your own AI provider:** only if you add your own AI key under Account: the provider you chose (such as OpenAI, Google or Groq), under your own account and its terms. ${AI_USE} When a form has no obvious next button, it also receives the form's button texts, headings and questions, with your details blanked out. Your key is stored encrypted and used only for your requests.`);
   }

@@ -113,11 +113,12 @@ export function parseFit(text: string): FitScore {
   return { score, reasons: list(value.reasons, 3), missing: list(value.missing, 5) };
 }
 
-export async function aiFitScore(generator: TextGenerationPort, profile: ScoringProfile, job: ScorableJob, timeoutMs: number): Promise<FitScore> {
+export async function aiFitScore(generator: TextGenerationPort, profile: ScoringProfile, job: ScorableJob, timeoutMs: number): Promise<FitScore & { model: string }> {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
   try {
-    return parseFit((await generator.generate(buildFitRequest(profile, job), controller.signal)).text);
+    const { text, model } = await generator.generate(buildFitRequest(profile, job), controller.signal);
+    return { ...parseFit(text), model };
   } catch (error) {
     if (error instanceof GenerationUnavailableError) throw error;
     throw new GenerationUnavailableError(controller.signal.aborted ? 'TIMEOUT' : 'PROVIDER_ERROR', 'Fit scoring failed.');

@@ -71,7 +71,7 @@ const extractionLanes = readBoundedInteger(process.env.JOBPILOT_WORKER_CONCURREN
 const browserLanes = readBoundedInteger(process.env.JOBPILOT_PREFILL_CONCURRENCY, 1, 1, 8);
 // Users scored at once. Scoring mostly waits for AI answers; a model on this machine usually answers one request at a time,
 // so more lanes there would only make requests time out.
-const scoringLanes = readBoundedInteger(process.env.JOBPILOT_SCORING_CONCURRENCY || undefined, ['ollama', 'llamacpp'].includes(process.env.JOBPILOT_LLM_PROVIDER ?? '') ? 1 : 4, 1, 16);
+const scoringLanes = readBoundedInteger(process.env.JOBPILOT_SCORING_CONCURRENCY || undefined, ['ollama', 'llamacpp'].includes(process.env.JOBPILOT_LLM_FIND_PROVIDER?.trim() || process.env.JOBPILOT_LLM_PROVIDER || '') ? 1 : 4, 1, 16);
 // --once: drain everything that is ready now, then exit (for cron or a manual run). The default runs continuously.
 const once = process.argv.includes('--once');
 

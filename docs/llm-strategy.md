@@ -58,7 +58,7 @@ A pasted link without schema.org `JobPosting` data is checked before it becomes 
 
 ## Providers (2026-12)
 
-One setting chooses the model; the grounding rules, validation and template fallback are the same for all of them.
+One setting chooses the main model (each stage below can have its own); the grounding rules, validation and template fallback are the same for all of them.
 
 | `JOBPILOT_LLM_PROVIDER` | Example model | Notes |
 |---|---|---|
@@ -86,6 +86,32 @@ Rules:
 - **A provider set but incomplete** (no model, a typo in the name) stops startup with a message. It never turns
   AI off silently.
 - Local models get a 60-second default timeout (up to 120 s) instead of 15 s.
+
+## One model per pipeline stage
+
+Each stage can use its own provider. Put `FIND_`, `TAILOR_` or `FILL_` after `JOBPILOT_LLM_` in the settings above, for
+example `JOBPILOT_LLM_FIND_MODEL`. `.env.example` has all of them.
+
+| Stage | Work | Suggested provider (`openai-compatible`) | Model | `REASONING_EFFORT` |
+|---|---|---|---|---|
+| `FIND` | Scoring jobs, search chat, checking pasted links | Groq, `https://api.groq.com/openai/v1` | `qwen/qwen3.8-27b` | `none` |
+| `TAILOR` | CV highlights, cover letters, answers to employers' questions | OpenRouter, `https://openrouter.ai/api/v1` | `nvidia/nemotron-3.5-super-vl:free` | `none` |
+| | | or NVIDIA NIM, `https://integrate.api.nvidia.com/v1` | `nvidia/nemotron-3.5-super-vl-120b-a12b` | `none` |
+| `FILL` | Matching form fields to facts (`JOBPILOT_PREFILL_AI_MAPPING=true`) | Cerebras, `https://api.cerebras.ai/v1` | `qwen-3.8-27b` | `none` |
+
+- A stage left empty uses the main model. The main model stays required: it reads CVs and writes warm intros.
+- Each stage needs its own key and its own `DATA_USE_REVIEWED=true`. The main key and review are never reused, because
+  they belong to another provider. A stage that is set but incomplete stops startup.
+- A user's own AI key still wins for all of that user's calls. All stages share the daily budget.
+- `REASONING_EFFORT` is sent as `reasoning_effort`. Anything but `none` also allows 2,000 more output tokens, because
+  thinking counts toward the limit. The timeout is `JOBPILOT_LLM_TIMEOUT_MS`, the same for every stage.
+- Tried on 2026-12-22 with made-up facts: the OpenRouter model wrote good CV highlights with `none` (about 2 seconds) and
+  returned an empty list every time with `low` or `medium`.
+- When a stage's provider fails or its free limit is reached, the usual non-AI fallback runs, not the main model.
+
+Limits looked up on 2026-12-22, so check again before relying on them: OpenRouter `:free` models allow 50 requests a day
+(1,000 after buying $10 of credits); Cerebras gives $5 of credit that expires after 30 days and asks for a payment method;
+Groq's page showed 100 requests a day for both suggested models, without making clear which plan that is.
 
 Check your setup with `pnpm doctor`; `pnpm doctor --network` also confirms a local server answers.
 

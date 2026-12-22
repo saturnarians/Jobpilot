@@ -277,7 +277,7 @@ export class ScoringService {
         else {
           try {
             const fit = await aiFitScore(ai.generator, profile, item.job, ai.timeoutMs);
-            saved = { score: fit.score, method: 'AI', model: ai.generator.model, reasons: fit.reasons, missing: fit.missing };
+            saved = { score: fit.score, method: 'AI', model: fit.model, reasons: fit.reasons, missing: fit.missing };
             aiLeft--; result.aiScored++;
           } catch (error) {
             // One bad answer is skipped; a provider outage stops AI for this pass (rules estimates continue).
