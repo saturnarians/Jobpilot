@@ -79,6 +79,7 @@ test('the admin pages in Chrome: reports, agent switch, audit log, old links, an
   assert.match(await page.innerText('#list-table'), /Good board/);
 
   await visit('/admin/agents');
+  assert.equal(await page.getAttribute('#intro a', 'href'), '/automation/agents');
   await page.click('button[aria-label="Turn off Match coach for everyone"]');
   await page.waitForSelector('button[aria-label="Turn on Match coach for everyone"]:focus');
   await page.locator('#agent-note', { hasText: 'Match coach is off for everyone.' }).waitFor();

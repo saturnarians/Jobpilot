@@ -50,7 +50,7 @@ export function renderAdminSourcesPage(): { html: string; nonce: string } {
 }
 
 export function renderAdminAgentsPage(): { html: string; nonce: string } {
-  return adminPage('/admin/agents', 'Agents', 'They act as one user at a time. Off here means off for everyone.', `<section aria-label="Agents on this server">${table('agent-table', 'Agents on this server', ['Agent', 'Server', ...numeric('Runs (24 h)', 'Off by users', 'Blocked by admins'), { hiddenLabel: 'Change' }])}<p id="agent-note" role="status"></p></section>
+  return adminPage('/admin/agents', 'Agents', 'They act as one user at a time. Off here means off for everyone. On here only allows an agent: each user still turns it on for their own account under <a href="/automation/agents">Automation → Agents</a>.', `<section aria-label="Agents on this server">${table('agent-table', 'Agents on this server', ['Agent', 'Server', ...numeric('Runs (24 h)', 'Off by users', 'Blocked by admins'), { hiddenLabel: 'Change' }])}<p id="agent-note" role="status"></p></section>
 <section aria-labelledby="agent-user-heading"><h2 id="agent-user-heading">Allow or block an agent for one user</h2>
 <form id="agent-form"><div class="form-grid"><div><label for="agent-email">Email of the user</label><input id="agent-email" type="email" autocomplete="off" required></div>
 <div><label for="agent-pick">Agent</label><select id="agent-pick"></select></div></div>
