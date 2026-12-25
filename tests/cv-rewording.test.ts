@@ -20,6 +20,9 @@ test('a rewording may change grammar and order, never the claim', () => {
     ['Cut cost by 10% and latency by 40%', 'Cut latency by 10% and cost by 40%', 'swapped results'], ['Moved data from AWS to GCP', 'Moved data from GCP to AWS', 'a reversed direction'],
     ['Helped build the billing service', 'Built the billing service', 'a lost "helped"'], ['We built the billing service', 'Built the billing service', 'team work claimed alone'],
     ['Worked on payments', 'Led payments', 'a bigger role'], ['Tested the API', 'Built the API', 'different work'], ['Did not use Redis in production', 'Used Redis in production', 'a lost "not"'],
+    ['Migrated MySQL to Postgres', 'Migrated Postgres to MySQL', 'a reversed migration'], ['Replaced Java with Go', 'Replaced Go with Java', 'a reversed replacement'],
+    ['Trained by senior engineers', 'Trained senior engineers', 'a lost "by"'], ['Ran tests before deploys', 'Ran deploys before tests', 'a reversed order'],
+    ['Built the API', 'Successfully built the API', 'an added "successfully"'],
     ['Built APIs', '', 'nothing'], ['Cut cost by 10', 'Cut cost by 10%', 'an added unit'],
   ] as const;
   for (const [own, proposed] of ok) assert.equal(sameClaim(own!, proposed!), true, proposed);

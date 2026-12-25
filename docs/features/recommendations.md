@@ -1,6 +1,6 @@
 # Recommendations: fit scores, saved searches and the queue
 
-JobPilot scores collected jobs from 1 to 10 against your resume. It shows the best ones under **Jobs → Recommended for you** and puts those at or above your minimum into a queue on the dashboard. **Nothing is ever submitted for you.** You prepare, review and apply to each job yourself.
+JobPilot scores collected jobs from 1 to 10 against your resume. It shows the best ones under **Jobs → Recommended for you** and puts those at or above your minimum into a queue on the dashboard. **Nothing is submitted unless you turn on auto-submit for a search.** Otherwise you prepare, review and apply to each job yourself.
 
 ## How it works
 
@@ -72,7 +72,7 @@ All routes need a signed-in session. Write routes also need a same-origin `Origi
 
 | Method | Path | Notes |
 |---|---|---|
-| GET/POST | `/api/v1/saved-searches` | `{name, query?, location?, workMode?: REMOTE\|HYBRID\|ONSITE\|'', minScore?: 1–10, minPay?, payCurrency?, includeUnstatedPay?, exclude?: string[]}`. Needs at least one filter. Max 10. A `minPay` (yearly) needs a 3-letter `payCurrency`; see [search-chat.md](search-chat.md) for how pay and avoid words filter. |
+| GET/POST | `/api/v1/saved-searches` | `{name, query?, location?, workMode?: REMOTE\|HYBRID\|ONSITE\|LOCAL\|'', minScore?: 1–10, minPay?, payCurrency?, includeUnstatedPay?, exclude?: string[]}`. Needs at least one filter. Max 10. A `minPay` (yearly) needs a 3-letter `payCurrency`; see [search-chat.md](search-chat.md) for how pay and avoid words filter. |
 | PATCH/DELETE | `/api/v1/saved-searches/:id` | Partial update, including `active`. |
 | GET | `/api/v1/recommendations?minScore=7&limit=20&offset=0` | Best first. Includes `method` (`AI`/`RULES`), `reasons`, `missing` and `queueStatus`. |
 | POST | `/api/v1/recommendations/refresh` | Runs a pass now (3 per 10 min; up to 15 AI scores per call). `{minScore?}` overrides the searches' minimums. |

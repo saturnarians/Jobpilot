@@ -25,7 +25,7 @@ The application itself keeps its existing gate: by default the user approves the
 
 When a form is filled, the chosen experience and project points go to the Tailor model (OpenRouter or whichever is configured, [LLM strategy](../llm-strategy.md)) in one call, with the job's title and description. "Was responsible for building APIs with Node.js" can become "Built APIs with Node.js".
 
-- **Checked word by word** (`sameClaim` in `packages/generation/src/reword-points.ts`): every meaningful word and number must still be there and none may be new. Only grammar words and a few verbs of the same meaning may change. Word order must stay when it carries the claim ("from AWS to GCP", two numbers, "helped", "we", "not"). A point that fails keeps the user's own words.
+- **Checked word by word** (`sameClaim` in `packages/generation/src/reword-points.ts`): every meaningful word and number must still be there and none may be new. Only grammar words and a few verbs of the same meaning may change. Word order must stay when it carries the claim ("from AWS to GCP", "replaced Java with Go", two numbers, "helped", "we", "not"). A point that fails keeps the user's own words.
 - **Only with AI generation on** in the user's settings, and it counts toward the daily AI budget. Off, no model, an error or a 30-second wait: the user's own words.
 - **Stored** (`cv_rewordings`, one row per CV points and job), including when nothing changed, so the CV that was reviewed is the CV that is sent. Pages, downloads and the extension reuse the stored wording and never call the model.
 - The summary, skills, names and dates are never sent for rewording.

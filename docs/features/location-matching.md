@@ -21,6 +21,7 @@ The place list (`places-data.json`: 252 countries, 3,800 states, 32,000 cities) 
 
 - **Where to look:** the search's location; when it is empty, the country on the user's resume; with neither, everywhere. "Anywhere" as the search location means no limit. A word that is no known place is looked for in the location text, as before.
 - **On-site and hybrid** jobs must be in the wanted country, and in the wanted state when the search names a state or city.
+- **Remote or local:** first-run setup and Resume → Details ask. *Remote* finds remote jobs, *Local* every job that is not remote (`workMode: LOCAL`), *Both* either. The answer is kept on each saved search; changing it on the Resume page changes them all.
 - **Remote** jobs must be open to the wanted country, or worldwide.
 - **Not stated** (just "Remote", "Hybrid", or an office somewhere in a region): scoring and matches keep the job and mark it **Location not confirmed**. The All jobs page leaves it out when a location is typed.
 

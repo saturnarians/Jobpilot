@@ -62,6 +62,8 @@ test('job search filters by place, and falls back to the text for words that are
     assert.equal(total, rows.length); return rows.map((row) => row.id).sort(); };
   assert.deepEqual(await find({ location: 'Nigeria' }), ['Lagos']);
   assert.deepEqual(await find({ home: [{ country: 'NG' }], unclearPlaces: true }), ['Lagos', 'Remote', 'Zyxville']);
+  assert.deepEqual(await find({ home: [{ country: 'NG' }], unclearPlaces: true, workMode: 'LOCAL' }), ['Lagos', 'Zyxville'], 'local leaves out remote jobs');
+  assert.deepEqual(await find({ workMode: 'LOCAL' }), ['Bucharest, Romania', 'Lagos', 'Zyxville']);
   assert.deepEqual(await find({ location: 'Oman' }), []);
   assert.deepEqual(await find({ location: 'zyxv' }), ['Zyxville']);
   assert.equal((await find({ location: 'Anywhere', home: [{ country: 'NG' }] })).length, 5);
@@ -90,5 +92,12 @@ test('matched jobs follow the search location, also for jobs scored earlier', as
   await scoring.updateSearch(userId, tenantId, search.id, { location: '' });
   assert.deepEqual(await shown(), [2, ['Lagos', 'Remote?']], 'the country on the resume');
   assert.equal(((await shown(1, 1))[1] as string[]).length, 1);
+  assert.equal((await scoring.updateSearch(userId, tenantId, search.id, { workMode: 'LOCAL' })).workMode, 'LOCAL');
+  assert.deepEqual(await shown(), [0, []], 'every job here is remote');
+  await scoring.updateSearch(userId, tenantId, search.id, { location: 'Anywhere' });
+  assert.deepEqual(await shown(), [0, []], 'also without a place');
+  assert.equal((await scoring.listSearches(userId, tenantId))[0]!.workMode, 'LOCAL', 'kept');
+  await scoring.updateSearch(userId, tenantId, search.id, { workMode: 'REMOTE' });
+  assert.equal((await shown())[0], 3);
   store.close();
 });

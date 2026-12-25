@@ -192,6 +192,9 @@ test('auto-submit only sends jobs clearly open where the user looks; the others 
   assert.deepEqual(calls.submit, [false, false, true]);
   assert.deepEqual((await scoring.queue(userId, tenantId)).map((item) => item.placeUnclear), [true, true, false]);
 
+  // Switched to local jobs after it was found: a remote job is no longer sent without asking.
+  assert.deepEqual(await scoring.placeMatches(userId, tenantId, ['REMOTE', 'HYBRID'].map((workMode) => ({ location: 'Lagos', workMode, searchLocation: 'Lagos', searchMode: 'LOCAL' }))), ['NO', 'YES']);
+
   // "Anywhere" widens what is found, never what is sent without asking; and with no country known nothing is sent.
   const job = [{ location: 'Remote - US', workMode: 'REMOTE', searchLocation: 'Anywhere' }];
   assert.deepEqual(await scoring.placeMatches(userId, tenantId, job), ['NO']);

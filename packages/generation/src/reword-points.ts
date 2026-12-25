@@ -12,14 +12,14 @@ export const REWORD_PROMPT_VERSION = 'reword-1';
 const MAX_WAIT_MS = 30_000;
 
 /** Grammar words a rewording may add or drop. "we", "our" and "team" are not here: they say whose work it was. */
-const GRAMMAR = new Set('a an the and of for in on with at by to as that which while using use used via through across was were is are been i my it its this these responsible successfully various'.split(' '));
+const GRAMMAR = new Set('a an the and of for in on with at as that which while using use used via through across was were is are been i my it its this these responsible various'.split(' '));
 /** Verbs that claim the same thing. "Led" or "designed" is a different claim from "worked on" and is not in any group. */
 const SAME = new Map(['build built builds building create created creates creating develop developed develops developing', 'reduce reduced reduces reducing cut cuts cutting lower lowered lowering decrease decreased',
   'increase increased increases increasing grew grow growing raised', 'improve improved improves improving enhance enhanced enhancing', 'help helped helps helping assist assisted assisting support supported supporting',
   'write wrote written writes writing', 'run ran runs running', 'organise organised organize organized organising organizing', 'fix fixed fixes fixing resolve resolved resolving']
   .flatMap((group) => group.split(' ').map((word) => [word, group.split(' ')[0]!] as const)));
 /** With one of these, or two numbers, moving words can change the claim ("from AWS to GCP"), so their order must stay. */
-const ORDER_MATTERS = new Set('help not no never without from than before after under over between against will would we our team plan planned propose proposed learn learned learning study studied studying intern'.split(' '));
+const ORDER_MATTERS = new Set('to into replace replaced replacing swap swapped swapping switch switched switching help helped helping assist assisted assisting support supported supporting not no never without from than before after under over between against will would we our team plan planned propose proposed learn learned learning study studied studying intern'.split(' '));
 
 function claimWords(text: string): string[] {
   const words = text.toLowerCase().match(/[~<>+$€£₦]*[\p{L}\p{N}](?:[\p{L}\p{N}+#%]|[./,'’&-](?=[\p{L}\p{N}]))*/gu) ?? [];
@@ -32,7 +32,7 @@ export function sameClaim(own: string, proposed: string): boolean {
   const symbols = proposed.match(/[^\p{L}\p{N}\s.,;:'’()-]/gu) ?? [];
   if (symbols.some((symbol) => !own.includes(symbol))) return false;
   const [before, after] = [claimWords(own), claimWords(proposed)];
-  const ordered = before.some((word) => ORDER_MATTERS.has(word)) || before.filter((word) => /^[^\p{L}]*\d/u.test(word)).length > 1;
+  const ordered = (own.toLowerCase().match(/\p{L}+/gu) ?? []).some((word) => ORDER_MATTERS.has(word)) || before.filter((word) => /^[^\p{L}]*\d/u.test(word)).length > 1;
   if (!ordered) { before.sort(); after.sort(); }
   return before.length > 0 && before.join(' ') === after.join(' ');
 }

@@ -163,9 +163,10 @@ export class ApiPersistence {
     const indexed = matchQuery ? add(matchQuery) : null;
     // A place JobPilot knows is matched by country and state; other words are looked for in the location text.
     const wanted = wantedPlaces(search.location, search.home ?? []);
-    const places = wanted ? (await placeKeys(this.database, wanted, search.unclearPlaces === true)).map(add) : null;
+    const places = wanted ? (await placeKeys(this.database, [{ wanted, workMode: search.workMode }], search.unclearPlaces === true)).map(add) : null;
     const location = search.location && !wanted && !readPlaces(search.location).worldwide ? add(likePattern(search.location)) : null;
-    const workMode = search.workMode ? add(search.workMode) : null;
+    const local = search.workMode === 'LOCAL';
+    const workMode = search.workMode && !local ? add(search.workMode) : null;
     const minPay = typeof search.minPayYearly === 'number' && search.minPayYearly > 0 ? add(search.minPayYearly) : null;
     const currency = search.payCurrency && /^[A-Z]{3}$/.test(search.payCurrency) ? add(search.payCurrency) : null;
     const excluded = (search.exclude ?? []).map((word) => word.trim().toLowerCase()).filter((word) => word.length >= 2).slice(0, 20).map((word) => add(likePattern(word)));
@@ -179,6 +180,7 @@ export class ApiPersistence {
       ...(location ? [`lower(COALESCE(${alias}.location, '')) LIKE ${location} ESCAPE '!'`] : []),
       ...(places ? [places.length ? `${PLACE_KEY(alias)} IN (${places.join(',')})` : '1 = 0'] : []),
       ...(workMode ? [`${alias}.work_mode = ${workMode}`] : []),
+      ...(local ? [`COALESCE(${alias}.work_mode, '') <> 'REMOTE'`] : []),
       ...(minPay !== null && currency ? [`((${alias}.pay_currency = ${currency} AND ${alias}.pay_max * ${YEARLY_SQL(alias)} >= ${minPay})${
         search.includeUnstatedPay === false ? '' : ` OR ${alias}.pay_max IS NULL OR ${alias}.pay_currency IS NULL OR ${alias}.pay_currency <> ${currency}`})`] : []),
       ...excluded.map((word) => `NOT (lower(${alias}.title) LIKE ${word} ESCAPE '!' OR lower(${alias}.company) LIKE ${word} ESCAPE '!')`),

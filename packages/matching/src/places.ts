@@ -197,6 +197,11 @@ export function wantedPlaces(location: string, home: Place[]): Place[] | null {
   return places.length ? places.map(({ country, state }) => ({ country, ...(state ? { state } : {}) })) : null;
 }
 
+/** Whether a job has the wanted work arrangement. LOCAL is every one except remote; empty is any. */
+export const modeFits = (wanted: string, workMode: string | null | undefined) => !wanted || (wanted === 'LOCAL' ? workMode !== 'REMOTE' : workMode === wanted);
+
+export const countryName = (code: string): string | null => DATA.countries[code]?.[0] ?? null;
+
 /** The person's country, from their resume; empty when it does not say. */
 export function homePlaces(location: { city?: string; region?: string; countryCode?: string } | undefined): Place[] {
   if (location?.countryCode) return [{ country: location.countryCode }];

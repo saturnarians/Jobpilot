@@ -20,7 +20,7 @@ const { byId, el, api, act, start, messageOf } = app;
 const input = (id: string) => byId<HTMLInputElement>(id);
 const button = (id: string) => byId<HTMLButtonElement>(id);
 const PAGE = 20;
-const MODE: Record<string, string> = { REMOTE: 'Remote', HYBRID: 'Hybrid', ONSITE: 'On-site' };
+const MODE: Record<string, string> = { REMOTE: 'Remote', HYBRID: 'Hybrid', ONSITE: 'On-site', LOCAL: 'Local (not remote)' };
 const PER = { YEAR: 'year', MONTH: 'month', WEEK: 'week', DAY: 'day', HOUR: 'hour' };
 const QUEUE: Partial<Record<QueueStatus, string>> = { QUEUED: 'In your queue', PREPARING: 'Preparing', READY: 'Ready for your review', APPROVED: 'Approved', FAILED: 'Preparation failed, you can retry' };
 /** Why AI is paused for this user today (docs/operations/ai-budget.md). Both reset at midnight UTC. */
