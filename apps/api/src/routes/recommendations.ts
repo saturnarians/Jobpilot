@@ -2,6 +2,7 @@
  * Routes: saved searches, recommendations and the application queue (docs/features/recommendations.md).
  * Each function returns NEXT when the request is not one of its routes.
  */
+import { countryName } from '../../../../packages/matching/src/places.ts';
 import { PIPELINE_CONSENT, PIPELINE_CONSENT_VERSION, ScoringError, type QueueStatus } from '../../../../packages/scoring/src/scoring-service.ts';
 import { enabledPrefillAdapters } from '../../../../packages/browser-prefill/src/prefill-rehearsal.ts';
 import { autopilotFlagsFromEnv } from '../../../../packages/browser-prefill/src/autopilot.ts';
@@ -20,7 +21,11 @@ export async function recommendationRoutes(ctx: AuthedContext): Promise<unknown>
   if (!tenantId) return send(response, 403, { error: { code: 'AUTH_REQUIRED', message: 'Recommendations require an authenticated account.' } });
 
   try {
-    if (path === '/api/v1/saved-searches' && method === 'GET') return send(response, 200, { data: await scoring.listSearches(userId, tenantId) });
+    if (path === '/api/v1/saved-searches' && method === 'GET') {
+      // home: the country a search without a location looks in, by name.
+      const [home] = await scoring.home(userId, tenantId);
+      return send(response, 200, { data: await scoring.listSearches(userId, tenantId), home: home ? countryName(home.country) : null });
+    }
     if (path === '/api/v1/saved-searches' && method === 'POST') {
       return send(response, 201, { data: await scoring.createSearch(userId, tenantId, await readJson(request)) });
     }

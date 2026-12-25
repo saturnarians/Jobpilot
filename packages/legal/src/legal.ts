@@ -40,12 +40,12 @@ export function readOperator(env: Record<string, string | undefined> = process.e
 }
 
 /** What the AI provider receives; one sentence for every provider (generation purposes in packages/generation). */
-const AI_USE = 'Receives your CV and profile details with the job description when you tailor a CV, draft a cover letter, an answer or a warm-intro note, or score jobs; the search chat messages you send; the full text of a CV when you choose to read it with AI; and, for form filling, the labels on a form and the names of your facts (such as "email"), never their values.';
+const AI_USE = 'Receives your CV and profile details with the job description when you tailor a CV, draft a cover letter, an answer or a warm-intro note, or score jobs; the search chat messages you send; the full text of a CV when you choose to read it with AI; while AI generation is on in your settings, the points of your CV each time a form is filled, to word them for that job; and, for form filling, the labels on a form and the names of your facts (such as "email"), never their values.';
 
 /** What each stage's own provider receives (AI_STAGES in packages/generation). */
 const STAGE_USE: Record<AiStage, { name: string; use: string }> = {
   FIND: { name: 'AI job search and scoring', use: 'Receives your target titles, skills and a short summary with job descriptions, the search chat messages you send, and the text of job pages you paste.' },
-  TAILOR: { name: 'AI CV and cover letter writing', use: 'Receives your profile and CV details with the job description when you tailor a CV or draft a cover letter or an answer.' },
+  TAILOR: { name: 'AI CV and cover letter writing', use: 'Receives your profile and CV details with the job description when you tailor a CV or draft a cover letter or an answer, and, while AI generation is on in your settings, the points of your CV each time a form is filled, to word them for that job.' },
   FILL: { name: 'AI form filling', use: 'Receives the labels on a form and the names of your facts (such as "email"), never their values.' },
 };
 

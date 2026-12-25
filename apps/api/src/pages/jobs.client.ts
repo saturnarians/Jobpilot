@@ -5,7 +5,7 @@ interface Fit { score: number; method: 'AI' | 'RULES'; reasons: string[] }
 interface Pay { payMin?: number | null; payMax?: number | null; payCurrency?: string | null; payPeriod?: keyof typeof PER | null; paySource?: string | null }
 /** A job of either list. Matched jobs come without description and pay; those are fetched when one is opened. */
 interface Job extends Pay {
-  id: string; title: string; company: string; location: string | null; workMode: string | null; applyUrl: string | null; sourceUrl: string | null;
+  id: string; title: string; company: string; location: string | null; placeUnclear?: boolean; workMode: string | null; applyUrl: string | null; sourceUrl: string | null;
   postedAt: string | null; firstSeenAt?: string; attribution: string | null; sourceName: string; description?: string | null;
   companyLogo?: string | null; companyEmployees?: number | null; companyEmployeesYear?: number | null;
   fit?: Fit | null; missing?: string[]; queueStatus?: QueueStatus | null;
@@ -20,7 +20,7 @@ const { byId, el, api, act, start, messageOf } = app;
 const input = (id: string) => byId<HTMLInputElement>(id);
 const button = (id: string) => byId<HTMLButtonElement>(id);
 const PAGE = 20;
-const MODE: Record<string, string> = { REMOTE: 'Remote', HYBRID: 'Hybrid', ONSITE: 'On-site' };
+const MODE: Record<string, string> = { REMOTE: 'Remote', HYBRID: 'Hybrid', ONSITE: 'On-site', LOCAL: 'Local (not remote)' };
 const PER = { YEAR: 'year', MONTH: 'month', WEEK: 'week', DAY: 'day', HOUR: 'hour' };
 const QUEUE: Partial<Record<QueueStatus, string>> = { QUEUED: 'In your queue', PREPARING: 'Preparing', READY: 'Ready for your review', APPROVED: 'Approved', FAILED: 'Preparation failed, you can retry' };
 /** Why AI is paused for this user today (docs/operations/ai-budget.md). Both reset at midnight UTC. */
@@ -60,7 +60,7 @@ function pay(job: Job) {
 }
 const scoreBadge = ({ score, method }: Fit) => el('span', `${score}/10${method === 'AI' ? '' : ' est.'}`, { class: method === 'AI' ? 'score' : 'score estimate',
   title: method === 'AI' ? 'Scored by AI against your resume' : 'Estimate from matching words in your resume' });
-const facts = (job: Job) => [job.location, MODE[job.workMode ?? ''], pay(job), ago(job.postedAt ?? job.firstSeenAt)].filter((fact): fact is string => Boolean(fact));
+const facts = (job: Job) => [job.location, job.placeUnclear ? 'Location not confirmed' : '', MODE[job.workMode ?? ''], pay(job), ago(job.postedAt ?? job.firstSeenAt)].filter((fact): fact is string => Boolean(fact));
 
 const detailFacts = (job: Job) => [...facts(job), ...(job.companyEmployees ? [`About ${job.companyEmployees.toLocaleString()} employees (Wikidata, ${job.companyEmployeesYear})`] : [])];
 /** The company's logo, or its first letter when there is none or it does not load. */

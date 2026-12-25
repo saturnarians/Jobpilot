@@ -83,6 +83,8 @@ Rules:
 - **Open-question drafting** (`SCREENING_ANSWERS`, [AI form filling](features/ai-form-fill.md)), with
   `JOBPILOT_PREFILL_AI_DRAFTS=true`: one call per form for open-ended questions nothing else answered. It sends
   confirmed fact values and the posting, so it only runs with the job's generation consent for screening answers.
+- **CV wording** (`TAILORED_CV`, [tailored applications](features/tailored-applications.md)): one call per application for
+  users with AI generation on. It sends the chosen CV points and the posting, never contact details.
 - **A provider set but incomplete** (no model, a typo in the name) stops startup with a message. It never turns
   AI off silently.
 - Local models get a 60-second default timeout (up to 120 s) instead of 15 s.

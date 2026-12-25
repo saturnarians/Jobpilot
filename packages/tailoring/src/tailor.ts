@@ -1,7 +1,7 @@
 /**
  * A CV and cover letter for one job, made automatically for every application (docs/features/tailored-applications.md).
  *
- * Rules only, and grounded: every sentence comes from the user's own resume (typed, imported from their CV, or read
+ * Rules only, and grounded (AI may then reword the chosen points, checked word by word: composition/src/cv-rewording.ts): every sentence comes from the user's own resume (typed, imported from their CV, or read
  * from the uploaded CV) and their profile details. Tailoring chooses and orders; it never writes new claims. So it
  * can run without a review step of its own: what is sent is the user's own material, arranged for this job.
  *

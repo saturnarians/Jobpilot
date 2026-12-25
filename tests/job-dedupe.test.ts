@@ -16,7 +16,7 @@ async function setup() {
   const job = (id: string, source: string, title: string, location: string, rank: number, key = `acme|${title.toLowerCase()}`) => store.execute(
     `INSERT INTO jobs (id,source_id,external_id,title,company,location,work_mode,apply_url,source_url,posted_at,first_seen_at,last_seen_at,content_hash,dedupe_key,dedupe_rank)
      VALUES ($1,$2,$1,$3,'Acme',$4,'REMOTE','https://example.com/a','https://example.com/s',$5,$5,$5,$1,$6,$7)`, [id, source, title, location, now, key, rank]);
-  await job('employer-1', 'greenhouse-acme', 'Backend Engineer', 'Remote - EMEA', 0);
+  await job('employer-1', 'greenhouse-acme', 'Backend Engineer', 'Remote - US', 0);
   await job('himalayas-1', 'himalayas', 'Backend Engineer', 'Nigeria, Kenya', 1);
   await job('arbeitnow-1', 'arbeitnow', 'Backend Engineer', 'Berlin', 1);
   await job('employer-2', 'greenhouse-acme', 'Data Engineer', 'Lagos', 0);
@@ -38,8 +38,8 @@ test('the employer board wins over aggregators listing the same opening', async 
 
 test('a duplicate is only hidden when the preferred copy also matches the search', async () => {
   const { store, persistence } = await setup();
-  // Only the Himalayas copy says "Nigeria"; it must not vanish because the employer copy says "Remote - EMEA".
-  assert.deepEqual(ids((await persistence.listJobs(search({ location: 'nigeria' }))).rows), ['himalayas-1']);
+  // Only the Himalayas copy says "Nigeria"; it must not vanish because the employer copy says "Remote - US".
+  assert.deepEqual(ids((await persistence.listJobs(search({ location: 'nigeria', query: 'backend' }))).rows), ['himalayas-1']);
   // Between two aggregators, the tie goes to the lower source id, deterministically.
   assert.deepEqual(ids((await persistence.listJobs(search({ location: 'berlin', query: 'backend' }))).rows), ['arbeitnow-1']);
   assert.deepEqual(ids((await persistence.listJobs(search({ query: 'data engineer' }))).rows), ['employer-2', 'employer-3']);

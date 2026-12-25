@@ -27,6 +27,8 @@ export function renderResumePage(): { html: string; nonce: string } {
 <div><label for="b-phone">Phone</label><input id="b-phone" maxlength="40" autocomplete="tel"></div>
 <div><label for="b-city">City</label><input id="b-city" maxlength="200" autocomplete="address-level2"></div>
 <div><label for="b-country">Country code</label><input id="b-country" maxlength="2" placeholder="NG"></div></div></section>
+<section aria-labelledby="work-where-title"><h2 id="work-where-title">Jobs you want</h2><label for="work-where">Remote or local?</label>
+<select id="work-where" aria-describedby="work-where-help" disabled><option value="">Both</option><option value="REMOTE">Remote only</option><option value="LOCAL">Local only</option></select><p id="work-where-help" class="muted"></p></section>
 <section aria-labelledby="about-title"><h2 id="about-title">Links and summary</h2><div class="form-grid">
 <div><label for="b-linkedin">LinkedIn URL</label><input id="b-linkedin" type="url" maxlength="1000"></div>
 <div><label for="b-github">GitHub URL</label><input id="b-github" type="url" maxlength="1000"></div>

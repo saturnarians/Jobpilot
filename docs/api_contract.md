@@ -121,7 +121,7 @@ Generation defaults to disabled. A user must enable the preference and grant a s
 | `PATCH /api/v1/jobs/:id/save` | `{ status: "SAVED"\|"APPLIED"\|"DISMISSED" }` | `200 { data: { jobId, status } }` |
 | `DELETE /api/v1/jobs/:id/save` | — | `200 { data: { deleted: true } }` |
 
-- `workMode` accepts `REMOTE`, `HYBRID`, `ONSITE`, or `UNKNOWN`.
+- `workMode` accepts `REMOTE`, `HYBRID`, `ONSITE`, `UNKNOWN`, or `LOCAL` (every one except remote).
 - Search defaults to 20 records and is bounded to 1–50 per page; offset is bounded.
 - Job responses include source attribution and source URLs where available.
 - The API only exposes active normalized jobs. A working route does not mean any third-party source is approved or enabled.

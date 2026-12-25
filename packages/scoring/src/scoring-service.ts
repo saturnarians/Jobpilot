@@ -13,11 +13,14 @@ import { agentAllowedSql } from '../../agents/src/agent-service.ts';
 import { randomUUID } from 'node:crypto';
 import type { DatabasePort } from '../../persistence/src/database-port.ts';
 import { COMPANY_COLUMNS, COMPANY_JOIN, type ApiPersistence } from '../../persistence/src/api-persistence.ts';
+import { PLACE_KEY, placeKeys } from '../../persistence/src/place-filter.ts';
+import { homePlaces, matchPlace, modeFits, wantedPlaces, type Place, type PlaceMatch } from '../../matching/src/places.ts';
 import type { ResumeService } from '../../resume/src/resume-service.ts';
 import { aiFor, GenerationUnavailableError, type GeneratorConfig } from '../../generation/src/text-generation.ts';
 import { aiFitScore, buildScoringProfile, jobHash, rulesScore, rulesToTen, type ScorableJob, type ScoringProfile } from './scoring.ts';
 
-export type WorkMode = '' | 'REMOTE' | 'HYBRID' | 'ONSITE';
+/** LOCAL: every arrangement except remote. */
+export type WorkMode = '' | 'REMOTE' | 'HYBRID' | 'ONSITE' | 'LOCAL';
 export interface SavedSearch {
   id: string; name: string; query: string; location: string; workMode: WorkMode; minScore: number; active: boolean; lastRunAt: string | null; createdAt: string; updatedAt: string;
   /** Pipeline opt-ins (docs/features/pipeline.md). */
@@ -39,6 +42,11 @@ export const PIPELINE_CONSENT = {
 export interface SavedSearchInput { name?: unknown; query?: unknown; location?: unknown; workMode?: unknown; minScore?: unknown; active?: unknown;
   minPay?: unknown; payCurrency?: unknown; includeUnstatedPay?: unknown; exclude?: unknown }
 export type QueueStatus = 'QUEUED' | 'PREPARING' | 'READY' | 'APPROVED' | 'DISMISSED' | 'FAILED';
+interface QueueRow {
+  id: string; status: QueueStatus; score: number; sessionId: string | null; errorCode: string | null; createdAt: string; updatedAt: string;
+  preparedBy: 'USER' | 'PIPELINE' | null; fillState: string | null; fillStatus: string | null; jobId: string; title: string; company: string;
+  location: string | null; workMode: string | null; applyUrl: string | null; sourceUrl: string | null; attribution: string | null; searchName: string | null; searchLocation: string | null;
+}
 /** Why a searching user got no matches recently, so the dashboard can say what to change (docs/features/recommendations.md#no-matches). */
 export type NoMatchReason =
   | { reason: 'NO_CV' }
@@ -52,6 +60,8 @@ export interface Recommendation {
   postedAt: string | null; attribution: string | null; sourceName: string; companyLogo: string | null; companyEmployees: number | null; companyEmployeesYear: number | null;
   score: number; method: 'AI' | 'RULES'; model: string | null;
   reasons: string[]; missing: string[]; scoredAt: string; queueStatus: QueueStatus | null;
+  /** True when the posting does not say whether the job is open where the user looks. */
+  placeUnclear: boolean;
 }
 
 export class ScoringError extends Error {
@@ -87,7 +97,7 @@ export class ScoringService {
 
   async listSearches(userId: string, tenantId: string): Promise<SavedSearch[]> {
     const rows = await this.database.query<Omit<SavedSearch, 'active' | 'autoPrepare' | 'autoFill' | 'autoSubmit' | 'includeUnstatedPay' | 'exclude'>
-      & { active: number; autoPrepare: number; autoFill: number; autoSubmit: number; includeUnstatedPay: number; excludeJson: string }>(`SELECT id, name, query, location, work_mode AS "workMode", min_score AS "minScore",
+      & { active: number; autoPrepare: number; autoFill: number; autoSubmit: number; includeUnstatedPay: number; excludeJson: string }>(`SELECT id, name, query, location, CASE WHEN local_only = 1 THEN 'LOCAL' ELSE work_mode END AS "workMode", min_score AS "minScore",
       active, auto_prepare AS "autoPrepare", auto_fill AS "autoFill", auto_submit AS "autoSubmit", candidate_profile_id AS "candidateProfileId",
       min_pay AS "minPay", pay_currency AS "payCurrency", include_unstated_pay AS "includeUnstatedPay", exclude_json AS "excludeJson", last_run_at AS "lastRunAt", created_at AS "createdAt", updated_at AS "updatedAt"
       FROM saved_searches WHERE user_id = $1 AND tenant_id = $2 ORDER BY created_at ASC`, [userId, tenantId]);
@@ -103,10 +113,10 @@ export class ScoringService {
       const count = await tx.queryOne<{ count: number }>('SELECT COUNT(*) AS count FROM saved_searches WHERE user_id = $1 AND tenant_id = $2', [userId, tenantId]);
       if (Number(count?.count ?? 0) >= MAX_SEARCHES) throw new ScoringError('LIMIT', `You can keep up to ${MAX_SEARCHES} saved searches.`);
       await tx.execute(`INSERT INTO saved_searches (id, user_id, tenant_id, name, query, location, work_mode, min_score, active, created_at, updated_at,
-          min_pay, pay_currency, include_unstated_pay, exclude_json)
-        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $10, $11, $12, $13, $14)`,
-        [id, userId, tenantId, values.name, values.query ?? '', values.location ?? '', values.workMode ?? '', values.minScore ?? 7, values.active === false ? 0 : 1, now,
-          values.minPay ?? null, values.payCurrency ?? null, values.includeUnstatedPay === false ? 0 : 1, JSON.stringify(values.exclude ?? [])]);
+          min_pay, pay_currency, include_unstated_pay, exclude_json, local_only)
+        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $10, $11, $12, $13, $14, $15)`,
+        [id, userId, tenantId, values.name, values.query ?? '', values.location ?? '', storedMode(values.workMode ?? ''), values.minScore ?? 7, values.active === false ? 0 : 1, now,
+          values.minPay ?? null, values.payCurrency ?? null, values.includeUnstatedPay === false ? 0 : 1, JSON.stringify(values.exclude ?? []), values.workMode === 'LOCAL' ? 1 : 0]);
     });
     return (await this.listSearches(userId, tenantId)).find((search) => search.id === id)!;
   }
@@ -118,10 +128,10 @@ export class ScoringService {
     const next = { ...current, ...Object.fromEntries(Object.entries(values).filter(([, value]) => value !== undefined)) } as SavedSearch;
     if (next.minPay !== null && !next.payCurrency) throw new ScoringError('VALIDATION', 'A minimum pay needs a currency.');
     await this.database.execute(`UPDATE saved_searches SET name = $1, query = $2, location = $3, work_mode = $4, min_score = $5, active = $6, updated_at = $7,
-        min_pay = $11, pay_currency = $12, include_unstated_pay = $13, exclude_json = $14
+        min_pay = $11, pay_currency = $12, include_unstated_pay = $13, exclude_json = $14, local_only = $15
       WHERE id = $8 AND user_id = $9 AND tenant_id = $10`,
-      [next.name, next.query, next.location, next.workMode, next.minScore, next.active ? 1 : 0, this.now().toISOString(), id, userId, tenantId,
-        next.minPay, next.payCurrency, next.includeUnstatedPay ? 1 : 0, JSON.stringify(next.exclude)]);
+      [next.name, next.query, next.location, storedMode(next.workMode), next.minScore, next.active ? 1 : 0, this.now().toISOString(), id, userId, tenantId,
+        next.minPay, next.payCurrency, next.includeUnstatedPay ? 1 : 0, JSON.stringify(next.exclude), next.workMode === 'LOCAL' ? 1 : 0]);
     return { ...next, updatedAt: this.now().toISOString() };
   }
 
@@ -208,9 +218,10 @@ export class ScoringService {
     }
 
     // 1. Candidates, each tied to the most permissive search that found it.
+    const home = homePlaces(resume?.basics?.location);
     const candidates = new Map<string, { job: ScorableJob; search: SavedSearch }>();
     for (const search of searches) {
-      const { rows } = await this.deps.persistence.listJobs({ query: search.query, location: search.location, workMode: search.workMode,
+      const { rows } = await this.deps.persistence.listJobs({ query: search.query, location: search.location, home, unclearPlaces: true, workMode: search.workMode,
         minPayYearly: search.minPay, payCurrency: search.payCurrency, includeUnstatedPay: search.includeUnstatedPay, exclude: search.exclude,
         limit: Math.min(5000, options.candidateLimit ?? 1500), offset: 0 });
       for (const row of rows as unknown as ScorableJob[]) {
@@ -359,26 +370,48 @@ export class ScoringService {
 
   // ---- Reading ----------------------------------------------------------------------------------------------
 
+  /** The user's country, where searches without a location look. */
+  async home(userId: string, tenantId: string): Promise<Place[]> {
+    return homePlaces((await this.deps.resumes.get(userId, tenantId))?.resume.basics?.location);
+  }
+
+  /** Whether each job is open where its search looks (or, for "Anywhere", in the user's country). Unknown is UNCLEAR; the wrong `searchMode` is NO. */
+  async placeMatches(userId: string, tenantId: string, jobs: Array<{ location: string | null; workMode: string | null; searchLocation: string | null; searchMode?: string }>): Promise<PlaceMatch[]> {
+    const home = await this.home(userId, tenantId);
+    return jobs.map((job) => {
+      if (!modeFits(job.searchMode ?? '', job.workMode)) return 'NO';
+      const wanted = wantedPlaces(job.searchLocation ?? '', home) ?? home;
+      return wanted.length ? matchPlace(job, wanted) : 'UNCLEAR';
+    });
+  }
+
   /** Best-scoring active jobs for this user, excluding dismissed ones and duplicates hidden by the listing. */
   async recommendations(userId: string, tenantId: string, options: { minScore?: number; limit?: number; offset?: number } = {}): Promise<{ total: number; rows: Recommendation[] }> {
     const minScore = clampInt(options.minScore ?? 7, 1, 10);
     const limit = clampInt(options.limit ?? 20, 1, 100);
     const offset = clampInt(options.offset ?? 0, 0, 100_000);
-    const where = `sc.user_id = $1 AND sc.tenant_id = $2 AND sc.score >= $3 AND j.active = 1
+    // Only jobs where one of the active searches looks; a job scored before the user moved or narrowed a search drops out.
+    const home = await this.home(userId, tenantId);
+    const areas = (await this.listSearches(userId, tenantId)).filter((search) => search.active).map((search) => ({ wanted: wantedPlaces(search.location, home), workMode: search.workMode }));
+    const wanted = areas.length && areas.every((area) => area.wanted) ? areas.flatMap((area) => area.wanted!) : null;
+    const limited = areas.length > 0 && areas.every((area) => area.wanted || area.workMode);
+    const keys = limited ? await placeKeys(this.database, areas, true) : [];
+    const inPlace = !limited ? '' : keys.length ? `AND ${PLACE_KEY('j')} IN (${keys.map((_, index) => `$${index + 4}`).join(',')})` : 'AND 1 = 0';
+    const where = `sc.user_id = $1 AND sc.tenant_id = $2 AND sc.score >= $3 AND j.active = 1 ${inPlace}
       AND NOT EXISTS (SELECT 1 FROM application_queue q WHERE q.user_id = sc.user_id AND q.tenant_id = sc.tenant_id AND q.job_id = sc.job_id AND q.status = 'DISMISSED')
       AND NOT EXISTS (SELECT 1 FROM jobs d WHERE +d.active = 1 AND d.dedupe_key = j.dedupe_key AND d.source_id <> j.source_id
         AND (d.dedupe_rank < j.dedupe_rank OR (d.dedupe_rank = j.dedupe_rank AND d.source_id < j.source_id)))`;
-    const total = await this.database.queryOne<{ count: number }>(`SELECT COUNT(*) AS count FROM job_scores sc JOIN jobs j ON j.id = sc.job_id WHERE ${where}`, [userId, tenantId, minScore]);
-    const rows = await this.database.query<Omit<Recommendation, 'reasons' | 'missing'> & { reasonsJson: string; missingJson: string }>(`SELECT j.id, j.title, j.company, j.location, j.work_mode AS "workMode",
+    const total = await this.database.queryOne<{ count: number }>(`SELECT COUNT(*) AS count FROM job_scores sc JOIN jobs j ON j.id = sc.job_id WHERE ${where}`, [userId, tenantId, minScore, ...keys]);
+    const rows = await this.database.query<Omit<Recommendation, 'reasons' | 'missing' | 'placeUnclear'> & { reasonsJson: string; missingJson: string }>(`SELECT j.id, j.title, j.company, j.location, j.work_mode AS "workMode",
         j.apply_url AS "applyUrl", j.source_url AS "sourceUrl", j.posted_at AS "postedAt", s.attribution, s.name AS "sourceName", ${COMPANY_COLUMNS},
         sc.score, sc.method, sc.model, sc.reasons_json AS "reasonsJson", sc.missing_json AS "missingJson", sc.scored_at AS "scoredAt",
         (SELECT q.status FROM application_queue q WHERE q.user_id = sc.user_id AND q.tenant_id = sc.tenant_id AND q.job_id = sc.job_id) AS "queueStatus"
       FROM job_scores sc JOIN jobs j ON j.id = sc.job_id JOIN job_sources s ON s.id = j.source_id ${COMPANY_JOIN}
-      WHERE ${where} ORDER BY sc.score DESC, (sc.method = 'AI') DESC, COALESCE(j.posted_at, j.last_seen_at) DESC LIMIT $4 OFFSET $5`,
-      [userId, tenantId, minScore, limit, offset]);
+      WHERE ${where} ORDER BY sc.score DESC, (sc.method = 'AI') DESC, COALESCE(j.posted_at, j.last_seen_at) DESC LIMIT $${keys.length + 4} OFFSET $${keys.length + 5}`,
+      [userId, tenantId, minScore, ...keys, limit, offset]);
     return {
       total: Number(total?.count ?? 0),
-      rows: rows.map(({ reasonsJson, missingJson, ...row }) => ({ ...row, reasons: JSON.parse(reasonsJson) as string[], missing: JSON.parse(missingJson) as string[] })),
+      rows: rows.map(({ reasonsJson, missingJson, ...row }) => ({ ...row, placeUnclear: Boolean(wanted) && matchPlace(row, wanted!) === 'UNCLEAR', reasons: JSON.parse(reasonsJson) as string[], missing: JSON.parse(missingJson) as string[] })),
     };
   }
 
@@ -386,12 +419,14 @@ export class ScoringService {
     if (!statuses.length) return [];
     await this.syncPreparing(userId, tenantId);
     const marks = statuses.map((_, index) => `$${index + 3}`).join(', ');
-    return this.database.query(`SELECT q.id, q.status, q.score, q.session_id AS "sessionId", q.error_code AS "errorCode", q.created_at AS "createdAt", q.updated_at AS "updatedAt",
+    const rows = await this.database.query<QueueRow>(`SELECT q.id, q.status, q.score, q.session_id AS "sessionId", q.error_code AS "errorCode", q.created_at AS "createdAt", q.updated_at AS "updatedAt",
         q.prepared_by AS "preparedBy", q.fill_state AS "fillState", (SELECT p.status FROM prefill_rehearsals p WHERE p.id = q.prefill_id) AS "fillStatus",
         j.id AS "jobId", j.title, j.company, j.location, j.work_mode AS "workMode", j.apply_url AS "applyUrl", j.source_url AS "sourceUrl", s.attribution,
-        ss.name AS "searchName"
+        ss.name AS "searchName", ss.location AS "searchLocation"
       FROM application_queue q JOIN jobs j ON j.id = q.job_id JOIN job_sources s ON s.id = j.source_id LEFT JOIN saved_searches ss ON ss.id = q.saved_search_id
       WHERE q.user_id = $1 AND q.tenant_id = $2 AND q.status IN (${marks}) ORDER BY q.score DESC, q.created_at ASC LIMIT 200`, [userId, tenantId, ...statuses]);
+    const matches = await this.placeMatches(userId, tenantId, rows);
+    return rows.map(({ searchLocation: _, ...row }, index) => ({ ...row, placeUnclear: matches[index] !== 'YES' }));
   }
 
   /**
@@ -409,8 +444,9 @@ export class ScoringService {
     const profile = await this.profileFor(userId, tenantId);
     if (!profile.titles.length && !profile.skills.length) return { reason: 'NO_CV' };
     let found = 0;
+    const home = await this.home(userId, tenantId);
     for (const search of searches) {
-      found += (await this.deps.persistence.listJobs({ query: search.query, location: search.location, workMode: search.workMode,
+      found += (await this.deps.persistence.listJobs({ query: search.query, location: search.location, home, unclearPlaces: true, workMode: search.workMode,
         minPayYearly: search.minPay, payCurrency: search.payCurrency, includeUnstatedPay: search.includeUnstatedPay, exclude: search.exclude, limit: 1, offset: 0 })).total;
     }
     if (found < 5) return { reason: 'FEW_RESULTS', found };
@@ -474,6 +510,9 @@ export class ScoringService {
   }
 }
 
+/** LOCAL is kept in its own column, local_only (migration 045). */
+const storedMode = (workMode: WorkMode) => workMode === 'LOCAL' ? '' : workMode;
+
 function validateSearch(input: SavedSearchInput, creating: boolean): Partial<Omit<SavedSearch, 'id'>> {
   const out: Partial<Omit<SavedSearch, 'id'>> = {};
   const text = (value: unknown, field: string, max: number, required = false) => {
@@ -488,7 +527,7 @@ function validateSearch(input: SavedSearchInput, creating: boolean): Partial<Omi
   out.query = text(input.query, 'query', 100);
   out.location = text(input.location, 'location', 100);
   if (input.workMode !== undefined) {
-    if (!['', 'REMOTE', 'HYBRID', 'ONSITE'].includes(String(input.workMode))) throw new ScoringError('VALIDATION', 'workMode must be REMOTE, HYBRID, ONSITE or empty.');
+    if (!['', 'REMOTE', 'HYBRID', 'ONSITE', 'LOCAL'].includes(String(input.workMode))) throw new ScoringError('VALIDATION', 'workMode must be REMOTE, HYBRID, ONSITE, LOCAL or empty.');
     out.workMode = input.workMode as WorkMode;
   }
   if (input.minScore !== undefined) {

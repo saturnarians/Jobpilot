@@ -14,13 +14,13 @@ export function renderJobsPage(): { html: string; nonce: string } {
 <div id="jobs-view"><div class="job-tools">
 <form id="search" class="job-search" role="search" hidden>
 <div><label for="query">Role, skill or company</label><input id="query" type="search" maxlength="100" placeholder="e.g. backend engineer"></div>
-<div><label for="location">Location</label><input id="location" type="search" maxlength="100" placeholder="e.g. Lagos, EMEA"></div>
-<div><label for="mode">Work arrangement</label><select id="mode"><option value="">Any</option><option value="REMOTE">Remote</option><option value="HYBRID">Hybrid</option><option value="ONSITE">On-site</option></select></div>
+<div><label for="location">Location</label><input id="location" type="search" maxlength="100" placeholder="e.g. Nigeria, Lagos or Anywhere"></div>
+<div><label for="mode">Work arrangement</label><select id="mode"><option value="">Any</option><option value="REMOTE">Remote</option><option value="HYBRID">Hybrid</option><option value="ONSITE">On-site</option><option value="LOCAL">Local (all but remote)</option></select></div>
 <button type="submit">Search</button></form>
 <div id="rec-tools" class="job-search" hidden><div><label for="min">Show jobs scoring at least</label><select id="min">${scores}</select></div><button id="refresh" type="button" class="secondary">Score new jobs now</button></div>
 <details id="save-panel" hidden><summary>Save this search</summary><div class="job-search"><div><label for="save-name">Name</label><input id="save-name" maxlength="100" placeholder="e.g. Remote backend roles"></div>
 <div><label for="save-min">Recommend jobs scoring at least</label><select id="save-min">${scores}</select></div><button id="save-confirm" type="button">Save search</button></div>
-<p class="muted">JobPilot scores new matches against your resume every few hours and adds the best to your queue. Nothing is ever submitted for you. <a href="/jobs/chat">Describe the job you want in a chat instead</a></p><p id="save-result" class="muted" role="status"></p></details>
+<p class="muted">With no location, JobPilot looks in the country on your <a href="/resume">resume</a> and at remote jobs open to it. Write “Anywhere” for every country. JobPilot scores new matches against your resume every few hours and adds the best to your queue. Nothing is submitted unless you turn on auto-submit for the search. <a href="/jobs/chat">Describe the job you want in a chat instead</a></p><p id="save-result" class="muted" role="status"></p></details>
 <p id="ai-today" class="notice" role="status" hidden></p>
 <p id="jobs-status" class="muted" role="status"></p></div>
 <div id="split" class="jobs-split"><div class="job-list"><ol id="results"></ol>

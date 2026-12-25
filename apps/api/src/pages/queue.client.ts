@@ -4,7 +4,7 @@ import type { Level } from './app.client.ts';
 
 /** A row of GET /api/v1/queue, the fields shown here. */
 interface QueueItem {
-  jobId: string; title: string; company: string; score: number; status: QueueStatus; sessionId: string | null;
+  jobId: string; title: string; company: string; placeUnclear: boolean; score: number; status: QueueStatus; sessionId: string | null;
   preparedBy: 'USER' | 'PIPELINE' | null; fillState: string | null; fillStatus: string | null; applyUrl: string | null; sourceUrl: string | null;
 }
 
@@ -27,7 +27,7 @@ function isWorkday(item: QueueItem): boolean {
 function detail(item: QueueItem): string {
   const fill = isWorkday(item) && item.status === 'READY' ? 'Workday: sign in and fill it with the extension'
     : item.fillStatus ? RESULT[item.fillStatus] : item.fillState ? FILL[item.fillState] : '';
-  return [item.preparedBy === 'PIPELINE' ? 'Prepared automatically' : '', fill ?? ''].filter(Boolean).join(' · ');
+  return [item.preparedBy === 'PIPELINE' ? 'Prepared automatically' : '', item.placeUnclear ? 'Location not confirmed' : '', fill ?? ''].filter(Boolean).join(' · ');
 }
 
 const boxes = () => [...document.querySelectorAll<HTMLInputElement>('#list-table tbody input[type=checkbox]')];

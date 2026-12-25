@@ -33,10 +33,13 @@ export function renderWelcomePage(): { html: string; nonce: string } {
 <div class="tabs" role="group" aria-label="Search settings"><button id="tab-basic" type="button" aria-pressed="true">Basic</button><button id="tab-filters" type="button" aria-pressed="false">Filters</button></div>
 <form id="search-form" novalidate>
 <div id="pane-basic">${chips('titles', 'Job titles', 'Pick up to 5. Each one becomes a saved search. Short, common titles find the most jobs.', 'Add a job title, e.g. Frontend Developer', 100)}
-<label for="where">Location</label><input id="where" maxlength="100" placeholder="Anywhere. Or a city or country, e.g. Lagos" autocomplete="off">
+<fieldset id="work-where" class="choices"><legend>Are you looking for remote or local jobs?</legend>
+<label class="choice"><input type="radio" name="work-where" value="REMOTE"><span><strong>Remote</strong><span class="muted">Work from home, for employers that hire where you live.</span></span></label>
+<label class="choice"><input type="radio" name="work-where" value="LOCAL"><span><strong id="local-name">Local</strong><span class="muted">On-site or hybrid jobs where you live.</span></span></label>
+<label class="choice"><input type="radio" name="work-where" value=""><span><strong>Both</strong><span class="muted">Remote jobs and jobs where you live.</span></span></label></fieldset>
+<label for="where">Location</label><input id="where" maxlength="100" placeholder="e.g. Nigeria, Lagos or Anywhere" autocomplete="off" aria-describedby="where-help"><p id="where-help" class="muted"></p>
 ${chips('avoid', 'Words to avoid', 'Jobs with these words in the title or company name are left out, e.g. Senior, or a company.', 'Add a word or company', 60)}</div>
 <div id="pane-filters" class="form-grid" hidden>
-<div><label for="mode">Work arrangement</label><select id="mode"><option value="">Any</option><option value="REMOTE">Remote</option><option value="HYBRID">Hybrid</option><option value="ONSITE">On-site</option></select></div>
 <div><label for="score">Recommend jobs scoring at least (out of 10)</label><select id="score">${scores}</select></div>
 <div><label for="pay">Minimum pay per year</label><input id="pay" type="number" min="1" max="100000000" inputmode="numeric" placeholder="e.g. 60000"></div>
 <div><label for="currency">Currency</label><select id="currency">${['USD', 'EUR', 'GBP', 'NGN', 'CAD', 'AUD', 'INR', 'ZAR', 'KES'].map((code) => `<option>${code}</option>`).join('')}</select></div>

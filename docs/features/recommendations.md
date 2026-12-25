@@ -1,10 +1,10 @@
 # Recommendations: fit scores, saved searches and the queue
 
-JobPilot scores collected jobs from 1 to 10 against your resume. It shows the best ones under **Jobs → Recommended for you** and puts those at or above your minimum into a queue on the dashboard. **Nothing is ever submitted for you.** You prepare, review and apply to each job yourself.
+JobPilot scores collected jobs from 1 to 10 against your resume. It shows the best ones under **Jobs → Recommended for you** and puts those at or above your minimum into a queue on the dashboard. **Nothing is submitted unless you turn on auto-submit for a search.** Otherwise you prepare, review and apply to each job yourself.
 
 ## How it works
 
-1. **Save a search** (Jobs → search → *Save this search*): a role or skill, a location, remote only, and a minimum score (default 7). You can keep up to 10 searches and pause or delete them.
+1. **Save a search** (Jobs → search → *Save this search*): a role or skill, a location ([how places are matched](location-matching.md)), remote only, and a minimum score (default 7). You can keep up to 10 searches and pause or delete them.
 2. **Scoring pass.** The worker runs this for each user every `JOBPILOT_RECOMMENDATIONS_INTERVAL_MINUTES` (default 6 h). You can also start it from *Score new jobs now*, or run `pnpm admin recommendations run <user>`.
    - Candidates are up to 1,500 recent jobs matching each search. The same opening from several sources counts once ([duplicates](job-sources.md#duplicates)).
    - **Stage 1: rules (free).** A 0–100 score from title similarity (up to 50) plus skills from your resume found in the posting (up to 50). Skills only count as whole words, so "Go" does not match "Google".
@@ -72,7 +72,7 @@ All routes need a signed-in session. Write routes also need a same-origin `Origi
 
 | Method | Path | Notes |
 |---|---|---|
-| GET/POST | `/api/v1/saved-searches` | `{name, query?, location?, workMode?: REMOTE\|HYBRID\|ONSITE\|'', minScore?: 1–10, minPay?, payCurrency?, includeUnstatedPay?, exclude?: string[]}`. Needs at least one filter. Max 10. A `minPay` (yearly) needs a 3-letter `payCurrency`; see [search-chat.md](search-chat.md) for how pay and avoid words filter. |
+| GET/POST | `/api/v1/saved-searches` | `{name, query?, location?, workMode?: REMOTE\|HYBRID\|ONSITE\|LOCAL\|'', minScore?: 1–10, minPay?, payCurrency?, includeUnstatedPay?, exclude?: string[]}`. Needs at least one filter. Max 10. A `minPay` (yearly) needs a 3-letter `payCurrency`; see [search-chat.md](search-chat.md) for how pay and avoid words filter. |
 | PATCH/DELETE | `/api/v1/saved-searches/:id` | Partial update, including `active`. |
 | GET | `/api/v1/recommendations?minScore=7&limit=20&offset=0` | Best first. Includes `method` (`AI`/`RULES`), `reasons`, `missing` and `queueStatus`. |
 | POST | `/api/v1/recommendations/refresh` | Runs a pass now (3 per 10 min; up to 15 AI scores per call). `{minScore?}` overrides the searches' minimums. |
