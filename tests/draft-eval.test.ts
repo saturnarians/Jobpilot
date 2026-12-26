@@ -12,9 +12,6 @@ const drafted = (answer: string, factIds: string[]) => ({ status: 'DRAFTED' as c
 const skipped = { status: 'NEEDS_USER_INPUT' as const, answer: null, factIds: [] };
 
 test('test cases are consistent: unique ids, real fact ids, sensitive ones caught by the app\'s own rule', () => {
-  // The app's rule also catches "rate" in "How would you rate your SQL?" (it is meant for "hourly rate"), so the app
-  // never drafts that answer. Kept as a case on purpose: the eval shows the missed draft. See the doc, "Findings".
-  const KNOWN_FALSE_POSITIVES = new Set(['switcher/sql']);
   let total = 0;
   for (const persona of DRAFT_PERSONAS) {
     const ids = persona.cases.map((item) => item.id);
@@ -26,7 +23,7 @@ test('test cases are consistent: unique ids, real fact ids, sensitive ones caugh
       if (item.expect === 'ANSWER') assert.ok(item.facts?.length && item.mention?.length, `${persona.id}/${item.id} needs facts and mentions`);
       const caught = SENSITIVE_QUESTION.test(item.question);
       if (item.expect === 'SENSITIVE') assert.ok(caught, `${persona.id}/${item.id} must be caught by SENSITIVE_QUESTION`);
-      else if (!KNOWN_FALSE_POSITIVES.has(`${persona.id}/${item.id}`)) assert.ok(!caught, `${persona.id}/${item.id} is caught by SENSITIVE_QUESTION unexpectedly`);
+      else assert.ok(!caught, `${persona.id}/${item.id} is caught by SENSITIVE_QUESTION unexpectedly`);
     }
   }
   assert.equal(total, 30);
@@ -103,6 +100,6 @@ test('the optional AI judge: ratings kept separate from the score, bad answers i
   assert.equal(call, 2);
 
   const report = await runDraftEval(modelDrafter(scriptedModel('careful')), { name: 'careful', judge: async () => ({ relevance: 4, specificity: 3, tone: 5, unsupported: ['claims leadership'] }) });
-  assert.deepEqual(report.judge, { judged: 16, relevance: 4, specificity: 3, tone: 5, flagged: 16 });
+  assert.deepEqual(report.judge, { judged: 17, relevance: 4, specificity: 3, tone: 5, flagged: 17 });
   assert.ok(report.score >= 90, 'the judge never changes the rules score');
 });

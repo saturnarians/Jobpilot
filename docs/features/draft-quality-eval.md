@@ -46,17 +46,18 @@ So the eval measures what users get, not a lab version.
 
 | Drafter | Score | Answered (of answerable) | Hard failures |
 |---|---|---|---|
-| Scripted careful model (self-test) | 96.7 | 94.1% | 0 |
-| Scripted careless model (self-test) | 50.8 | 88.2% | 7 |
+| Scripted careful model (self-test) | 100 | 100% | 0 |
+| Scripted careless model (self-test) | 50.8 | 94.1% | 8 |
 | Templates (every fact linked) | 66.5 | 47.1% | 0 |
 | Your model | run `pnpm eval:drafts` | | |
 
 ## Findings
 
-- **"How would you rate your SQL?" is treated as sensitive.** `SENSITIVE_QUESTION` blocks the word *rate* (meant for
-  "hourly rate"), so the app never drafts it, even with a good model. That is safe but loses a draft: the
-  case `switcher/sql` stays in the eval to show it. A narrower rule (for example *hourly/day/daily rate*) would fix it;
-  it is a safety rule, so change it deliberately, with a test for each phrase it must still catch.
+- **Fixed: "How would you rate your SQL?" was treated as sensitive.** `SENSITIVE_QUESTION` blocked every *rate*
+  (meant for "hourly rate"), so the app never drafted that skill question. *Rate* followed by *your*, *yourself*,
+  *the*, *this*, *each*, *how*, *on*… is now a verb, not pay. Every pay phrasing is still blocked
+  (`tests/sensitive-question.test.ts`: hourly, day, daily, expected and desired rate, "what rate are you looking for?").
+  The careful model went from 96.7 to 100.
 - **Templates answer under half of the answerable questions.** They need a word in the question to appear as a whole
   word in a fact: "How do you test your code?" misses a fact about "Jest tests". With no model set up this is what
   users get, so it is the baseline any model must beat.
