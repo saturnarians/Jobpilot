@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { titleSearchTerms } from '../../matching/src/roles.ts';
+import { searchSynonyms, titleSearchTerms } from '../../matching/src/roles.ts';
 import type { DatabasePort } from './database-port.ts';
 
 export interface ProfileFactRow {
@@ -152,8 +152,11 @@ export class ApiPersistence {
     // "finance" also finds "Financial Analyst", "backend" also finds "Node.js Developer".
     const titleTermText = search.query ? titleSearchTerms(search.query) : [];
     const titleTerms = titleTermText.map((term) => add(likePattern(term)));
+    // Other spellings of the same thing, matched everywhere the search looks: "k8s" also finds "Kubernetes".
+    const synonymText = search.query ? searchSynonyms(search.query) : [];
+    const synonyms = synonymText.map((term) => add(likePattern(term)));
     // Indexed candidates (job_search, migration 030) narrow the scan; the LIKE filters below still decide exactly.
-    const matchQuery = search.query && this.database.jobSearchIndex ? trigramMatchQuery([search.query, ...titleTermText]) : null;
+    const matchQuery = search.query && this.database.jobSearchIndex ? trigramMatchQuery([search.query, ...titleTermText, ...synonymText]) : null;
     const indexed = matchQuery ? add(matchQuery) : null;
     const location = search.location ? add(likePattern(search.location)) : null;
     const workMode = search.workMode ? add(search.workMode) : null;
@@ -166,7 +169,7 @@ export class ApiPersistence {
     const filters = (alias: string): string[] => [
       alias === 'd' ? '+d.active = 1' : `${alias}.active = 1`,
       ...(indexed && alias === 'j' ? [`j.id IN (SELECT m.job_id FROM job_search s JOIN job_search_ids m ON m.rowid = s.rowid WHERE job_search MATCH ${indexed})`] : []),
-      ...(query ? [`(lower(${alias}.title) LIKE ${query} ESCAPE '!' OR lower(${alias}.company) LIKE ${query} ESCAPE '!' OR lower(COALESCE(${alias}.description, '')) LIKE ${query} ESCAPE '!'${titleTerms.map((term) => ` OR lower(${alias}.title) LIKE ${term} ESCAPE '!'`).join('')})`] : []),
+      ...(query ? [`(lower(${alias}.title) LIKE ${query} ESCAPE '!' OR lower(${alias}.company) LIKE ${query} ESCAPE '!' OR lower(COALESCE(${alias}.description, '')) LIKE ${query} ESCAPE '!'${titleTerms.map((term) => ` OR lower(${alias}.title) LIKE ${term} ESCAPE '!'`).join('')}${synonyms.map((term) => ` OR lower(${alias}.title) LIKE ${term} ESCAPE '!' OR lower(COALESCE(${alias}.description, '')) LIKE ${term} ESCAPE '!'`).join('')})`] : []),
       ...(location ? [`lower(COALESCE(${alias}.location, '')) LIKE ${location} ESCAPE '!'`] : []),
       ...(workMode ? [`${alias}.work_mode = ${workMode}`] : []),
       ...(minPay !== null && currency ? [`((${alias}.pay_currency = ${currency} AND ${alias}.pay_max * ${YEARLY_SQL(alias)} >= ${minPay})${

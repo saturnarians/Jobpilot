@@ -24,9 +24,14 @@ People and employers name the same job differently. Search and the rules score b
 
 - **Word stems.** "finance" also finds "Financial Analyst"; "design" also finds "Designer". A light suffix stripper, not a full stemmer, and stems shorter than 4 letters are not used, so "pm" or "ux" never match inside other words.
 - **Other names for the same job.** Small groups of titles that mean the same kind of work: "backend" also finds "Node.js Developer" and "Software Engineer". In search they're matched against **job titles only** (a description that mentions React is not a frontend job). In the rules score, a CV or search title in the same group as the job title counts as 80% of a title match.
+- **Other spellings of the same thing.** `TERM_GROUPS`: "k8s" also finds "Kubernetes", "nodejs" finds "Node.js", "PostgreSQL" finds "Postgres", "CI/CD" finds "continuous integration". Unlike the title groups, these are matched in the **title and the description**, because they name the same tool, not a related one. Only true equivalents belong there ("React" is never "Vue"). Rules that keep it precise:
+  - A plain word under 4 letters is never searched for (as a substring "ai" is inside "maintain", "go" inside "good", "aws" inside "laws"). It still *triggers* its group: "k8s" searches for "kubernetes". A short form with a digit or symbol is distinctive enough to search for (k8s, c#, .net).
+  - Two-word product names are kept whole: "React Native" is never rewritten to "react.js native".
+  - A rewrite the search finds already is skipped ("react" already finds "react.js"). At most 12 rewrites per search.
+- **AI engineering is its own kind of job.** "AI Engineer", "LLM Engineer", "GenAI Engineer", "ML Engineer" and "NLP Engineer" are one title group, so a search for any of them finds the others. ML titles also stay in the data group.
 - **Your search counts as a target title.** A career switcher's CV names their old job; the search names the one they want. Both count for the title half of the score. The skills half still has to come from the CV, so a switcher with none of the new job's skills stays below the bar until they add them.
 
-To add a group: edit `ROLE_GROUPS`, add a case to `tests/roles.test.ts`, and re-run `pnpm sim:users` to check precision does not drop. Searches already saved are re-scored on their next pass (the search words are part of the profile hash).
+To add a group: edit `ROLE_GROUPS` (or `TERM_GROUPS` for spellings), add a case to `tests/roles.test.ts`, and re-run `pnpm sim:users` to check precision does not drop. Searches already saved are re-scored on their next pass (the search words are part of the profile hash).
 
 ## No matches
 
