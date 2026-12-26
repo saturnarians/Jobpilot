@@ -1099,3 +1099,9 @@ This work is being continued in `/mnt/data/jobpilot-git-work`, cloned from the e
 - `packages/composition/src/tailored-materials.ts`: source = saved resume, else the uploaded CV read on the fly only if clean; else null (uploaded file attached). Used in prefill-runtime loadInputs (all server fills), the extension's cover letter (quick-fill buildFillFields) and GET …/application-files/cv.pdf|cover-letter.txt; links on the job page. Approved cover letter wins. JOBPILOT_TAILORED_APPLICATIONS=false turns it off.
 - Not done: the extension still does not attach files; no AI rewording.
 
+
+## 2026-12-26 — Draft-quality eval (pnpm eval:drafts)
+
+- packages/generation/src/draft-eval-cases.ts: 3 fictional personas, 30 cases (17 ANSWER with facts + mention groups + mustNotSay, 7 SKIP, 6 SENSITIVE). draft-eval.ts: rules-only scoreCase (cite 30, mention 30, numbers 15, length 10, voice 15; SKIP 100/60/0; SENSITIVE 100/0), hard failures = sensitive drafted or mustNotSay hit; modelDrafter (real generateScreeningAnswers; NO_GROUNDED_CONTENT → blank answers), templateDrafter (all facts linked), optional modelJudge (separate 1-5 ratings), compareWithBaseline (drop > tolerance or new hard failure). draft-eval-fakes.ts: scripted careful/careless models for --self-test.
+- Own DailyCallBudget per run (never the app's shared budget). Exit 1 on hard failure or regression, 2 when --drafter model has no model.
+- Results: careful 96.7 / careless 50.8 (7 hard) / templates 66.5 (47% coverage). Findings: SENSITIVE_QUESTION's \brate\b blocks "rate your SQL" (kept as case switcher/sql, not changed without the user); templates miss word forms ("test" vs "tests").

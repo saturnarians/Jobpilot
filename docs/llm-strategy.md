@@ -41,6 +41,7 @@ These are planning estimates, not a commitment to use Gemini. The free tier is n
 5. Treat job descriptions and email content as untrusted data and defend against prompt injection.
 6. Add mocked provider tests for schema failures, timeouts, rate limits, budget caps, malformed output, and safe fallback.
 7. Evaluate output quality and false-positive rates against labeled fixtures before using LLM output to support outcome classification.
+   Screening answers have such an eval: `pnpm eval:drafts` ([draft-quality-eval.md](features/draft-quality-eval.md)).
 8. Keep the high-confidence threshold and final recording decision in deterministic domain code; an LLM can propose a candidate outcome, not grant itself permission to record it.
 
 ## Implementation sequence
