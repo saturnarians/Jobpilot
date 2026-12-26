@@ -29,6 +29,7 @@ People and employers name the same job differently. Search and the rules score b
   - Two-word product names are kept whole: "React Native" is never rewritten to "react.js native".
   - A rewrite the search finds already is skipped ("react" already finds "react.js"). At most 12 rewrites per search.
 - **AI engineering is its own kind of job.** "AI Engineer", "LLM Engineer", "GenAI Engineer", "ML Engineer" and "NLP Engineer" are one title group, so a search for any of them finds the others. ML titles also stay in the data group.
+- **Meaning, not only words** (optional): [hybrid search](hybrid-search.md) lists jobs close in meaning under the word matches.
 - **Your search counts as a target title.** A career switcher's CV names their old job; the search names the one they want. Both count for the title half of the score. The skills half still has to come from the CV, so a switcher with none of the new job's skills stays below the bar until they add them.
 
 To add a group: edit `ROLE_GROUPS` (or `TERM_GROUPS` for spellings), add a case to `tests/roles.test.ts`, and re-run `pnpm sim:users` to check precision does not drop. Searches already saved are re-scored on their next pass (the search words are part of the profile hash).

@@ -31,6 +31,11 @@ export interface JobSearch {
    * Leave unset for an exact total (match coach, scoring).
    */
   countLimit?: number;
+  /**
+   * Hybrid search (docs/features/hybrid-search.md): only these jobs (the closest by meaning), and only those the
+   * search words did NOT find, so no job is listed twice. Every other filter still applies.
+   */
+  similarIds?: string[];
 }
 
 /** Multipliers that turn a pay period into a yearly amount (2,080 working hours, 260 working days). */
@@ -156,7 +161,7 @@ export class ApiPersistence {
     const synonymText = search.query ? searchSynonyms(search.query) : [];
     const synonyms = synonymText.map((term) => add(likePattern(term)));
     // Indexed candidates (job_search, migration 030) narrow the scan; the LIKE filters below still decide exactly.
-    const matchQuery = search.query && this.database.jobSearchIndex ? trigramMatchQuery([search.query, ...titleTermText, ...synonymText]) : null;
+    const matchQuery = search.query && this.database.jobSearchIndex && !search.similarIds ? trigramMatchQuery([search.query, ...titleTermText, ...synonymText]) : null;
     const indexed = matchQuery ? add(matchQuery) : null;
     const location = search.location ? add(likePattern(search.location)) : null;
     const workMode = search.workMode ? add(search.workMode) : null;
@@ -166,10 +171,18 @@ export class ApiPersistence {
     // The same filters, for any table alias (the listing and its duplicate check must agree).
     // `+d.active` keeps SQLite on the dedupe_key index for the duplicate check: without table statistics it would
     // otherwise pick the listing index ("all active jobs") and compare every job with every job.
+    const similar = search.similarIds ? search.similarIds.slice(0, 500).map((id) => add(id)) : null;
+    const wordMatch = (alias: string) => `(lower(${alias}.title) LIKE ${query} ESCAPE '!' OR lower(${alias}.company) LIKE ${query} ESCAPE '!' OR lower(COALESCE(${alias}.description, '')) LIKE ${query} ESCAPE '!'${titleTerms.map((term) => ` OR lower(${alias}.title) LIKE ${term} ESCAPE '!'`).join('')}${synonyms.map((term) => ` OR lower(${alias}.title) LIKE ${term} ESCAPE '!' OR lower(COALESCE(${alias}.description, '')) LIKE ${term} ESCAPE '!'`).join('')})`;
+    // Which jobs the search finds: by its words, or (hybrid) the closest by meaning that the words missed.
+    // For the duplicate check (alias d) in hybrid mode, any better copy passing the other filters hides the job:
+    // it is either listed above as a word match or is a meaning candidate of its own.
+    const matching = (alias: string): string[] => similar
+      ? (alias === 'j' ? [similar.length ? `j.id IN (${similar.join(',')})` : '0', ...(query ? [`NOT ${wordMatch('j')}`] : [])] : [])
+      : [...(indexed && alias === 'j' ? [`j.id IN (SELECT m.job_id FROM job_search s JOIN job_search_ids m ON m.rowid = s.rowid WHERE job_search MATCH ${indexed})`] : []),
+        ...(query ? [wordMatch(alias)] : [])];
     const filters = (alias: string): string[] => [
       alias === 'd' ? '+d.active = 1' : `${alias}.active = 1`,
-      ...(indexed && alias === 'j' ? [`j.id IN (SELECT m.job_id FROM job_search s JOIN job_search_ids m ON m.rowid = s.rowid WHERE job_search MATCH ${indexed})`] : []),
-      ...(query ? [`(lower(${alias}.title) LIKE ${query} ESCAPE '!' OR lower(${alias}.company) LIKE ${query} ESCAPE '!' OR lower(COALESCE(${alias}.description, '')) LIKE ${query} ESCAPE '!'${titleTerms.map((term) => ` OR lower(${alias}.title) LIKE ${term} ESCAPE '!'`).join('')}${synonyms.map((term) => ` OR lower(${alias}.title) LIKE ${term} ESCAPE '!' OR lower(COALESCE(${alias}.description, '')) LIKE ${term} ESCAPE '!'`).join('')})`] : []),
+      ...matching(alias),
       ...(location ? [`lower(COALESCE(${alias}.location, '')) LIKE ${location} ESCAPE '!'`] : []),
       ...(workMode ? [`${alias}.work_mode = ${workMode}`] : []),
       ...(minPay !== null && currency ? [`((${alias}.pay_currency = ${currency} AND ${alias}.pay_max * ${YEARLY_SQL(alias)} >= ${minPay})${
