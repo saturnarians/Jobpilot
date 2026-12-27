@@ -1,6 +1,8 @@
 /** Routes: jobs. Each function returns NEXT when the request is not one of its routes. */
 import { draftApplicationMaterials, scoreJob } from '../../../../packages/matching/src/matching.ts';
-import { scoring, persistence, service, aiToday } from '../composition.ts';
+import { scoring, persistence, service, aiToday, similarJobs } from '../composition.ts';
+import { wordMatchReason } from '../../../../packages/matching/src/roles.ts';
+import type { SimilarJob } from '../../../../packages/vector-search/src/similar-jobs.ts';
 import { boundedInteger, send, readJson } from '../http/http.ts';
 import { TtlCache } from '../http/ttl-cache.ts';
 import type { JobSearch, JobSearchResult } from '../../../../packages/persistence/src/api-persistence.ts';
@@ -14,6 +16,8 @@ export const LISTING_COUNT_LIMIT = 1000;
  * after). New jobs from a collection run appear within 30 s. Size-limited: about 500 different searches.
  */
 const listings = new TtlCache<JobSearchResult>({ ttlMs: 30_000, maxEntries: 500 });
+/** "Similar to your search" for the same key, shared the same way (docs/features/hybrid-search.md). */
+const similarListings = new TtlCache<SimilarJob[]>({ ttlMs: 30_000, maxEntries: 500 });
 
 export async function jobRoutes(ctx: AuthedContext): Promise<unknown> {
   const { request, response, url, method, userId, tenantId } = ctx;
@@ -40,18 +44,34 @@ export async function jobRoutes(ctx: AuthedContext): Promise<unknown> {
     const key = JSON.stringify([query.toLowerCase(), location.toLowerCase(), workMode, limit, offset, search.minPayYearly ?? null,
       search.payCurrency ?? null, search.includeUnstatedPay ?? null, exclude.map((word) => word.toLowerCase())]);
     const { rows, total, totalIsLowerBound = false } = await listings.getOrLoad(key, () => persistence.listJobs(search));
+    // Hybrid search: on the first page of a search with words, jobs close in meaning that the words missed.
+    // A failing model never breaks the word results: they are returned with similarStatus UNAVAILABLE.
+    let similar: SimilarJob[] = [];
+    let similarStatus: 'OFF' | 'OK' | 'UNAVAILABLE' = 'OFF';
+    const finder = similarJobs;
+    if (finder && query && offset === 0) {
+      try { similar = await similarListings.getOrLoad(key, () => finder.find(search)); similarStatus = 'OK'; }
+      catch { similarStatus = 'UNAVAILABLE'; console.error('Similar jobs are unavailable: the embedding model failed.'); }
+    }
+    // Why each job came up: the words found, and where (shown on the card).
+    const withReason = (row: Record<string, unknown>) => query ? { ...row, matchReason: wordMatchReason(row as never, query) } : row;
     // Signed in: each card gets a fit score: the stored AI score when still valid, otherwise a free word-match
     // estimate (method RULES). fitStatus says why there is none (no resume yet / signed out).
     let fitStatus: 'OK' | 'NO_PROFILE' | 'SIGNED_OUT' = 'SIGNED_OUT';
-    let data = rows;
+    let data: Record<string, unknown>[] = rows.map(withReason);
+    let similarData: Record<string, unknown>[] = similar;
     if (tenantId) {
-      const fits = await scoring.cardScores(userId, tenantId, rows as never);
+      const fits = await scoring.cardScores(userId, tenantId, [...rows, ...similar] as never);
       fitStatus = fits ? 'OK' : 'NO_PROFILE';
-      if (fits) data = rows.map((row) => ({ ...row, fit: fits.get(String(row.id)) ?? null }));
+      if (fits) {
+        data = data.map((row) => ({ ...row, fit: fits.get(String(row.id)) ?? null }));
+        similarData = similar.map((row) => ({ ...row, fit: fits.get(row.id) ?? null }));
+      }
     }
     // totalIsLowerBound: there are at least `total` matches ("1,000+"); more pages may follow past it.
     const hasMore = totalIsLowerBound ? rows.length === limit : offset + rows.length < total;
     return send(response, 200, { data, fitStatus, ...(tenantId ? { aiToday: await aiToday(userId) } : {}),
+      ...(similarStatus === 'OFF' ? {} : { similar: similarData, similarStatus }),
       pagination: { limit, offset, total, totalIsLowerBound, hasMore } });
   }
 

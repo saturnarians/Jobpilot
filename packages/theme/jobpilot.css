@@ -453,6 +453,9 @@ main:has(.setup) { width: auto; max-width: 800px; margin: 0 auto; padding: var(-
 .job-name strong { display: block; font-size: var(--jp-text-xl); line-height: 1.35; overflow-wrap: anywhere; }
 .job-card .chips { grid-column: 1 / -1; }
 .job-card .chip { padding: var(--jp-space-1) var(--jp-space-4); font-size: var(--jp-text-sm); }
+.job-card .match-reason { grid-column: 1 / -1; font-size: var(--jp-text-sm); }
+.similar-jobs { margin: 0 0 var(--jp-space-7); padding-top: var(--jp-space-7); border-top: 1px solid var(--jp-color-border); }
+.similar-jobs h2 { margin: 0 0 var(--jp-space-3); font-size: var(--jp-text-lg); }
 :is(.job-card, .job-head) .score { margin: 0; font-size: var(--jp-text-md); white-space: nowrap; }
 .job-head { display: flex; gap: var(--jp-space-6); align-items: start; margin-bottom: var(--jp-space-7); }
 .job-head > div { flex: 1; min-width: 0; }

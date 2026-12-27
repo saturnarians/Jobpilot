@@ -24,6 +24,7 @@ export function renderJobsPage(): { html: string; nonce: string } {
 <p id="ai-today" class="notice" role="status" hidden></p>
 <p id="jobs-status" class="muted" role="status"></p></div>
 <div id="split" class="jobs-split"><div class="job-list"><ol id="results"></ol>
+<section id="similar-box" class="similar-jobs" aria-labelledby="similar-title" hidden><h2 id="similar-title">Similar to your search</h2><p id="similar-note" class="muted"></p><ol id="similar"></ol></section>
 <p class="actions"><button id="more" type="button" class="secondary" hidden>Show more</button> <button id="score-ai" type="button" class="secondary" hidden>Score these with AI</button></p><p id="score-ai-status" class="muted" role="status"></p>
 <p class="muted">Scores marked <span class="score estimate">est.</span> come from matching words only, used when no AI model is set up or today's AI limit is reached. Estimates never enter your queue while AI scoring is available.</p></div>
 <section id="detail" tabindex="0" aria-labelledby="detail-title" hidden></section></div></div>

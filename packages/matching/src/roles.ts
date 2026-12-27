@@ -183,3 +183,28 @@ export function searchSynonyms(query: string, limit = 12): string[] {
   }
   return [...results].filter((variant) => variant !== phrase).slice(0, limit);
 }
+
+/** Why a job came up for a search, shown on its card: the exact words found, and where. */
+export interface WordMatch {
+  term: string;
+  field: 'title' | 'company' | 'description';
+  /** SEARCH: the words as typed. SPELLING: another spelling (TERM_GROUPS). TITLE: another name for the job (ROLE_GROUPS). */
+  via: 'SEARCH' | 'SPELLING' | 'TITLE';
+}
+
+/**
+ * The first reason, in the order the search checks them: the words as typed, then other spellings, then other
+ * job titles. Uses the same terms as the SQL in ApiPersistence.listJobs, so a listed job always has one.
+ */
+export function wordMatchReason(job: { title: string; company: string; description?: string | null }, query: string): WordMatch | null {
+  const typed = query.trim().toLowerCase();
+  if (!typed) return null;
+  const fields = { title: job.title.toLowerCase(), company: job.company.toLowerCase(), description: (job.description ?? '').toLowerCase() };
+  const found = (term: string, where: Array<keyof typeof fields>, via: WordMatch['via']): WordMatch | null => {
+    const field = where.find((name) => fields[name].includes(term));
+    return field ? { term, field, via } : null;
+  };
+  return found(typed, ['title', 'company', 'description'], 'SEARCH')
+    ?? searchSynonyms(query).reduce<WordMatch | null>((match, term) => match ?? found(term, ['title', 'description'], 'SPELLING'), null)
+    ?? titleSearchTerms(query).reduce<WordMatch | null>((match, term) => match ?? found(term, ['title'], 'TITLE'), null);
+}

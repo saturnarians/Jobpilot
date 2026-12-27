@@ -64,6 +64,7 @@ test('job search filters by place, and falls back to the text for words that are
   assert.deepEqual(await find({ home: [{ country: 'NG' }], unclearPlaces: true }), ['Lagos', 'Remote', 'Zyxville']);
   assert.deepEqual(await find({ home: [{ country: 'NG' }], unclearPlaces: true, workMode: 'LOCAL' }), ['Lagos', 'Zyxville'], 'local leaves out remote jobs');
   assert.deepEqual(await find({ workMode: 'LOCAL' }), ['Bucharest, Romania', 'Lagos', 'Zyxville']);
+  assert.deepEqual(await find({ query: 'baker', location: 'Nigeria', similarIds: ['Lagos', 'Remote - US', 'Bucharest, Romania'] }), ['Lagos'], 'similar jobs keep to the place too');
   assert.deepEqual(await find({ location: 'Oman' }), []);
   assert.deepEqual(await find({ location: 'zyxv' }), ['Zyxville']);
   assert.equal((await find({ location: 'Anywhere', home: [{ country: 'NG' }] })).length, 5);
