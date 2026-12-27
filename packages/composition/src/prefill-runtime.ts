@@ -24,6 +24,7 @@ import { createOpenQuestionDrafter } from './open-question-drafter.ts';
 import { validateJobUrl } from '../../extraction/src/public-job-fetch.ts';
 import { parseScreeningContent } from '../../application-answers/src/answers.ts';
 import { CvImportService } from '../../cv-import/src/cv-import-service.ts';
+import { cvRewording } from './cv-rewording.ts';
 import { tailoredCvFile, tailoredMaterials, tailoringEnabled } from './tailored-materials.ts';
 
 export type FillFact = { key: string; value: string; verified: boolean };
@@ -50,6 +51,7 @@ export function createPrefillRuntime(store: DatabasePort, env: Record<string, st
   const sessions = new InstantApplyService(store);
   const cvReader = new CvImportService(cvStorage, resumes);
   const tailor = tailoringEnabled(env);
+  const reword = cvRewording({ persistence, candidateProfiles, config: tailor ? aiFromEnv(store, env) : null });
   const service = new PrefillRehearsalService(store, {
     enabledAdapters: () => enabledPrefillAdapters(env),
     // Autopilot (saved answers, sensitive defaults, submit): every flag is off unless set; see docs/features/autopilot.md.
@@ -82,10 +84,10 @@ export function createPrefillRuntime(store: DatabasePort, env: Record<string, st
         known.add(answer.key);
         facts.push({ ...answer, verified: true });
       }
-      // A CV and cover letter tailored to this job from the user's own resume and profile (rules only, nothing invented;
+      // A CV and cover letter tailored to this job from the user's own resume and profile (rules choose, AI may reword, nothing invented;
       // docs/features/tailored-applications.md). A cover letter the user approved for this job wins. Without a usable
       // resume, the profile's uploaded CV file is attached as it is (it must have passed the malware scan).
-      const tailored = tailor ? await tailoredMaterials({ resumes, cvReader }, {
+      const tailored = tailor ? await tailoredMaterials({ resumes, cvReader, reword }, {
         userId, tenantId, job: (await sessions.getSession(sessionId, userId, tenantId))?.job, facts, cvDocumentId: profile.cvDocuments[0]?.id ?? null,
       }).catch(() => null) : null;
       const cv = tailored ? tailoredCvFile(tailored.cv)

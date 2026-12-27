@@ -12,6 +12,8 @@ let resume: Resume | null = null;
 /** Read from the CV but not saved yet: "Save and continue" saves it. */
 let unsaved: (CvImportPreview & { cvId: string }) | null = null;
 let hadSearches = false;
+/** The country on the resume, by name: where a search without a location looks. */
+let home: string | null = null;
 /** Searches this page has saved, by job title, so going back changes them instead of adding copies. */
 const saved = new Map<string, string>();
 
@@ -111,6 +113,12 @@ function openSearch() {
   if (resume && titles.empty()) for (const title of [...new Set(suggestedTitles(resume))].slice(0, 4)) titles.put(title);
   showPane('basic');
   show(2);
+  void loadHome();
+}
+async function loadHome() {
+  home = (await api<{ home: string | null }>('/api/v1/saved-searches').catch(() => ({ home: null }))).home;
+  byId('local-name').textContent = home ? `Local (${home})` : 'Local';
+  byId('where-help').textContent = home ? `Leave this empty to look in ${home}. Write “Anywhere” for every country.` : 'Your resume does not say your country, so write it here.';
 }
 function showPane(name: 'basic' | 'filters') {
   for (const pane of ['basic', 'filters']) {
@@ -132,9 +140,15 @@ byId('search-form').addEventListener('submit', (event) => {
     note.textContent = wanted.length ? `Pick up to ${MAX_TITLES} job titles.` : 'Add at least one job title.';
     return;
   }
+  const mode = document.querySelector<HTMLInputElement>('input[name="work-where"]:checked')?.value;
+  if (mode === undefined || (mode === 'LOCAL' && !home && !input('where').value.trim())) {
+    showPane('basic');
+    note.textContent = mode === undefined ? 'Choose remote, local or both.' : 'Write your country or city, so JobPilot knows which jobs are local.';
+    return;
+  }
   void act(byId<HTMLButtonElement>('search-next'), note, 'Saving your search…', async () => {
     const pay = Number(input('pay').value) || null;
-    const settings = { location: input('where').value.trim(), workMode: input('mode').value, minScore: Number(input('score').value), exclude: avoid.values(),
+    const settings = { location: input('where').value.trim(), workMode: mode, minScore: Number(input('score').value), exclude: avoid.values(),
       minPay: pay, payCurrency: pay ? input('currency').value : null, includeUnstatedPay: !input('pay-only').checked };
     for (const [title, id] of saved) if (!wanted.includes(title)) { await api(`/api/v1/saved-searches/${id}`, 'DELETE'); saved.delete(title); }
     for (const title of wanted) {

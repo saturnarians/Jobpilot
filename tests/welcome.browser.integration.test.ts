@@ -67,8 +67,11 @@ test('a new account uploads a resume, saves searches, chooses how to apply and a
   assert.match(await page.innerText('#search-note'), /at least one job title/);
   await page.locator('#titles .chip input').first().check();
   await page.fill('#avoid input[type=text]', 'Senior'); // typed, but Add not pressed
+  await page.click('#search-next');
+  assert.match(await page.innerText('#search-note'), /remote, local or both/, 'the question has no answer chosen for you');
+  await page.waitForFunction(() => document.getElementById('local-name')!.textContent === 'Local (Nigeria)');
+  await page.check('input[name="work-where"][value="REMOTE"]');
   await page.click('#tab-filters');
-  await page.selectOption('#mode', 'REMOTE');
   await page.selectOption('#score', '5');
   await page.click('#search-next');
 

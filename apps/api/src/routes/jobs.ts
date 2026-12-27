@@ -21,7 +21,7 @@ export async function jobRoutes(ctx: AuthedContext): Promise<unknown> {
     const query = (url.searchParams.get('query') ?? '').trim().slice(0, 100);
     const location = (url.searchParams.get('location') ?? '').trim().slice(0, 100);
     const workMode = (url.searchParams.get('workMode') ?? '').trim().toUpperCase();
-    if (workMode && !['REMOTE', 'HYBRID', 'ONSITE', 'UNKNOWN'].includes(workMode)) {
+    if (workMode && !['REMOTE', 'HYBRID', 'ONSITE', 'UNKNOWN', 'LOCAL'].includes(workMode)) {
       return send(response, 400, { error: { code: 'VALIDATION', message: 'workMode is not recognized.' } });
     }
     const limit = boundedInteger(url.searchParams.get('limit'), 20, 1, 50);
