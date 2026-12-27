@@ -1099,3 +1099,10 @@ This work is being continued in `/mnt/data/jobpilot-git-work`, cloned from the e
 - `packages/composition/src/tailored-materials.ts`: source = saved resume, else the uploaded CV read on the fly only if clean; else null (uploaded file attached). Used in prefill-runtime loadInputs (all server fills), the extension's cover letter (quick-fill buildFillFields) and GET …/application-files/cv.pdf|cover-letter.txt; links on the job page. Approved cover letter wins. JOBPILOT_TAILORED_APPLICATIONS=false turns it off.
 - Not done: the extension still does not attach files; no AI rewording.
 
+
+## 2026-12-26 — Search: other spellings (TERM_GROUPS) and an AI title group
+
+- packages/matching/src/roles.ts: TERM_GROUPS (true equivalents: k8s/kubernetes, postgres/postgresql, nodejs/node.js, ci cd/continuous integration, llm/large language model, ...) and searchSynonyms(query): rewrites the search with each other spelling, longest phrase first, max 12. Plain words < 4 letters are never searched for (substring false matches) but still trigger their group; distinctive short forms (k8s, c#, .net) are. Two-word product names kept whole (react native, aws lambda). Rewrites the search already finds are skipped.
+- listJobs matches rewrites in title + description (title groups stay title-only) and adds them to the trigram prefilter, so index and scan still agree (tests/job-search-index.test.ts).
+- New ROLE_GROUPS.ai (AI/LLM/GenAI/ML/NLP engineer); "qa tester", "qa analyst" added to qa.
+- sim:users (seed 42): precision 99.6% before and after, match counts unchanged (the simulated jobs use neither abbreviations nor AI titles: no regression, no measured gain).
