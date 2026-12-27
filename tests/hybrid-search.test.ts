@@ -2,7 +2,12 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createServer, type IncomingMessage } from 'node:http';
 import type { AddressInfo } from 'node:net';
+import { mkdtempSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { SqliteStore } from '../packages/persistence/src/sqlite-store.ts';
+import { AccountDataService } from '../packages/account/src/account-data-service.ts';
+import { AuthService } from '../packages/identity/src/auth-service.ts';
 import { ApiPersistence } from '../packages/persistence/src/api-persistence.ts';
 import { EmbeddingError, OpenAiCompatibleEmbedder, jobText, vectorSearchFromEnv, type Embedder } from '../packages/vector-search/src/embedder.ts';
 import { embedWaitingJobs, VectorIndex } from '../packages/vector-search/src/vector-index.ts';
@@ -159,4 +164,19 @@ test('match reasons say which words were found, and where', () => {
   assert.deepEqual(wordMatchReason(job, 'acme'), { term: 'acme', field: 'company', via: 'SEARCH' });
   assert.equal(wordMatchReason(job, 'pastry'), null);
   assert.equal(wordMatchReason(job, ''), null);
+});
+
+test('hybrid search turned off again: the vector table stays, and account export and deletion still work without sqlite-vec', async () => {
+  const path = join(mkdtempSync(join(tmpdir(), 'jobpilot-vectors-off-')), 'db.sqlite');
+  const on = new SqliteStore(path);
+  await VectorIndex.open(on).prepare('m', 4);
+  on.close();
+  const store = new SqliteStore(path); // a new process, extension not loaded
+  const { userId } = await new AuthService(store).register('ada@example.com', 'correct horse battery staple');
+  const { tenantId } = (await store.queryOne<{ tenantId: string }>('SELECT tenant_id AS "tenantId" FROM users WHERE id = $1', [userId]))!;
+  const account = new AccountDataService(store, { answers: async () => [], readCv: () => null, removeCv: () => {}, cancelBilling: async () => {} });
+  assert.equal((await account.export(userId, tenantId)).format, 'jobpilot-account-export');
+  assert.ok(await account.delete(userId, tenantId) > 0);
+  assert.equal(await store.queryOne('SELECT 1 FROM users WHERE id = $1', [userId]), undefined);
+  store.close();
 });

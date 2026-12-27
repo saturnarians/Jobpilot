@@ -40,7 +40,8 @@ export class AccountDataService {
   constructor(database: DatabasePort, deps: AccountDataDependencies) { this.database = database; this.deps = deps; }
 
   private async userTables(): Promise<Array<{ table: string; columns: string[] }>> {
-    const tables = await this.database.query<{ name: string }>("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' ORDER BY name");
+    // Virtual tables are search indexes, never user rows; job_vectors cannot even be read when hybrid search is off.
+    const tables = await this.database.query<{ name: string }>("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' AND sql NOT LIKE 'CREATE VIRTUAL TABLE%' ORDER BY name");
     const out: Array<{ table: string; columns: string[] }> = [];
     for (const { name } of tables) {
       if (!/^[a-z_]+$/.test(name) || name === 'users') continue;
