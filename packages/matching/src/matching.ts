@@ -118,9 +118,9 @@ export function draftTailoredCv(job: MatchJob, assessments: RequirementAssessmen
 }
 
 // Personal, legal or negotiable topics: the user must always answer these, even when a fact seems to match.
-// "rate" means pay ("your hourly rate", "what rate are you looking for?") except when it is the verb in "rate your
-// SQL" or "rate yourself": those are skill questions (tests/sensitive-question.test.ts lists both kinds).
-export const SENSITIVE_QUESTION = /salary|compensation|\bpay\b|\brates?\b(?!\s+(?:your|yourself|the|this|these|those|our|each|how|on|from|it|them)\b)|visa|sponsor|right to work|\bpermit\b|(authori[sz]ed|eligible|authori[sz]ation) to work|citizen|nationality|disab|gender|\bsex\b|race|ethnic|religio|\bage\b|date of birth|criminal|convict|health|medical|pregnan|marital|\bunion\b|veteran/i;
+// "rate" means pay ("your hourly rate", "your rate on C2C") unless the words before AND after it make it a verb:
+// "how would you rate your SQL", "Please rate the following" (tests/sensitive-question.test.ts lists both kinds).
+export const SENSITIVE_QUESTION = /salary|compensation|\bpay\b|\brates\b|(?<!(?:^|[^\w\s]|\b(?:you|please|to|and))\s*)\brate\b|\brate\b(?!\s+(?:(?:your|yourself|the|this|these|those|our|each|how|it|them)\b|on a scale\b|from \d))|visa|sponsor|right to work|\bpermit\b|(authori[sz]ed|eligible|authori[sz]ation) to work|citizen|nationality|disab|gender|\bsex\b|race|ethnic|religio|\bage\b|date of birth|criminal|convict|health|medical|pregnan|marital|\bunion\b|veteran/i;
 export interface ScreeningAnswer { question: string; status: 'DRAFTED' | 'NEEDS_USER_INPUT'; answer: string | null; reason: string; factIds: string[] }
 
 /** Answers only from facts linked to this job; anything sensitive or unsupported asks the user instead of guessing. */

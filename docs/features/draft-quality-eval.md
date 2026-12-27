@@ -56,9 +56,10 @@ So the eval measures what users get, not a lab version.
 ## Findings
 
 - **Fixed: "How would you rate your SQL?" was treated as sensitive.** `SENSITIVE_QUESTION` blocked every *rate*
-  (meant for "hourly rate"), so the app never drafted that skill question. *Rate* followed by *your*, *yourself*,
-  *the*, *this*, *each*, *how*, *on*… is now a verb, not pay. Every pay phrasing is still blocked
-  (`tests/sensitive-question.test.ts`: hourly, day, daily, expected and desired rate, "what rate are you looking for?").
+  (meant for "hourly rate"), so the app never drafted that skill question. *Rate* is now a verb, not pay, only when
+  the words on both sides say so: it starts the sentence or follows *you*, *please*, *to* or *and*, and *your*, *the*,
+  *each*, *how*, *on a scale*… comes next. Pay phrasings stay blocked (`tests/sensitive-question.test.ts`: hourly, day and
+  expected rate, "what rate are you looking for?", "your rate on C2C").
   The careful model went from 96.7 to 100.
 - **Templates answer under half of the answerable questions.** They need a word in the question to appear as a whole
   word in a fact: "How do you test your code?" misses a fact about "Jest tests". With no model set up this is what
