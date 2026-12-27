@@ -185,7 +185,7 @@ The checklist in section 2A is the list. In short, in order:
 8. Own AI keys (docs/features/own-ai-key.md): built and tested locally, off by default (`JOBPILOT_OWN_AI_KEYS`). Before users: one live save with a real key per listed provider (OpenAI, Gemini, Groq, OpenRouter).
 9. CV files (docs/features/cv-files.md): PDF, DOCX and DOC uploads; Word converted to PDF by Gotenberg for downloads and applications. Built and tested locally; check a real conversion during the production rehearsal.
 10. Fill the resume from a CV (docs/features/cv-import.md): rules-only parsing of PDF, DOCX and DOC with a review screen; fills, never silently overwrites. Built and tested locally; try it on a few real CVs (one-column, two-column, Word) before users.
-11. Tailored CV and cover letter for every application (docs/features/tailored-applications.md): automatic, rules only, from the user's resume and confirmed profile; attached on server fills, cover letter in the extension. Built and tested locally; check a few real tailored PDFs before users.
+11. Tailored CV and cover letter for every application (docs/features/tailored-applications.md): automatic, chosen by rules and worded by AI under a word-by-word check, from the user's resume and confirmed profile; attached on server fills, cover letter in the extension. Built and tested locally; check a few real tailored PDFs before users.
 
 ## 6. Recommended dependency order
 

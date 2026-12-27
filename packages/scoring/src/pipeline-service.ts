@@ -15,7 +15,7 @@ import type { ScoringService } from './scoring-service.ts';
 export interface PipelineCaps { preparePerDay: number; fillPerDay: number; submitPerDay: number }
 
 export interface PipelineDeps {
-  scoring: Pick<ScoringService, 'markPreparing' | 'counts'>;
+  scoring: Pick<ScoringService, 'markPreparing' | 'counts' | 'placeMatches'>;
   /** Starts page extraction; same as the user's Prepare button. */
   prepare(userId: string, tenantId: string, sourceUrl: string, idempotencyKey: string): Promise<{ sessionId: string }>;
   /**
@@ -107,17 +107,21 @@ export class PipelineService {
     // 2. Fill: READY items from searches with auto-fill that have not been tried yet.
     let fillLeft = this.deps.caps.fillPerDay - await this.fillsToday(userId, tenantId);
     let submitLeft = this.deps.caps.submitPerDay - await this.submitsToday(userId, tenantId);
-    const toFill = await this.database.query<{ jobId: string; sessionId: string; profileId: string | null; autoSubmit: number }>(`SELECT q.job_id AS "jobId", q.session_id AS "sessionId",
-        s.candidate_profile_id AS "profileId", s.auto_submit AS "autoSubmit"
-      FROM application_queue q JOIN saved_searches s ON s.id = q.saved_search_id AND s.active = 1 AND s.auto_fill = 1
+    const toFill = await this.database.query<{ jobId: string; sessionId: string; profileId: string | null; autoSubmit: number;
+      location: string | null; workMode: string | null; searchLocation: string | null; searchMode: string }>(`SELECT q.job_id AS "jobId", q.session_id AS "sessionId",
+        s.candidate_profile_id AS "profileId", s.auto_submit AS "autoSubmit", j.location, j.work_mode AS "workMode", s.location AS "searchLocation",
+        CASE WHEN s.local_only = 1 THEN 'LOCAL' ELSE s.work_mode END AS "searchMode"
+      FROM application_queue q JOIN saved_searches s ON s.id = q.saved_search_id AND s.active = 1 AND s.auto_fill = 1 JOIN jobs j ON j.id = q.job_id
       WHERE q.user_id = $1 AND q.tenant_id = $2 AND q.status = 'READY' AND q.fill_state IS NULL AND q.session_id IS NOT NULL AND ${agentAllowedSql('filler', 'q.user_id')}
       ORDER BY q.score DESC, q.created_at ASC LIMIT 50`, [userId, tenantId]);
-    for (const item of toFill) {
+    // Submitting on its own needs a job that is clearly open where the user looks; any other is filled and waits for them.
+    const places = toFill.some((item) => item.autoSubmit) ? await this.deps.scoring.placeMatches(userId, tenantId, toFill) : [];
+    for (const [index, item] of toFill.entries()) {
       if (fillLeft <= 0) { result.stoppedBecause = result.stoppedBecause ?? 'FILL_CAP'; break; }
       const now = this.now().toISOString();
       const outcome = item.profileId
         ? await this.deps.fill({ userId, tenantId, sessionId: item.sessionId, profileId: item.profileId, idempotencyKey: `queue:${item.jobId}:fill`,
-            submit: Boolean(item.autoSubmit) && submitLeft > 0 })
+            submit: Boolean(item.autoSubmit) && places[index] === 'YES' && submitLeft > 0 })
             .catch(() => ({ reason: 'ERROR' as const }))
         : { reason: 'NO_PROFILE' as const };
       if ('prefillId' in outcome) {

@@ -40,6 +40,34 @@ async function openPage(t: test.TestContext, env: Record<string, string> = {}) {
   return { api, cookie, page, errors, says };
 }
 
+test('remote or local is asked with the details and changes every saved search', { skip: !chrome && 'no Chrome on this machine' }, async (t) => {
+  const { api, cookie, page, errors, says } = await openPage(t);
+  const searches = async () => (await (await fetch(`${api.base}/api/v1/saved-searches`, { headers: { cookie } })).json()).data as Array<{ workMode: string; location: string }>;
+  await page.goto(`${api.base}/resume`);
+  await says('work-where-help', 'Save a job search');
+  assert.equal(await page.isDisabled('#work-where'), true);
+  for (const [name, workMode] of [['Backend', 'REMOTE'], ['Frontend', '']]) {
+    const made = await fetch(`${api.base}/api/v1/saved-searches`, { method: 'POST', headers: { cookie, origin: api.base, 'content-type': 'application/json' }, body: JSON.stringify({ name, query: name, workMode }) });
+    assert.equal(made.status, 201, await made.text());
+  }
+  await page.reload();
+  await says('work-where-help', 'Changes all');
+  assert.equal(await page.inputValue('#work-where'), 'MIXED', 'different searches are shown as they are');
+  await page.fill('#b-name', 'Ada O.');
+  await page.click('#save');
+  await says('status', 'Saved · version 1');
+  assert.deepEqual((await searches()).map((search) => search.workMode).sort(), ['', 'REMOTE'], 'saving the name leaves them alone');
+  await page.selectOption('#work-where', 'LOCAL');
+  await page.click('#save');
+  await says('status', 'add your country code');
+  await page.fill('#b-country', 'NG');
+  await page.click('#save');
+  await says('status', 'Saved · version 3');
+  assert.deepEqual((await searches()).map((search) => search.workMode), ['LOCAL', 'LOCAL']);
+  assert.match((await page.locator('#work-where option:checked').textContent())!, /Nigeria/);
+  assert.deepEqual(errors, []);
+});
+
 test('edit and save, upload a CV, then fill the resume from it', { skip: !chrome && 'no Chrome on this machine' }, async (t) => {
   // A stand-in AI provider: one true job title the rules read differently, and one employer that is not in the CV.
   let aiCalls = 0;

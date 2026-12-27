@@ -26,6 +26,8 @@ const SEARCHES: Array<Partial<JobSearch>> = [
   { location: 'berlin' }, { query: 'engineer', location: 'berlin' }, { query: 'engineer', exclude: ['acme'] },
   { query: 'trader', minPayYearly: 50_000, payCurrency: 'USD' }, { workMode: 'REMOTE' }, { query: 'developer' },
   { query: 'data engineer' }, { query: 'e' }, { query: 'en' }, { query: 'eng', offset: 1, limit: 2 },
+  // Other spellings (TERM_GROUPS): the index and the scan must agree on these too.
+  { query: 'k8s' }, { query: 'postgresql' }, { query: 'nodejs' }, { query: 'quality assurance' }, { query: 'user experience' },
 ];
 
 function seed(): { store: SqliteStore; persistence: ApiPersistence; scan: ApiPersistence } {
@@ -141,4 +143,14 @@ test('listing cache: expires, evicts least recently used, and shares one load be
   assert.equal(loads, 1);
   await assert.rejects(cache.getOrLoad('y', async () => { throw new Error('db down'); }));
   assert.equal(cache.get('y'), undefined, 'failures are not cached');
+});
+
+test('other spellings: "k8s" finds Kubernetes, "PostgreSQL" finds Postgres, anywhere in the job; short words never match inside others', async () => {
+  const { persistence } = seed();
+  const found = async (query: string) => ids((await persistence.listJobs(search({ query }))).rows).sort();
+  assert.deepEqual(await found('k8s'), ['a1'], 'in the description');
+  assert.deepEqual(await found('postgresql'), ['a1']);
+  assert.deepEqual(await found('nodejs'), ['a1', 'c1'], 'title and description');
+  assert.deepEqual(await found('quality assurance'), ['e1'], 'through the QA job titles: "QA" alone is too short to search for');
+  assert.deepEqual(await found('k8s developer'), [], 'a rewritten phrase still has to appear as a phrase');
 });

@@ -1100,6 +1100,20 @@ This work is being continued in `/mnt/data/jobpilot-git-work`, cloned from the e
 - Not done: the extension still does not attach files; no AI rewording.
 
 
+## 2026-12-26 — Search: other spellings (TERM_GROUPS) and an AI title group
+
+- packages/matching/src/roles.ts: TERM_GROUPS (true equivalents: k8s/kubernetes, postgres/postgresql, nodejs/node.js, ci cd/continuous integration, llm/large language model, ...) and searchSynonyms(query): rewrites the search with each other spelling, longest phrase first, max 12. Plain words < 4 letters are never searched for (substring false matches) but still trigger their group; distinctive short forms (k8s, c#, .net) are. Two-word product names kept whole (react native, aws lambda). Rewrites the search already finds are skipped.
+- listJobs matches rewrites in title + description (title groups stay title-only) and adds them to the trigram prefilter, so index and scan still agree (tests/job-search-index.test.ts).
+- New ROLE_GROUPS.ai (AI/LLM/GenAI/ML/NLP engineer); "qa tester", "qa analyst" added to qa.
+- sim:users (seed 42): precision 99.6% before and after, match counts unchanged (the simulated jobs use neither abbreviations nor AI titles: no regression, no measured gain).
+
+## 2026-12-26 — Hybrid search (optional): sqlite-vec + local or Ollama embeddings (migration 046)
+
+- packages/vector-search: embedder.ts (LocalEmbedder = transformers.js optional dep, all-MiniLM-L6-v2 q8, cache .data/models; OpenAiCompatibleEmbedder for Ollama /v1/embeddings; nomic/e5 prefixes; vectorSearchFromEnv, off by default), vector-index.ts (sqlite-vec vec0 cosine table created at runtime; job_embeddings keyed by own vec_rowid; model/dims in job_vector_meta, a different model wipes and rebuilds, also when nothing is waiting), similar-jobs.ts (nearest 100 ≥ min similarity → listJobs({similarIds}) keeps every filter and dedupe, removes word matches; query vector cached 10 min, failures not cached).
+- listJobs: similarIds mode (ids IN + NOT word match; no FTS prefilter). /api/v1/jobs: data[].matchReason (wordMatchReason: SEARCH/SPELLING/TITLE), and when enabled similar[] + similarStatus OK|UNAVAILABLE on page 1. Model failure never breaks word results.
+- Worker loop "vectors": 32 per batch, prune closed jobs, 5-min backoff on errors. pnpm vectors:check (model sanity + counts).
+- Install notes: onnxruntime-node (in onlyBuiltDependencies) downloads from api.nuget.org on install; blocked in the cloud workspace, fine on Fedora/Docker (bookworm, glibc). Real model untested in the workspace (huggingface.co blocked); tests use a concept stand-in model.
+
 ## 2026-12-26 — Draft-quality eval (pnpm eval:drafts)
 
 - packages/generation/src/draft-eval-cases.ts: 3 fictional personas, 30 cases (17 ANSWER with facts + mention groups + mustNotSay, 7 SKIP, 6 SENSITIVE). draft-eval.ts: rules-only scoreCase (cite 30, mention 30, numbers 15, length 10, voice 15; SKIP 100/60/0; SENSITIVE 100/0), hard failures = sensitive drafted or mustNotSay hit; modelDrafter (real generateScreeningAnswers; NO_GROUNDED_CONTENT → blank answers), templateDrafter (all facts linked), optional modelJudge (separate 1-5 ratings), compareWithBaseline (drop > tolerance or new hard failure). draft-eval-fakes.ts: scripted careful/careless models for --self-test.
