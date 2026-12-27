@@ -1,5 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import { existsSync, mkdtempSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { SENSITIVE_QUESTION } from '../packages/matching/src/matching.ts';
 import { DRAFT_PERSONAS, type DraftPersona } from '../packages/generation/src/draft-eval-cases.ts';
 import { compareWithBaseline, modelDrafter, modelJudge, runDraftEval, scoreCase, templateDrafter, toText } from '../packages/generation/src/draft-eval.ts';
@@ -102,4 +106,13 @@ test('the optional AI judge: ratings kept separate from the score, bad answers i
   const report = await runDraftEval(modelDrafter(scriptedModel('careful')), { name: 'careful', judge: async () => ({ relevance: 4, specificity: 3, tone: 5, unsupported: ['claims leadership'] }) });
   assert.deepEqual(report.judge, { judged: 17, relevance: 4, specificity: 3, tone: 5, flagged: 17 });
   assert.ok(report.score >= 90, 'the judge never changes the rules score');
+});
+
+test('pnpm eval:drafts with the model down exits 2 and saves nothing: an unanswered run is not a result', () => {
+  const out = join(mkdtempSync(join(tmpdir(), 'jobpilot-eval-')), 'run.json');
+  const run = spawnSync(process.execPath, ['--experimental-strip-types', '--no-warnings', 'scripts/eval-drafts.ts', '--out', out], { encoding: 'utf8',
+    env: { PATH: process.env.PATH, JOBPILOT_LLM_PROVIDER: 'openai-compatible', JOBPILOT_LLM_BASE_URL: 'http://127.0.0.1:9/v1', JOBPILOT_LLM_MODEL: 'down', JOBPILOT_LLM_API_KEY: 'k' } });
+  assert.equal(run.status, 2, run.stderr);
+  assert.match(run.stderr, /did not answer/);
+  assert.equal(existsSync(out), false);
 });

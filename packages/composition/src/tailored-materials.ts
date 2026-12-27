@@ -14,6 +14,7 @@ import { join } from 'node:path';
 import { toPdf } from '../../documents/src/document-export.ts';
 import type { Resume } from '../../resume/src/resume.ts';
 import type { CvImportService } from '../../cv-import/src/cv-import-service.ts';
+import type { RewordCv } from './cv-rewording.ts';
 import { cvFileName, renderCv, tailorResume, writeCoverLetter, type ProfileFact, type TailorJob } from '../../tailoring/src/tailor.ts';
 
 export interface TailoredMaterials {
@@ -26,6 +27,8 @@ export interface TailoredMaterials {
 export interface TailoringDeps {
   resumes: { get(userId: string, tenantId: string): Promise<{ resume: Resume } | null> };
   cvReader: Pick<CvImportService, 'read'>;
+  /** Words the chosen points with AI, checked word by word (cv-rewording.ts). Without it they stay as the user wrote them. */
+  reword?: RewordCv;
 }
 
 export const tailoringEnabled = (env: Record<string, string | undefined> = process.env) => env.JOBPILOT_TAILORED_APPLICATIONS !== 'false';
@@ -47,6 +50,12 @@ export async function tailoredMaterials(deps: TailoringDeps, input: {
   }
   if (!hasContent(resume)) return null;
   const tailored = tailorResume(resume, input.facts, input.job);
+  if (deps.reword) {
+    const entries = [...(tailored.resume.work ?? []), ...(tailored.resume.projects ?? [])];
+    const worded = await deps.reword({ userId: input.userId, tenantId: input.tenantId, job: input.job, points: entries.flatMap((entry) => entry.highlights ?? []) });
+    let next = 0;
+    for (const entry of entries) if (entry.highlights) entry.highlights = entry.highlights.map(() => worded[next++]!);
+  }
   const text = renderCv(tailored);
   return { cv: { bytes: toPdf(text), fileName: cvFileName(tailored.resume), text }, coverLetter: writeCoverLetter(tailored, input.job), source };
 }

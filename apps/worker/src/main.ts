@@ -21,6 +21,8 @@ import { createRemoteApplyRuntime } from '../../../packages/composition/src/remo
 import { TelegramBotApi } from '../../../packages/telegram/src/telegram-api.ts';
 import { emailSenderFromEnv } from '../../../packages/email/src/email-sender.ts';
 import { DailyDigest } from '../../../packages/email/src/daily-digest.ts';
+import { vectorSearchFromEnv } from '../../../packages/vector-search/src/embedder.ts';
+import { embedWaitingJobs, VectorIndex } from '../../../packages/vector-search/src/vector-index.ts';
 
 const pollMs = readBoundedInteger(process.env.JOBPILOT_WORKER_POLL_MS, 1_000, 100, 30_000);
 const workerId = 'instant-apply:' + randomUUID();
@@ -194,6 +196,35 @@ async function remoteApplyTick(): Promise<boolean> {
   return didWork;
 }
 
+// Hybrid search (docs/features/hybrid-search.md): embed new and changed jobs in the background, newest first,
+// and drop vectors of closed jobs. Off unless JOBPILOT_VECTOR_SEARCH is set. A model that fails to load or answer
+// is retried after 5 minutes; search keeps working on words alone meanwhile.
+const vectorConfig = vectorSearchFromEnv();
+const vectorIndex = vectorConfig ? VectorIndex.open(store) : null;
+const VECTOR_BATCH = 32;
+
+async function vectorTick(): Promise<number> {
+  if (!vectorConfig || !vectorIndex) return 0;
+  const embedded = await embedWaitingJobs(vectorIndex, vectorConfig.embedder, { batch: VECTOR_BATCH });
+  if (embedded < VECTOR_BATCH) {
+    const pruned = await vectorIndex.prune();
+    if (embedded || pruned) log('info', 'job_vectors', { embedded, pruned });
+  }
+  return embedded;
+}
+
+async function vectorLoop(): Promise<void> {
+  if (!vectorConfig) return;
+  while (!stopping) {
+    loops.tick('vectors');
+    let embedded = 0;
+    try { embedded = await traced('job_vectors', vectorTick); }
+    catch (error) { failed('job_vectors_failed', error); await sleep(5 * 60_000); continue; }
+    if (once && embedded < VECTOR_BATCH) return;
+    await sleep(embedded === VECTOR_BATCH ? 100 : 60_000);
+  }
+}
+
 async function remoteApplyLoop(): Promise<void> {
   while (!stopping) {
     loops.tick('remote-apply');
@@ -317,14 +348,15 @@ async function runOnce(): Promise<void> {
   await browserLoop();
   // Remote apply: move requests forward after the browsers ran, then once more for submits queued meanwhile.
   await remoteApplyLoop();
+  await vectorLoop();
 }
 
 async function main() {
-  log('info', 'worker_started', { pollMs, extractionLanes, browserLanes, scoringLanes, once: once ? 1 : 0, telegram: telegram ? telegram.config.mode : 'off' });
+  log('info', 'worker_started', { pollMs, extractionLanes, browserLanes, scoringLanes, once: once ? 1 : 0, telegram: telegram ? telegram.config.mode : 'off', vectors: vectorConfig ? vectorConfig.embedder.model : 'off' });
   try {
     if (once) await runOnce();
     else await Promise.all([...Array.from({ length: extractionLanes }, (_, lane) => extractionLane(lane)), ...Array.from({ length: scoringLanes }, (_, lane) => scoringLane(lane)), browserLoop(), schedulerLoop(), heartbeatLoop(),
-      remoteApplyLoop(), telegramPollLoop()]);
+      remoteApplyLoop(), telegramPollLoop(), vectorLoop()]);
     log('info', 'worker_stopping');
   } finally {
     await Promise.all([errorReporter.flush(), tracer.flush()]);

@@ -1,6 +1,8 @@
 import { randomUUID } from 'node:crypto';
-import { titleSearchTerms } from '../../matching/src/roles.ts';
+import { searchSynonyms, titleSearchTerms } from '../../matching/src/roles.ts';
+import { readPlaces, wantedPlaces, type Place } from '../../matching/src/places.ts';
 import type { DatabasePort } from './database-port.ts';
+import { PLACE_KEY, placeKeys } from './place-filter.ts';
 
 export interface ProfileFactRow {
   id: string; key: string; value: string; source: string; verified: number | boolean;
@@ -20,6 +22,10 @@ export interface SaveMaterialInput {
 }
 export interface JobSearch {
   query: string; location: string; workMode: string; limit: number; offset: number;
+  /** Where to look when `location` is empty (the person's country). */
+  home?: Place[];
+  /** Also return jobs whose location does not say whether they fit. */
+  unclearPlaces?: boolean;
   /** Minimum pay per year in `payCurrency` (compared with the top of the job's range, made yearly). */
   minPayYearly?: number | null; payCurrency?: string | null;
   /** Keep jobs that state no pay, or pay in another currency (no conversion is done). Default true. */
@@ -31,6 +37,11 @@ export interface JobSearch {
    * Leave unset for an exact total (match coach, scoring).
    */
   countLimit?: number;
+  /**
+   * Hybrid search (docs/features/hybrid-search.md): only these jobs (the closest by meaning), and only those the
+   * search words did NOT find, so no job is listed twice. Every other filter still applies.
+   */
+  similarIds?: string[];
 }
 
 /** Multipliers that turn a pay period into a yearly amount (2,080 working hours, 260 working days). */
@@ -152,23 +163,40 @@ export class ApiPersistence {
     // "finance" also finds "Financial Analyst", "backend" also finds "Node.js Developer".
     const titleTermText = search.query ? titleSearchTerms(search.query) : [];
     const titleTerms = titleTermText.map((term) => add(likePattern(term)));
+    // Other spellings of the same thing, matched everywhere the search looks: "k8s" also finds "Kubernetes".
+    const synonymText = search.query ? searchSynonyms(search.query) : [];
+    const synonyms = synonymText.map((term) => add(likePattern(term)));
     // Indexed candidates (job_search, migration 030) narrow the scan; the LIKE filters below still decide exactly.
-    const matchQuery = search.query && this.database.jobSearchIndex ? trigramMatchQuery([search.query, ...titleTermText]) : null;
+    const matchQuery = search.query && this.database.jobSearchIndex && !search.similarIds ? trigramMatchQuery([search.query, ...titleTermText, ...synonymText]) : null;
     const indexed = matchQuery ? add(matchQuery) : null;
-    const location = search.location ? add(likePattern(search.location)) : null;
-    const workMode = search.workMode ? add(search.workMode) : null;
+    // A place JobPilot knows is matched by country and state; other words are looked for in the location text.
+    const wanted = wantedPlaces(search.location, search.home ?? []);
+    const places = wanted ? (await placeKeys(this.database, [{ wanted, workMode: search.workMode }], search.unclearPlaces === true)).map(add) : null;
+    const location = search.location && !wanted && !readPlaces(search.location).worldwide ? add(likePattern(search.location)) : null;
+    const local = search.workMode === 'LOCAL';
+    const workMode = search.workMode && !local ? add(search.workMode) : null;
     const minPay = typeof search.minPayYearly === 'number' && search.minPayYearly > 0 ? add(search.minPayYearly) : null;
     const currency = search.payCurrency && /^[A-Z]{3}$/.test(search.payCurrency) ? add(search.payCurrency) : null;
     const excluded = (search.exclude ?? []).map((word) => word.trim().toLowerCase()).filter((word) => word.length >= 2).slice(0, 20).map((word) => add(likePattern(word)));
     // The same filters, for any table alias (the listing and its duplicate check must agree).
     // `+d.active` keeps SQLite on the dedupe_key index for the duplicate check: without table statistics it would
     // otherwise pick the listing index ("all active jobs") and compare every job with every job.
+    const similar = search.similarIds ? search.similarIds.slice(0, 500).map((id) => add(id)) : null;
+    const wordMatch = (alias: string) => `(lower(${alias}.title) LIKE ${query} ESCAPE '!' OR lower(${alias}.company) LIKE ${query} ESCAPE '!' OR lower(COALESCE(${alias}.description, '')) LIKE ${query} ESCAPE '!'${titleTerms.map((term) => ` OR lower(${alias}.title) LIKE ${term} ESCAPE '!'`).join('')}${synonyms.map((term) => ` OR lower(${alias}.title) LIKE ${term} ESCAPE '!' OR lower(COALESCE(${alias}.description, '')) LIKE ${term} ESCAPE '!'`).join('')})`;
+    // Which jobs the search finds: by its words, or (hybrid) the closest by meaning that the words missed.
+    // For the duplicate check (alias d) in hybrid mode, any better copy passing the other filters hides the job:
+    // it is either listed above as a word match or is a meaning candidate of its own.
+    const matching = (alias: string): string[] => similar
+      ? (alias === 'j' ? [similar.length ? `j.id IN (${similar.join(',')})` : '0', ...(query ? [`NOT ${wordMatch('j')}`] : [])] : [])
+      : [...(indexed && alias === 'j' ? [`j.id IN (SELECT m.job_id FROM job_search s JOIN job_search_ids m ON m.rowid = s.rowid WHERE job_search MATCH ${indexed})`] : []),
+        ...(query ? [wordMatch(alias)] : [])];
     const filters = (alias: string): string[] => [
       alias === 'd' ? '+d.active = 1' : `${alias}.active = 1`,
-      ...(indexed && alias === 'j' ? [`j.id IN (SELECT m.job_id FROM job_search s JOIN job_search_ids m ON m.rowid = s.rowid WHERE job_search MATCH ${indexed})`] : []),
-      ...(query ? [`(lower(${alias}.title) LIKE ${query} ESCAPE '!' OR lower(${alias}.company) LIKE ${query} ESCAPE '!' OR lower(COALESCE(${alias}.description, '')) LIKE ${query} ESCAPE '!'${titleTerms.map((term) => ` OR lower(${alias}.title) LIKE ${term} ESCAPE '!'`).join('')})`] : []),
+      ...matching(alias),
       ...(location ? [`lower(COALESCE(${alias}.location, '')) LIKE ${location} ESCAPE '!'`] : []),
+      ...(places ? [places.length ? `${PLACE_KEY(alias)} IN (${places.join(',')})` : '1 = 0'] : []),
       ...(workMode ? [`${alias}.work_mode = ${workMode}`] : []),
+      ...(local ? [`COALESCE(${alias}.work_mode, '') <> 'REMOTE'`] : []),
       ...(minPay !== null && currency ? [`((${alias}.pay_currency = ${currency} AND ${alias}.pay_max * ${YEARLY_SQL(alias)} >= ${minPay})${
         search.includeUnstatedPay === false ? '' : ` OR ${alias}.pay_max IS NULL OR ${alias}.pay_currency IS NULL OR ${alias}.pay_currency <> ${currency}`})`] : []),
       ...excluded.map((word) => `NOT (lower(${alias}.title) LIKE ${word} ESCAPE '!' OR lower(${alias}.company) LIKE ${word} ESCAPE '!')`),
@@ -283,6 +311,18 @@ export class ApiPersistence {
     return this.database.query(`SELECT id,name,enabled,last_status AS status,last_fetched_at AS "lastFetchedAt",
       next_allowed_at AS "nextAllowedAt",last_error AS "lastError",requests_used AS "requestsUsed",retention_days AS "retentionDays"
       FROM job_sources ORDER BY name`);
+  }
+
+  async findCvRewording(userId: string, tenantId: string, hash: string): Promise<string[] | null> {
+    const row = await this.database.queryOne<{ points: string }>('SELECT points_json AS points FROM cv_rewordings WHERE user_id=$1 AND tenant_id=$2 AND content_hash=$3', [userId, tenantId, hash]);
+    return row ? JSON.parse(row.points) as string[] : null;
+  }
+
+  /** Keeps the first wording saved for this CV and job and returns it, so two runs at once end up with the same one. */
+  async saveCvRewording(userId: string, tenantId: string, hash: string, points: string[], model: string | null): Promise<string[]> {
+    await this.database.execute(`INSERT INTO cv_rewordings (user_id,tenant_id,content_hash,points_json,model,created_at) VALUES ($1,$2,$3,$4,$5,$6)
+      ON CONFLICT (user_id,content_hash) DO NOTHING`, [userId, tenantId, hash, JSON.stringify(points), model, new Date().toISOString()]);
+    return await this.findCvRewording(userId, tenantId, hash) ?? points;
   }
 
   async saveMaterial(input: SaveMaterialInput): Promise<string> {

@@ -77,7 +77,7 @@ Three tabs: **Matched** (`?view=recommended`, jobs scored against the resume), *
 (`?view=searches`: pause, delete, automate). The chosen job is shown beside the list from 1024px; on smaller screens it
 takes the list's place, and Back returns to the same spot.
 
-All jobs can be searched by role, skill or company, location and work arrangement. These are kept in the address bar.
+All jobs can be searched by role, skill or company, [location](location-matching.md) and work arrangement. These are kept in the address bar.
 Every job links to the original posting with the source's credit line. Actions:
 
 - **Check fit** (All jobs) scores the job against your profile and lists terms your profile lacks.

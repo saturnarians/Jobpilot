@@ -2,6 +2,9 @@
  * Composition root for the API process: every service is constructed here once, and route modules import
  * what they need. Startup checks for production configuration also live here.
  */
+import { vectorSearchFromEnv } from '../../../packages/vector-search/src/embedder.ts';
+import { SimilarJobs } from '../../../packages/vector-search/src/similar-jobs.ts';
+import { VectorIndex } from '../../../packages/vector-search/src/vector-index.ts';
 import { SourceSuggestions } from '../../../packages/persistence/src/source-suggestions.ts';
 import { MatchCoach } from '../../../packages/scoring/src/match-coach.ts';
 import { isAbsolute } from 'node:path';
@@ -46,6 +49,9 @@ import { logger } from './http/log.ts';
 
 export const store = new SqliteStore();
 export const persistence = new ApiPersistence(store);
+/** Hybrid search (docs/features/hybrid-search.md): null unless JOBPILOT_VECTOR_SEARCH is set. Misconfiguration stops start-up. */
+const vectorConfig = vectorSearchFromEnv();
+export const similarJobs = vectorConfig ? new SimilarJobs(VectorIndex.open(store), vectorConfig, persistence) : null;
 /** Boards behind pasted job links, which can become sources for everyone (docs/features/job-sources.md). */
 export const sourceSuggestions = new SourceSuggestions(store);
 export const service = new ApplicationService(store);

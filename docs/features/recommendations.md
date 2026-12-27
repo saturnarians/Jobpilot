@@ -1,10 +1,10 @@
 # Recommendations: fit scores, saved searches and the queue
 
-JobPilot scores collected jobs from 1 to 10 against your resume. It shows the best ones under **Jobs → Recommended for you** and puts those at or above your minimum into a queue on the dashboard. **Nothing is ever submitted for you.** You prepare, review and apply to each job yourself.
+JobPilot scores collected jobs from 1 to 10 against your resume. It shows the best ones under **Jobs → Recommended for you** and puts those at or above your minimum into a queue on the dashboard. **Nothing is submitted unless you turn on auto-submit for a search.** Otherwise you prepare, review and apply to each job yourself.
 
 ## How it works
 
-1. **Save a search** (Jobs → search → *Save this search*): a role or skill, a location, remote only, and a minimum score (default 7). You can keep up to 10 searches and pause or delete them.
+1. **Save a search** (Jobs → search → *Save this search*): a role or skill, a location ([how places are matched](location-matching.md)), remote only, and a minimum score (default 7). You can keep up to 10 searches and pause or delete them.
 2. **Scoring pass.** The worker runs this for each user every `JOBPILOT_RECOMMENDATIONS_INTERVAL_MINUTES` (default 6 h). You can also start it from *Score new jobs now*, or run `pnpm admin recommendations run <user>`.
    - Candidates are up to 1,500 recent jobs matching each search. The same opening from several sources counts once ([duplicates](job-sources.md#duplicates)).
    - **Stage 1: rules (free).** A 0–100 score from title similarity (up to 50) plus skills from your resume found in the posting (up to 50). Skills only count as whole words, so "Go" does not match "Google".
@@ -24,9 +24,15 @@ People and employers name the same job differently. Search and the rules score b
 
 - **Word stems.** "finance" also finds "Financial Analyst"; "design" also finds "Designer". A light suffix stripper, not a full stemmer, and stems shorter than 4 letters are not used, so "pm" or "ux" never match inside other words.
 - **Other names for the same job.** Small groups of titles that mean the same kind of work: "backend" also finds "Node.js Developer" and "Software Engineer". In search they're matched against **job titles only** (a description that mentions React is not a frontend job). In the rules score, a CV or search title in the same group as the job title counts as 80% of a title match.
+- **Other spellings of the same thing.** `TERM_GROUPS`: "k8s" also finds "Kubernetes", "nodejs" finds "Node.js", "PostgreSQL" finds "Postgres", "CI/CD" finds "continuous integration". Unlike the title groups, these are matched in the **title and the description**, because they name the same tool, not a related one. Only true equivalents belong there ("React" is never "Vue"). Rules that keep it precise:
+  - A plain word under 4 letters is never searched for (as a substring "ai" is inside "maintain", "go" inside "good", "aws" inside "laws"). It still *triggers* its group: "k8s" searches for "kubernetes". A short form with a digit or symbol is distinctive enough to search for (k8s, c#, .net).
+  - Two-word product names are kept whole: "React Native" is never rewritten to "react.js native".
+  - A rewrite the search finds already is skipped ("react" already finds "react.js"). At most 12 rewrites per search.
+- **AI engineering is its own kind of job.** "AI Engineer", "LLM Engineer", "GenAI Engineer", "ML Engineer" and "NLP Engineer" are one title group, so a search for any of them finds the others. ML titles also stay in the data group.
+- **Meaning, not only words** (optional): [hybrid search](hybrid-search.md) lists jobs close in meaning under the word matches.
 - **Your search counts as a target title.** A career switcher's CV names their old job; the search names the one they want. Both count for the title half of the score. The skills half still has to come from the CV, so a switcher with none of the new job's skills stays below the bar until they add them.
 
-To add a group: edit `ROLE_GROUPS`, add a case to `tests/roles.test.ts`, and re-run `pnpm sim:users` to check precision does not drop. Searches already saved are re-scored on their next pass (the search words are part of the profile hash).
+To add a group: edit `ROLE_GROUPS` (or `TERM_GROUPS` for spellings), add a case to `tests/roles.test.ts`, and re-run `pnpm sim:users` to check precision does not drop. Searches already saved are re-scored on their next pass (the search words are part of the profile hash).
 
 ## No matches
 
@@ -72,7 +78,7 @@ All routes need a signed-in session. Write routes also need a same-origin `Origi
 
 | Method | Path | Notes |
 |---|---|---|
-| GET/POST | `/api/v1/saved-searches` | `{name, query?, location?, workMode?: REMOTE\|HYBRID\|ONSITE\|'', minScore?: 1–10, minPay?, payCurrency?, includeUnstatedPay?, exclude?: string[]}`. Needs at least one filter. Max 10. A `minPay` (yearly) needs a 3-letter `payCurrency`; see [search-chat.md](search-chat.md) for how pay and avoid words filter. |
+| GET/POST | `/api/v1/saved-searches` | `{name, query?, location?, workMode?: REMOTE\|HYBRID\|ONSITE\|LOCAL\|'', minScore?: 1–10, minPay?, payCurrency?, includeUnstatedPay?, exclude?: string[]}`. Needs at least one filter. Max 10. A `minPay` (yearly) needs a 3-letter `payCurrency`; see [search-chat.md](search-chat.md) for how pay and avoid words filter. |
 | PATCH/DELETE | `/api/v1/saved-searches/:id` | Partial update, including `active`. |
 | GET | `/api/v1/recommendations?minScore=7&limit=20&offset=0` | Best first. Includes `method` (`AI`/`RULES`), `reasons`, `missing` and `queueStatus`. |
 | POST | `/api/v1/recommendations/refresh` | Runs a pass now (3 per 10 min; up to 15 AI scores per call). `{minScore?}` overrides the searches' minimums. |

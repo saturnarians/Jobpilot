@@ -21,6 +21,7 @@ Each step is **off** for every saved search until you turn it on (Find jobs → 
 | **Also submit them for me** | Asks for a submit run in place of a fill. Needs "Let JobPilot submit for me" (Autonomous mode), and the site allowed on this server (`JOBPILOT_AUTOPILOT_SUBMIT_ADAPTERS`). | "I agree that JobPilot may submit those filled forms for me, without showing them to me first, when every required field is filled and checked, up to the daily limit. Forms that need my input still wait for me." (version `pipeline-2`) |
 
 - Filling needs preparing on, and a candidate profile you own. Submitting needs filling on.
+- Auto-submit only sends jobs that are clearly open where you look ([location matching](location-matching.md)); a job whose location is not confirmed is filled and waits for you.
 - Turning preparing off also turns filling and submitting off and clears their consents; turning filling off turns submitting off.
 - Pausing or deleting the search stops both.
 - A profile you already picked for a job is kept; the search's profile is only used when none was chosen.

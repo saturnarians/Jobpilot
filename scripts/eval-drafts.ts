@@ -10,6 +10,7 @@
  *   pnpm eval:drafts --baseline drafts.json  # exit 1 if the score drops more than 5 points or hard failures rise
  *
  * Exit code 1: a hard failure (a sensitive question drafted, or an invented claim) or a regression against the baseline.
+ * Exit code 2: no model is set up, or it did not answer every question.
  */
 import { readFile, writeFile } from 'node:fs/promises';
 import { parseArgs } from 'node:util';
@@ -64,6 +65,10 @@ const report = await runDraftEval(choice === 'model' ? modelDrafter(config!) : t
   judge: values.judge && config ? modelJudge(config) : null,
 });
 print(report);
+if (report.errors) {
+  console.error(`\nThe model did not answer ${report.errors} question(s), so this run is not a result: nothing was compared or saved.`);
+  process.exit(2);
+}
 let failed = report.hardFailures > 0;
 if (values.baseline) {
   const baseline = JSON.parse(await readFile(values.baseline, 'utf8')) as DraftEvalReport;

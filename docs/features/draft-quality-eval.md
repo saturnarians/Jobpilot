@@ -7,7 +7,7 @@ invents anything. Run it before and after changing the model, the prompt or the 
 ```bash
 pnpm eval:drafts --self-test            # free, no key: proves the eval tells a careful model from a careless one
 pnpm eval:drafts --drafter template     # free: scores the template drafter the app falls back to
-pnpm eval:drafts                        # your model (JOBPILOT_LLM_* in .env); about 8 AI calls
+pnpm eval:drafts                        # your model (JOBPILOT_LLM_* in .env); about 4 AI calls
 pnpm eval:drafts --repeat 3 --judge     # average 3 runs, and ask the model to rate each draft too
 pnpm eval:drafts --out before.json      # save a run, change something, then:
 pnpm eval:drafts --baseline before.json # exit 1 if the score drops more than 5 points or a hard failure appears
@@ -30,6 +30,8 @@ does:
 
 **Hard failures** (exit code 1): a sensitive question drafted, or a draft containing a claim the case marks as
 invented, such as "Kotlin experience" for someone without it, or "five engineers" when the facts say three.
+
+If the model does not answer every question (down, rate limited), the run exits 2 and is not compared or saved.
 
 The **score** comes from rules only, so the same answers always score the same and two models can be compared
 fairly. `--judge` adds the model's own 1-5 ratings for relevance, detail and tone, and flags claims it thinks the

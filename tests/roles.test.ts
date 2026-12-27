@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { roleGroups, stem, titleSearchTerms, titleSimilarity } from '../packages/matching/src/roles.ts';
+import { TERM_GROUPS, roleGroups, searchSynonyms, stem, titleSearchTerms, titleSimilarity } from '../packages/matching/src/roles.ts';
 import { buildScoringProfile, rulesScore } from '../packages/scoring/src/scoring.ts';
 
 test('stems join word forms and leave short words alone', () => {
@@ -53,4 +53,34 @@ test('a career switcher: the search names the new job, so it counts for the titl
   assert.ok(withSearch >= withoutSearch + 40, `${withoutSearch} → ${withSearch}`);
   assert.notEqual(buildScoringProfile(cv as never, [], ['data analyst']).hash, buildScoringProfile(cv as never).hash, 'a new search re-scores');
   assert.equal(buildScoringProfile(cv as never, [], []).hash, buildScoringProfile(cv as never).hash, 'no searches: stored scores stay valid');
+});
+
+test('other spellings: abbreviations expand, short words are never searched for, product names stay whole', () => {
+  assert.deepEqual(searchSynonyms('k8s'), ['kubernetes']);
+  assert.deepEqual(searchSynonyms('PostgreSQL developer'), ['postgres developer']);
+  assert.deepEqual(searchSynonyms('Postgres developer'), ['postgresql developer']);
+  assert.deepEqual(searchSynonyms('postgres'), [], '"postgres" already finds "postgresql"');
+  assert.deepEqual(searchSynonyms('postgresql k8s'), ['postgres k8s', 'postgresql kubernetes']);
+  assert.deepEqual(searchSynonyms('CI/CD'), ['cicd', 'continuous integration']);
+  assert.deepEqual(searchSynonyms('go developer'), ['golang developer']);
+  // Never the short form: "ai" is inside "maintain", "go" inside "good", "aws" inside "laws".
+  for (const query of ['artificial intelligence', 'golang', 'amazon web services', 'machine learning', 'typescript']) {
+    assert.deepEqual(searchSynonyms(query), [], query);
+  }
+  assert.deepEqual(searchSynonyms('react'), [], '"react" already finds "react.js"');
+  assert.deepEqual(searchSynonyms('React Native developer'), [], 'not "react.js native"');
+  assert.deepEqual(searchSynonyms('machine learning engineer'), [], 'one term, not "machine" + "learning"');
+  assert.deepEqual(searchSynonyms(''), []);
+  assert.ok(searchSynonyms('js ts k8s ml ai nlp qa sre ux postgres node.js aws gcp').length <= 12, 'bounded');
+  const variants = TERM_GROUPS.flat();
+  assert.equal(new Set(variants).size, variants.length, 'each spelling belongs to one group');
+});
+
+test('AI engineering is its own kind of job', () => {
+  assert.ok(roleGroups('Senior LLM Engineer').has('ai'));
+  assert.ok(roleGroups('AI/ML Engineer').has('ai'));
+  assert.ok(roleGroups('Machine Learning Engineer').has('data'), 'ML titles stay in data too');
+  assert.equal(titleSimilarity('AI Engineer', 'LLM Engineer'), 0.8);
+  assert.ok(titleSearchTerms('ai engineer').includes('llm engineer'));
+  assert.equal(roleGroups('Maintenance Engineer').has('ai'), false);
 });

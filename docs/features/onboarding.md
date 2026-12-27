@@ -5,7 +5,7 @@
 | Step | What the person does | API |
 |---|---|---|
 | 1 | Uploads a resume and checks what was read. Nothing is written to the resume until **Save and continue**. | `POST /api/v1/profile/cv`, `/api/v1/resume/import/preview`, `/api/v1/resume/import/apply` |
-| 2 | Picks up to 5 job titles (suggested from the resume), a location, words to avoid and filters. Each title is one saved search. | `/api/v1/saved-searches` |
+| 2 | Picks up to 5 job titles (suggested from the resume), remote or local jobs (or both), a location, words to avoid and filters. Each title is one saved search. | `/api/v1/saved-searches` |
 | 3 | Chooses how JobPilot applies: prepare matches automatically, also fill their forms (with the "My resume" profile, only where this server fills forms), who presses Submit (default: ask me first; "Let JobPilot submit for me" also turns on auto-submit for the searches, [ADR-0004](../adr/0004-pipeline-auto-submit.md)), and the [daily email](daily-digest.md) (on). Ticking a box is agreeing to the text under it. | `GET /api/v1/pipeline`, `GET /api/v1/candidate-profiles`, `PATCH /api/v1/execution-preference`, `PUT /api/v1/saved-searches/:id/automation` |
 | 4 | Sees the matches that scored at least the chosen minimum, or why there are none. **Apply** on each one (two clicks: the agreement, then yes) opens the job page to prepare the application, as Prepare on the Jobs page does. | `POST /api/v1/recommendations/refresh`, `GET /api/v1/recommendations`, `POST /api/v1/instant-apply/intakes` or `/api/v1/queue/:id/prepare` |
 

@@ -5,13 +5,16 @@ interface Fit { score: number; method: 'AI' | 'RULES'; reasons: string[] }
 interface Pay { payMin?: number | null; payMax?: number | null; payCurrency?: string | null; payPeriod?: keyof typeof PER | null; paySource?: string | null }
 /** A job of either list. Matched jobs come without description and pay; those are fetched when one is opened. */
 interface Job extends Pay {
-  id: string; title: string; company: string; location: string | null; workMode: string | null; applyUrl: string | null; sourceUrl: string | null;
+  id: string; title: string; company: string; location: string | null; placeUnclear?: boolean; workMode: string | null; applyUrl: string | null; sourceUrl: string | null;
   postedAt: string | null; firstSeenAt?: string; attribution: string | null; sourceName: string; description?: string | null;
   companyLogo?: string | null; companyEmployees?: number | null; companyEmployeesYear?: number | null;
   fit?: Fit | null; missing?: string[]; queueStatus?: QueueStatus | null;
+  /** Why the search found it (docs/features/hybrid-search.md): the words, or how close in meaning. */
+  matchReason?: { term: string; field: 'title' | 'company' | 'description'; via: 'SEARCH' | 'SPELLING' | 'TITLE' } | null;
+  similarity?: number;
 }
 type AiToday = 'OK' | 'USER_LIMIT' | 'DAILY_LIMIT';
-interface Listing { data: Job[]; fitStatus: string; aiToday?: AiToday; pagination: { total: number; totalIsLowerBound?: boolean; hasMore: boolean } }
+interface Listing { data: Job[]; fitStatus: string; aiToday?: AiToday; similar?: Job[]; similarStatus?: 'OK' | 'UNAVAILABLE'; pagination: { total: number; totalIsLowerBound?: boolean; hasMore: boolean } }
 interface Pipeline {
   consent: typeof PIPELINE_CONSENT & { version: string }; caps: { preparePerDay: number; fillPerDay: number; submitPerDay: number }; today: { prepared: number; fills: number; submits: number }; fillPortals: string[]; submitPortals: string[];
 }
@@ -20,7 +23,7 @@ const { byId, el, api, act, start, messageOf } = app;
 const input = (id: string) => byId<HTMLInputElement>(id);
 const button = (id: string) => byId<HTMLButtonElement>(id);
 const PAGE = 20;
-const MODE: Record<string, string> = { REMOTE: 'Remote', HYBRID: 'Hybrid', ONSITE: 'On-site' };
+const MODE: Record<string, string> = { REMOTE: 'Remote', HYBRID: 'Hybrid', ONSITE: 'On-site', LOCAL: 'Local (not remote)' };
 const PER = { YEAR: 'year', MONTH: 'month', WEEK: 'week', DAY: 'day', HOUR: 'hour' };
 const QUEUE: Partial<Record<QueueStatus, string>> = { QUEUED: 'In your queue', PREPARING: 'Preparing', READY: 'Ready for your review', APPROVED: 'Approved', FAILED: 'Preparation failed, you can retry' };
 /** Why AI is paused for this user today (docs/operations/ai-budget.md). Both reset at midnight UTC. */
@@ -38,6 +41,7 @@ const address = new URLSearchParams(location.search);
 const view = address.get('view') === 'recommended' ? 'matched' : address.get('view') === 'searches' ? 'searches' : 'all';
 const wide = matchMedia('(min-width: 1024px)');
 const [list, detail, split, status] = [byId('results'), byId('detail'), byId('split'), byId('jobs-status')];
+const [similarBox, similarList] = [byId('similar-box'), byId('similar')];
 let jobs: Job[] = [];
 let chosen: Job | null = null;
 /** Counts list loads: an answer that arrives after a newer request is dropped. */
@@ -60,7 +64,17 @@ function pay(job: Job) {
 }
 const scoreBadge = ({ score, method }: Fit) => el('span', `${score}/10${method === 'AI' ? '' : ' est.'}`, { class: method === 'AI' ? 'score' : 'score estimate',
   title: method === 'AI' ? 'Scored by AI against your resume' : 'Estimate from matching words in your resume' });
-const facts = (job: Job) => [job.location, MODE[job.workMode ?? ''], pay(job), ago(job.postedAt ?? job.firstSeenAt)].filter((fact): fact is string => Boolean(fact));
+const facts = (job: Job) => [job.location, job.placeUnclear ? 'Location not confirmed' : '', MODE[job.workMode ?? ''], pay(job), ago(job.postedAt ?? job.firstSeenAt)].filter((fact): fact is string => Boolean(fact));
+
+const WHERE = { title: 'title', company: 'company', description: 'description' } as const;
+/** The card's answer to "why did this match?". */
+function reason(job: Job): string | null {
+  if (typeof job.similarity === 'number') return `${Math.round(job.similarity * 100)}% similar in meaning`;
+  const match = job.matchReason;
+  if (!match) return null;
+  return match.via === 'SEARCH' ? `“${match.term}” in ${WHERE[match.field]}`
+    : match.via === 'SPELLING' ? `“${match.term}” in ${WHERE[match.field]} (same thing)` : `Title: ${match.term}`;
+}
 
 const detailFacts = (job: Job) => [...facts(job), ...(job.companyEmployees ? [`About ${job.companyEmployees.toLocaleString()} employees (Wikidata, ${job.companyEmployeesYear})`] : [])];
 /** The company's logo, or its first letter when there is none or it does not load. */
@@ -78,11 +92,13 @@ function card(job: Job) {
   const open = el('button', [logo(job),
     el('span', [el('strong', job.title), el('span', job.company, { class: 'muted' })], { class: 'job-name' }), ...(job.fit ? [scoreBadge(job.fit)] : []),
     el('span', facts(job).map(chip), { class: 'chips' }),
+    ...(reason(job) ? [el('span', reason(job)!, { class: 'muted match-reason' })] : []),
   ], { type: 'button', class: 'job-card' });
   open.addEventListener('click', () => choose(job, true));
   return el('li', open, { 'data-job-id': job.id });
 }
-const cardOf = (job: Job | null) => job && list.querySelector<HTMLElement>(`li[data-job-id="${CSS.escape(job.id)}"] button`);
+const cardOf = (job: Job | null) => job && (list.querySelector<HTMLElement>(`li[data-job-id="${CSS.escape(job.id)}"] button`)
+  ?? similarList.querySelector<HTMLElement>(`li[data-job-id="${CSS.escape(job.id)}"] button`));
 
 function draw(found: Job[]) {
   jobs = found;
@@ -240,14 +256,23 @@ async function loadAll(reset: boolean) {
   const load = ++loads;
   params.set('limit', String(PAGE));
   params.set('offset', String(offset));
-  const { data, pagination, fitStatus, aiToday } = await api<Listing>(`/api/v1/jobs?${params}`);
+  const { data, pagination, fitStatus, aiToday, similar, similarStatus } = await api<Listing>(`/api/v1/jobs?${params}`);
   if (load !== loads) return;
   if (reset) draw(data); else { jobs.push(...data); list.append(...data.map(card)); }
+  if (reset) drawSimilar(similar ?? [], similarStatus);
   status.textContent = !jobs.length ? 'No jobs match yet. Try fewer words, or check back after the next collection run.'
     : `Showing ${jobs.length} of ${pagination.total.toLocaleString()}${pagination.totalIsLowerBound ? '+' : ''} jobs${fitStatus === 'NO_PROFILE' ? '. Add your resume to see how well each job fits you.' : ''}`;
   button('more').hidden = !pagination.hasMore;
   button('score-ai').hidden = fitStatus !== 'OK' || (aiToday !== undefined && aiToday !== 'OK') || !jobs.some((job) => job.fit?.method === 'RULES');
   showAiToday(aiToday);
+}
+/** Jobs close in meaning that the words missed: a list of their own, so paging the word results never mixes them in. */
+function drawSimilar(found: Job[], state: Listing['similarStatus']) {
+  similarList.replaceChildren(...found.map(card));
+  byId('similar-note').textContent = state === 'UNAVAILABLE' ? 'Similar jobs are unavailable right now; the results above are word matches.'
+    : 'Close in meaning to your search, without its exact words. Check the title before you apply.';
+  similarBox.hidden = state === undefined || (state === 'OK' && !found.length);
+  if (!jobs.length && found.length && wide.matches) choose(found[0]!);
 }
 button('more').addEventListener('click', () => void act(button('more'), status, 'Loading…', async () => { await loadAll(false); return status.textContent ?? ''; }));
 byId('search').addEventListener('submit', (event) => {

@@ -47,6 +47,7 @@
     "theme:watch": "tailwindcss -i packages/theme/tailwind-pages.css -o packages/theme/dist/tailwind-pages.css --watch",
     "eval:forms": "node --env-file-if-exists=.env --experimental-strip-types scripts/eval-forms.ts",
     "eval:drafts": "node --env-file-if-exists=.env --experimental-strip-types --no-warnings scripts/eval-drafts.ts",
+    "vectors:check": "node --env-file-if-exists=.env --experimental-strip-types --no-warnings scripts/vectors-check.ts",
     "doctor": "node --env-file-if-exists=.env --experimental-strip-types scripts/doctor.ts",
     "admin": "node --env-file-if-exists=.env --experimental-strip-types apps/admin-cli/src/main.ts",
     "sim:users": "node --experimental-strip-types --no-warnings scripts/sim/simulate-users.ts",
@@ -64,7 +65,8 @@
     "pino": "^10.4.0",
     "postgres": "^4.3.0",
     "posthog-js": "1.466.2",
-    "prom-client": "^15.1.3"
+    "prom-client": "^15.1.3",
+    "sqlite-vec": "0.1.9"
   },
   "devDependencies": {
     "@axe-core/playwright": "4.14.1",
@@ -76,5 +78,8 @@
     "smtp-server": "^3.22.0",
     "tailwindcss": "^4.3.5",
     "typescript": "^7.1.2"
+  },
+  "optionalDependencies": {
+    "@huggingface/transformers": "4.3.2"
   }
 }
