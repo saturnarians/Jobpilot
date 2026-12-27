@@ -1,7 +1,7 @@
 /**
  * Meaning vectors of jobs, in SQLite with the sqlite-vec extension (docs/features/hybrid-search.md).
  *
- * `job_embeddings` (migration 044) says which jobs have a vector and for which posting text; `job_vectors` is a
+ * `job_embeddings` (migration 046) says which jobs have a vector and for which posting text; `job_vectors` is a
  * vec0 virtual table holding the vectors, created here once the model's vector size is known. All SQL goes
  * through the store's own methods, so it is serialized with every other database call.
  */

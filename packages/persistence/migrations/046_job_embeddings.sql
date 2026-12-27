@@ -17,4 +17,4 @@ CREATE TABLE IF NOT EXISTS job_vector_meta (
   value TEXT NOT NULL
 );
 
-INSERT OR IGNORE INTO schema_migrations(version, applied_at) VALUES (44, CURRENT_TIMESTAMP);
+INSERT OR IGNORE INTO schema_migrations(version, applied_at) VALUES (46, CURRENT_TIMESTAMP);

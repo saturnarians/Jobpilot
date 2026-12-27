@@ -4,6 +4,7 @@
  */
 import type { Resume } from '../../../../packages/resume/src/resume.ts';
 import type { StoredResume } from '../../../../packages/resume/src/resume-service.ts';
+import type { SavedSearch } from '../../../../packages/scoring/src/scoring-service.ts';
 
 type ListKey = 'work' | 'education' | 'projects' | 'certificates' | 'languages';
 type Entry<K extends ListKey> = NonNullable<Resume[K]>[number];
@@ -130,6 +131,31 @@ function read(): Resume {
   return resume;
 }
 
+// ---- Remote or local: kept on the saved searches, so this shows theirs and changes all of them.
+
+let where = '';
+async function showWhere() {
+  const { data, home } = await api<{ data: SavedSearch[]; home: string | null }>('/api/v1/saved-searches');
+  const select = byId<HTMLSelectElement>('work-where');
+  const modes = [...new Set(data.map((search) => search.workMode))];
+  where = modes.length < 2 ? modes[0] ?? '' : 'MIXED';
+  select.querySelector('[data-kept]')?.remove();
+  if (![...select.options].some((option) => option.value === where)) select.prepend(el('option', 'As set on each saved search', { value: where, 'data-kept': '' }));
+  select.querySelector('[value=LOCAL]')!.textContent = home ? `Local only (${home})` : 'Local only';
+  select.value = where;
+  select.disabled = !data.length;
+  byId('work-where-help').textContent = data.length ? 'Changes all your saved searches. Local means on-site and hybrid jobs where each search looks: its own location, or your country.'
+    : 'Save a job search under Find jobs first. This then applies to it.';
+}
+async function saveWhere() {
+  const workMode = byId<HTMLSelectElement>('work-where').value;
+  if (workMode === where) return showWhere(); // the country may have changed
+  const { data, home } = await api<{ data: SavedSearch[]; home: string | null }>('/api/v1/saved-searches');
+  if (workMode === 'LOCAL' && !home && data.some((search) => !search.location)) throw new Error('Your details are saved. To look for local jobs, add your country code too.');
+  for (const search of data) await api(`/api/v1/saved-searches/${search.id}`, 'PATCH', { workMode });
+  await showWhere();
+}
+
 for (const section of LIST_KEYS) byId('add-' + section).addEventListener('click', () => {
   const box = entryBlock(section, {}, true);
   byId(section).append(box);
@@ -148,6 +174,7 @@ form.addEventListener('submit', (event) => {
       version = saved.version;
       shown = saved.resume;
       byId('first').hidden = true;
+      if (has('work-where')) await saveWhere();
       return 'Saved · version ' + version;
     } catch (error) { edited = true; throw error; }
   });
@@ -157,6 +184,7 @@ void start(async () => {
   const stored = (await api<{ data: StoredResume | null }>('/api/v1/resume')).data;
   version = stored ? stored.version : 0;
   show(stored ? stored.resume : {});
+  if (has('work-where')) await showWhere();
   byId('first').hidden = stored !== null;
   statusNode.textContent = stored ? 'Version ' + stored.version + ' · saved ' + new Date(stored.updatedAt).toLocaleString() : '';
 });

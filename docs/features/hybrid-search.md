@@ -43,7 +43,7 @@ when a posting changes; vectors of closed jobs are removed. All settings are in 
 | Piece | Where | Notes |
 |---|---|---|
 | Embedding model | `packages/vector-search/src/embedder.ts` | `local`: transformers.js (Apache-2.0, optional dependency) running ONNX Runtime. `openai-compatible`: any `/v1/embeddings` server. Vectors are normalized. nomic and e5 models get their task prefixes. |
-| Vector index | `packages/vector-search/src/vector-index.ts` | sqlite-vec (MIT/Apache-2.0) `vec0` table with cosine distance, in the same SQLite file. `job_embeddings` (migration 044) records each job's posting hash, so changed postings are embedded again. |
+| Vector index | `packages/vector-search/src/vector-index.ts` | sqlite-vec (MIT/Apache-2.0) `vec0` table with cosine distance, in the same SQLite file. `job_embeddings` (migration 046) records each job's posting hash, so changed postings are embedded again. |
 | Background embedding | worker loop `vectors` | 32 jobs per batch; on a model error it retries after 5 minutes. |
 | Similar jobs | `packages/vector-search/src/similar-jobs.ts` | Nearest 100 above `JOBPILOT_VECTOR_MIN_SIMILARITY` (default 0.5), then `listJobs` with `similarIds`: every filter, duplicates hidden, word matches removed. The search's vector is cached for 10 minutes. |
 | Match reasons | `wordMatchReason` in `packages/matching/src/roles.ts` | Same terms, same order as the SQL, so a listed job always has a reason. |

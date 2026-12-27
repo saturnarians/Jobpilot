@@ -1107,7 +1107,7 @@ This work is being continued in `/mnt/data/jobpilot-git-work`, cloned from the e
 - New ROLE_GROUPS.ai (AI/LLM/GenAI/ML/NLP engineer); "qa tester", "qa analyst" added to qa.
 - sim:users (seed 42): precision 99.6% before and after, match counts unchanged (the simulated jobs use neither abbreviations nor AI titles: no regression, no measured gain).
 
-## 2026-12-26 — Hybrid search (optional): sqlite-vec + local or Ollama embeddings (migration 044)
+## 2026-12-26 — Hybrid search (optional): sqlite-vec + local or Ollama embeddings (migration 046)
 
 - packages/vector-search: embedder.ts (LocalEmbedder = transformers.js optional dep, all-MiniLM-L6-v2 q8, cache .data/models; OpenAiCompatibleEmbedder for Ollama /v1/embeddings; nomic/e5 prefixes; vectorSearchFromEnv, off by default), vector-index.ts (sqlite-vec vec0 cosine table created at runtime; job_embeddings keyed by own vec_rowid; model/dims in job_vector_meta, a different model wipes and rebuilds, also when nothing is waiting), similar-jobs.ts (nearest 100 ≥ min similarity → listJobs({similarIds}) keeps every filter and dedupe, removes word matches; query vector cached 10 min, failures not cached).
 - listJobs: similarIds mode (ids IN + NOT word match; no FTS prefilter). /api/v1/jobs: data[].matchReason (wordMatchReason: SEARCH/SPELLING/TITLE), and when enabled similar[] + similarStatus OK|UNAVAILABLE on page 1. Model failure never breaks word results.
