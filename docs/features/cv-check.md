@@ -91,9 +91,24 @@ your typed detail added at the end.
 {path, original, text, version}` saves the text you accepted (or your edit of it) only if that line and your resume
 are still what you saw. 60 proposals an hour per user.
 
+## Download your CV (Word or PDF)
+
+**Resume → Copy of your resume** and the CV check page have **Download Word** and **Download PDF**
+(`GET /api/v1/resume/export?format=docx|pdf`; no format still gives the JSON Resume file). The file is made from the
+resume as saved now, so it includes every AutoFix you accepted, in the same one-column layout JobPilot attaches when
+it applies (`renderBaseCv` in `packages/tailoring/src/tailor.ts`, files from `packages/documents`). Named after you,
+in plain letters ("Adébáyọ̀ Ọlá" → `Adebayo-Ola-CV.docx`). 60 downloads an hour per user.
+
+**Letters outside Western European text.** Word keeps every character. The PDF uses the standard Helvetica font,
+which has no Yoruba, Igbo or Hausa letters, so it keeps the base letter instead of printing "?": "Adébáyọ̀ Ọlá" → "Adébáyo Olá",
+"Ṣẹ̀gun" → "Segun", "₦" → "NGN". This also fixes the PDF attached to applications. Scripts with no base letter
+(Chinese, Arabic) still print "?" in the PDF: embedding a full Unicode font would fix that, at about 700 KB per file.
+
 ## Trade-offs
 
 - **Rules, not judgment.** The score sees whether a point is clear and measurable, not whether it is impressive.
+- **One plain layout.** Word and PDF use the one-column layout ATS software reads best; there is no choice of
+  designed templates yet. Plain reads better for an ATS and looks less polished to a person.
 - **AutoFix is careful on purpose.** It can only reword what you wrote; a result it cannot know (a number, an outcome)
   must come from you. That makes it weaker than a rewriter that invents, and safe to accept.
 - **A fixed skills list.** It keeps scores honest, but a skill missing from `vocabulary.ts` is not counted; add it.
@@ -106,4 +121,6 @@ are still what you saw. 60 proposals an hour per user.
 `tests/cv-check.test.ts` (rules, levels, edit links, job match, ATS comparison), `tests/cv-check-api.integration.test.ts`
 (the API, with real PDF readings of a generated and an uploaded CV), `tests/cv-check.browser.integration.test.ts`
 (the page in Chrome, an Edit link opening the right job, the job match on Jobs, AutoFix accepted and saved, and axe).
+`tests/cv-download.integration.test.ts` downloads both files and reads them back with the ATS reader (Yoruba name,
+₦, file names).
 `tests/cv-autofix.test.ts` covers the no-new-claims rule, the rules fix, and the AI, no-AI and out-of-calls paths with a stand-in model.

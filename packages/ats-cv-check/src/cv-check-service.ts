@@ -9,7 +9,7 @@ import type { InstantApplyService } from '../../instant-apply/src/instant-apply-
 import type { ApiPersistence } from '../../persistence/src/api-persistence.ts';
 import type { ResumeService } from '../../resume/src/resume-service.ts';
 import type { Resume } from '../../resume/src/resume.ts';
-import { renderCv, tailorResume } from '../../tailoring/src/tailor.ts';
+import { renderBaseCv } from '../../tailoring/src/tailor.ts';
 import { compareRead, type AtsRead } from './ats.ts';
 import { checkCv, type CvCheck } from './check.ts';
 import { jobRelevancy, type Relevancy, type RelevancyJob } from './relevancy.ts';
@@ -79,7 +79,7 @@ export class CvCheckService {
       }
       return compareRead(resume, read, 'UPLOADED', read.fileName);
     }
-    const pdf = toPdf(renderCv(tailorResume(resume, [], { title: '', description: '' })));
+    const pdf = toPdf(renderBaseCv(resume));
     let read: ReadCv;
     try { read = await (this.#deps.readCv ?? readCvFile)(pdf, 'pdf'); }
     catch { throw new CvCheckError('UNREADABLE', 'The CV could not be read back right now. Try again in a minute.'); }

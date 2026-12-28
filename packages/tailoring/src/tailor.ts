@@ -114,6 +114,11 @@ const when = (date?: string) => { if (!date) return ''; const [year, month] = da
 const span = (start?: string, end?: string) => start || end ? `${when(start) || '…'} – ${end ? when(end) : 'Present'}` : '';
 const join = (parts: Array<string | undefined | null>, separator: string) => parts.filter((part) => part && part.trim()).join(separator);
 
+/** The CV text without a job: what the Resume page downloads and what the CV check reads back. */
+export function renderBaseCv(resume: Resume): string {
+  return renderCv(tailorResume(resume, [], { title: '', description: '' }));
+}
+
 /** Plain, single-column CV text: what applicant tracking systems read best. */
 export function renderCv({ resume, relevantSkills }: Tailored): string {
   const b = resume.basics ?? {};

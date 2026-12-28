@@ -43,7 +43,29 @@ function zip(files: [name: string, content: string][]): Buffer {
 
 // WinAnsi codes for the non-Latin-1 characters drafts actually use; anything else outside Latin-1 becomes '?'.
 const WIN_ANSI: Record<string, number> = { '•': 0x95, '—': 0x97, '–': 0x96, '‘': 0x91, '’': 0x92, '“': 0x93, '”': 0x94, '…': 0x85, '€': 0x80 };
-const winAnsi = (text: string) => Buffer.from([...text].map((char) => WIN_ANSI[char] ?? (char.charCodeAt(0) <= 0xff && char.charCodeAt(0) >= 0x20 ? char.charCodeAt(0) : 0x3f)));
+// Spelled out: the PDF's standard font has no glyph for them.
+const SPELLED: Record<string, string> = { '₦': 'NGN ', '₵': 'GHS ', '−': '-', '\u00a0': ' ' };
+/** Letters with no accent to drop: Hausa hooked letters, and a few European ones. */
+const PLAIN: Record<string, string> = { Ɓ: 'B', ɓ: 'b', Ɗ: 'D', ɗ: 'd', Ƙ: 'K', ƙ: 'k', Ƴ: 'Y', ƴ: 'y', Ł: 'L', ł: 'l', Đ: 'D', đ: 'd', ı: 'i', Œ: 'OE', œ: 'oe', Ø: 'O', ø: 'o', Æ: 'AE', æ: 'ae', ß: 'ss' };
+/** Letters without accents or hooks ("Adébáyọ̀" → "Adebayo", "Ɗanjuma" → "Danjuma"), for file names. */
+export const plainLetters = (text: string) => [...text.normalize('NFD').replace(/\p{M}/gu, '')].map((char) => PLAIN[char] ?? char).join('');
+const latin1 = (code: number) => code >= 0x20 && code <= 0xff;
+/** One character as WinAnsi bytes. Outside Latin-1, a letter keeps its base letter (Yoruba "ọ" → "o", "Ṣ" → "S")
+ * rather than becoming "?", so names stay readable to people and parsers. The Word file keeps every character. */
+function winAnsiChar(char: string): number[] {
+  if (WIN_ANSI[char] !== undefined) return [WIN_ANSI[char]!];
+  if (latin1(char.charCodeAt(0))) return [char.charCodeAt(0)];
+  const spelled = SPELLED[char] ?? PLAIN[char];
+  if (spelled !== undefined) return [...spelled].map((c) => c.charCodeAt(0));
+  const base = char.normalize('NFD').replace(/\p{M}/gu, '').normalize('NFC');
+  if (base && base !== char && [...base].every((c) => latin1(c.charCodeAt(0)))) return [...base].map((c) => c.charCodeAt(0));
+  return [0x3f];
+}
+// NFC first, so "é" written as e + accent stays "é"; marks left over after a base letter (Yoruba tones on "ọ̀") are dropped.
+const winAnsi = (text: string) => Buffer.from([...text.normalize('NFC').replace(/(?<=\P{M})\p{M}+/gu, (marks, offset, whole) => {
+  const before = [...whole.slice(0, offset)].at(-1) ?? '';
+  return latin1(before.charCodeAt(0)) && (before + marks).normalize('NFC').length === 1 && latin1((before + marks).normalize('NFC').charCodeAt(0)) ? marks : '';
+})].flatMap(winAnsiChar));
 const pdfString = (bytes: Buffer) => Buffer.concat([Buffer.from('('), Buffer.from([...bytes].flatMap((b) => b === 0x28 || b === 0x29 || b === 0x5c ? [0x5c, b] : [b])), Buffer.from(')')]);
 
 const PAGE = { width: 595, height: 842, margin: 56, size: 11, leading: 15 }; // A4, points
