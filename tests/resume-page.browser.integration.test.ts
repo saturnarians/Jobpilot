@@ -41,7 +41,8 @@ async function openPage(t: test.TestContext, env: Record<string, string> = {}) {
 }
 
 test('remote or local is asked with the details and changes every saved search', { skip: !chrome && 'no Chrome on this machine' }, async (t) => {
-  const { api, cookie, page, errors, says } = await openPage(t);
+  // With no default country, local jobs need a country on the resume.
+  const { api, cookie, page, errors, says } = await openPage(t, { JOBPILOT_DEFAULT_COUNTRY: 'none' });
   const searches = async () => (await (await fetch(`${api.base}/api/v1/saved-searches`, { headers: { cookie } })).json()).data as Array<{ workMode: string; location: string }>;
   await page.goto(`${api.base}/resume`);
   await says('work-where-help', 'Save a job search');
@@ -257,5 +258,19 @@ test('saving keeps what the form does not show', { skip: !chrome && 'no Chrome o
   const replaced = await call('GET');
   assert.deepEqual(replaced.projects, [{ name: 'Site', summary: 'School website' }]);
   assert.equal(replaced.work, undefined);
+  assert.deepEqual(errors, []);
+});
+
+test('local without a country on the resume looks in the default country (Nigeria)', { skip: !chrome && 'no Chrome on this machine' }, async (t) => {
+  const { api, cookie, page, errors, says } = await openPage(t);
+  const made = await fetch(`${api.base}/api/v1/saved-searches`, { method: 'POST', headers: { cookie, origin: api.base, 'content-type': 'application/json' }, body: JSON.stringify({ name: 'Backend', query: 'backend', workMode: '' }) });
+  assert.equal(made.status, 201, await made.text());
+  await page.goto(`${api.base}/resume`);
+  await says('work-where-help', 'Changes all');
+  await page.fill('#b-name', 'Ada O.');
+  await page.selectOption('#work-where', 'LOCAL');
+  await page.click('#save');
+  await says('status', 'Saved · version 1');
+  assert.match((await page.locator('#work-where option:checked').textContent())!, /Nigeria/);
   assert.deepEqual(errors, []);
 });

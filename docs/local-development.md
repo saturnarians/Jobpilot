@@ -42,6 +42,7 @@ Use the exact response fields in docs/api_contract.md.
     docker compose down -v   # deletes local database and CV volumes
     pnpm install
     pnpm test:all
+    pnpm test:journey      # the whole job hunt on a fake employer (docs/operations/testing.md)
     pnpm check
 
 The seed is idempotent. Re-run it to refresh demo rows without deleting account data. Use docker compose down -v only when you intentionally want to reset all local state.

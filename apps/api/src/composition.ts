@@ -2,6 +2,8 @@
  * Composition root for the API process: every service is constructed here once, and route modules import
  * what they need. Startup checks for production configuration also live here.
  */
+import { AutoFixService } from '../../../packages/ats-cv-check/src/autofix-service.ts';
+import { CvCheckService } from '../../../packages/ats-cv-check/src/cv-check-service.ts';
 import { vectorSearchFromEnv } from '../../../packages/vector-search/src/embedder.ts';
 import { SimilarJobs } from '../../../packages/vector-search/src/similar-jobs.ts';
 import { VectorIndex } from '../../../packages/vector-search/src/vector-index.ts';
@@ -126,6 +128,10 @@ export const secretBox = SecretBox.fromEnv();
 export const { service: prefill, resumes, applicationAnswers } = createPrefillRuntime(store);
 // Fill the resume from an uploaded CV, rules only (docs/features/cv-import.md).
 export const cvImport = new CvImportService(cvStorage, resumes, undefined, textGeneration);
+/** CV check (docs/features/cv-check.md): score, job match and ATS reading; reads only. */
+export const cvCheck = new CvCheckService({ resumes, persistence, sessions: instantApply, cvImport });
+/** AutoFix: a rewrite of one point or the summary that adds nothing, applied only when the user accepts it. */
+export const cvAutoFix = new AutoFixService({ resumes, candidateProfiles, generation: textGeneration });
 // Billing (Paystack, off unless configured) and account export/deletion; shared with apps/admin-cli.
 export const { billing, accountData } = createAccountRuntime(store, { applicationAnswers, cvStorage });
 // Fit scores, saved searches, recommendations and the queue (docs/features/recommendations.md). Shares the drafting model and its budget.

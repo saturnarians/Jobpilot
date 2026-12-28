@@ -240,6 +240,9 @@ code { overflow-wrap: anywhere; }
 .kpi-label { font-size: var(--jp-text-md); font-weight: 600; color: var(--jp-color-text-body); }
 .kpi strong { font-size: var(--jp-text-7xl); line-height: 1.2; font-variant-numeric: tabular-nums; }
 .action-list { list-style: none; margin: 0; padding: 0; }
+.cv-card-score { display: flex; align-items: baseline; gap: var(--jp-space-2); margin: 0 0 var(--jp-space-2); }
+.cv-card-score strong { font-size: var(--jp-text-title); font-variant-numeric: tabular-nums; }
+#cv-card meter { inline-size: min(100%, 320px); }
 .action-list li { padding: var(--jp-space-6) 0 var(--jp-space-6) var(--jp-space-6); border-left: 3px solid var(--jp-color-border); }
 .action-list li + li { margin-top: var(--jp-space-3); }
 .action-list li.high { border-left-color: var(--jp-color-accent); }
@@ -504,3 +507,18 @@ main:has(.auth) { width: min(450px, calc(100% - 32px)); margin: 6vh auto; paddin
 .auth-options input[type=checkbox] { width: 18px; height: 18px; margin: 0; }
 .auth-card > p.muted { text-align: center; }
 .auth #status:empty { display: none; }
+
+/* CV check (docs/features/cv-check.md) */
+.check-groups { list-style: none; padding: 0; margin: 0; display: grid; gap: var(--jp-space-2); max-width: 32rem; }
+.check-groups li { display: grid; grid-template-columns: 7rem 1fr 3.5rem; align-items: center; gap: var(--jp-space-3); }
+.check-groups meter { width: 100%; }
+.check-list { padding-left: var(--jp-space-5); }
+.check-list > li { margin-bottom: var(--jp-space-5); }
+.check-list h3 { margin: 0 0 var(--jp-space-2); font-size: var(--jp-text-md); }
+.check-list q { font-style: italic; }
+.check-ats-items { list-style: none; padding: 0; }
+.check-ats-items .problem { color: var(--jp-color-danger); }
+.check-ats-text { white-space: pre-wrap; max-height: 24rem; overflow: auto; font-size: var(--jp-text-sm); }
+.cv-match ul { margin: var(--jp-space-2) 0 0; }
+.autofix { margin: var(--jp-space-3) 0; padding: var(--jp-space-3); border: 1px solid var(--jp-color-border); border-radius: var(--jp-radius-card); display: grid; gap: var(--jp-space-2); max-width: 44rem; }
+.autofix textarea, .autofix input { width: 100%; }
