@@ -193,9 +193,12 @@ export function writeCoverLetter({ resume, relevantSkills, jobTerms }: Tailored,
     if (chosen.some((item) => item.roleIndex === point.roleIndex) && points.some((other) => other.roleIndex !== point.roleIndex && !chosen.includes(other))) continue;
     chosen.push(point);
   }
-  const sentences = chosen.map(({ role, text }) => {
+  const sentences = chosen.map(({ role, roleIndex, text }, index) => {
+    // Two points from the same role name it once: "As X at Y, I built… There, I also cut…".
     const where = join([role.position, role.name], ' at ');
+    const again = where && index > 0 && chosen[index - 1]!.roleIndex === roleIndex;
     const body = text.replace(/[.;\s]+$/, '');
+    if (again) return LEADING_VERB.test(body) ? `There, I also ${body.charAt(0).toLowerCase()}${body.slice(1)}.` : `${body}.`;
     return LEADING_VERB.test(body)
       ? `${where ? `As ${where}, ` : ''}I ${body.charAt(0).toLowerCase()}${body.slice(1)}.`
       : `${where ? `As ${where}: ` : ''}${body}.`;
