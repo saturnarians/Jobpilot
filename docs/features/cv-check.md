@@ -52,10 +52,43 @@ resume: name (and that it was read *as* the name), email, phone, each title, emp
 Experience / Education / Skills headings, and how much of the file could not be placed (columns, tables, icons).
 The page shows the text the parser read, so a scrambled layout is plain to see. 20 readings an hour per user.
 
+## AutoFix
+
+On the CV check page, each issue on a job or project point, or on the summary, has **Fix it**. It proposes a
+rewrite under the issue: you can edit it, add a missing detail ("Missing a number or result? Type it") and press
+**Rewrite with this**, then **Accept** (saved to your resume) or **Discard**. Nothing is saved before Accept.
+
+**The rule: a rewrite says nothing new** (`addsNothing` in `packages/cv-check/src/autofix.ts`).
+
+- Every meaningful word must come from the original point, or from what you typed for this fix. For the summary,
+  from anywhere in your CV.
+- Only the opening verb may change, and only to a strong action verb ("Responsible for payout workers" →
+  "Ran payout workers"). Verb forms match ("rewrote" = "rewriting", "cutting" = "cut").
+- No number may be added, changed or dropped, unless you typed it.
+- A proposal that breaks the rule is dropped, and the rules-only fix is proposed instead, with the reason shown.
+
+| Proposed | Kept? |
+|---|---|
+| "Ran payout workers" for "Responsible for payout workers" | yes |
+| "Led a team of 5…" for the same | no: invents a team and a number |
+| "Built settlement APIs handling 2M transfers a month", when you typed "handling 2M transfers a month" | yes |
+| the same, when you typed nothing | no |
+| "by 50%" for "by 40%", or the 40% dropped | no |
+
+**When the AI is used:** only when you allow AI drafting (Account → AI, off for new accounts), a model is set up, and
+there are AI calls left today. One AI call per proposal, sent the point alone (the summary also gets your CV's text),
+never your contact details. Otherwise the **rules-only fix** is proposed: no "I"/"we" at the start, no filler words,
+your typed detail added at the end.
+
+**Saving:** `POST /api/v1/cv-check/autofix {path, answer?}` proposes; `POST /api/v1/cv-check/autofix/apply
+{path, original, text, version}` saves the text you accepted (or your edit of it) only if that line and your resume
+are still what you saw. 60 proposals an hour per user.
+
 ## Trade-offs
 
 - **Rules, not judgment.** The score sees whether a point is clear and measurable, not whether it is impressive.
-  AutoFix (AI rewriting from your own facts, which you approve) is a separate change.
+- **AutoFix is careful on purpose.** It can only reword what you wrote; a result it cannot know (a number, an outcome)
+  must come from you. That makes it weaker than a rewriter that invents, and safe to accept.
 - **A fixed skills list.** It keeps scores honest, but a skill missing from `vocabulary.ts` is not counted; add it.
 - **Headings drive required vs preferred.** A posting that lists everything as one paragraph counts its skills as
   "mentioned" (1.5×).
@@ -65,4 +98,5 @@ The page shows the text the parser read, so a scrambled layout is plain to see. 
 
 `tests/cv-check.test.ts` (rules, levels, edit links, job match, ATS comparison), `tests/cv-check-api.integration.test.ts`
 (the API, with real PDF readings of a generated and an uploaded CV), `tests/cv-check.browser.integration.test.ts`
-(the page in Chrome, an Edit link opening the right job, the job match on Jobs, and axe).
+(the page in Chrome, an Edit link opening the right job, the job match on Jobs, AutoFix accepted and saved, and axe).
+`tests/cv-autofix.test.ts` covers the no-new-claims rule, the rules fix, and the AI, no-AI and out-of-calls paths with a stand-in model.

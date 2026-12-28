@@ -40,13 +40,30 @@ test('CV check page: score, fixes with Edit links into the editor, the job match
   const serious = (await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21aa', 'wcag22aa']).analyze()).violations.filter((item) => item.impact === 'serious' || item.impact === 'critical');
   assert.deepEqual(serious.map((item) => item.id), [], 'no serious accessibility problems');
 
-  // "Responsible for" is on the second job: its Edit link opens that job in the editor.
-  const edit = page.locator('#check-list li', { hasText: 'Responsible for' }).getByRole('link', { name: /Edit/ }).first();
-  assert.equal(await edit.getAttribute('href'), '/resume/experience#work-1');
+  // AutoFix on the page: propose, add a detail, accept; the score is redrawn and the resume saved.
+  const before = Number(await page.locator('#check-total').innerText());
+  const line = page.locator('#check-list li li', { hasText: 'Responsible for' }).first();
+  await line.getByRole('button', { name: /Fix it/ }).click();
+  const proposed = line.locator('.autofix textarea');
+  await proposed.waitFor();
+  assert.equal(await proposed.inputValue(), 'Responsible for payout workers');
+  await proposed.fill('Ran payout workers for 4 countries');
+  await line.getByRole('button', { name: 'Accept' }).click();
+  await page.getByText('Saved to your resume.').waitFor();
+  assert.ok(Number(await page.locator('#check-total').innerText()) > before, 'the score went up');
+  const saved = await (await fetch(`${api.base}/api/v1/resume`, { headers: { cookie } })).json() as { data: { resume: { work: Array<{ highlights: string[] }> } } };
+  assert.equal(saved.data.resume.work[1]!.highlights[0], 'Ran payout workers for 4 countries');
+
+  // The weak point is fixed now; another one still has an Edit link into the editor.
+  await page.goto(`${api.base}/resume/check`);
+  await page.locator('#check-score:not([hidden])').waitFor();
+  const edit = page.locator('#check-list li li', { hasText: 'Show teamwork' }).getByRole('link', { name: /Edit/ }).first();
+  const href = await edit.getAttribute('href');
+  assert.equal(href, '/resume/experience#work-0');
   await edit.click();
-  await page.waitForURL(/\/resume\/experience#work-1$/);
-  await page.locator('#work-1[open]').waitFor();
-  assert.equal(await page.locator('#work-0').evaluate((box) => (box as HTMLDetailsElement).open), false, 'only the linked job is opened');
+  await page.waitForURL(/\/resume\/experience#work-0$/);
+  await page.locator('#work-0[open]').waitFor();
+  assert.equal(await page.locator('#work-1').evaluate((box) => (box as HTMLDetailsElement).open), false, 'only the linked job is opened');
 
   // A job's CV match on the Jobs page.
   await page.goto(`${api.base}/jobs`);
