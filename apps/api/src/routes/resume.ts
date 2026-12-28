@@ -5,6 +5,15 @@ import { cvImport, resumes } from '../composition.ts';
 import { CvImportError, type CvImportErrorCode } from '../../../../packages/cv-import/src/cv-import-service.ts';
 import { readChoices } from '../../../../packages/cv-import/src/merge.ts';
 import { rateLimit, send, readJson } from '../http/http.ts';
+import { exportContentTypes, exportFormats, toDocx, toPdf, type ExportFormat } from '../../../../packages/documents/src/document-export.ts';
+import { renderBaseCv } from '../../../../packages/tailoring/src/tailor.ts';
+import type { Resume } from '../../../../packages/resume/src/resume.ts';
+
+/** "Adébáyọ̀ Ọlá" → "Adebayo-Ola-CV": ASCII only, so every browser and email client keeps the name. */
+export function cvFileName(resume: Resume, format: ExportFormat): string {
+  const name = (resume.basics?.name ?? '').normalize('NFD').replace(/\p{M}/gu, '').replace(/[^A-Za-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 60);
+  return `${name ? `${name}-` : ''}CV.${format}`;
+}
 import { NEXT, type AuthedContext } from './context.ts';
 
 const IMPORT_ERRORS: Record<CvImportErrorCode, [number, string]> = {
@@ -41,8 +50,19 @@ export async function resumeRoutes(ctx: AuthedContext): Promise<unknown> {
   if (url.pathname === '/api/v1/resume' || url.pathname === '/api/v1/resume/export') {
     if (!tenantId) return send(response, 403, { error: { code: 'AUTH_REQUIRED', message: 'Sign in to continue.' } });
     if (method === 'GET' && url.pathname === '/api/v1/resume/export') {
+      const format = url.searchParams.get('format') ?? 'json';
+      if (format !== 'json' && !exportFormats.includes(format as ExportFormat)) return send(response, 400, { error: { code: 'VALIDATION', message: 'format must be json, docx or pdf.' } });
       const stored = await resumes.get(userId, tenantId);
       if (!stored) return send(response, 404, { error: { code: 'NOT_FOUND', message: 'No resume saved yet.' } });
+      // Word or PDF: the same one-column CV JobPilot attaches to applications, from the resume as saved now.
+      if (format !== 'json') {
+        if (!await rateLimit(response, `resume-download:${tenantId}:${userId}`, 60, 60 * 60_000)) return;
+        const text = renderBaseCv(stored.resume);
+        const file = format === 'docx' ? toDocx(text) : toPdf(text);
+        response.writeHead(200, { 'content-type': exportContentTypes[format as ExportFormat], 'content-length': String(file.length),
+          'content-disposition': `attachment; filename="${cvFileName(stored.resume, format as ExportFormat)}"`, 'cache-control': 'private, no-store', 'x-content-type-options': 'nosniff' });
+        return response.end(file);
+      }
       response.writeHead(200, { 'content-type': 'application/json; charset=utf-8', 'content-disposition': 'attachment; filename="resume.json"', 'cache-control': 'private, no-store' });
       return response.end(JSON.stringify({ $schema: 'https://raw.githubusercontent.com/jsonresume/resume-schema/v1.0.0/schema.json', ...stored.resume }, null, 2));
     }

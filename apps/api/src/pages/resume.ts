@@ -63,8 +63,10 @@ export function renderResumeCvPage(): { html: string; nonce: string } {
 <div id="cv-import-sections"></div>
 <p><button id="cv-import-apply" type="button">Apply to my resume</button> <button id="cv-import-cancel" type="button" class="secondary">Cancel</button></p><p id="cv-import-note" role="status"></p></section>
 <section aria-labelledby="json-title"><h2 id="json-title">Copy of your resume</h2>
-<p class="muted">Your resume as a JSON Resume file (jsonresume.org), to keep or to use elsewhere.</p>
-<a id="download" class="button quiet" href="/api/v1/resume/export" download>Download JSON</a>
+<p class="muted">Your CV as Word or PDF: the plain, one-column layout ATS software reads best, the same one JobPilot attaches when it applies. Or as a JSON Resume file (jsonresume.org) to use elsewhere.</p>
+<p class="actions"><a id="download-docx" class="button" href="/api/v1/resume/export?format=docx" download>Download Word</a>
+<a id="download-pdf" class="button secondary" href="/api/v1/resume/export?format=pdf" download>Download PDF</a>
+<a id="download" class="button quiet" href="/api/v1/resume/export" download>Download JSON</a></p>
 <details><summary>Replace it with a JSON Resume</summary><label for="import-json">JSON Resume document</label><textarea id="import-json" rows="8" maxlength="200000"></textarea>
 <button id="import" type="button">Replace my resume</button><p id="import-note" role="status"></p></details></section>`, filesScript);
 }
@@ -81,7 +83,10 @@ export function renderResumeCheckPage(): { html: string; nonce: string } {
   return resumePage('/resume/check', 'CV check', 'How recruiters and applicant tracking systems (ATS) read your CV, and what to fix first. It only suggests: your resume changes when you edit it.',
     `<p id="check-status" role="status" aria-live="polite"></p>
 <section id="check-score" aria-labelledby="check-score-title" hidden><h2 id="check-score-title">Your score: <span id="check-total"></span>/100</h2>
-<p id="check-level" class="muted"></p><ul id="check-groups" class="check-groups"></ul></section>
+<p id="check-level" class="muted"></p><ul id="check-groups" class="check-groups"></ul>
+<p class="actions"><a id="check-download-docx" class="button secondary" href="/api/v1/resume/export?format=docx" download>Download Word</a>
+<a id="check-download-pdf" class="button secondary" href="/api/v1/resume/export?format=pdf" download>Download PDF</a>
+<span class="muted">Includes every fix you have accepted.</span></p></section>
 <section id="check-fixes" aria-labelledby="check-fixes-title" hidden><h2 id="check-fixes-title">What to fix</h2>
 <p class="muted">Biggest gains first. Each <strong>Edit</strong> opens the field.</p><ol id="check-list" class="check-list"></ol></section>
 <section id="check-ats" aria-labelledby="check-ats-title" hidden><h2 id="check-ats-title">Can an ATS read it?</h2>
