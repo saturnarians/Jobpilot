@@ -1120,3 +1120,10 @@ This work is being continued in `/mnt/data/jobpilot-git-work`, cloned from the e
 - Own DailyCallBudget per run (never the app's shared budget). Exit 1 on hard failure or regression, 2 when --drafter model has no model.
 - Results: careful 96.7 / careless 50.8 (7 hard) / templates 66.5 (47% coverage). Findings: SENSITIVE_QUESTION's \brate\b blocks "rate your SQL" (kept as case switcher/sql, not changed without the user); templates miss word forms ("test" vs "tests").
 - 2026-12-27 fix: SENSITIVE_QUESTION exempts "rate" only as a verb on both sides (after start/punctuation/you/please/to/and AND before your/the/each/how/on a scale/from N): "rate your SQL" is a skill question; "your rate on C2C" stays pay (tests/sensitive-question.test.ts). Eval: careful 100, careless 50.8 (8 hard).
+
+## 2026-12-28 — Full-journey test (pnpm test:journey)
+
+- tests/full-journey.browser.integration.test.ts + tests/support/journey-site.ts: fake employer on 127.0.0.1 (JobPilot-format feed, JSON-LD job pages, Lever-style /apply forms, /thanks). Real Python collector CLI (JOBPILOT_ALLOW_LOOPBACK_HTTP=1, terms URL required), createScoringService (rules, no AI), createPipelineService, InstantApplyService with real extractJobPostingFromHtml, createPrefillRuntime with real Chrome via redirectingSession (https://jobs.lever.co ↔ local). Two runs: with the user (both fills READY_FOR_REVIEW, approved submit → SUBMITTED, second approval refused) and Autopilot ("Remote - Nigeria" SUBMITTED once; plain "Remote" = UNCLEAR → filled and waits; second tick sends nothing). "Remote - US" excluded by country matching (#143), pastry by words. ~8 s.
+- App change: createPrefillRuntime(store, env, overrides = {}) with optional openSession / isPublicUrl (tests only; no env switch).
+- Mutation check: removing places[index] === 'YES' from the pipeline, or serving the wrong job page, fails the test.
+- Fix found by it: writeCoverLetter named the role twice for two points from one job; now "There, I also …".
