@@ -1127,3 +1127,15 @@ This work is being continued in `/mnt/data/jobpilot-git-work`, cloned from the e
 - CvImportService.readForCheck returns lines and never throws NOTHING_FOUND. Routes: GET /api/v1/cv-check, GET /api/v1/cv-check/job?jobId|sessionId, POST /api/v1/cv-check/ats {cvId?} (20/h). Page /resume/check (new Resume tab) and "Check my CV for this job" on Jobs. Editor entries get ids work-N/education-N/projects-N and open from the URL hash.
 - AutoFix (AI rewrite, user approves) is the follow-up PR.
 - AutoFix (follow-up PR): packages/cv-check/src/autofix.ts (targetAt/withText for work|projects.N.highlights.M and basics.summary; addsNothing: meaningful words ⊆ original ∪ answer (∪ CV text for the summary), first word may be a STRONG verb, verb forms matched via base()/IRREGULAR, numbers never added/changed/lost; rulesFix; aiFix with budget DRAFTING, purpose TAILORED_CV) and autofix-service.ts (propose: AI only with generation preference on + model + calls left, else RULES with a note; apply: only if original text and resume version still match). Routes POST /api/v1/cv-check/autofix (60/h) and /autofix/apply. Page: Fix it → editable proposal, optional detail, Rewrite / Accept / Discard; outcome in the page status line.
+
+## 2026-12-28 — Default country (JOBPILOT_DEFAULT_COUNTRY, default NG)
+
+- ScoringDeps.defaultCountry; ScoringService.home() and runPass use #homeFrom: resume country, else the default, else none. Covers matching, recommendations' area filter, Autopilot's placeMatches, match coach and the "home" shown on Searches. readDefaultCountry (scoring-runtime): unset/'' → NG, 'none' → null, else a known 2-letter code or start-up error. Direct ScoringService constructions (tests) keep no default.
+- tests/default-country.test.ts: no-country resume → Nigeria, Africa, EMEA, worldwide, plain Remote match; US, UK, Kenya do not; KE resume wins; none = no limit.
+
+## 2026-12-28 — Full-journey test (pnpm test:journey)
+
+- tests/full-journey.browser.integration.test.ts + tests/support/journey-site.ts: fake employer on 127.0.0.1 (JobPilot-format feed, JSON-LD job pages, Lever-style /apply forms, /thanks). Real Python collector CLI (JOBPILOT_ALLOW_LOOPBACK_HTTP=1, terms URL required), createScoringService (rules, no AI), createPipelineService, InstantApplyService with real extractJobPostingFromHtml, createPrefillRuntime with real Chrome via redirectingSession (https://jobs.lever.co ↔ local). Two runs: with the user (both fills READY_FOR_REVIEW, approved submit → SUBMITTED, second approval refused) and Autopilot ("Remote - Nigeria" SUBMITTED once; plain "Remote" = UNCLEAR → filled and waits; second tick sends nothing). "Remote - US" excluded by country matching (#143), pastry by words. ~8 s.
+- App change: createPrefillRuntime(store, env, overrides = {}) with optional openSession / isPublicUrl (tests only; no env switch).
+- Mutation check: removing places[index] === 'YES' from the pipeline, or serving the wrong job page, fails the test.
+- Fix found by it: writeCoverLetter named the role twice for two points from one job; now "There, I also …".

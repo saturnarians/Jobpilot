@@ -80,9 +80,12 @@ export function jobRelevancy(resume: Resume, job: RelevancyJob): Relevancy {
     summary: `${resume.basics?.label ?? ''}\n${resume.basics?.summary ?? ''}`,
   };
   const all = resumeText(resume);
+  // A word too ambiguous in a sentence ("go live") is clear as an entry of its own in a skills list ("Go").
+  const listed = new Set(parts.skills.toLowerCase().split('\n').map((entry) => entry.trim()));
+  const inSkillsList = (skill: string) => (TERM_GROUPS.find((group) => group.includes(skill)) ?? []).some((variant) => listed.has(variant));
   const skills: SkillMatch[] = [...asked.entries()]
-    .map(([skill, need]) => ({ skill, need, matched: mentions(all, skill),
-      where: (Object.keys(parts) as Array<keyof typeof parts>).filter((part) => mentions(parts[part], skill)) }))
+    .map(([skill, need]) => ({ skill, need, matched: mentions(all, skill) || inSkillsList(skill),
+      where: (Object.keys(parts) as Array<keyof typeof parts>).filter((part) => mentions(parts[part], skill) || (part === 'skills' && inSkillsList(skill))) }))
     .sort((a, b) => RANK[b.need] - RANK[a.need] || Number(a.matched) - Number(b.matched) || a.skill.localeCompare(b.skill));
 
   const total = skills.reduce((sum, item) => sum + WEIGHT[item.need], 0);

@@ -5,7 +5,7 @@
  */
 import type { CandidateProfileService } from '../../candidate-profiles/src/candidate-profile-service.ts';
 import { aiFor, type GeneratorConfig } from '../../generation/src/text-generation.ts';
-import type { ResumeService } from '../../resume/src/resume-service.ts';
+import { ResumeConflictError, type ResumeService } from '../../resume/src/resume-service.ts';
 import { aiFix, rulesFix, targetAt, withText } from './autofix.ts';
 import { checkCv, type Issue } from './check.ts';
 
@@ -35,6 +35,7 @@ export interface AutoFixDeps {
   now?: () => Date;
 }
 
+const CHANGED = 'Your resume changed since this fix was proposed. Check it again.';
 const MAX_ANSWER = 200;
 const MAX_TEXT = 1_000;
 
@@ -89,9 +90,10 @@ export class AutoFixService {
     const text = typeof input.text === 'string' ? input.text.replace(/\s+/g, ' ').trim() : '';
     if (!text || text.length > MAX_TEXT) throw new AutoFixError('VALIDATION', `The new text must be 1 to ${MAX_TEXT} characters.`);
     if (input.version !== stored.version || input.original !== target.text) {
-      throw new AutoFixError('CONFLICT', 'Your resume changed since this fix was proposed. Check it again.');
+      throw new AutoFixError('CONFLICT', CHANGED);
     }
-    const saved = await this.#deps.resumes.put(userId, tenantId, withText(stored.resume, path, text), stored.version);
+    const saved = await this.#deps.resumes.put(userId, tenantId, withText(stored.resume, path, text), stored.version)
+      .catch((error: unknown) => { throw error instanceof ResumeConflictError ? new AutoFixError('CONFLICT', CHANGED) : error; });
     return { version: saved.version, check: checkCv(saved.resume, this.#now()) };
   }
 }

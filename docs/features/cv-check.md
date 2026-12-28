@@ -64,7 +64,10 @@ rewrite under the issue: you can edit it, add a missing detail ("Missing a numbe
   from anywhere in your CV.
 - Only the opening verb may change, and only to a strong action verb ("Responsible for payout workers" →
   "Ran payout workers"). Verb forms match ("rewrote" = "rewriting", "cutting" = "cut").
+  A verb that claims a result or a rank ("Reduced", "Doubled", "Led") must be in your words; "Managed" and "Owned" are
+  allowed for "Responsible for" and "In charge of".
 - No number may be added, changed or dropped, unless you typed it.
+- A "not", "no" or "without" may not be dropped.
 - A proposal that breaks the rule is dropped, and the rules-only fix is proposed instead, with the reason shown.
 
 | Proposed | Kept? |

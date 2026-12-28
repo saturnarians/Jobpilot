@@ -1,4 +1,4 @@
-/** Routes: CV check (docs/features/cv-check.md). Read-only: nothing here changes the resume. */
+/** Routes: CV check (docs/features/cv-check.md). Only autofix/apply changes the resume, with text the user accepted. */
 import { CvCheckError } from '../../../../packages/cv-check/src/cv-check-service.ts';
 import { AutoFixError } from '../../../../packages/cv-check/src/autofix-service.ts';
 import { cvAutoFix, cvCheck } from '../composition.ts';
@@ -37,7 +37,7 @@ export async function cvCheckRoutes(ctx: AuthedContext): Promise<unknown> {
       return send(response, 200, { data: await cvAutoFix.propose(userId, tenantId, await readJson(request, 4_000)) });
     }
     if (url.pathname === '/api/v1/cv-check/autofix/apply' && method === 'POST') {
-      return send(response, 200, { data: await cvAutoFix.apply(userId, tenantId, await readJson(request, 8_000)) });
+      return send(response, 200, { data: await cvAutoFix.apply(userId, tenantId, await readJson(request, 24_000)) });
     }
   } catch (error) {
     if (error instanceof CvCheckError || error instanceof AutoFixError) return send(response, STATUS[error.code], { error: { code: error.code, message: error.message } });

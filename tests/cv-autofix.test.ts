@@ -4,13 +4,16 @@ import { addsNothing, rulesFix, targetAt, withText } from '../packages/cv-check/
 import { AutoFixError, AutoFixService } from '../packages/cv-check/src/autofix-service.ts';
 import { DailyCallBudget, type GeneratorConfig } from '../packages/generation/src/text-generation.ts';
 import type { Resume } from '../packages/resume/src/resume.ts';
-import type { StoredResume } from '../packages/resume/src/resume-service.ts';
+import { ResumeConflictError, type StoredResume } from '../packages/resume/src/resume-service.ts';
 
 test('a rewrite adds nothing: only the original\'s words and the user\'s answer, a stronger opening verb, every number kept', () => {
   const allowed: Array<[string, string, string]> = [
     ['Responsible for payout workers', '', 'Ran payout workers'],
     ['I worked on the billing service and helped the team with Kubernetes', '', 'Worked on the billing service and Kubernetes'],
     ['Built settlement APIs', 'handling 2M transfers a month', 'Built settlement APIs handling 2M transfers a month'],
+    ['Responsible for payout workers', '', 'Managed payout workers'],
+    ['Worked on checkout latency', 'reduced it by 30%', 'Reduced checkout latency by 30%'],
+    ['I moved the database without downtime', '', 'Migrated the database without downtime'],
     ['Cut failed payouts by 40% after rewriting the retry logic', '', 'Rewrote the retry logic, cutting failed payouts by 40%'],
   ];
   const refused: Array<[string, string, string, string]> = [
@@ -21,6 +24,12 @@ test('a rewrite adds nothing: only the original\'s words and the user\'s answer,
     ['I worked on the billing service', '', 'Architected the billing service in Rust', 'a new tool'],
     ['Built a dashboard', '', 'Built an award-winning dashboard', 'a new adjective'],
     ['Built a dashboard', '', '', 'nothing'],
+    ['Worked on checkout latency', '', 'Reduced checkout latency', 'a result nobody gave'],
+    ['Worked on payouts', '', 'Doubled payouts', 'a number as a verb'],
+    ['Helped with the billing team', '', 'Led the billing team', 'leading, when they helped'],
+    ['Helped with the billing service', '', 'Managed the billing service', 'managing, when they helped'],
+    ['Moved the database without downtime', '', 'Moved the database with downtime', 'a lost "without"'],
+    ['Moved the database', 'no downtime', 'Moved the database with downtime', 'a lost "no" from the answer'],
   ];
   for (const [original, answer, proposed] of allowed) assert.ok(addsNothing(original, answer, proposed), proposed);
   for (const [original, answer, proposed, why] of refused) assert.equal(addsNothing(original, answer, proposed), false, why);
@@ -116,4 +125,13 @@ test('the summary: rewritten only from words in the CV and the answer', async ()
   assert.equal(summary.method, 'AI', 'every word is in the CV');
   const inventing = service({ reply: 'Award-winning backend engineer with 10 years at Google.' });
   assert.equal((await inventing.autofix.propose('u', 't', { path: 'basics.summary' })).method, 'RULES');
+});
+
+test('an edit saved elsewhere at the same moment is a conflict the page can explain, not a server error', async () => {
+  const autofix = new AutoFixService({
+    resumes: { get: async () => ({ resume: RESUME, version: 3, updatedAt: 'now' }), put: async () => { throw new ResumeConflictError(4); } },
+    candidateProfiles: { getGenerationPreference: async () => ({ enabled: false, maxMaterialsPerJob: 3 }) } as never, generation: null,
+  });
+  await assert.rejects(autofix.apply('u', 't', { path: 'work.0.highlights.0', original: 'Responsible for payout workers', text: 'Ran payout workers', version: 3 }),
+    (error: AutoFixError) => error.code === 'CONFLICT');
 });
