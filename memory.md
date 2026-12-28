@@ -1120,3 +1120,8 @@ This work is being continued in `/mnt/data/jobpilot-git-work`, cloned from the e
 - Own DailyCallBudget per run (never the app's shared budget). Exit 1 on hard failure or regression, 2 when --drafter model has no model.
 - Results: careful 96.7 / careless 50.8 (7 hard) / templates 66.5 (47% coverage). Findings: SENSITIVE_QUESTION's \brate\b blocks "rate your SQL" (kept as case switcher/sql, not changed without the user); templates miss word forms ("test" vs "tests").
 - 2026-12-27 fix: SENSITIVE_QUESTION exempts "rate" only as a verb on both sides (after start/punctuation/you/please/to/and AND before your/the/each/how/on a scale/from N): "rate your SQL" is a skill question; "your rate on C2C" stays pay (tests/sensitive-question.test.ts). Eval: careful 100, careless 50.8 (8 hard).
+
+## 2026-12-28 — Default country (JOBPILOT_DEFAULT_COUNTRY, default NG)
+
+- ScoringDeps.defaultCountry; ScoringService.home() and runPass use #homeFrom: resume country, else the default, else none. Covers matching, recommendations' area filter, Autopilot's placeMatches, match coach and the "home" shown on Searches. readDefaultCountry (scoring-runtime): unset/'' → NG, 'none' → null, else a known 2-letter code or start-up error. Direct ScoringService constructions (tests) keep no default.
+- tests/default-country.test.ts: no-country resume → Nigeria, Africa, EMEA, worldwide, plain Remote match; US, UK, Kenya do not; KE resume wins; none = no limit.
