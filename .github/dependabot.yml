@@ -5,22 +5,27 @@ updates:
   - package-ecosystem: npm
     directory: /
     schedule: { interval: weekly, day: monday }
+    assignees: [saturnarians]
     open-pull-requests-limit: 5
     groups:
       minor-and-patch: { update-types: [minor, patch] }
   - package-ecosystem: pip
     directory: /services/collector
     schedule: { interval: weekly, day: monday }
+    assignees: [saturnarians]
     groups:
       minor-and-patch: { update-types: [minor, patch] }
   - package-ecosystem: docker
     directories: [/, /deploy/clamav, /deploy/backup]
     schedule: { interval: weekly, day: monday }
+    assignees: [saturnarians]
   - package-ecosystem: docker-compose
     directories: [/deploy, /deploy/monitoring]
     schedule: { interval: weekly, day: monday }
+    assignees: [saturnarians]
   - package-ecosystem: github-actions
     directory: /
     schedule: { interval: weekly, day: monday }
+    assignees: [saturnarians]
     groups:
       actions: { patterns: ["*"] }
