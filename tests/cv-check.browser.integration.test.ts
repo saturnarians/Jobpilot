@@ -58,14 +58,15 @@ test('CV check page: score, fixes with Edit links into the editor, the overview 
   const gains = page.locator('#cv-card-fixes li');
   assert.ok(await gains.count() >= 1 && await gains.count() <= 3, 'up to three gains');
   assert.match(await gains.first().locator('a').getAttribute('href') ?? '', /^\/resume/);
-  assert.match(await gains.first().innerText(), /Up to \d+ points\./);
+  for (const gain of await gains.allInnerTexts()) assert.match(gain, /Up to \d+(\.\d)? points\./, 'at most one decimal');
   // A failing check hides the card; the rest of the overview still works.
   const errors: string[] = [];
   page.on('pageerror', (error) => errors.push(error.message));
   await page.route('**/api/v1/cv-check', (route) => route.fulfill({ status: 500, json: { error: { message: 'Busy.' } } }));
+  const failed = page.waitForResponse('**/api/v1/cv-check');
   await page.reload();
   await page.locator('#content-body:not([hidden])').waitFor();
-  await page.waitForResponse('**/api/v1/cv-check').catch(() => {});
+  await failed;
   assert.equal(await page.isVisible('#cv-card'), false);
   assert.equal(await page.isVisible('#hero'), true);
   assert.deepEqual(errors, []);
