@@ -34,6 +34,11 @@ test('CV check page: score, fixes with Edit links into the editor, the overview 
 
   await page.goto(`${api.base}/resume/check`);
   await page.locator('#check-score:not([hidden])').waitFor();
+  // Word and PDF downloads of the CV, with every accepted fix.
+  for (const [id, file] of [['#check-download-docx', /-CV\.docx$/], ['#check-download-pdf', /-CV\.pdf$/]] as const) {
+    const [download] = await Promise.all([page.waitForEvent('download'), page.click(id)]);
+    assert.match(download.suggestedFilename(), file);
+  }
   assert.match(await page.locator('#check-total').innerText(), /^\d+$/);
   assert.equal(await page.locator('#check-groups meter').count(), 5);
   const { default: AxeBuilder } = await import('@axe-core/playwright');
