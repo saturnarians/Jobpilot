@@ -1120,3 +1120,9 @@ This work is being continued in `/mnt/data/jobpilot-git-work`, cloned from the e
 - Own DailyCallBudget per run (never the app's shared budget). Exit 1 on hard failure or regression, 2 when --drafter model has no model.
 - Results: careful 96.7 / careless 50.8 (7 hard) / templates 66.5 (47% coverage). Findings: SENSITIVE_QUESTION's \brate\b blocks "rate your SQL" (kept as case switcher/sql, not changed without the user); templates miss word forms ("test" vs "tests").
 - 2026-12-27 fix: SENSITIVE_QUESTION exempts "rate" only as a verb on both sides (after start/punctuation/you/please/to/and AND before your/the/each/how/on a scale/from N): "rate your SQL" is a skill question; "your rate on C2C" stays pay (tests/sensitive-question.test.ts). Eval: careful 100, careless 50.8 (8 hard).
+
+## 2026-12-28 — CV check (Resume → CV check, /api/v1/cv-check)
+
+- packages/cv-check: check.ts (rules-only 100-point score: Impact 34, Brevity 22, Style 20, Sections 14, Soft skills 10; levelOf ENTRY/MID/SENIOR adapts targets; every Issue has path + edit link via editLink), relevancy.ts (posting split by headings/wording into REQUIRED ×3 / PREFERRED ×1 / MENTIONED ×1.5 over vocabulary.ts SKILLS; TERM_GROUPS spellings; whole-word with "." in the lookbehind, plurals; "go" never a variant; 80% skills + 20% titleSimilarity), ats.ts (compareRead: name/email/phone/titles/employers/years/skills/headings/unplaced share, plus the parsed text), cv-check-service.ts.
+- CvImportService.readForCheck returns lines and never throws NOTHING_FOUND. Routes: GET /api/v1/cv-check, GET /api/v1/cv-check/job?jobId|sessionId, POST /api/v1/cv-check/ats {cvId?} (20/h). Page /resume/check (new Resume tab) and "Check my CV for this job" on Jobs. Editor entries get ids work-N/education-N/projects-N and open from the URL hash.
+- AutoFix (AI rewrite, user approves) is the follow-up PR.

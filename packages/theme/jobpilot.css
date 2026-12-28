@@ -504,3 +504,16 @@ main:has(.auth) { width: min(450px, calc(100% - 32px)); margin: 6vh auto; paddin
 .auth-options input[type=checkbox] { width: 18px; height: 18px; margin: 0; }
 .auth-card > p.muted { text-align: center; }
 .auth #status:empty { display: none; }
+
+/* CV check (docs/features/cv-check.md) */
+.check-groups { list-style: none; padding: 0; margin: 0; display: grid; gap: var(--jp-space-2); max-width: 32rem; }
+.check-groups li { display: grid; grid-template-columns: 7rem 1fr 3.5rem; align-items: center; gap: var(--jp-space-3); }
+.check-groups meter { width: 100%; }
+.check-list { padding-left: var(--jp-space-5); }
+.check-list > li { margin-bottom: var(--jp-space-5); }
+.check-list h3 { margin: 0 0 var(--jp-space-2); font-size: var(--jp-text-md); }
+.check-list q { font-style: italic; }
+.check-ats-items { list-style: none; padding: 0; }
+.check-ats-items .problem { color: var(--jp-color-danger); }
+.check-ats-text { white-space: pre-wrap; max-height: 24rem; overflow: auto; font-size: var(--jp-text-sm); }
+.cv-match ul { margin: var(--jp-space-2) 0 0; }
