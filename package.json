@@ -60,7 +60,7 @@
     "@browserbasehq/stagehand": "^4.5.0",
     "@sentry/node": "^11.28.0",
     "better-sqlite3": "^13.2.0",
-    "nodemailer": "^10.6.7",
+    "nodemailer": "^11.1.0",
     "openid-client": "^6.9.1",
     "pino": "^10.4.0",
     "postgres": "^4.3.0",
