@@ -69,6 +69,22 @@ test('the CV check over HTTP: score with edit links, the match with a job, and w
   assert.equal((await call(bo, 'POST', '/api/v1/cv-check/ats', { cvId })).status, 409, 'Bo has no resume: nothing is read');
   assert.equal((await call(ada, 'POST', '/api/v1/cv-check/ats', { cvId: '../etc' })).status, 400);
 
+  // AutoFix: with no AI model on this server, the rules-only fix; saved only on accept, and only over what was seen.
+  const proposal = await call(ada, 'POST', '/api/v1/cv-check/autofix', { path: 'work.0.highlights.1', answer: 'for 4 countries' });
+  assert.equal(proposal.status, 200);
+  const fix = (await proposal.json() as { data: { method: string; original: string; proposed: string; version: number; note: string } }).data;
+  assert.deepEqual([fix.method, fix.original, fix.proposed], ['RULES', 'Responsible for payout workers', 'Responsible for payout workers, for 4 countries']);
+  assert.match(fix.note, /AI drafting is off/, 'new accounts have AI drafting off until they turn it on');
+  assert.equal((await (await call(ada, 'GET', '/api/v1/resume')).json() as { data: { version: number } }).data.version, fix.version, 'proposing saved nothing');
+  const accepted = await call(ada, 'POST', '/api/v1/cv-check/autofix/apply', { path: 'work.0.highlights.1', original: fix.original, text: 'Ran payout workers for 4 countries', version: fix.version });
+  assert.equal(accepted.status, 200);
+  const stored = (await (await call(ada, 'GET', '/api/v1/resume')).json() as { data: { resume: typeof RESUME; version: number } }).data;
+  assert.equal(stored.resume.work[0]!.highlights[1], 'Ran payout workers for 4 countries');
+  assert.equal(stored.version, fix.version + 1);
+  assert.equal((await call(ada, 'POST', '/api/v1/cv-check/autofix/apply', { path: 'work.0.highlights.1', original: fix.original, text: 'x', version: fix.version })).status, 409, 'stale');
+  assert.equal((await call(ada, 'POST', '/api/v1/cv-check/autofix', { path: 'basics.email' })).status, 400);
+  assert.equal((await call(bo, 'POST', '/api/v1/cv-check/autofix', { path: 'work.0.highlights.0' })).status, 409, 'Bo has no resume');
+
   // The page and its script.
   const page = await (await fetch(`${api.base}/resume/check`, { headers: { cookie: ada } })).text();
   assert.match(page, /id="check-score"/);

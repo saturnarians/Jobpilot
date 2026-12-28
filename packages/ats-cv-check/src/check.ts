@@ -50,7 +50,7 @@ export function editLink(path: string): string {
 // ---- Words -----------------------------------------------------------------------------------------------------
 
 /** Past forms of verbs that show action. Present forms ("Build") count too, for a current role. */
-const STRONG = new Set(('accelerated achieved added analysed analyzed architected automated boosted built championed coached completed '
+export const STRONG = new Set(('accelerated achieved added analysed analyzed architected automated boosted built championed coached completed '
   + 'configured consolidated converted created cut debugged decreased defined delivered deployed designed developed directed doubled '
   + 'drove eliminated enabled engineered established expanded founded generated grew halved hired implemented improved increased '
   + 'initiated integrated introduced launched led lowered maintained managed mentored migrated modernised modernized negotiated '
@@ -59,16 +59,17 @@ const STRONG = new Set(('accelerated achieved added analysed analyzed architecte
   + 'solved spearheaded standardised standardized streamlined strengthened taught tested trained transformed tripled upgraded won wrote '
   + 'researched documented coordinated collaborated partnered facilitated conducted ran set made taught brought found held kept')
   .split(' '));
-const IRREGULAR: Record<string, string> = { build: 'built', lead: 'led', run: 'ran', write: 'wrote', drive: 'drove', grow: 'grew', cut: 'cut', set: 'set',
+export const IRREGULAR: Record<string, string> = { build: 'built', lead: 'led', run: 'ran', write: 'wrote', drive: 'drove', grow: 'grew', cut: 'cut', set: 'set',
   make: 'made', win: 'won', teach: 'taught', sell: 'sold', bring: 'brought', find: 'found', hold: 'held', keep: 'kept', own: 'owned' };
 const pastOf = (word: string) => IRREGULAR[word] ?? (word.endsWith('e') ? `${word}d` : word.endsWith('y') && !/[aeiou]y$/.test(word) ? `${word.slice(0, -1)}ied` : `${word}ed`);
-const isStrong = (word: string) => STRONG.has(word) || STRONG.has(pastOf(word)) || (word.endsWith('s') && STRONG.has(pastOf(word.slice(0, -1))));
+/** Whether a word is an action verb a CV point can open with (past or present form). */
+export const isStrong = (word: string) => STRONG.has(word) || STRONG.has(pastOf(word)) || (word.endsWith('s') && STRONG.has(pastOf(word.slice(0, -1))));
 
 const WEAK_OPENING = /^(responsible for|helped( to)?|assisted( in| with)?|worked (on|with)|involved in|duties included|tasked with|participated in|in charge of|handled|was responsible|i was|we were|did)\b/i;
-const FILLER = /\b(hard[- ]working|team player|detail[- ]oriented|results[- ]driven|go[- ]getter|synergy|think outside the box|self[- ]starter|highly motivated|passionate about|rock ?star|ninja|guru|best[- ]in[- ]class|proven track record)\b/i;
+export const FILLER = /\b(hard[- ]working|team player|detail[- ]oriented|results[- ]driven|go[- ]getter|synergy|think outside the box|self[- ]starter|highly motivated|passionate about|rock ?star|ninja|guru|best[- ]in[- ]class|proven track record)\b/i;
 const PRONOUN = /\b(I|me|my|we|our|us)\b/;
 const PASSIVE = /\b(was|were|been|being)\s+(\w+ed|built|led|made|given|taken|written|done|run|set|sold|won|taught)\b/i;
-const NUMBER = /\d|\b(one|two|three|four|five|six|seven|eight|nine|ten|twice|double[sd]?|half|dozens?|hundreds?|thousands?|millions?)\b/i;
+export const NUMBER = /\d|\b(one|two|three|four|five|six|seven|eight|nine|ten|twice|double[sd]?|half|dozens?|hundreds?|thousands?|millions?)\b/i;
 const GROWTH = /\b(led|lead|leading|mentor(ed|ing)?|managed|manage|owned|own|promoted|hired|coached|trained|headed|spearheaded|architected|founded)\b/i;
 const INITIATIVE = /\b(built|created|founded|organi[sz]ed|launched|won|started|initiated|volunteered|taught|published|shipped)\b/i;
 const OUTDATED = /(?:^\s*(?:career )?objective\b)|(?:references (?:are )?available (?:up)?on request)/i;

@@ -520,3 +520,5 @@ main:has(.auth) { width: min(450px, calc(100% - 32px)); margin: 6vh auto; paddin
 .check-ats-items .problem { color: var(--jp-color-danger); }
 .check-ats-text { white-space: pre-wrap; max-height: 24rem; overflow: auto; font-size: var(--jp-text-sm); }
 .cv-match ul { margin: var(--jp-space-2) 0 0; }
+.autofix { margin: var(--jp-space-3) 0; padding: var(--jp-space-3); border: 1px solid var(--jp-color-border); border-radius: var(--jp-radius-card); display: grid; gap: var(--jp-space-2); max-width: 44rem; }
+.autofix textarea, .autofix input { width: 100%; }

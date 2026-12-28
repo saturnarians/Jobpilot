@@ -1,10 +1,11 @@
-/** Routes: CV check (docs/features/cv-check.md). Read-only: nothing here changes the resume. */
+/** Routes: CV check (docs/features/cv-check.md). Only autofix/apply changes the resume, with text the user accepted. */
 import { CvCheckError } from '../../../../packages/ats-cv-check/src/cv-check-service.ts';
-import { cvCheck } from '../composition.ts';
+import { AutoFixError } from '../../../../packages/ats-cv-check/src/autofix-service.ts';
+import { cvAutoFix, cvCheck } from '../composition.ts';
 import { rateLimit, readJson, send } from '../http/http.ts';
 import { NEXT, type AuthedContext } from './context.ts';
 
-const STATUS: Record<CvCheckError['code'], number> = { NO_RESUME: 409, NOT_FOUND: 404, UNREADABLE: 422 };
+const STATUS: Record<CvCheckError['code'] | AutoFixError['code'], number> = { NO_RESUME: 409, NOT_FOUND: 404, UNREADABLE: 422, NOT_FIXABLE: 400, VALIDATION: 400, CONFLICT: 409 };
 const ID = /^[A-Za-z0-9_-]{1,100}$/;
 
 export async function cvCheckRoutes(ctx: AuthedContext): Promise<unknown> {
@@ -30,8 +31,16 @@ export async function cvCheckRoutes(ctx: AuthedContext): Promise<unknown> {
       if (body.cvId !== undefined && !cvId) return send(response, 400, { error: { code: 'VALIDATION', message: 'That CV id is not valid.' } });
       return send(response, 200, { data: await cvCheck.ats(userId, tenantId, cvId) });
     }
+    // AutoFix: propose a rewrite of one point or the summary (may use the AI), then save it only when accepted.
+    if (url.pathname === '/api/v1/cv-check/autofix' && method === 'POST') {
+      if (!await rateLimit(response, `cv-autofix:${tenantId}:${userId}`, 60, 60 * 60_000)) return;
+      return send(response, 200, { data: await cvAutoFix.propose(userId, tenantId, await readJson(request, 4_000)) });
+    }
+    if (url.pathname === '/api/v1/cv-check/autofix/apply' && method === 'POST') {
+      return send(response, 200, { data: await cvAutoFix.apply(userId, tenantId, await readJson(request, 24_000)) });
+    }
   } catch (error) {
-    if (error instanceof CvCheckError) return send(response, STATUS[error.code], { error: { code: error.code, message: error.message } });
+    if (error instanceof CvCheckError || error instanceof AutoFixError) return send(response, STATUS[error.code], { error: { code: error.code, message: error.message } });
     throw error;
   }
   return NEXT;
