@@ -18,8 +18,8 @@ importers:
         specifier: ^13.2.0
         version: 13.2.0
       nodemailer:
-        specifier: ^10.6.7
-        version: 10.6.7
+        specifier: ^11.1.0
+        version: 11.1.0
       openid-client:
         specifier: ^6.9.1
         version: 6.9.1
