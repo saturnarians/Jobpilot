@@ -17,7 +17,7 @@ import { parseArgs } from 'node:util';
 import { compareWithBaseline, modelDrafter, modelJudge, runDraftEval, templateDrafter, toText, type DraftEvalReport } from '../packages/generation/src/draft-eval.ts';
 import { scriptedModel } from '../packages/generation/src/draft-eval-fakes.ts';
 import { DRAFT_PERSONAS } from '../packages/generation/src/draft-eval-cases.ts';
-import { DailyCallBudget, generatorFromEnv } from '../packages/generation/src/text-generation.ts';
+import { DailyCallBudget, generatorFromEnv, StagedTextGenerator } from '../packages/generation/src/text-generation.ts';
 
 const { values } = parseArgs({ options: {
   drafter: { type: 'string' }, 'self-test': { type: 'boolean' }, judge: { type: 'boolean' }, repeat: { type: 'string' },
@@ -49,6 +49,8 @@ if (values['self-test']) {
 // The eval keeps its own budget: it is run on purpose by you, and must not use up the app's shared daily AI calls.
 const calls = DRAFT_PERSONAS.reduce((sum, persona) => sum + Math.ceil(persona.cases.length / 10), 0) * repeat;
 const config = generatorFromEnv(process.env, { budget: new DailyCallBudget(calls * 2 + 100) });
+// The model that writes the answers: the Tailor stage's own when it has one, not always the main model.
+const model = config?.generator instanceof StagedTextGenerator ? config.generator.modelFor('SCREENING_ANSWERS') : config?.generator.model;
 const choice = values.drafter ?? (config ? 'model' : 'template');
 if (choice === 'model' && !config) {
   console.error('No AI model is set up (JOBPILOT_LLM_PROVIDER and friends in .env). Run with --drafter template, or --self-test.');
@@ -57,11 +59,11 @@ if (choice === 'model' && !config) {
 if (choice !== 'model' && choice !== 'template') throw new Error('--drafter must be model or template.');
 if (choice === 'template' && !values.drafter) console.log('No AI model is set up, so this scores the template drafter. Set JOBPILOT_LLM_* to score a model.\n');
 if (choice === 'model' && !values.json) {
-  console.log(`Model: ${config!.generator.model}. About ${calls + (values.judge ? 17 * repeat : 0)} AI calls; drafts send the made-up applicants' facts, never yours.\n`);
+  console.log(`Model: ${model}. About ${calls + (values.judge ? 17 * repeat : 0)} AI calls; drafts send the made-up applicants' facts, never yours.\n`);
 }
 
 const report = await runDraftEval(choice === 'model' ? modelDrafter(config!) : templateDrafter, {
-  name: choice === 'model' ? config!.generator.model : 'templates', repeat,
+  name: choice === 'model' ? model! : 'templates', repeat,
   judge: values.judge && config ? modelJudge(config) : null,
 });
 print(report);
