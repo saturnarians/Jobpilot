@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { addsNothing, rulesFix, targetAt, withText } from '../packages/cv-check/src/autofix.ts';
-import { AutoFixError, AutoFixService } from '../packages/cv-check/src/autofix-service.ts';
+import { addsNothing, rulesFix, targetAt, withText } from '../packages/ats-cv-check/src/autofix.ts';
+import { AutoFixError, AutoFixService } from '../packages/ats-cv-check/src/autofix-service.ts';
 import { DailyCallBudget, type GeneratorConfig } from '../packages/generation/src/text-generation.ts';
 import type { Resume } from '../packages/resume/src/resume.ts';
 import { ResumeConflictError, type StoredResume } from '../packages/resume/src/resume-service.ts';

@@ -2,8 +2,8 @@
  * Composition root for the API process: every service is constructed here once, and route modules import
  * what they need. Startup checks for production configuration also live here.
  */
-import { AutoFixService } from '../../../packages/cv-check/src/autofix-service.ts';
-import { CvCheckService } from '../../../packages/cv-check/src/cv-check-service.ts';
+import { AutoFixService } from '../../../packages/ats-cv-check/src/autofix-service.ts';
+import { CvCheckService } from '../../../packages/ats-cv-check/src/cv-check-service.ts';
 import { vectorSearchFromEnv } from '../../../packages/vector-search/src/embedder.ts';
 import { SimilarJobs } from '../../../packages/vector-search/src/similar-jobs.ts';
 import { VectorIndex } from '../../../packages/vector-search/src/vector-index.ts';

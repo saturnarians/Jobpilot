@@ -1,7 +1,7 @@
 /** Browser script of the CV check page (resume.ts → renderResumeCheckPage). Only `import type` works here: nothing is bundled. */
-import type { CvCheck, Group } from '../../../../packages/cv-check/src/check.ts';
-import type { AtsRead } from '../../../../packages/cv-check/src/ats.ts';
-import type { Proposal } from '../../../../packages/cv-check/src/autofix-service.ts';
+import type { CvCheck, Group } from '../../../../packages/ats-cv-check/src/check.ts';
+import type { AtsRead } from '../../../../packages/ats-cv-check/src/ats.ts';
+import type { Proposal } from '../../../../packages/ats-cv-check/src/autofix-service.ts';
 
 interface CvFile { id: string; originalName: string }
 

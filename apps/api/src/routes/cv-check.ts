@@ -1,6 +1,6 @@
 /** Routes: CV check (docs/features/cv-check.md). Only autofix/apply changes the resume, with text the user accepted. */
-import { CvCheckError } from '../../../../packages/cv-check/src/cv-check-service.ts';
-import { AutoFixError } from '../../../../packages/cv-check/src/autofix-service.ts';
+import { CvCheckError } from '../../../../packages/ats-cv-check/src/cv-check-service.ts';
+import { AutoFixError } from '../../../../packages/ats-cv-check/src/autofix-service.ts';
 import { cvAutoFix, cvCheck } from '../composition.ts';
 import { rateLimit, readJson, send } from '../http/http.ts';
 import { NEXT, type AuthedContext } from './context.ts';
