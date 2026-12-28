@@ -195,8 +195,8 @@ export function writeCoverLetter({ resume, relevantSkills, jobTerms }: Tailored,
   }
   const sentences = chosen.map(({ role, roleIndex, text }, index) => {
     // Two points from the same role name it once: "As X at Y, I built… There, I also cut…".
-    const again = index > 0 && chosen[index - 1]!.roleIndex === roleIndex;
     const where = join([role.position, role.name], ' at ');
+    const again = where && index > 0 && chosen[index - 1]!.roleIndex === roleIndex;
     const body = text.replace(/[.;\s]+$/, '');
     if (again) return LEADING_VERB.test(body) ? `There, I also ${body.charAt(0).toLowerCase()}${body.slice(1)}.` : `${body}.`;
     return LEADING_VERB.test(body)

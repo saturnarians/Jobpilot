@@ -108,7 +108,7 @@ export async function startJourneySite(): Promise<JourneySite> {
   };
 }
 
-export const toLocal = (base: string, address: string) => address.startsWith(PUBLIC_ORIGIN) ? `${base}${address.slice(PUBLIC_ORIGIN.length)}` : address;
+export const toLocal = (base: string, address: string) => new URL(address).origin === PUBLIC_ORIGIN ? `${base}${address.slice(PUBLIC_ORIGIN.length)}` : address;
 export const toPublic = (base: string, address: string) => address.startsWith(base) ? `${PUBLIC_ORIGIN}${address.slice(base.length)}` : address;
 
 /** A real Chrome session that loads https://jobs.lever.co/... from the local site and reports the public address. */

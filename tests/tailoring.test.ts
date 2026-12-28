@@ -126,6 +126,9 @@ test('two points from the same job name the role once (found by the full-journey
   assert.match(letter, /As Backend Engineer at Example Labs, I built payment APIs in TypeScript and Node\.js on PostgreSQL\. There, I also cut failed payouts by 40%\./);
   assert.equal(letter.match(/As Backend Engineer at Example Labs/g)?.length, 1);
 
+  const unnamed = { ...resume, work: [{ highlights: resume.work[0]!.highlights }] };
+  assert.doesNotMatch(writeCoverLetter(tailorResume(unnamed, [], job), job), /There, I also/, 'no "There" when the role was never named');
+
   const two = { ...resume, work: [...resume.work, { name: 'Northwind', position: 'Developer', highlights: ['Led the move to Node.js'] }] };
   const both = writeCoverLetter(tailorResume(two, [], job), job);
   assert.match(both, /As Developer at Northwind, I led/, 'points from different jobs still name each role');
