@@ -1121,6 +1121,12 @@ This work is being continued in `/mnt/data/jobpilot-git-work`, cloned from the e
 - Results: careful 96.7 / careless 50.8 (7 hard) / templates 66.5 (47% coverage). Findings: SENSITIVE_QUESTION's \brate\b blocks "rate your SQL" (kept as case switcher/sql, not changed without the user); templates miss word forms ("test" vs "tests").
 - 2026-12-27 fix: SENSITIVE_QUESTION exempts "rate" only as a verb on both sides (after start/punctuation/you/please/to/and AND before your/the/each/how/on a scale/from N): "rate your SQL" is a skill question; "your rate on C2C" stays pay (tests/sensitive-question.test.ts). Eval: careful 100, careless 50.8 (8 hard).
 
+## 2026-12-28 — CV check (Resume → CV check, /api/v1/cv-check)
+
+- packages/ats-cv-check: check.ts (rules-only 100-point score: Impact 34, Brevity 22, Style 20, Sections 14, Soft skills 10; levelOf ENTRY/MID/SENIOR adapts targets; every Issue has path + edit link via editLink), relevancy.ts (posting split by headings/wording into REQUIRED ×3 / PREFERRED ×1 / MENTIONED ×1.5 over vocabulary.ts SKILLS; TERM_GROUPS spellings; whole-word with "." in the lookbehind, plurals; "go" never a variant; 80% skills + 20% titleSimilarity), ats.ts (compareRead: name/email/phone/titles/employers/years/skills/headings/unplaced share, plus the parsed text), cv-check-service.ts.
+- CvImportService.readForCheck returns lines and never throws NOTHING_FOUND. Routes: GET /api/v1/cv-check, GET /api/v1/cv-check/job?jobId|sessionId, POST /api/v1/cv-check/ats {cvId?} (20/h). Page /resume/check (new Resume tab) and "Check my CV for this job" on Jobs. Editor entries get ids work-N/education-N/projects-N and open from the URL hash.
+- AutoFix (AI rewrite, user approves) is the follow-up PR.
+
 ## 2026-12-28 — Default country (JOBPILOT_DEFAULT_COUNTRY, default NG)
 
 - ScoringDeps.defaultCountry; ScoringService.home() and runPass use #homeFrom: resume country, else the default, else none. Covers matching, recommendations' area filter, Autopilot's placeMatches, match coach and the "home" shown on Searches. readDefaultCountry (scoring-runtime): unset/'' → NG, 'none' → null, else a known 2-letter code or start-up error. Direct ScoringService constructions (tests) keep no default.
@@ -1132,3 +1138,7 @@ This work is being continued in `/mnt/data/jobpilot-git-work`, cloned from the e
 - App change: createPrefillRuntime(store, env, overrides = {}) with optional openSession / isPublicUrl (tests only; no env switch).
 - Mutation check: removing places[index] === 'YES' from the pipeline, or serving the wrong job page, fails the test.
 - Fix found by it: writeCoverLetter named the role twice for two points from one job; now "There, I also …".
+
+## 2026-12-28 — ats-cv-check name and the overview card
+
+- packages/cv-check renamed packages/ats-cv-check (user's name). Overview card #cv-card in pages/dashboard.ts + dashboard.client.ts showCvScore(): GET /api/v1/cv-check after the dashboard loads, only if resume.exists; top 3 checks by points lost, first issue's edit link; hidden on failure. Shortcut "CV check" → /resume/check.

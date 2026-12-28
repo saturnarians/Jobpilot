@@ -6,7 +6,8 @@ const shared = clientScript('app.client.ts');
 const editScript = shared + clientScript('resume.client.ts');
 const filesScript = shared + clientScript('resume-cv.client.ts');
 const profilesScript = shared + clientScript('profiles.client.ts');
-const TABS = [['/resume', 'Details'], ['/resume/experience', 'Experience'], ['/resume/skills', 'Skills'], ['/resume/cv', 'CV files'], ['/resume/profiles', 'Profiles']] as const;
+const checkScript = shared + clientScript('cv-check.client.ts');
+const TABS = [['/resume', 'Details'], ['/resume/experience', 'Experience'], ['/resume/skills', 'Skills'], ['/resume/cv', 'CV files'], ['/resume/check', 'CV check'], ['/resume/profiles', 'Profiles']] as const;
 
 function resumePage(path: typeof TABS[number][0], title: string, intro: string, content: string, script: string): { html: string; nonce: string } {
   return page(subnav('Resume', TABS, path) + frame(title, intro, content), script, title, '/resume');
@@ -73,4 +74,20 @@ export function renderResumeProfilesPage(): { html: string; nonce: string } {
 <label for="profile-name">Name</label><input id="profile-name" maxlength="80" placeholder="e.g. Backend Engineer">
 <button id="profile-create" type="button">Create profile</button><p id="profile-status" role="status"></p></section>
 <section aria-labelledby="profiles-title"><h2 id="profiles-title">Your profiles</h2><div id="profiles"></div></section>`, profilesScript);
+}
+
+/** CV check (docs/features/cv-check.md): score, fixes linked to the editor, and what an ATS reads. */
+export function renderResumeCheckPage(): { html: string; nonce: string } {
+  return resumePage('/resume/check', 'CV check', 'How recruiters and applicant tracking systems (ATS) read your CV, and what to fix first. It only suggests: your resume changes when you edit it.',
+    `<p id="check-status" role="status" aria-live="polite"></p>
+<section id="check-score" aria-labelledby="check-score-title" hidden><h2 id="check-score-title">Your score: <span id="check-total"></span>/100</h2>
+<p id="check-level" class="muted"></p><ul id="check-groups" class="check-groups"></ul></section>
+<section id="check-fixes" aria-labelledby="check-fixes-title" hidden><h2 id="check-fixes-title">What to fix</h2>
+<p class="muted">Biggest gains first. Each <strong>Edit</strong> opens the field.</p><ol id="check-list" class="check-list"></ol></section>
+<section id="check-ats" aria-labelledby="check-ats-title" hidden><h2 id="check-ats-title">Can an ATS read it?</h2>
+<p class="muted" id="check-ats-help">JobPilot reads the file the way a parser does (no AI) and compares what it got with your resume.</p>
+<p class="actions" id="check-ats-buttons"><button id="check-ats-generated" type="button" class="secondary">Check the CV JobPilot attaches</button></p>
+<div id="check-ats-result" hidden><p><strong id="check-ats-score"></strong></p><ul id="check-ats-items" class="check-ats-items"></ul>
+<details><summary>Text the parser read</summary><pre id="check-ats-text" class="check-ats-text"></pre></details></div></section>
+<p class="muted">To see how well your CV matches one job, open the job on <a href="/jobs">Jobs</a> and choose <strong>Check my CV for this job</strong>.</p>`, checkScript);
 }

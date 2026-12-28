@@ -21,6 +21,7 @@ flowchart TB
       routes["Feature routes<br/><small>apps/api/src/routes/*.ts</small>"]
       upload["CV upload: type check → scan → Word to PDF<br/><small>packages/storage/src/cv-storage.ts</small>"]
       cvimport["Fill resume from CV: preview → apply<br/><small>packages/cv-import</small>"]
+      cvcheck["ATS CV check: score, job match,<br/>what an ATS reads, AutoFix<br/><small>packages/ats-cv-check</small>"]
       aiRoute["AI routing: user's own key or<br/>platform model + shared daily budget<br/><small>packages/composition/src/ai-runtime.ts</small>"]
     end
 
@@ -69,6 +70,8 @@ flowchart TB
   routes -->|"4. fill resume from CV"| cvimport
   cvimport --> cvs
   cvimport --> db
+  routes -->|"check my CV"| cvcheck
+  cvcheck --> cvs
 
   %% AI
   routes --> aiRoute

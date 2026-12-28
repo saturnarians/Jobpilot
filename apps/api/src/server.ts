@@ -24,6 +24,7 @@ import { profileRoutes, profileEvidenceRoutes } from './routes/profile.ts';
 import { accountRoutes } from './routes/account.ts';
 import { ownAiRoutes } from './routes/own-ai.ts';
 import { resumeRoutes } from './routes/resume.ts';
+import { cvCheckRoutes } from './routes/cv-check.ts';
 import { autopilotRoutes } from './routes/autopilot.ts';
 import { prefillRoutes } from './routes/prefill.ts';
 import { jobRoutes } from './routes/jobs.ts';
@@ -180,6 +181,7 @@ const handle = async (request: IncomingMessage, response: ServerResponse) => {
     if ((await dashboardRoutes(authed)) !== NEXT) return;
     if ((await agentRoutes(authed)) !== NEXT) return;
     if ((await resumeRoutes(authed)) !== NEXT) return;
+    if ((await cvCheckRoutes(authed)) !== NEXT) return;
     if ((await autopilotRoutes(authed)) !== NEXT) return;
     if ((await prefillRoutes(authed)) !== NEXT) return;
     if ((await remoteApplyRoutes(authed)) !== NEXT) return;
