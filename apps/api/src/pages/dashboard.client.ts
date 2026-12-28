@@ -1,5 +1,6 @@
 /** Browser script of the Overview page (dashboard.ts). Only `import type` works here: nothing is bundled. */
 import type { Dashboard } from '../application/dashboard.ts';
+import type { CvCheck } from '../../../../packages/ats-cv-check/src/check.ts';
 
 const { byId, el, api, start, messageOf } = app;
 const SHOWN = 3;
@@ -34,7 +35,29 @@ void start(async () => {
 
   byId('coach').hidden = !suggestion;
   if (suggestion) { byId('coach').dataset.id = suggestion.id; byId('coach-message').textContent = suggestion.message; }
+  // Not waited for: the rest of the page never depends on the CV score.
+  if (data.resume.exists) void showCvScore();
 });
+
+const LEVELS: Record<CvCheck['level'], string> = { ENTRY: 'Entry level', MID: 'Mid level', SENIOR: 'Senior' };
+
+/** The CV score and the three checks that would gain the most points. Hidden if the check fails: the full page says why. */
+async function showCvScore() {
+  try {
+    const { data } = await api<{ data: CvCheck }>('/api/v1/cv-check');
+    byId('cv-card-total').textContent = String(data.score);
+    byId<HTMLMeterElement>('cv-card-meter').value = data.score;
+    byId('cv-card-level').textContent = LEVELS[data.level];
+    const gains = data.checks.filter((check) => check.points < check.max && check.issues.length)
+      .sort((a, b) => (b.max - b.points) - (a.max - a.points)).slice(0, SHOWN);
+    byId('cv-card-fixes').replaceChildren(...gains.map((check) => {
+      const issue = check.issues[0]!;
+      return el('li', [el('a', check.title, { href: issue.edit }), el('p', `${issue.fix} Up to ${Math.round((check.max - check.points) * 10) / 10} points.`, { class: 'muted' })]);
+    }));
+    byId('cv-card-none').hidden = gains.length > 0;
+    byId('cv-card').hidden = false;
+  } catch { byId('cv-card').hidden = true; }
+}
 
 /** The steps left before JobPilot can find and fill jobs. Returns whether the bar is showing. */
 function showSetup({ resume, queue, applications }: Dashboard): boolean {

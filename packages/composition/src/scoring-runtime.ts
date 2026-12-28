@@ -2,6 +2,7 @@
  * Builds the scoring service the same way for the API, the worker and the admin CLI.
  * AI scoring uses the configured model (JOBPILOT_LLM_*, docs/llm-strategy.md); without one, scores are rules-only estimates.
  */
+import { countryName } from '../../matching/src/places.ts';
 import type { DatabasePort } from '../../persistence/src/database-port.ts';
 import { ApiPersistence } from '../../persistence/src/api-persistence.ts';
 import type { ResumeService } from '../../resume/src/resume-service.ts';
@@ -25,7 +26,21 @@ export function readAiScoresPerDay(env: NodeJS.ProcessEnv = process.env): number
 export function createScoringService(store: DatabasePort, resumes: Pick<ResumeService, 'get'>, generation: GeneratorConfig | null = aiFromEnv(store),
   env: NodeJS.ProcessEnv = process.env): ScoringService {
   const perDay = readAiScoresPerDay(env);
-  return new ScoringService(store, { persistence: new ApiPersistence(store), resumes, generation: perDay > 0 ? generation : null, aiPerUserPerDay: perDay });
+  return new ScoringService(store, { persistence: new ApiPersistence(store), resumes, generation: perDay > 0 ? generation : null, aiPerUserPerDay: perDay,
+    defaultCountry: readDefaultCountry(env) });
+}
+
+/**
+ * JOBPILOT_DEFAULT_COUNTRY: the country assumed when a resume gives none. Unset: NG (JobPilot launches in Nigeria).
+ * `none`: no limit. Anything else must be a two-letter country code JobPilot knows, or start-up stops.
+ */
+export function readDefaultCountry(env: NodeJS.ProcessEnv = process.env): string | null {
+  const value = env.JOBPILOT_DEFAULT_COUNTRY?.trim();
+  if (value === undefined || value === '') return 'NG';
+  if (value.toLowerCase() === 'none') return null;
+  const code = value.toUpperCase();
+  if (!/^[A-Z]{2}$/.test(code) || !countryName(code)) throw new Error(`JOBPILOT_DEFAULT_COUNTRY must be a two-letter country code (such as NG) or none, not "${value}".`);
+  return code;
 }
 
 export function readPipelineCaps(env: NodeJS.ProcessEnv = process.env) {
