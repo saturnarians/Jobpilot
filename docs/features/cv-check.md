@@ -14,7 +14,11 @@ flowchart LR
   S --> F[Fixes, each with an Edit link]
 ```
 
-## The score (`packages/cv-check/src/check.ts`)
+
+**On the overview** (`/dashboard`): a "Your CV score" card shows the score, your level and the three checks that would
+gain the most points, each linking to the field to change, plus **Open CV check**. It loads after the rest of the page
+and hides itself if the check fails, so the overview never waits for it. The code lives in `packages/ats-cv-check`.
+## The score (`packages/ats-cv-check/src/check.ts`)
 
 | Group | Points | Checks |
 |---|---|---|
@@ -31,7 +35,7 @@ your headline, roles, study dates and work dates; the page says why. Entry level
 **Every issue names its field.** `work.1.highlights.0` becomes an **Edit** link to `/resume/experience#work-1`, which
 opens that job in the editor. Fixes are listed biggest gain first.
 
-## The match with a job (`packages/cv-check/src/relevancy.ts`)
+## The match with a job (`packages/ats-cv-check/src/relevancy.ts`)
 
 `GET /api/v1/cv-check/job?jobId=…` (or `?sessionId=…` for a job you opened).
 
@@ -44,7 +48,7 @@ opens that job in the editor. Fixes are listed biggest gain first.
   read as skills ("go live" is not Go, "node.js" does not mean JavaScript).
 - Missing skills are shown as *add it if you have used it, in a point that shows how*. Never added for you.
 
-## The ATS reading (`packages/cv-check/src/ats.ts`)
+## The ATS reading (`packages/ats-cv-check/src/ats.ts`)
 
 `POST /api/v1/cv-check/ats` with `{}` (the CV JobPilot generates and attaches) or `{ "cvId": "…" }` (a file you
 uploaded). The file is read by the same rules-only reader as CV import (pdfminer, Mammoth), then compared with your

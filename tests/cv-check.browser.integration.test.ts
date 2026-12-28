@@ -7,7 +7,7 @@ import { SqliteStore } from '../packages/persistence/src/sqlite-store.ts';
 
 const chrome = [process.env.JOBPILOT_CHROME_PATH, process.env.CHROME_BIN, '/usr/bin/google-chrome', '/usr/bin/chromium-browser', '/usr/bin/chromium'].find((path) => path && existsSync(path));
 
-test('CV check page: score, fixes with Edit links into the editor, the job match, accessible', { skip: !chrome && 'no Chrome on this machine', timeout: 90_000 }, async (t) => {
+test('CV check page: score, fixes with Edit links into the editor, the overview card, the job match, accessible', { skip: !chrome && 'no Chrome on this machine', timeout: 90_000 }, async (t) => {
   const api = await startApi();
   t.after(() => api.stop());
   const cookie = await signUp(api.base, 'cv-check-page@example.com');
@@ -47,6 +47,29 @@ test('CV check page: score, fixes with Edit links into the editor, the job match
   await page.waitForURL(/\/resume\/experience#work-1$/);
   await page.locator('#work-1[open]').waitFor();
   assert.equal(await page.locator('#work-0').evaluate((box) => (box as HTMLDetailsElement).open), false, 'only the linked job is opened');
+
+  // The overview shows the same score and the biggest gains, each opening the field to change.
+  await page.goto(`${api.base}/resume/check`);
+  await page.locator('#check-score:not([hidden])').waitFor();
+  const score = await page.locator('#check-total').innerText();
+  await page.goto(`${api.base}/dashboard`);
+  await page.locator('#cv-card:not([hidden])').waitFor();
+  assert.equal(await page.locator('#cv-card-total').innerText(), score, 'the same score as the CV check page');
+  const gains = page.locator('#cv-card-fixes li');
+  assert.ok(await gains.count() >= 1 && await gains.count() <= 3, 'up to three gains');
+  assert.match(await gains.first().locator('a').getAttribute('href') ?? '', /^\/resume/);
+  assert.match(await gains.first().innerText(), /Up to \d+ points\./);
+  // A failing check hides the card; the rest of the overview still works.
+  const errors: string[] = [];
+  page.on('pageerror', (error) => errors.push(error.message));
+  await page.route('**/api/v1/cv-check', (route) => route.fulfill({ status: 500, json: { error: { message: 'Busy.' } } }));
+  await page.reload();
+  await page.locator('#content-body:not([hidden])').waitFor();
+  await page.waitForResponse('**/api/v1/cv-check').catch(() => {});
+  assert.equal(await page.isVisible('#cv-card'), false);
+  assert.equal(await page.isVisible('#hero'), true);
+  assert.deepEqual(errors, []);
+  await page.unrouteAll();
 
   // A job's CV match on the Jobs page.
   await page.goto(`${api.base}/jobs`);

@@ -1,8 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { checkCv, editLink, levelOf, type CvCheck } from '../packages/cv-check/src/check.ts';
-import { jobRelevancy } from '../packages/cv-check/src/relevancy.ts';
-import { compareRead } from '../packages/cv-check/src/ats.ts';
+import { checkCv, editLink, levelOf, type CvCheck } from '../packages/ats-cv-check/src/check.ts';
+import { jobRelevancy } from '../packages/ats-cv-check/src/relevancy.ts';
+import { compareRead } from '../packages/ats-cv-check/src/ats.ts';
 import type { Resume } from '../packages/resume/src/resume.ts';
 
 const NOW = new Date('2026-12-28T00:00:00Z');

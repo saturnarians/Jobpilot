@@ -1,5 +1,5 @@
 /** Routes: CV check (docs/features/cv-check.md). Read-only: nothing here changes the resume. */
-import { CvCheckError } from '../../../../packages/cv-check/src/cv-check-service.ts';
+import { CvCheckError } from '../../../../packages/ats-cv-check/src/cv-check-service.ts';
 import { cvCheck } from '../composition.ts';
 import { rateLimit, readJson, send } from '../http/http.ts';
 import { NEXT, type AuthedContext } from './context.ts';
