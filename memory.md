@@ -1120,3 +1120,26 @@ This work is being continued in `/mnt/data/jobpilot-git-work`, cloned from the e
 - Own DailyCallBudget per run (never the app's shared budget). Exit 1 on hard failure or regression, 2 when --drafter model has no model.
 - Results: careful 96.7 / careless 50.8 (7 hard) / templates 66.5 (47% coverage). Findings: SENSITIVE_QUESTION's \brate\b blocks "rate your SQL" (kept as case switcher/sql, not changed without the user); templates miss word forms ("test" vs "tests").
 - 2026-12-27 fix: SENSITIVE_QUESTION exempts "rate" only as a verb on both sides (after start/punctuation/you/please/to/and AND before your/the/each/how/on a scale/from N): "rate your SQL" is a skill question; "your rate on C2C" stays pay (tests/sensitive-question.test.ts). Eval: careful 100, careless 50.8 (8 hard).
+
+## 2026-12-28 — CV check (Resume → CV check, /api/v1/cv-check)
+
+- packages/ats-cv-check: check.ts (rules-only 100-point score: Impact 34, Brevity 22, Style 20, Sections 14, Soft skills 10; levelOf ENTRY/MID/SENIOR adapts targets; every Issue has path + edit link via editLink), relevancy.ts (posting split by headings/wording into REQUIRED ×3 / PREFERRED ×1 / MENTIONED ×1.5 over vocabulary.ts SKILLS; TERM_GROUPS spellings; whole-word with "." in the lookbehind, plurals; "go" never a variant; 80% skills + 20% titleSimilarity), ats.ts (compareRead: name/email/phone/titles/employers/years/skills/headings/unplaced share, plus the parsed text), cv-check-service.ts.
+- CvImportService.readForCheck returns lines and never throws NOTHING_FOUND. Routes: GET /api/v1/cv-check, GET /api/v1/cv-check/job?jobId|sessionId, POST /api/v1/cv-check/ats {cvId?} (20/h). Page /resume/check (new Resume tab) and "Check my CV for this job" on Jobs. Editor entries get ids work-N/education-N/projects-N and open from the URL hash.
+- AutoFix (AI rewrite, user approves) is the follow-up PR.
+- AutoFix (follow-up PR): packages/ats-cv-check/src/autofix.ts (targetAt/withText for work|projects.N.highlights.M and basics.summary; addsNothing: meaningful words ⊆ original ∪ answer (∪ CV text for the summary), first word may be a STRONG verb, verb forms matched via base()/IRREGULAR, numbers never added/changed/lost; rulesFix; aiFix with budget DRAFTING, purpose TAILORED_CV) and autofix-service.ts (propose: AI only with generation preference on + model + calls left, else RULES with a note; apply: only if original text and resume version still match). Routes POST /api/v1/cv-check/autofix (60/h) and /autofix/apply. Page: Fix it → editable proposal, optional detail, Rewrite / Accept / Discard; outcome in the page status line.
+
+## 2026-12-28 — Default country (JOBPILOT_DEFAULT_COUNTRY, default NG)
+
+- ScoringDeps.defaultCountry; ScoringService.home() and runPass use #homeFrom: resume country, else the default, else none. Covers matching, recommendations' area filter, Autopilot's placeMatches, match coach and the "home" shown on Searches. readDefaultCountry (scoring-runtime): unset/'' → NG, 'none' → null, else a known 2-letter code or start-up error. Direct ScoringService constructions (tests) keep no default.
+- tests/default-country.test.ts: no-country resume → Nigeria, Africa, EMEA, worldwide, plain Remote match; US, UK, Kenya do not; KE resume wins; none = no limit.
+
+## 2026-12-28 — Full-journey test (pnpm test:journey)
+
+- tests/full-journey.browser.integration.test.ts + tests/support/journey-site.ts: fake employer on 127.0.0.1 (JobPilot-format feed, JSON-LD job pages, Lever-style /apply forms, /thanks). Real Python collector CLI (JOBPILOT_ALLOW_LOOPBACK_HTTP=1, terms URL required), createScoringService (rules, no AI), createPipelineService, InstantApplyService with real extractJobPostingFromHtml, createPrefillRuntime with real Chrome via redirectingSession (https://jobs.lever.co ↔ local). Two runs: with the user (both fills READY_FOR_REVIEW, approved submit → SUBMITTED, second approval refused) and Autopilot ("Remote - Nigeria" SUBMITTED once; plain "Remote" = UNCLEAR → filled and waits; second tick sends nothing). "Remote - US" excluded by country matching (#143), pastry by words. ~8 s.
+- App change: createPrefillRuntime(store, env, overrides = {}) with optional openSession / isPublicUrl (tests only; no env switch).
+- Mutation check: removing places[index] === 'YES' from the pipeline, or serving the wrong job page, fails the test.
+- Fix found by it: writeCoverLetter named the role twice for two points from one job; now "There, I also …".
+
+## 2026-12-28 — ats-cv-check name and the overview card
+
+- packages/cv-check renamed packages/ats-cv-check (user's name). Overview card #cv-card in pages/dashboard.ts + dashboard.client.ts showCvScore(): GET /api/v1/cv-check after the dashboard loads, only if resume.exists; top 3 checks by points lost, first issue's edit link; hidden on failure. Shortcut "CV check" → /resume/check.

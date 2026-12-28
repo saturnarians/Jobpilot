@@ -16,6 +16,7 @@
     "check": "node --check apps/extension/popup.js && node scripts/check-project.mjs",
     "test:identity": "node --experimental-strip-types --test tests/identity.test.ts",
     "test:phase1": "node --experimental-strip-types --test tests/identity.test.ts tests/application-persistence.test.ts tests/cv-storage.test.ts",
+    "test:journey": "node --experimental-strip-types --test tests/full-journey.browser.integration.test.ts",
     "test:collector": "PYTHONPATH=services/collector python3 -m unittest discover -s tests/collector -v",
     "typecheck": "tsc --noEmit",
     "test:all": "node --experimental-strip-types --test && pnpm test:collector && pnpm test:brain",

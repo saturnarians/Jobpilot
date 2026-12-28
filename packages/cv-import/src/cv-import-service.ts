@@ -100,6 +100,15 @@ export class CvImportService {
     return { resume: proposed, report };
   }
 
+  /**
+   * The CV check's ATS reading (docs/features/cv-check.md): what a parser gets from the uploaded file, its text
+   * included. Finding nothing is a result here, not an error.
+   */
+  async readForCheck(userId: string, tenantId: string, cvId: string): Promise<{ lines: CvLine[]; resume: Resume; report: ParseReport; fileName: string }> {
+    const { proposed, report, name, lines } = await this.#parse(userId, tenantId, cvId, undefined, true);
+    return { lines, resume: proposed, report, fileName: name };
+  }
+
   #rememberAiRead(userId: string, cvId: string, read: { resume: Resume; report: ParseReport }): void {
     const now = Date.now();
     for (const [key, entry] of this.#aiReads) if (now - entry.at >= AI_READ_TTL_MS) this.#aiReads.delete(key);
@@ -107,7 +116,8 @@ export class CvImportService {
   }
 
   async #parse(userId: string, tenantId: string, cvId: string,
-    reread?: (lines: CvLine[], rules: { resume: Resume; report: ParseReport }) => Promise<{ resume: Resume; report: ParseReport }>): Promise<{ proposed: Resume; report: ParseReport; name: string }> {
+    reread?: (lines: CvLine[], rules: { resume: Resume; report: ParseReport }) => Promise<{ resume: Resume; report: ParseReport }>,
+    allowEmpty = false): Promise<{ proposed: Resume; report: ParseReport; name: string; lines: CvLine[] }> {
     let original;
     try { original = await this.#files.read(userId, tenantId, cvId, 'original'); }
     catch (error) { if (error instanceof CvStorageError) throw new CvImportError('NOT_FOUND'); throw error; }
@@ -122,8 +132,8 @@ export class CvImportService {
     }
     const { resume, report } = reread ? await reread(rules.lines, rules) : rules;
     const found = Object.keys(resume).filter((key) => key !== 'basics').length + Object.keys(resume.basics ?? {}).length;
-    if (!found) throw new CvImportError('NOTHING_FOUND');
-    return { proposed: resume, report, name: original.fileName };
+    if (!found && !allowEmpty) throw new CvImportError('NOTHING_FOUND');
+    return { proposed: resume, report, name: original.fileName, lines: rules.lines };
   }
 
   /** DOCX through Mammoth; text boxes and some templates hide text from it, so fall back to the PDF copy when thin. */

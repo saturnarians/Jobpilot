@@ -74,7 +74,7 @@ test('replay: off by default; with a key, consent first, then a recording with a
   t.after(() => api.stop());
   const csp = (await fetch(`${api.base}/login`)).headers.get('content-security-policy')!;
   assert.ok(csp.includes(`connect-src 'self' ${posthog.host};`), csp);
-  assert.match(csp, /script-src 'nonce-[0-9a-f]+';/, 'no outside script source');
+  assert.match(csp, /script-src 'nonce-[A-Za-z0-9+/]{24}';/, 'no outside script source');
   const privacy = await (await fetch(`${api.base}/privacy`)).text();
   assert.ok(privacy.includes('id="screen-recordings"') && privacy.includes('Screen recordings:'), 'the policy describes it and lists PostHog');
 
