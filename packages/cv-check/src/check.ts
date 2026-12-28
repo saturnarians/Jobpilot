@@ -65,13 +65,13 @@ const pastOf = (word: string) => IRREGULAR[word] ?? (word.endsWith('e') ? `${wor
 const isStrong = (word: string) => STRONG.has(word) || STRONG.has(pastOf(word)) || (word.endsWith('s') && STRONG.has(pastOf(word.slice(0, -1))));
 
 const WEAK_OPENING = /^(responsible for|helped( to)?|assisted( in| with)?|worked (on|with)|involved in|duties included|tasked with|participated in|in charge of|handled|was responsible|i was|we were|did)\b/i;
-const FILLER = /\b(hard[- ]working|team player|detail[- ]oriented|results[- ]driven|go[- ]getter|synergy|think outside the box|self[- ]starter|highly motivated|passionate about|dynamic|rock ?star|ninja|guru|best[- ]in[- ]class|proven track record)\b/i;
+const FILLER = /\b(hard[- ]working|team player|detail[- ]oriented|results[- ]driven|go[- ]getter|synergy|think outside the box|self[- ]starter|highly motivated|passionate about|rock ?star|ninja|guru|best[- ]in[- ]class|proven track record)\b/i;
 const PRONOUN = /\b(I|me|my|we|our|us)\b/;
 const PASSIVE = /\b(was|were|been|being)\s+(\w+ed|built|led|made|given|taken|written|done|run|set|sold|won|taught)\b/i;
 const NUMBER = /\d|\b(one|two|three|four|five|six|seven|eight|nine|ten|twice|double[sd]?|half|dozens?|hundreds?|thousands?|millions?)\b/i;
 const GROWTH = /\b(led|lead|leading|mentor(ed|ing)?|managed|manage|owned|own|promoted|hired|coached|trained|headed|spearheaded|architected|founded)\b/i;
 const INITIATIVE = /\b(built|created|founded|organi[sz]ed|launched|won|started|initiated|volunteered|taught|published|shipped)\b/i;
-const OUTDATED = /^\s*(career )?objective\b|references (are )?available (up)?on request/i;
+const OUTDATED = /(?:^\s*(?:career )?objective\b)|(?:references (?:are )?available (?:up)?on request)/i;
 
 /** Soft skills, as shown in what a person did. "Team player" in a skills list shows nothing. */
 const SOFT: Array<{ name: string; shown: RegExp; fix: string }> = [

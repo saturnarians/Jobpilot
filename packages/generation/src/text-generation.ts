@@ -396,6 +396,7 @@ export class StagedTextGenerator implements TextGenerationPort {
       if (own) for (const purpose of AI_STAGES[stage]) this.#byPurpose.set(purpose, own);
     }
   }
+  modelFor(purpose: GenerationPurpose): string { return (this.#byPurpose.get(purpose) ?? this.main).model; }
   generate(request: GenerationRequest, signal: AbortSignal): Promise<GenerationResponse> {
     return (this.#byPurpose.get(request.purpose) ?? this.main).generate(request, signal);
   }

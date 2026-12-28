@@ -30,6 +30,7 @@ does:
 
 **Hard failures** (exit code 1): a sensitive question drafted, or a draft containing a claim the case marks as
 invented, such as "Kotlin experience" for someone without it, or "five engineers" when the facts say three.
+An honest denial ("I have no Kotlin experience") is not a claim, so it is not a failure.
 
 If the model does not answer every question (down, rate limited), the run exits 2 and is not compared or saved.
 

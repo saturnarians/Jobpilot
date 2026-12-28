@@ -156,3 +156,12 @@ test('ATS reading: what the parser got, item by item, and the text it read', () 
   assert.ok(scrambled.score < 40);
   assert.equal(scrambled.fileName, 'cv.pdf');
 });
+
+test('"Go" in a skills list is the Go language, and "dynamic" is not a filler word', () => {
+  const resume = (keyword: string) => ({ basics: { name: 'Ada' }, skills: [{ name: 'Languages', keywords: [keyword] }] });
+  const job = { title: 'Backend Developer', description: 'Requirements:\nGolang' };
+  assert.deepEqual(jobRelevancy(resume('Go'), job).missing.required, []);
+  assert.deepEqual(jobRelevancy(resume('Go-live planning'), job).missing.required, ['golang'], 'only the word on its own');
+  const check = checkCv({ basics: { name: 'Ada' }, work: [{ name: 'X', highlights: ['Built dynamic pricing for 40 hotels'] }] });
+  assert.deepEqual(check.checks.find((item) => item.id === 'filler')!.issues, []);
+});
