@@ -52,7 +52,7 @@ async function showCvScore() {
       .sort((a, b) => (b.max - b.points) - (a.max - a.points)).slice(0, SHOWN);
     byId('cv-card-fixes').replaceChildren(...gains.map((check) => {
       const issue = check.issues[0]!;
-      return el('li', [el('a', check.title, { href: issue.edit }), el('p', `${issue.fix} Up to ${check.max - check.points} points.`, { class: 'muted' })]);
+      return el('li', [el('a', check.title, { href: issue.edit }), el('p', `${issue.fix} Up to ${Math.round((check.max - check.points) * 10) / 10} points.`, { class: 'muted' })]);
     }));
     byId('cv-card-none').hidden = gains.length > 0;
     byId('cv-card').hidden = false;

@@ -14,10 +14,10 @@ flowchart LR
   S --> F[Fixes, each with an Edit link]
 ```
 
-
 **On the overview** (`/dashboard`): a "Your CV score" card shows the score, your level and the three checks that would
 gain the most points, each linking to the field to change, plus **Open CV check**. It loads after the rest of the page
 and hides itself if the check fails, so the overview never waits for it. The code lives in `packages/ats-cv-check`.
+
 ## The score (`packages/ats-cv-check/src/check.ts`)
 
 | Group | Points | Checks |
