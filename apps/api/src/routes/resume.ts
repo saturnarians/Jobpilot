@@ -5,16 +5,16 @@ import { cvImport, resumes } from '../composition.ts';
 import { CvImportError, type CvImportErrorCode } from '../../../../packages/cv-import/src/cv-import-service.ts';
 import { readChoices } from '../../../../packages/cv-import/src/merge.ts';
 import { rateLimit, send, readJson } from '../http/http.ts';
-import { exportContentTypes, exportFormats, toDocx, toPdf, type ExportFormat } from '../../../../packages/documents/src/document-export.ts';
+import { exportContentTypes, exportFormats, plainLetters, toDocx, toPdf, type ExportFormat } from '../../../../packages/documents/src/document-export.ts';
 import { renderBaseCv } from '../../../../packages/tailoring/src/tailor.ts';
 import type { Resume } from '../../../../packages/resume/src/resume.ts';
+import { NEXT, type AuthedContext } from './context.ts';
 
 /** "Adébáyọ̀ Ọlá" → "Adebayo-Ola-CV": ASCII only, so every browser and email client keeps the name. */
 export function cvFileName(resume: Resume, format: ExportFormat): string {
-  const name = (resume.basics?.name ?? '').normalize('NFD').replace(/\p{M}/gu, '').replace(/[^A-Za-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 60);
+  const name = plainLetters(resume.basics?.name ?? '').replace(/[^A-Za-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 60);
   return `${name ? `${name}-` : ''}CV.${format}`;
 }
-import { NEXT, type AuthedContext } from './context.ts';
 
 const IMPORT_ERRORS: Record<CvImportErrorCode, [number, string]> = {
   NOT_FOUND: [404, 'CV document not found.'],

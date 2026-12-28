@@ -15,12 +15,15 @@ const RESUME = {
 test('the PDF keeps a readable form of letters outside Latin-1 and spells out the naira sign', () => {
   const text = toPdf('Adébáyọ̀ Ọlá · Ṣẹ̀gun · Chiọma · ₦500 · José Müller').toString('latin1');
   assert.match(text, /\(Adébáyo Olá · Segun · Chioma · NGN 500 · José Müller\)/);
+  assert.match(toPdf('Ɗanjuma Ƙabiru Haɗejia · Łukasz').toString('latin1'), /\(Danjuma Kabiru Hadejia · Lukasz\)/, 'Hausa hooked letters have no accent to drop, but have a plain form');
   assert.match(toPdf('日本').toString('latin1'), /\(\?\?\)/, 'no base letter: still "?"');
 });
 
 test('file names are ASCII and fall back to CV', () => {
   assert.equal(cvFileName(RESUME, 'docx'), 'Adebayo-Ola-CV.docx');
   assert.equal(cvFileName({ basics: { name: '  "quotes"/slashes\\ ' } }, 'pdf'), 'quotes-slashes-CV.pdf');
+  assert.equal(cvFileName({ basics: { name: 'Ɗanjuma Ƙabiru' } }, 'pdf'), 'Danjuma-Kabiru-CV.pdf');
+  assert.equal(cvFileName({ basics: { name: 'Søren Weiß' } }, 'pdf'), 'Soren-Weiss-CV.pdf');
   assert.equal(cvFileName({}, 'pdf'), 'CV.pdf');
 });
 

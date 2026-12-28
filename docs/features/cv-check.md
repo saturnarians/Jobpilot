@@ -100,7 +100,7 @@ it applies (`renderBaseCv` in `packages/tailoring/src/tailor.ts`, files from `pa
 in plain letters ("Adébáyọ̀ Ọlá" → `Adebayo-Ola-CV.docx`). 60 downloads an hour per user.
 
 **Letters outside Western European text.** Word keeps every character. The PDF uses the standard Helvetica font,
-which has no Yoruba or Igbo letters, so it keeps the base letter instead of printing "?": "Adébáyọ̀ Ọlá" → "Adébáyo Olá",
+which has no Yoruba, Igbo or Hausa letters, so it keeps the base letter instead of printing "?": "Adébáyọ̀ Ọlá" → "Adébáyo Olá",
 "Ṣẹ̀gun" → "Segun", "₦" → "NGN". This also fixes the PDF attached to applications. Scripts with no base letter
 (Chinese, Arabic) still print "?" in the PDF: embedding a full Unicode font would fix that, at about 700 KB per file.
 

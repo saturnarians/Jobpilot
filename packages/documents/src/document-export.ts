@@ -45,13 +45,18 @@ function zip(files: [name: string, content: string][]): Buffer {
 const WIN_ANSI: Record<string, number> = { '•': 0x95, '—': 0x97, '–': 0x96, '‘': 0x91, '’': 0x92, '“': 0x93, '”': 0x94, '…': 0x85, '€': 0x80 };
 // Spelled out: the PDF's standard font has no glyph for them.
 const SPELLED: Record<string, string> = { '₦': 'NGN ', '₵': 'GHS ', '−': '-', '\u00a0': ' ' };
+/** Letters with no accent to drop: Hausa hooked letters, and a few European ones. */
+const PLAIN: Record<string, string> = { Ɓ: 'B', ɓ: 'b', Ɗ: 'D', ɗ: 'd', Ƙ: 'K', ƙ: 'k', Ƴ: 'Y', ƴ: 'y', Ł: 'L', ł: 'l', Đ: 'D', đ: 'd', ı: 'i', Œ: 'OE', œ: 'oe', Ø: 'O', ø: 'o', Æ: 'AE', æ: 'ae', ß: 'ss' };
+/** Letters without accents or hooks ("Adébáyọ̀" → "Adebayo", "Ɗanjuma" → "Danjuma"), for file names. */
+export const plainLetters = (text: string) => [...text.normalize('NFD').replace(/\p{M}/gu, '')].map((char) => PLAIN[char] ?? char).join('');
 const latin1 = (code: number) => code >= 0x20 && code <= 0xff;
 /** One character as WinAnsi bytes. Outside Latin-1, a letter keeps its base letter (Yoruba "ọ" → "o", "Ṣ" → "S")
  * rather than becoming "?", so names stay readable to people and parsers. The Word file keeps every character. */
 function winAnsiChar(char: string): number[] {
   if (WIN_ANSI[char] !== undefined) return [WIN_ANSI[char]!];
   if (latin1(char.charCodeAt(0))) return [char.charCodeAt(0)];
-  if (SPELLED[char] !== undefined) return [...SPELLED[char]!].map((c) => c.charCodeAt(0));
+  const spelled = SPELLED[char] ?? PLAIN[char];
+  if (spelled !== undefined) return [...spelled].map((c) => c.charCodeAt(0));
   const base = char.normalize('NFD').replace(/\p{M}/gu, '').normalize('NFC');
   if (base && base !== char && [...base].every((c) => latin1(c.charCodeAt(0)))) return [...base].map((c) => c.charCodeAt(0));
   return [0x3f];
