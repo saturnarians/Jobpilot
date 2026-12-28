@@ -61,7 +61,7 @@
     "@browserbasehq/stagehand": "^4.5.0",
     "@sentry/node": "^11.29.0",
     "better-sqlite3": "^13.2.0",
-    "nodemailer": "^11.1.0",
+    "nodemailer": "^11.2.0",
     "openid-client": "^6.9.1",
     "pino": "^10.4.0",
     "postgres": "^4.3.0",
@@ -76,7 +76,7 @@
     "@types/nodemailer": "^8.0.2",
     "@types/smtp-server": "^3.5.13",
     "playwright": "1.66.1",
-    "smtp-server": "^3.23.1",
+    "smtp-server": "^3.23.2",
     "tailwindcss": "^4.3.5",
     "typescript": "^7.1.2"
   },

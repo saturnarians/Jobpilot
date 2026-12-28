@@ -18,8 +18,8 @@ importers:
         specifier: ^13.2.0
         version: 13.2.0
       nodemailer:
-        specifier: ^11.1.0
-        version: 11.1.0
+        specifier: ^11.2.0
+        version: 11.2.0
       openid-client:
         specifier: ^6.9.1
         version: 6.9.1
@@ -58,8 +58,8 @@ importers:
         specifier: 1.66.1
         version: 1.66.1
       smtp-server:
-        specifier: ^3.23.1
-        version: 3.23.1
+        specifier: ^3.23.2
+        version: 3.23.2
       tailwindcss:
         specifier: ^4.3.5
         version: 4.3.5
@@ -1140,12 +1140,8 @@ packages:
       encoding:
         optional: true
 
-  nodemailer@10.6.7:
-    resolution: {integrity: sha512-oM3qCUHeOdWD7Y88IymeI/zl33dbg585hKl49e1inGhb5Z9fSOGSdrXXTCkbw6389t6Dhwf369nyF1z2tGnvLQ==}
-    engines: {node: '>=20.0.0'}
-
-  nodemailer@11.1.0:
-    resolution: {integrity: sha512-Bg69Z1Pb+k6fYoeoyJsNLmRWflW+sINpDq8+Ad5QDyEOT32qk/NpH6elDIqkrcEe7PHLrlRN+RJZp6z0nDFN0w==}
+  nodemailer@11.2.0:
+    resolution: {integrity: sha512-JZ4P/tTPelOob20ST41L/4VxkE8PST2lAgTSPsWds0mzy0tT/k3gT7tQiAYrhT72YHIY5wgx4qGGNM/pQgT6Tg==}
     engines: {node: '>=20.0.0'}
 
   oauth4webapi@3.8.9:
@@ -1285,8 +1281,8 @@ packages:
       '@types/node':
         optional: true
 
-  smtp-server@3.23.1:
-    resolution: {integrity: sha512-6Y/fYd3ijO+d3+3/ac2MK8pXhYz6w8J3Q5IAHzxuydfzBsaWp+1pNKFqq4urjcWPvg8uMhuA2zhQF0vpgARs0w==}
+  smtp-server@3.23.2:
+    resolution: {integrity: sha512-EGrqfDC3OsVAylPf4xnVCBXYz7p7l9bMm7w9pS0+lGs5RWa3cUwytiDRhu1UghjkbKZAUQyVHKwzbrqPxChd5g==}
     engines: {node: '>=20.0.0'}
 
   sonic-boom@4.2.1:
@@ -2221,9 +2217,7 @@ snapshots:
     dependencies:
       whatwg-url: 5.0.0
 
-  nodemailer@10.6.7: {}
-
-  nodemailer@11.1.0: {}
+  nodemailer@11.2.0: {}
 
   oauth4webapi@3.8.9: {}
 
@@ -2414,9 +2408,9 @@ snapshots:
       '@types/node': 26.6.12
     optional: true
 
-  smtp-server@3.23.1:
+  smtp-server@3.23.2:
     dependencies:
-      nodemailer: 11.1.0
+      nodemailer: 11.2.0
       punycode.js: 2.3.1
 
   sonic-boom@4.2.1:
