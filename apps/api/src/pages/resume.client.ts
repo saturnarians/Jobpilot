@@ -76,8 +76,17 @@ function entryBlock<K extends ListKey>(section: K, entry: Entry<K>, open: boolea
 
 const showEntries = <K extends ListKey>(section: K, resume: Resume) => {
   const list = (resume[section] || []) as Entry<K>[];
-  byId(section).replaceChildren(...list.map((entry) => entryBlock(section, entry, list.length === 1)));
+  byId(section).replaceChildren(...list.map((entry, index) => Object.assign(entryBlock(section, entry, list.length === 1), { id: `${section}-${index}` })));
 };
+
+/** A CV check "Edit" link (#work-2, #b-summary): open that entry and bring the field into view. */
+function openFromLink() {
+  const target = location.hash.length > 1 ? document.getElementById(decodeURIComponent(location.hash.slice(1))) : null;
+  if (!target) return;
+  if (target instanceof HTMLDetailsElement) target.open = true;
+  target.scrollIntoView({ block: 'center' });
+  (target.querySelector<HTMLElement>('input, textarea') ?? target).focus({ preventScroll: true });
+}
 const readEntries = <K extends ListKey>(section: K) => [...document.querySelectorAll<Block<K>>('#' + section + ' > details')].map((box) => box.read());
 
 const isNetwork = (network: string) => (item: { network?: string }) => (item.network || '').toLowerCase() === network.toLowerCase();
@@ -187,4 +196,5 @@ void start(async () => {
   if (has('work-where')) await showWhere();
   byId('first').hidden = stored !== null;
   statusNode.textContent = stored ? 'Version ' + stored.version + ' · saved ' + new Date(stored.updatedAt).toLocaleString() : '';
+  openFromLink();
 });

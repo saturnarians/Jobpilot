@@ -107,5 +107,6 @@ export function clientScript(file: string): string {
 
 export function cryptoNonce(): string {
   // Nonce is only a CSP allowance for this one generated page response.
-  return randomBytes(18).toString('hex');
+  // base64, not hex: hex often has a run of 12 digits, which the CI security scan reads as a card number.
+  return randomBytes(18).toString('base64');
 }

@@ -79,6 +79,11 @@ export interface ScoringDeps {
   generation: GeneratorConfig | null;
   /** AI fit scores per user per UTC day (JOBPILOT_AI_SCORES_PER_USER_PER_DAY). */
   aiPerUserPerDay: number;
+  /**
+   * The country assumed when a resume gives none (JOBPILOT_DEFAULT_COUNTRY, ISO code; JobPilot launches in Nigeria).
+   * Null: no limit for such users. A resume's own country always wins.
+   */
+  defaultCountry?: string | null;
   now?: () => Date;
 }
 
@@ -218,7 +223,7 @@ export class ScoringService {
     }
 
     // 1. Candidates, each tied to the most permissive search that found it.
-    const home = homePlaces(resume?.basics?.location);
+    const home = this.#homeFrom(resume?.basics?.location);
     const candidates = new Map<string, { job: ScorableJob; search: SavedSearch }>();
     for (const search of searches) {
       const { rows } = await this.deps.persistence.listJobs({ query: search.query, location: search.location, home, unclearPlaces: true, workMode: search.workMode,
@@ -372,7 +377,13 @@ export class ScoringService {
 
   /** The user's country, where searches without a location look. */
   async home(userId: string, tenantId: string): Promise<Place[]> {
-    return homePlaces((await this.deps.resumes.get(userId, tenantId))?.resume.basics?.location);
+    return this.#homeFrom((await this.deps.resumes.get(userId, tenantId))?.resume.basics?.location);
+  }
+
+  /** Where the person lives: from their resume, else the server's default country, else nowhere (no limit). */
+  #homeFrom(location: Parameters<typeof homePlaces>[0]): Place[] {
+    const home = homePlaces(location);
+    return home.length || !this.deps.defaultCountry ? home : [{ country: this.deps.defaultCountry }];
   }
 
   /** Whether each job is open where its search looks (or, for "Anywhere", in the user's country). Unknown is UNCLEAR; the wrong `searchMode` is NO. */

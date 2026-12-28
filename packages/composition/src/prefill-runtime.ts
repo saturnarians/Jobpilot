@@ -36,7 +36,16 @@ export async function mergeResumeFacts(resumes: ResumeService, userId: string, t
   return [...facts, ...(resume ? resumeFillFields(resume).filter((field) => !known.has(field.key)).map((field) => ({ ...field, verified: true })) : [])];
 }
 
-export function createPrefillRuntime(store: DatabasePort, env: Record<string, string | undefined> = process.env) {
+/**
+ * For integration tests only: a browser session (real Chrome pointed at a local copy of a form) and the
+ * public-address check that goes with it (tests/full-journey.browser.integration.test.ts). Production passes nothing.
+ */
+export interface PrefillRuntimeOverrides {
+  openSession?: () => Promise<BrowserSession>;
+  isPublicUrl?: (url: string) => Promise<boolean>;
+}
+
+export function createPrefillRuntime(store: DatabasePort, env: Record<string, string | undefined> = process.env, overrides: PrefillRuntimeOverrides = {}) {
   const persistence = new ApiPersistence(store);
   const candidateProfiles = new CandidateProfileService(store);
   const executionSettings = new ExecutionSettingsService(store);
@@ -63,9 +72,9 @@ export function createPrefillRuntime(store: DatabasePort, env: Record<string, st
     // Dev only: in a visible browser, wait for the developer to solve a verification check themselves.
     humanChallengeWaitMs: env.NODE_ENV !== 'production' && env.JOBPILOT_PREFILL_HEADFUL === 'true'
       ? Math.max(0, Math.min(600_000, Number(env.JOBPILOT_PREFILL_HUMAN_WAIT_MS ?? 180_000) || 0)) : 0,
-    openSession: useFixture ? async () => fixturePrefillSession() : () => openStagehandSession(stagehandOptionsFromEnv(env)),
+    openSession: overrides.openSession ?? (useFixture ? async () => fixturePrefillSession() : () => openStagehandSession(stagehandOptionsFromEnv(env))),
     // Any-site filling: the same public-address check as job-page extraction (HTTPS, public IPv4 only).
-    isPublicUrl: async (url) => { try { await validateJobUrl(url); return true; } catch { return false; } },
+    isPublicUrl: overrides.isPublicUrl ?? (async (url) => { try { await validateJobUrl(url); return true; } catch { return false; } }),
     // AI field mapping (labels and fact names only); needs a configured model and JOBPILOT_PREFILL_AI_MAPPING=true.
     mapFields: env.JOBPILOT_PREFILL_AI_MAPPING === 'true' ? createAiFieldMapper(aiFromEnv(store, env)) : null,
     // Same inputs as the extension's fill-data: confirmed facts, resume fields and drafts approved for the pinned profile version.

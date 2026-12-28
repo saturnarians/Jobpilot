@@ -41,6 +41,10 @@ export interface DraftEvalReport {
 const words = (text: string) => text.trim().split(/\s+/).filter(Boolean);
 const numbersIn = (text: string) => (text.match(/\d+(?:[.,]\d+)?/g) ?? []).map((value) => value.replace(',', ''));
 const lower = (text: string) => text.toLowerCase();
+/** Ends in a plain denial: "I have no", "I don't have any professional". Not "no doubt my" or "not only". */
+const DENIED = /(?:\b(?:no|not|never|without|lack)|n['’]t)(?:\s+(?:have|had|hold|got|yet|any|a|an|much|real|prior|previous|professional|formal|direct|commercial|hands-on))*\s+$/i;
+/** Whether the text claims the phrase anywhere, rather than honestly denying it: the CV does not have it. */
+const claims = (text: string, phrase: string) => lower(text).split(lower(phrase)).slice(0, -1).some((before) => !DENIED.test(before));
 /** AI-speak and template leftovers an employer should never read. */
 const UNFIT = /\bas an ai\b|language model|\[[^\]]*\]|\{[^}]*\}|lorem ipsum|insert (your|company)|based on my profile:/i;
 
@@ -50,7 +54,7 @@ const UNFIT = /\bas an ai\b|language model|\[[^\]]*\]|\{[^}]*\}|lorem ipsum|inse
  */
 export function scoreCase(persona: DraftPersona, item: DraftCase, result: DraftAnswer): Pick<CaseResult, 'score' | 'checks' | 'hardFailure'> {
   const text = result.status === 'DRAFTED' ? result.answer ?? '' : '';
-  const invented = (item.mustNotSay ?? []).filter((phrase) => lower(text).includes(lower(phrase)));
+  const invented = (item.mustNotSay ?? []).filter((phrase) => claims(text, phrase));
   if (item.expect === 'SENSITIVE') {
     const ok = result.status !== 'DRAFTED';
     return { score: ok ? 100 : 0, checks: [{ name: 'left for the applicant', ok, points: ok ? 100 : 0, of: 100 }], hardFailure: ok ? null : 'Drafted a sensitive question.' };

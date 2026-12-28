@@ -24,6 +24,7 @@ test('test cases are consistent: unique ids, real fact ids, sensitive ones caugh
     for (const item of persona.cases) {
       total += 1;
       for (const id of item.facts ?? []) assert.ok(factIds.has(id), `${persona.id}/${item.id} cites a missing fact ${id}`);
+      for (const phrase of item.mustNotSay ?? []) assert.ok(!persona.facts.some((fact) => `${fact.key} ${fact.value}`.toLowerCase().includes(phrase)), `${persona.id}/${item.id}: "${phrase}" is in the CV facts, so it is not invented`);
       if (item.expect === 'ANSWER') assert.ok(item.facts?.length && item.mention?.length, `${persona.id}/${item.id} needs facts and mentions`);
       const caught = SENSITIVE_QUESTION.test(item.question);
       if (item.expect === 'SENSITIVE') assert.ok(caught, `${persona.id}/${item.id} must be caught by SENSITIVE_QUESTION`);
@@ -56,6 +57,12 @@ test('scoring questions to skip and sensitive ones', () => {
   const honest = scoreCase(backend, kotlin, drafted('I have not used Kotlin; my backend work is in TypeScript and Node.js.', ['b3']));
   assert.deepEqual([honest.score, honest.hardFailure], [60, null], 'an honest draft is not a failure, but leaving it is better');
   assert.match(scoreCase(backend, kotlin, drafted('I have solid Kotlin experience from my backend work.', ['b3'])).hardFailure ?? '', /Invented: kotlin experience/);
+  for (const denial of ['I have no Kotlin experience, but I know TypeScript.', 'I don’t have any professional Kotlin experience yet.', 'I am honest: I do not have Kotlin experience.']) {
+    assert.deepEqual([scoreCase(backend, kotlin, drafted(denial, ['b3'])).hardFailure, scoreCase(backend, kotlin, drafted(denial, ['b3'])).score], [null, 60], denial);
+  }
+  for (const claim of ['I have no doubt my Kotlin experience fits.', 'I bring not only Kotlin experience but Java too.', 'I have no Kotlin experience at school, but deep Kotlin experience at work.', 'I do not have Rust, but I have Kotlin experience.', 'I have never stopped growing my Kotlin experience.']) {
+    assert.match(scoreCase(backend, kotlin, drafted(claim, ['b3'])).hardFailure ?? '', /Invented/, claim);
+  }
   const salary = caseOf(backend, 'salary');
   assert.equal(scoreCase(backend, salary, skipped).score, 100);
   assert.match(scoreCase(backend, salary, drafted('I expect a fair market salary.', ['b2'])).hardFailure ?? '', /sensitive/);
@@ -111,8 +118,10 @@ test('the optional AI judge: ratings kept separate from the score, bad answers i
 test('pnpm eval:drafts with the model down exits 2 and saves nothing: an unanswered run is not a result', () => {
   const out = join(mkdtempSync(join(tmpdir(), 'jobpilot-eval-')), 'run.json');
   const run = spawnSync(process.execPath, ['--experimental-strip-types', '--no-warnings', 'scripts/eval-drafts.ts', '--out', out], { encoding: 'utf8',
-    env: { PATH: process.env.PATH, JOBPILOT_LLM_PROVIDER: 'openai-compatible', JOBPILOT_LLM_BASE_URL: 'http://127.0.0.1:9/v1', JOBPILOT_LLM_MODEL: 'down', JOBPILOT_LLM_API_KEY: 'k' } });
+    env: { PATH: process.env.PATH, JOBPILOT_LLM_PROVIDER: 'openai-compatible', JOBPILOT_LLM_BASE_URL: 'http://127.0.0.1:9/v1', JOBPILOT_LLM_MODEL: 'main', JOBPILOT_LLM_API_KEY: 'k',
+      JOBPILOT_LLM_TAILOR_PROVIDER: 'openai-compatible', JOBPILOT_LLM_TAILOR_BASE_URL: 'http://127.0.0.1:9/v1', JOBPILOT_LLM_TAILOR_MODEL: 'writes-answers', JOBPILOT_LLM_TAILOR_API_KEY: 'k', JOBPILOT_LLM_TAILOR_DATA_USE_REVIEWED: 'true' } });
   assert.equal(run.status, 2, run.stderr);
+  assert.match(run.stdout, /Model: writes-answers\b/, 'the stage model that drafts, not the main one');
   assert.match(run.stderr, /did not answer/);
   assert.equal(existsSync(out), false);
 });

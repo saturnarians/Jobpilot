@@ -17,7 +17,7 @@ const password = process.env.JOBPILOT_CHECK_PASSWORD;
 
 const PUBLIC = ['/login', '/signup', '/reset-password', '/verify-email', '/privacy', '/terms'];
 // The admin pages are checked with data when the check account is an admin (as in CI), else as the "admins only" message.
-const SIGNED_IN = ['/dashboard', '/queue', '/applications', '/form-fills', '/automation', '/automation/agents', '/jobs', '/jobs?view=recommended', '/jobs/chat', '/resume', '/resume/experience', '/resume/skills', '/resume/cv', '/account', '/account/ai', '/account/connections', '/account/data', '/launch',
+const SIGNED_IN = ['/dashboard', '/queue', '/applications', '/form-fills', '/automation', '/automation/agents', '/jobs', '/jobs?view=recommended', '/jobs/chat', '/resume', '/resume/experience', '/resume/skills', '/resume/cv', '/resume/check', '/account', '/account/ai', '/account/connections', '/account/data', '/launch',
   '/admin', '/admin/queues', '/admin/users', '/admin/results', '/admin/sources', '/admin/agents', '/admin/accounts', '/admin/audit'];
 const BLOCKING = new Set(['serious', 'critical']);
 

@@ -144,10 +144,34 @@ function showDetail(job: Job) {
   el('p', detailFacts(job).map(chip), { class: 'chips' }), actions(job, result), result);
   if (job.fit?.reasons.length) detail.append(el('div', [el('h3', 'How it fits you'), el('p', job.fit.reasons.join(' '))], { class: 'job-fit' }));
   if (job.missing?.length) detail.append(el('h3', 'Not shown in your profile'), el('p', job.missing.map(chip), { class: 'chips' }));
+  detail.append(cvMatch(job));
   detail.append(description, el('p', source ? el('a', credit, { href: source, target: '_blank', rel: 'noopener noreferrer' }) : credit, { class: 'muted attribution' }));
   detail.hidden = false;
   if (job.description !== undefined) showDescription(job, description); else void loadRest(job, description);
 }
+interface CvMatch { score: number; keywords: number | null; title: { closest: string | null; similarity: number }; missing: { required: string[]; preferred: string[] };
+  skills: Array<{ skill: string; matched: boolean }> }
+/** "Check my CV for this job" (docs/features/cv-check.md): the job's skills your resume shows and the ones it does not. */
+function cvMatch(job: Job): HTMLElement {
+  const box = el('div', '', { class: 'cv-match' });
+  const check = el('button', 'Check my CV for this job', { type: 'button', class: 'secondary' });
+  const note = el('p', '', { class: 'muted', role: 'status' });
+  box.append(check, note);
+  check.addEventListener('click', () => void act(check, note, 'Comparing your CV with this job…', async () => {
+    const { data } = await api<{ data: CvMatch }>(`/api/v1/cv-check/job?jobId=${encodeURIComponent(job.id)}`);
+    const found = data.skills.filter((item) => item.matched).length;
+    const lines = [
+      el('li', data.keywords === null ? 'The posting names no skills JobPilot knows, so this compares job titles only.' : `Your CV shows ${found} of the ${data.skills.length} skills this job asks for.`),
+      ...(data.missing.required.length ? [el('li', ['Required, not on your CV: ', el('strong', data.missing.required.join(', '))])] : []),
+      ...(data.missing.preferred.length ? [el('li', `Nice to have, not on your CV: ${data.missing.preferred.join(', ')}`)] : []),
+      ...(data.missing.required.length || data.missing.preferred.length ? [el('li', 'Add one only if you have used it, in a point that shows how.', { class: 'muted' })] : []),
+    ];
+    box.replaceChildren(el('h3', `CV match: ${data.score}/100`), el('ul', lines), el('p', el('a', 'Improve your CV in general', { href: '/resume/check' })));
+    return '';
+  }));
+  return box;
+}
+
 function showDescription(job: Job, holder: HTMLElement) {
   holder.replaceChildren(el('h3', 'About the job'), ...(job.description ? [el('pre', job.description)] : [el('p', 'The source gives no description. Open the original posting below.', { class: 'muted' })]));
   if (job.paySource === 'TEXT') holder.prepend(el('p', 'The pay was read from the description.', { class: 'muted' }));
