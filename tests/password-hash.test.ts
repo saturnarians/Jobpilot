@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { randomBytes, scryptSync } from 'node:crypto';
 import { setTimeout as delay } from 'node:timers/promises';
 import { PasswordBusyError, PasswordHasher, passwordHasherFromEnv } from '../packages/identity/src/password-hash.ts';
-import { SIGN_IN_LIMITS, emailLimitKey } from '../apps/api/src/http/sign-in-limits.ts';
+import { SIGN_IN_LIMITS, emailLimitKey, networkOf } from '../apps/api/src/http/sign-in-limits.ts';
 
 test('hashes in the same format as before, so passwords saved with scryptSync still work', async () => {
   const hasher = new PasswordHasher();
@@ -61,4 +61,9 @@ test('sign-in limits: generous per address, tight per email; email keys are hash
   assert.notEqual(emailLimitKey('login', 'ada@example.com'), emailLimitKey('register', 'ada@example.com'));
   assert.doesNotMatch(emailLimitKey('login', 'ada@example.com'), /ada|example/);
   assert.equal(emailLimitKey('login', 42), emailLimitKey('login', ''));
+  assert.equal(networkOf('203.0.113.7'), '203.0.113.7');
+  assert.equal(networkOf('2001:db8:1:2:aaaa::1'), '2001:db8:1:2::/64');
+  assert.equal(networkOf('2001:0DB8:1:2:3:4:5:6'), '2001:db8:1:2::/64', 'one IPv6 connection is one network');
+  assert.equal(networkOf('2001:db8::1'), '2001:db8:0:0::/64');
+  assert.notEqual(networkOf('2001:db8:1:3::1'), networkOf('2001:db8:1:2::1'));
 });

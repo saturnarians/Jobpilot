@@ -30,12 +30,12 @@ need about 4 cores to all get in within a minute (on 2 cores, 3,172 did within t
 
 Mobile networks in Nigeria (MTN, Airtel, Glo) put thousands of customers behind one address (CGNAT). A limit per
 address alone refused real people: 490 of 500 in a load test. Each form now has a generous limit per address, which
-still stops one machine flooding, and a tight limit per email, which protects each account from password guessing
-whatever addresses the guesses come from (`apps/api/src/http/sign-in-limits.ts`):
+still stops one machine flooding, and a limit per email (`apps/api/src/http/sign-in-limits.ts`). Signing in is tight per
+email *and* network (an IPv4 address, or an IPv6 /64), so a stranger's wrong guesses do not lock the owner out:
 
 | Form | Per address | Per email | Window |
 |---|---|---|---|
-| Sign in | 1,000 | 10 | 15 min |
+| Sign in | 1,000 | 10 from one network, 100 in all | 15 min |
 | Sign up | 60 | 3 | 1 h |
 | Resend verification | 30 | 3 | 15 min |
 | Password reset request | 50 | 3 | 15 min |
@@ -50,7 +50,8 @@ Behind Caddy the address is the real client's (`JOBPILOT_TRUST_PROXY=1`, only fr
   site stopping. More CPU cores shorten the wait; making the hash cheaper would too, but would make stolen hashes
   faster to crack, so it stays.
 - **More tries per address.** One address can now try 1,000 sign-ins in 15 minutes, against 10 before. Each account
-  still gets 10 wrong passwords per 15 minutes from anywhere, which is what stops password guessing; attackers with
-  many addresses were never stopped by the per-address limit anyway.
+  gets 10 tries per 15 minutes from one network and 100 from everywhere, which is what stops password guessing.
+- **Lockout needs many networks.** Someone guessing from 10 or more networks at once can still use up an account's 100
+  tries and block its sign-in for up to 15 minutes.
 - **Busy answers are retries, not failures.** A 503 under load is expected; the alert that matters is
   `JobPilotEventLoopBlocked` (event loop held over 200 ms at p99 for 10 minutes).
