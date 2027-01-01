@@ -135,3 +135,42 @@ One core checks about 24 passwords a second; capacity grows with cores. Details:
 
 Every run made the same 794 calls for the same 60 users: no user scored twice. With a real provider, its
 concurrency limit sets the ceiling (`--max-parallel`). Details: [orchestration.md](orchestration.md).
+
+## On PostgreSQL
+
+Both load tests take `--database-url` in place of `--db` (`scripts/load/load-database.ts`). Make the PostgreSQL
+simulator database once from the SQLite one:
+
+```bash
+pnpm db:up                                                   # Fedora: podman (docs/operations/postgres.md)
+pnpm sim:users --users 5000 --jobs 10000 --keep
+psql postgres://jobpilot:jobpilot_local_only@127.0.0.1:5432/postgres -c 'CREATE DATABASE jobpilot_sim'
+DATABASE_URL=postgres://jobpilot:jobpilot_local_only@127.0.0.1:5432/jobpilot_sim pnpm db:copy-to-postgres --from /tmp/jobpilot-sim-XXXX/sim.sqlite
+pnpm load:signin   --database-url postgres://…/jobpilot_sim --users 2000
+pnpm load:pipeline --database-url postgres://…/jobpilot_sim --users 60 --lanes 16
+```
+
+The sign-in test removes the sessions and rate-limit rows it made. The pipeline test works on a copy
+(`CREATE DATABASE … TEMPLATE`, a few seconds for 1.2 million rows) and drops it at the end.
+
+### SQLite vs PostgreSQL (2027-01-01, same 2 vCPU workspace, 5,000-user simulator, PostgreSQL 18 + pgvector on the same machine)
+
+| Test | SQLite | PostgreSQL |
+|---|---|---|
+| 2,000 logins, API on 2 cores (`--no-pin`) | all signed in, 45.5 s (44/s) | all signed in, 47.2 s (42/s) |
+| 2,000 logins, API on 1 core (two runs each) | 1,792 / 1,653 signed in (23–25/s) | 1,692 / 1,695 signed in (24/s) |
+| Pipeline, 60 users, 16 lanes | 475 AI calls/min, 100 s | 506 AI calls/min, 94 s |
+| Pipeline, 60 users, 2 `worker-ai` processes | 293/min | 290/min |
+| Pipeline, 300 users, 2 processes × 16 lanes (32 in flight) | 1,053/min, 220 s, 5,000 users ≈ 1 h | 1,122/min, 212 s, 5,000 users ≈ 1 h |
+
+What it shows:
+
+- **The database is not the bottleneck at this size.** Sign-ins are limited by the password check, at about 24 per core
+  per second. The pipeline is limited by AI latency and lanes. Both databases give the same numbers within noise, and
+  PostgreSQL is 3–7% faster when many workers write at once.
+- **PostgreSQL costs no speed on one machine**, even though its server shared the 2 cores with the API, the workers
+  and the load generator.
+- **What PostgreSQL adds is room to grow:** workers on other machines, more processes without one write lock, and
+  vector and trigram indexes. That doesn't show on one 2-core machine.
+- The 1-core sign-in runs also fall short on SQLite. A single core checks about 24 passwords a second, so 2,000 logins
+  need more than the pages' minute of retries. Give the API more cores (accounts.md#password-checks-under-load).

@@ -5,7 +5,7 @@ import { percentile } from './concurrent-lib.ts';
 export type SurgeSample = [startMs: number, durationMs: number, status: number];
 
 export interface SurgeSummary {
-  users: number; rampSeconds: number; sameIp: boolean; seconds: number;
+  users: number; rampSeconds: number; sameIp: boolean; database?: 'sqlite' | 'postgres'; seconds: number;
   signedIn: number; perSecond: number; statuses: Record<string, number>;
   login: { p50: number; p95: number; max: number };
   health: { p50: number; p95: number; max: number; samples: number };
@@ -19,7 +19,7 @@ export function fakeAddress(index: number): string {
 }
 
 export function summarizeSurge(samples: SurgeSample[], seconds: number, health: SurgeSummary['health'], eventLoop: SurgeSummary['eventLoop'],
-  run: { users: number; ramp: number; sameIp: boolean }): SurgeSummary {
+  run: { users: number; ramp: number; sameIp: boolean; database?: 'sqlite' | 'postgres' }): SurgeSummary {
   const durations = samples.map((sample) => sample[1]).sort((a, b) => a - b);
   const statuses: Record<string, number> = {};
   for (const sample of samples) statuses[sample[2]] = (statuses[sample[2]] ?? 0) + 1;
@@ -33,7 +33,7 @@ export function summarizeSurge(samples: SurgeSample[], seconds: number, health: 
         ? `Failing: only ${signedIn} of ${samples.length} signed in.`
         : `Healthy: ${signedIn} signed in; the rest of the site stayed under ${health.max} ms.`;
   return {
-    users: run.users, rampSeconds: run.ramp, sameIp: run.sameIp, seconds: Number(seconds.toFixed(1)),
+    users: run.users, rampSeconds: run.ramp, sameIp: run.sameIp, ...(run.database ? { database: run.database } : {}), seconds: Number(seconds.toFixed(1)),
     signedIn, perSecond: Math.round(signedIn / Math.max(0.001, seconds)), statuses,
     login: { p50: percentile(durations, 0.5), p95: percentile(durations, 0.95), max: Math.round(durations.at(-1) ?? 0) },
     health, eventLoop, verdict,
@@ -42,7 +42,7 @@ export function summarizeSurge(samples: SurgeSample[], seconds: number, health: 
 
 export function surgeTable(summary: SurgeSummary): string {
   return [
-    `${summary.users} logins over ${summary.rampSeconds} s${summary.sameIp ? ' from one address' : ''}, done in ${summary.seconds} s`,
+    `${summary.database ? `[${summary.database}] ` : ''}${summary.users} logins over ${summary.rampSeconds} s${summary.sameIp ? ' from one address' : ''}, done in ${summary.seconds} s`,
     `Signed in: ${summary.signedIn} (${summary.perSecond}/s). HTTP status counts: ${Object.entries(summary.statuses).map(([status, count]) => `${status === '0' ? 'no answer' : status}=${count}`).join(', ')}`,
     `Login time:     p50 ${summary.login.p50} ms, p95 ${summary.login.p95} ms, slowest ${summary.login.max} ms`,
     `/health meanwhile: p50 ${summary.health.p50} ms, p95 ${summary.health.p95} ms, slowest ${summary.health.max} ms (${summary.health.samples} checks)`,

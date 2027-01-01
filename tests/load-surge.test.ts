@@ -37,3 +37,11 @@ test('the stand-in model answers each purpose, counts repeats and peak parallel 
   assert.equal(model.stats.peakParallel, 2);
   assert.ok(model.stats.repeats >= 1, 'the same job_fit request again is a repeat');
 });
+
+test('a load test takes exactly one database: a SQLite file or a postgres:// URL', async () => {
+  const { chooseSource } = await import('../scripts/load/load-database.ts');
+  assert.match(String(chooseSource('a.sqlite', 'postgres://x/y')), /not both/);
+  assert.match(String(chooseSource(undefined, 'mysql://x/y')), /postgres:\/\//);
+  assert.deepEqual(chooseSource(undefined, 'postgres://u@h:5432/jobpilot_sim'), { url: 'postgres://u@h:5432/jobpilot_sim' });
+  assert.match(String(chooseSource('/no/such/file.sqlite', undefined)), /pnpm sim:users/);
+});
