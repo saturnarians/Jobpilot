@@ -10,6 +10,7 @@
  *      so an estimate never puts a job in front of you.
  */
 import { agentAllowedSql } from '../../agents/src/agent-service.ts';
+import { readTenantFairShare, recordTurn } from '../../persistence/src/fair-turns.ts';
 import { randomUUID } from 'node:crypto';
 import type { DatabasePort } from '../../persistence/src/database-port.ts';
 import { COMPANY_COLUMNS, COMPANY_JOIN, type ApiPersistence } from '../../persistence/src/api-persistence.ts';
@@ -203,6 +204,38 @@ export class ScoringService {
     const cutoff = new Date(this.now().getTime() - intervalMs).toISOString();
     return this.database.query(`SELECT s.user_id AS "userId", s.tenant_id AS "tenantId" FROM saved_searches s JOIN users u ON u.id = s.user_id AND u.suspended_at IS NULL
       WHERE s.active = 1 AND ${agentAllowedSql('scorer', 's.user_id')} GROUP BY s.user_id, s.tenant_id HAVING MIN(COALESCE(s.last_run_at, '')) < $1 ORDER BY MIN(COALESCE(s.last_run_at, '')) ASC LIMIT $2`, [cutoff, limit]);
+  }
+
+  /**
+   * Claims the next user due for scoring, for `owner`, until `leaseMs` from now (docs/operations/orchestration.md).
+   * Durable, so two worker processes (or lanes) never score the same user at once, and a crashed process's users
+   * come back when the lease ends. Tenants under their fair share go first, then the longest-waiting user.
+   */
+  async claimDue(owner: string, intervalMs: number, leaseMs: number, fairShare = readTenantFairShare()): Promise<{ userId: string; tenantId: string } | null> {
+    const now = this.now();
+    const nowIso = now.toISOString();
+    const cutoff = new Date(now.getTime() - intervalMs).toISOString();
+    return this.database.transaction(async (tx) => {
+      await tx.execute('DELETE FROM scoring_claims WHERE lease_until <= $1', [nowIso]);
+      const row = await tx.queryOne<{ userId: string; tenantId: string }>(`WITH due AS (
+          SELECT s.user_id, s.tenant_id, MIN(COALESCE(s.last_run_at, '')) AS first FROM saved_searches s JOIN users u ON u.id = s.user_id AND u.suspended_at IS NULL
+          WHERE s.active = 1 AND ${agentAllowedSql('scorer', 's.user_id')} AND NOT EXISTS (SELECT 1 FROM scoring_claims c WHERE c.user_id = s.user_id)
+          GROUP BY s.user_id, s.tenant_id HAVING MIN(COALESCE(s.last_run_at, '')) < $1),
+        t AS (SELECT tenant_id, COUNT(*) AS running FROM scoring_claims GROUP BY tenant_id)
+        SELECT d.user_id AS "userId", d.tenant_id AS "tenantId" FROM due d LEFT JOIN t ON t.tenant_id = d.tenant_id
+        ORDER BY COALESCE(t.running, 0) >= $2, COALESCE(t.running, 0), d.first LIMIT 1`, [cutoff, fairShare]);
+      if (!row) return null;
+      await tx.execute('INSERT INTO scoring_claims (user_id, tenant_id, owner, lease_until) VALUES ($1, $2, $3, $4)',
+        [row.userId, row.tenantId, owner, new Date(now.getTime() + leaseMs).toISOString()]);
+      await recordTurn(tx, 'scoring', row.userId, row.tenantId, nowIso);
+      return row;
+    });
+  }
+
+  /** Ends a claim: at once after a pass, or keeps it until `retryAfterMs` from now after a failure (no hot retry loop). */
+  async releaseClaim(userId: string, owner: string, retryAfterMs = 0): Promise<void> {
+    if (retryAfterMs > 0) await this.database.execute('UPDATE scoring_claims SET lease_until = $1 WHERE user_id = $2 AND owner = $3', [new Date(this.now().getTime() + retryAfterMs).toISOString(), userId, owner]);
+    else await this.database.execute('DELETE FROM scoring_claims WHERE user_id = $1 AND owner = $2', [userId, owner]);
   }
 
   // ---- Scoring pass -----------------------------------------------------------------------------------------

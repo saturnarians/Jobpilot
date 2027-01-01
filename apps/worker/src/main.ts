@@ -265,39 +265,40 @@ async function telegramPollLoop(): Promise<void> {
   }
 }
 
-/** Users a lane is scoring now, plus users whose last pass failed, held back for a while so they cannot block the line. */
-const scoringHeld = new Set<string>();
 const SCORING_RETRY_MS = 5 * 60_000;
+// A pass makes at most 15 AI calls, each within the model's time limit, so 30 minutes is well past the longest one.
+const SCORING_LEASE_MS = 30 * 60_000;
 
 /**
- * One scoring lane: takes the user who has waited longest and is not in another lane, so a slow model only delays that user.
- * `dueBefore` limits scoring to users last scored before that time (so --once scores each user once).
+ * One scoring lane (docs/operations/orchestration.md). Users are claimed durably in the database (scoring_claims),
+ * so lanes here and in other worker-ai processes never score the same user at once, and a claim left by a crashed
+ * process ends with its lease. Tenants under their fair share go first, then the user who has waited longest.
  */
 async function scoringLane(lane: number, dueBefore?: number): Promise<void> {
   if (dueBefore === undefined && recommendationIntervalMs === 0) return; // background scoring is off
+  const owner = `${workerId}:score-${lane}`;
   while (!stopping) {
     loops.tick(`scoring-${lane}`);
     try {
       const interval = dueBefore !== undefined ? Date.now() - dueBefore : recommendationIntervalMs;
-      const due = (await scoring.usersDue(interval, scoringHeld.size + 1)).find((user) => !scoringHeld.has(user.userId));
-      if (due) { await scoreUser(due); continue; }
+      const due = await scoring.claimDue(owner, interval, SCORING_LEASE_MS);
+      if (due) { await scoreUser(due, owner); continue; }
     } catch (error) { failed('scheduler_failed', error); }
     if (once) return;
     await sleep(Math.max(pollMs, 1_000));
   }
 }
 
-async function scoreUser({ userId, tenantId }: { userId: string; tenantId: string }): Promise<void> {
-  scoringHeld.add(userId);
+async function scoreUser({ userId, tenantId }: { userId: string; tenantId: string }, owner: string): Promise<void> {
   try {
     const result = await traced('score', () => scoring.runPass(userId, tenantId), () => true);
     if (result.searches) await recordAgentRun(store, 'scorer', userId, `Checked ${result.candidates} job${result.candidates === 1 ? '' : 's'}, queued ${result.queued}`);
     log('info', 'recommendations_pass', { candidates: result.candidates, reused: result.reused, ai: result.aiScored, aiFromCache: result.aiReused, rules: result.rulesScored,
       queued: result.queued, aiStopped: result.aiStoppedBecause ?? 'none' });
-    scoringHeld.delete(userId);
+    await scoring.releaseClaim(userId, owner);
   } catch (error) {
     failed('scheduler_failed', error);
-    setTimeout(() => scoringHeld.delete(userId), SCORING_RETRY_MS).unref();
+    await scoring.releaseClaim(userId, owner, SCORING_RETRY_MS).catch(() => undefined);
   }
 }
 

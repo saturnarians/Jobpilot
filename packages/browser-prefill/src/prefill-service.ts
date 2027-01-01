@@ -5,6 +5,7 @@
  */
 import { randomUUID } from 'node:crypto';
 import type { StepChooser } from '../../step-chooser/src/decision-model.ts';
+import { priorityOf, readTenantFairShare, recordTurn, turnOrder } from '../../persistence/src/fair-turns.ts';
 import type { DatabasePort } from '../../persistence/src/database-port.ts';
 import type { PlanFact, PlanMaterials } from './field-plan.ts';
 import { AUTOPILOT_OFF, type AutopilotFlags } from './autopilot.ts';
@@ -47,6 +48,8 @@ export interface RehearsalInputs {
   chooseStep?: StepChooser;
 }
 export interface PrefillServiceDependencies {
+  /** Running forms per tenant before other tenants go first (JOBPILOT_TENANT_FAIR_SHARE, fair-turns.ts). */
+  tenantFairShare?: number;
   loadInputs: (task: { sessionId: string; userId: string; tenantId: string }) => Promise<RehearsalInputs>;
   openSession: () => Promise<BrowserSession>;
   enabledAdapters: () => Set<PrefillAdapterId>;
@@ -178,8 +181,8 @@ export class PrefillRehearsalService {
         approvedFingerprint = reviewed.fingerprint;
       }
       await tx.execute(`INSERT INTO prefill_rehearsals(id,session_id,user_id,tenant_id,idempotency_key,form_url,adapter_id,mode,consent_scope,consented_at,submit_consented_at,status,
-        approved_from,approved_fingerprint,created_at,updated_at)
-        VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,'QUEUED',$12,$13,$14,$15)`,
+        approved_from,approved_fingerprint,created_at,updated_at,priority)
+        VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,'QUEUED',$12,$13,$14,$15,${priorityOf(key)})`,
         [id, input.sessionId, input.userId, input.tenantId, key, target.formUrl, target.adapterId, mode, PREFILL_CONSENT_SCOPE, now, mode === 'SUBMIT' ? now : null,
           approvedFrom, approvedFingerprint, now, now]);
       const row = await tx.queryOne<Row>(`SELECT ${COLUMNS} FROM prefill_rehearsals WHERE id=$1`, [id]);
@@ -248,17 +251,29 @@ export class PrefillRehearsalService {
     const nowIso = now.toISOString();
     return this.database.transaction(async (tx) => {
       // A RUNNING row with an expired lease belonged to a process that died; rehearsals never submit, so re-running is safe.
+      // 1. Whose turn (fair-turns.ts): tenants under their fair share, clicks before the pipeline's own work, then the
+      // tenant and user with the fewest browsers running and served longest ago. Reads only waiting and running rows.
+      const turn = await tx.queryOne<{ userId: string }>(`WITH ready AS (
+          SELECT user_id, tenant_id, MIN(priority) AS priority, MIN(created_at) AS first FROM (
+            SELECT user_id, tenant_id, priority, created_at FROM prefill_rehearsals WHERE status = 'QUEUED'
+            UNION ALL SELECT user_id, tenant_id, priority, created_at FROM prefill_rehearsals WHERE status = 'RUNNING' AND lease_until <= $1)
+          GROUP BY user_id, tenant_id),
+        busy AS (SELECT user_id, tenant_id FROM prefill_rehearsals WHERE status = 'RUNNING' AND lease_until > $1),
+        t AS (SELECT tenant_id, COUNT(*) AS running FROM busy GROUP BY tenant_id),
+        u AS (SELECT user_id, COUNT(*) AS running FROM busy GROUP BY user_id)
+        SELECT r.user_id AS "userId" FROM ready r LEFT JOIN t ON t.tenant_id = r.tenant_id LEFT JOIN u ON u.user_id = r.user_id
+        LEFT JOIN queue_turns q ON q.queue = 'prefill' AND q.user_id = r.user_id
+        ORDER BY ${turnOrder('prefill', '$2')} LIMIT 1`, [nowIso, this.deps.tenantFairShare ?? readTenantFairShare()]);
+      if (!turn) return null;
+      // 2. That user's next form: their clicks first, then oldest.
       const row = await tx.queryOne<{ id: string; sessionId: string; userId: string; tenantId: string; formUrl: string; consentedAt: string; attempts: number;
         status: string; mode: 'REHEARSAL' | 'SUBMIT'; submitConsentedAt: string | null; approvedFingerprint: string | null }>(
         `SELECT id,session_id AS "sessionId",user_id AS "userId",tenant_id AS "tenantId",form_url AS "formUrl",consented_at AS "consentedAt",attempts,
          status,mode,submit_consented_at AS "submitConsentedAt",approved_fingerprint AS "approvedFingerprint"
-         FROM prefill_rehearsals p WHERE status='QUEUED' OR (status='RUNNING' AND lease_until<=$1)
-         -- Fair share: the user with the fewest browsers running goes first, so one user's batch cannot starve the rest.
-         ORDER BY (SELECT COUNT(*) FROM prefill_rehearsals r WHERE r.user_id=p.user_id AND r.status='RUNNING' AND r.lease_until>$1),
-           -- Then users take turns, which also works with a single browser.
-           COALESCE((SELECT MAX(r.updated_at) FROM prefill_rehearsals r WHERE r.user_id=p.user_id AND r.attempts>0), ''), created_at
-         LIMIT 1 FOR UPDATE`, [nowIso]);
+         FROM prefill_rehearsals WHERE user_id = $1 AND (status='QUEUED' OR (status='RUNNING' AND lease_until<=$2))
+         ORDER BY priority, created_at LIMIT 1 FOR UPDATE`, [turn.userId, nowIso]);
       if (!row) return null;
+      await recordTurn(tx, 'prefill', row.userId, row.tenantId, nowIso);
       if (row.status === 'RUNNING' && row.mode === 'SUBMIT') {
         // A submit run that died may already have sent the form: record it as unknown, never run it again.
         await tx.execute(`UPDATE prefill_rehearsals SET status='SUBMISSION_UNKNOWN',reason=$1,lease_until=NULL,updated_at=$2,completed_at=$2 WHERE id=$3`,

@@ -1,3 +1,4 @@
+import { priorityOf, readTenantFairShare, recordTurn, turnOrder } from '../../persistence/src/fair-turns.ts';
 import { createHash, randomUUID } from 'node:crypto';
 import type { DatabasePort, QueryExecutor } from '../../persistence/src/database-port.ts';
 import { extractJobPosting,judgePage, extractJobPostingFromSnapshot, type JobExtractionResult, type JobPageSnapshot, type NormalizedJobPosting } from '../../extraction/src/job-posting-extractor.ts';
@@ -21,6 +22,8 @@ type Dependencies = {
   /** AI second opinion on pasted pages (extraction/page-kind.ts); without it the fixed rules decide. */
   askPageKind?:ReturnType<typeof createPageJudge>;
   maxAttempts?:number;
+  /** Pages being read per tenant before other tenants go first (JOBPILOT_TENANT_FAIR_SHARE, fair-turns.ts). */
+  tenantFairShare?:number;
   retryBaseMs?:number;
   retryMaxMs?:number;
   random?:()=>number;
@@ -37,6 +40,7 @@ export class InstantApplyService {
   private readonly extractSnapshot:(snapshot:JobPageSnapshot,sourceUrl:string)=>Promise<JobExtractionResult>|JobExtractionResult;
   private readonly askPageKind:Dependencies['askPageKind'];
   private readonly maxAttempts:number;
+  private readonly tenantFairShare:number;
   private readonly retryBaseMs:number;
   private readonly retryMaxMs:number;
   private readonly random:()=>number;
@@ -49,6 +53,7 @@ export class InstantApplyService {
     this.extractSnapshot=dependencies.extractSnapshot??extractJobPostingFromSnapshot;
     this.askPageKind=dependencies.askPageKind;
     this.maxAttempts=boundedInteger(dependencies.maxAttempts??5,1,10);
+    this.tenantFairShare=dependencies.tenantFairShare??readTenantFairShare();
     this.retryBaseMs=boundedInteger(dependencies.retryBaseMs??1_000,100,60_000);
     this.retryMaxMs=boundedInteger(dependencies.retryMaxMs??15*60_000,this.retryBaseMs,60*60_000);
     this.random=dependencies.random??Math.random;
@@ -92,8 +97,8 @@ export class InstantApplyService {
           return {session:existingSession,created:false};
         }
         if(snapshot)await tx.execute('INSERT INTO instant_apply_snapshots(session_id,snapshot_json,created_at) VALUES($1,$2,$3)',[id,JSON.stringify(snapshot),now]);
-        await tx.execute(`INSERT INTO instant_apply_outbox(id,session_id,status,attempts,max_attempts,available_at,created_at,updated_at)
-          VALUES($1,$2,'PENDING',0,$3,$4,$5,$6)`,[outboxId,id,this.maxAttempts,now,now,now]);
+        await tx.execute(`INSERT INTO instant_apply_outbox(id,session_id,status,attempts,max_attempts,available_at,created_at,updated_at,priority)
+          VALUES($1,$2,'PENDING',0,$3,$4,$5,$6,$7)`,[outboxId,id,this.maxAttempts,now,now,now,priorityOf(idempotencyKey)]);
         const created=await this.getSessionWith(tx,id,userId,tenantId);
         if(!created)throw new InstantApplyError('Could not create intake session.','CONFLICT');
         return {session:created,created:true};
@@ -251,17 +256,31 @@ export class InstantApplyService {
           updated_at=$1,completed_at=$1 WHERE id=$2 AND user_id=$3 AND tenant_id=$4 AND status='PROCESSING'`,
           [nowIso,item.sessionId,item.userId,item.tenantId]);
       }
+      // Whose turn (fair-turns.ts): tenants under their fair share, pages a person pasted before the pipeline's own,
+      // then the tenant and user with the fewest pages being read and served longest ago. Reads only ready and running rows.
+      const ready=`(o.status='PENDING' AND o.available_at<=$1) OR (o.status='PROCESSING' AND o.lease_until<=$1)`;
+      const turn=await tx.queryOne<{userId:string}>(`WITH r0 AS (
+          SELECT s.user_id,s.tenant_id,o.priority,o.available_at FROM instant_apply_outbox o JOIN instant_apply_sessions s ON s.id=o.session_id
+          WHERE o.status='PENDING' AND o.available_at<=$1 AND o.attempts<o.max_attempts AND s.status IN ('PENDING','PROCESSING')
+          UNION ALL SELECT s.user_id,s.tenant_id,o.priority,o.available_at FROM instant_apply_outbox o JOIN instant_apply_sessions s ON s.id=o.session_id
+          WHERE o.status='PROCESSING' AND o.lease_until<=$1 AND o.attempts<o.max_attempts AND s.status IN ('PENDING','PROCESSING')),
+        ready AS (SELECT user_id,tenant_id,MIN(priority) AS priority,MIN(available_at) AS first FROM r0 GROUP BY user_id,tenant_id),
+        busy AS (SELECT s.user_id,s.tenant_id FROM instant_apply_outbox o JOIN instant_apply_sessions s ON s.id=o.session_id WHERE o.status='PROCESSING' AND o.lease_until>$1),
+        t AS (SELECT tenant_id,COUNT(*) AS running FROM busy GROUP BY tenant_id),
+        u AS (SELECT user_id,COUNT(*) AS running FROM busy GROUP BY user_id)
+        SELECT r.user_id AS "userId" FROM ready r LEFT JOIN t ON t.tenant_id=r.tenant_id LEFT JOIN u ON u.user_id=r.user_id
+        LEFT JOIN queue_turns q ON q.queue='intake' AND q.user_id=r.user_id
+        ORDER BY ${turnOrder('intake','$2')} LIMIT 1`,[nowIso,this.tenantFairShare]);
+      if(!turn)return null;
       const row=await tx.queryOne<IntakeTask>(`SELECT o.id AS "outboxId",o.session_id AS "sessionId",
         s.user_id AS "userId",s.tenant_id AS "tenantId",s.source_url AS "sourceUrl",
         p.snapshot_json AS "snapshotJson",o.attempts AS attempts,o.max_attempts AS "maxAttempts"
         FROM instant_apply_outbox o JOIN instant_apply_sessions s ON s.id=o.session_id
         LEFT JOIN instant_apply_snapshots p ON p.session_id=s.id
-        WHERE ((o.status='PENDING' AND o.available_at<=$1) OR (o.status='PROCESSING' AND o.lease_until<=$1))
-          AND o.attempts<o.max_attempts AND s.status IN ('PENDING','PROCESSING')
-        -- Users take turns (least recently served first), so one user's batch cannot hold up the rest.
-        ORDER BY COALESCE((SELECT MAX(o2.updated_at) FROM instant_apply_sessions s2 JOIN instant_apply_outbox o2 ON o2.session_id=s2.id
-          WHERE s2.user_id=s.user_id AND s2.tenant_id=s.tenant_id AND o2.attempts>0),''),o.available_at,o.created_at LIMIT 1 FOR UPDATE OF o`,[nowIso]);
+        WHERE s.user_id=$2 AND (${ready}) AND o.attempts<o.max_attempts AND s.status IN ('PENDING','PROCESSING')
+        ORDER BY o.priority,o.available_at,o.created_at LIMIT 1 FOR UPDATE OF o`,[nowIso,turn.userId]);
       if(!row)return null;
+      await recordTurn(tx,'intake',row.userId,row.tenantId,nowIso);
       const changed=await tx.execute(`UPDATE instant_apply_outbox SET status='PROCESSING',attempts=attempts+1,
         lease_owner=$1,lease_until=$2,updated_at=$3
         WHERE id=$4 AND attempts<max_attempts AND
