@@ -196,7 +196,7 @@ The parts of JobPilot that act without a click each time. Each one has an off sw
 
 - **Are they running?** `/admin` and `/admin/queues` (*Background processes*): every worker loop reports a heartbeat, and a loop stuck for 15 minutes raises an alert.
 - **Are they doing good work?** `/admin/results` → *Form filling* (how many fields were filled and correct), *Matches* (median, zero-match users, coach suggestions applied or declined).
-- **What did they do?** The worker logs one JSON line per pass (`recommendations_pass`, `pipeline_advanced`, `match_coach_sweep`), without job URLs, page content or personal data: `$C logs -f worker`.
+- **What did they do?** The worker logs one JSON line per pass (`recommendations_pass`, `pipeline_advanced`, `match_coach_sweep`), without job URLs, page content or personal data: `$C logs -f worker worker-ai worker-browser` (scoring is in `worker-ai`, form filling in `worker-browser`; [worker-roles.md](worker-roles.md)).
 - **Stop one:** `/admin/agents`, for everyone or for one user ([agents.md](../features/agents.md)). Or set `JOBPILOT_RECOMMENDATIONS_INTERVAL_MINUTES=0` (scoring), or the pipeline caps to `0`, and restart the worker. Customers can switch the pipeline off per search themselves.
 
 ---

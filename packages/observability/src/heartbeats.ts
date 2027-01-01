@@ -7,7 +7,8 @@
  */
 import type { DatabasePort } from '../../persistence/src/database-port.ts';
 
-export type HeartbeatService = 'worker' | 'collector' | 'backup';
+/** "worker", or "worker:<roles>" for a worker that runs only some roles (worker-roles.ts). */
+export type HeartbeatService = 'worker' | `worker:${string}` | 'collector' | 'backup';
 export interface Heartbeat { service: HeartbeatService; instance: string; startedAt: string; lastSeenAt: string; details: Record<string, unknown> }
 
 export class Heartbeats {

@@ -7,6 +7,7 @@ import { SqliteStore } from '../packages/persistence/src/sqlite-store.ts';
 import { AuthService } from '../packages/identity/src/auth-service.ts';
 import { Heartbeats, LoopTracker, pingHeartbeatUrl, readHeartbeatUrl } from '../packages/observability/src/heartbeats.ts';
 import { readThresholds, SystemStatus, type ModuleConfig } from '../packages/observability/src/status.ts';
+import { heartbeatName, parseWorkerRoles, rolesOf } from '../packages/observability/src/worker-roles.ts';
 import { ActivityRecorder, RetentionService } from '../packages/observability/src/retention.ts';
 import { Metrics, metricsAuthorized, moduleOf, readMetricsToken } from '../packages/observability/src/metrics.ts';
 import { redactEvent, tracesSampleRate } from '../packages/observability/src/errors.ts';
@@ -78,6 +79,59 @@ test('status: each module separately; silent processes are DOWN, stuck loops and
   report = await status.report();
   assert.equal(level(report, 'worker'), 'DOWN');
   assert.ok(!JSON.stringify(report).includes('jobs.example.com'), 'no URLs in the status report');
+});
+
+test('alert thresholds left unset are minutes, like the set ones', () => {
+  assert.deepEqual(readThresholds({}), readThresholds({ JOBPILOT_ALERT_WORKER_STALE_MINUTES: '3', JOBPILOT_ALERT_COLLECTOR_STALE_MINUTES: '45',
+    JOBPILOT_ALERT_QUEUE_AGE_MINUTES: '15', JOBPILOT_ALERT_BACKUP_STALE_MINUTES: String(26 * 60) }));
+  assert.equal(readThresholds({}).workerStaleSeconds, 180);
+});
+
+test('worker roles: all by default, a checked list otherwise, and a heartbeat name per set of roles', () => {
+  assert.deepEqual(parseWorkerRoles(undefined), ['pages', 'ai', 'browser', 'scheduler']);
+  assert.deepEqual(parseWorkerRoles(' ALL '), ['pages', 'ai', 'browser', 'scheduler']);
+  assert.deepEqual(parseWorkerRoles('scheduler, pages'), ['pages', 'scheduler'], 'fixed order, so the name does not depend on how it was written');
+  assert.throws(() => parseWorkerRoles('ai,gpu'), /unknown role gpu/);
+  assert.equal(heartbeatName(parseWorkerRoles('all')), 'worker');
+  assert.equal(heartbeatName(parseWorkerRoles('scheduler,pages')), 'worker:pages+scheduler');
+  assert.deepEqual(rolesOf('worker:pages+scheduler'), ['pages', 'scheduler']);
+  assert.deepEqual(rolesOf('worker'), ['pages', 'ai', 'browser', 'scheduler']);
+  assert.equal(rolesOf('collector'), null);
+});
+
+test('status with the worker split by role: every role must be live; a leftover heartbeat does not count', async () => {
+  const store = new SqliteStore(':memory:');
+  let now = new Date('2027-01-01T12:00:00Z');
+  const status = new SystemStatus(store, config(), readThresholds({}), () => now);
+  const beats = new Heartbeats(store, () => now);
+  const worker = () => status.report().then((report) => report.components.find((component) => component.name === 'worker')!);
+  // Before the split: one process ran everything. It stopped an hour ago; its row stays.
+  now = new Date('2027-01-01T11:00:00Z');
+  await beats.beat('worker', 'old', now.toISOString(), { stale: [] });
+  now = new Date('2027-01-01T12:00:00Z');
+  await beats.beat('worker:pages+scheduler', 'w1', now.toISOString(), { stale: [] });
+  await beats.beat('worker:ai', 'w2', now.toISOString(), { stale: [] });
+  let report = await worker();
+  assert.equal(report.level, 'DOWN');
+  assert.equal(report.detail, 'No live worker runs: browser.');
+  await beats.beat('worker:browser', 'w3', now.toISOString(), { stale: ['browser'] });
+  report = await worker();
+  assert.equal(report.level, 'DEGRADED', 'every role is live; one loop is stuck');
+  assert.match(report.detail, /stuck: browser/);
+  await beats.beat('worker:browser', 'w3', now.toISOString(), { stale: [] });
+  report = await worker();
+  assert.equal(report.level, 'OK', 'the old all-roles heartbeat no longer matters');
+  assert.match(report.detail, /^3 processes \(worker:ai, worker:browser, worker:pages\+scheduler\)/);
+  // Metrics: one "worker" series, the age of the least recently covered role; no series per process.
+  now = new Date('2027-01-01T12:02:00Z');
+  await beats.beat('worker:ai', 'w2', now.toISOString(), { stale: [] });
+  const metrics = (await new Metrics({ status, retention: new RetentionService(store), service: "api" }).render()).body;
+  assert.match(metrics, /jobpilot_heartbeat_age_seconds\{[^}]*process="worker"[^}]*\} 120/);
+  assert.doesNotMatch(metrics, /process="worker:/);
+  now = new Date('2027-01-01T12:04:00Z'); // browser and pages+scheduler silent for 4 minutes
+  report = await worker();
+  assert.equal(report.level, 'DOWN');
+  assert.equal(report.detail, 'No live worker runs: pages, browser, scheduler.');
 });
 
 test('retention: weekly cohorts from what users did; admins and automatic pipeline work do not count', async () => {

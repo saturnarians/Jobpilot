@@ -7,6 +7,7 @@
  */
 import type { DatabasePort } from '../../persistence/src/database-port.ts';
 import { Heartbeats, type Heartbeat } from './heartbeats.ts';
+import { WORKER_ROLES, rolesOf } from './worker-roles.ts';
 
 export type Level = 'OK' | 'DEGRADED' | 'DOWN' | 'OFF';
 export interface Component { name: string; level: Level; detail: string; facts: Record<string, number | string | null> }
@@ -25,7 +26,8 @@ export const DEFAULT_THRESHOLDS: StatusThresholds = { workerStaleSeconds: 180, c
 export function readThresholds(env: Record<string, string | undefined> = process.env): StatusThresholds {
   const minutes = (name: string, fallback: number, max: number) => {
     const raw = env[name];
-    if (raw === undefined || raw === '') return fallback;
+    // The fallback is in minutes too (it was returned as seconds: an unset worker threshold meant 3 s, not 3 min).
+    if (raw === undefined || raw === '') return fallback * 60;
     const value = Number(raw);
     if (!Number.isInteger(value) || value < 1 || value > max) throw new Error(`${name} must be a whole number of minutes from 1 to ${max}.`);
     return value * 60;
@@ -81,16 +83,26 @@ export class SystemStatus {
     const heartbeats = await new Heartbeats(this.database, this.now).list();
     const beat = (service: string) => heartbeats.find((item) => item.service === service);
 
-    const worker = beat('worker');
-    const workerAge = seconds(worker?.lastSeenAt, now);
-    const stale = Array.isArray(worker?.details.stale) ? (worker!.details.stale as string[]).filter((loop) => typeof loop === 'string') : [];
-    components.push(workerAge === null
+    // Workers may be split by role (worker-roles.ts): each role must be run by a live process. The worker's age is
+    // that of its least recently covered role, so one number (and one alert) still says "background work stopped",
+    // and a leftover heartbeat from before a split does not count once other processes cover its roles.
+    const workerBeats = heartbeats.filter((item) => rolesOf(item.service));
+    const coverage = WORKER_ROLES.map((role) => {
+      const ages = workerBeats.filter((item) => rolesOf(item.service)!.includes(role)).map((item) => seconds(item.lastSeenAt, now)!);
+      return { role, age: ages.length ? Math.min(...ages) : null };
+    });
+    const uncovered = coverage.filter((item) => item.age === null || item.age > this.thresholds.workerStaleSeconds).map((item) => item.role);
+    const workerAge = coverage.some((item) => item.age === null) ? null : Math.max(...coverage.map((item) => item.age!));
+    const live = workerBeats.filter((item) => seconds(item.lastSeenAt, now)! <= this.thresholds.workerStaleSeconds);
+    const stale = live.flatMap((item) => Array.isArray(item.details.stale) ? (item.details.stale as unknown[]).filter((loop): loop is string => typeof loop === 'string') : []);
+    const split = live.length > 1 || live.some((item) => item.service !== 'worker');
+    components.push(!workerBeats.length
       ? { name: 'worker', level: 'DOWN', detail: 'The worker has never reported. Is it running?', facts: { ageSeconds: null } }
-      : workerAge > this.thresholds.workerStaleSeconds
-        ? { name: 'worker', level: 'DOWN', detail: `No heartbeat for ${workerAge} s.`, facts: { ageSeconds: workerAge } }
+      : uncovered.length
+        ? { name: 'worker', level: 'DOWN', detail: live.length ? `No live worker runs: ${uncovered.join(', ')}.` : `No heartbeat for ${workerAge ?? '?'} s.`, facts: { ageSeconds: workerAge, uncoveredRoles: uncovered.length } }
         : stale.length
           ? { name: 'worker', level: 'DEGRADED', detail: `Running, but stuck: ${stale.join(', ')}.`, facts: { ageSeconds: workerAge, staleLoops: stale.length } }
-          : { name: 'worker', level: 'OK', detail: `Heartbeat ${workerAge} s ago.`, facts: { ageSeconds: workerAge, staleLoops: 0 } });
+          : { name: 'worker', level: 'OK', detail: split ? `${live.length} processes (${live.map((item) => item.service).join(', ')}); every role reported within ${workerAge} s.` : `Heartbeat ${workerAge} s ago.`, facts: { ageSeconds: workerAge, staleLoops: 0 } });
 
     const collector = beat('collector');
     const collectorAge = seconds(collector?.lastSeenAt, now);

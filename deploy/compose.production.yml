@@ -1,4 +1,4 @@
-# Production stack for one server: Caddy (HTTPS) → API, plus the worker. SQLite on a local volume (ADR-0002).
+# Production stack for one server: Caddy (HTTPS) → API, plus the worker (three processes by role). SQLite on a local volume (ADR-0002).
 # Run from the repository root:  docker compose -f deploy/compose.production.yml --env-file deploy/.env.production up -d --build
 # Create deploy/.env.production first with deploy/init.sh. See docs/operations/deploy-without-domain.md.
 name: jobpilot-production
@@ -60,14 +60,14 @@ services:
     # default: Caddy, ClamAV, the worker. converter: Gotenberg only (no internet on that network).
     networks: [default, converter]
 
-  worker:
+  # The worker is three processes by role (docs/operations/worker-roles.md), so AI and Chrome fail, restart and
+  # scale on their own, and Chrome's memory can never starve the API. Each reports its own heartbeat.
+  worker: &worker
     <<: *app
     command: ["node", "--experimental-strip-types", "apps/worker/src/main.ts"]
-    environment:
+    environment: &worker-environment
       <<: *app-environment
-      # Chromium's own sandbox needs user namespaces, which Docker's default seccomp profile blocks. The container
-      # is the boundary instead: non-root, no capabilities, read-only root, no published ports.
-      JOBPILOT_CHROME_DISABLE_SANDBOX: "true"
+      JOBPILOT_WORKER_ROLES: pages,scheduler
       HOME: /tmp
       JOBPILOT_WORKER_HEALTH_FILE: /tmp/worker-alive
     # The image's check calls the API's /ready, which the worker doesn't serve. Healthy = a heartbeat was written to the
@@ -78,10 +78,30 @@ services:
       timeout: 5s
       start_period: 60s
       retries: 3
-    shm_size: 1gb # Chromium uses /dev/shm; Docker's 64 MB default crashes tabs.
     tmpfs: [/tmp:size=512m]
+    mem_limit: ${WORKER_MEMORY_LIMIT:-512m}
     depends_on:
       api: { condition: service_healthy }
+
+  # Scoring matches with the model and job embeddings: mostly waiting on the AI provider.
+  worker-ai:
+    <<: *worker
+    environment:
+      <<: *worker-environment
+      JOBPILOT_WORKER_ROLES: ai
+    mem_limit: ${WORKER_AI_MEMORY_LIMIT:-1g} # the local embedding model, when vector search is on, uses ~200 MB
+
+  # Chrome form filling and remote apply. 300–500 MB per lane (JOBPILOT_PREFILL_CONCURRENCY): size the limit to match.
+  worker-browser:
+    <<: *worker
+    environment:
+      <<: *worker-environment
+      JOBPILOT_WORKER_ROLES: browser
+      # Chromium's own sandbox needs user namespaces, which Docker's default seccomp profile blocks. The container
+      # is the boundary instead: non-root, no capabilities, read-only root, no published ports.
+      JOBPILOT_CHROME_DISABLE_SANDBOX: "true"
+    shm_size: 1gb # Chromium uses /dev/shm; Docker's 64 MB default crashes tabs.
+    mem_limit: ${WORKER_BROWSER_MEMORY_LIMIT:-2g}
 
   # Virus scanner for CV uploads (docs/operations/virus-scanning.md). Uses ~1 GB RAM (955 MiB measured) once signatures are
   # loaded, which takes 1-2 minutes after a start; uploads are refused (never stored unscanned) until then.

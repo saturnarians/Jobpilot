@@ -76,7 +76,11 @@ export class Metrics {
     });
     gauge('jobpilot_heartbeat_age_seconds', 'Seconds since each background process last reported.', ['process'], async (g) => {
       const report = await status();
-      for (const beat of report.heartbeats) g.set({ process: beat.service }, Math.max(0, (Date.parse(report.checkedAt) - Date.parse(beat.lastSeenAt)) / 1000));
+      // Workers split by role report as one "worker": the age of the least recently covered role (status.ts).
+      for (const beat of report.heartbeats) if (beat.service !== 'worker' && !beat.service.startsWith('worker:')) g.set({ process: beat.service }, Math.max(0, (Date.parse(report.checkedAt) - Date.parse(beat.lastSeenAt)) / 1000));
+      const worker = report.components.find((component) => component.name === 'worker');
+      if (typeof worker?.facts.ageSeconds === 'number') g.set({ process: 'worker' }, worker.facts.ageSeconds);
+      else if (report.heartbeats.some((beat) => beat.service.startsWith('worker'))) g.set({ process: 'worker' }, 1e9); // a role no process has ever run
     });
     gauge('jobpilot_worker_stale_loops', 'Worker loops that have not made progress recently.', [], async (g) => {
       const worker = (await status()).components.find((component) => component.name === 'worker');

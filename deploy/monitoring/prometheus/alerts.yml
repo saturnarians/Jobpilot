@@ -35,7 +35,7 @@ groups:
         labels: { severity: critical }
         annotations:
           summary: "The worker has not reported for {{ $value | humanizeDuration }}."
-          action: "docker compose ... ps worker; logs --tail 200 worker. Nothing is being prepared or filled until it is back."
+          action: "docker compose ... ps worker worker-ai worker-browser; logs --tail 200 <the one that is down>. `pnpm admin status` names the role that stopped."
 
       - alert: JobPilotWorkerLoopStuck
         expr: jobpilot_worker_stale_loops > 0
