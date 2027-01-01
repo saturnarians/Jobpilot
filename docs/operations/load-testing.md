@@ -69,3 +69,45 @@ Triggers keep the index current for every writer, including the Python collector
 - The generator and the API share one machine. A second machine gives cleaner numbers.
 - The worker (page reading, form filling, AI) does not run during the test. See [scaling](scaling.md) for those limits.
 - Simulated job descriptions are short (~180 characters), so real searches are slower than measured here.
+
+## Sign-in surge
+
+`pnpm load:signin` logs in many simulated users at once with their real passwords, so every request runs the real
+password check, and meanwhile times `/health` every 100 ms to see whether the rest of the site waits.
+
+```bash
+pnpm load:signin --db /tmp/jobpilot-sim-XXXX/sim.sqlite --users 2000 --ramp 5
+pnpm load:signin --db … --users 500 --same-ip      # everyone behind one address, like MTN/Airtel/Glo CGNAT
+```
+
+Each user gets their own address (from 100.64.0.0/10) unless `--same-ip`. It removes the sessions and sign-in
+rate-limit counters it made. The report gives signed in per second, login time, `/health` time and event-loop lag.
+
+## Pipeline throughput
+
+`pnpm load:pipeline` runs the real worker against a copy of the simulator database (the original is never written),
+with a stand-in AI server (`scripts/load/stand-in-model.ts`) that answers every call after `--latency` ms like a
+hosted model. It reports users scored and AI calls per minute, identical repeated calls, the peak number of calls in
+flight, and how long 5,000 users would take at that rate.
+
+```bash
+pnpm load:pipeline --db /tmp/jobpilot-sim-XXXX/sim.sqlite --users 60 --latency 1500
+pnpm load:pipeline --db … --users 60 --latency 1500 --max-parallel 8   # a provider that refuses above 8 calls at once
+```
+
+Browser form filling is not in it: a fill is 30–90 s of real Chrome per form (`tests/full-journey.browser.integration.test.ts`),
+and its capacity is lanes × RAM, see [scaling.md](scaling.md).
+
+## Baseline before the 2027-01 performance work (2 vCPU workspace, API on one core, 5,000-user simulator)
+
+| Test | Result |
+|---|---|
+| 300 logins over 2 s | all signed in, 32/s; `/health` waited up to **2.3 s** |
+| 2,000 logins over 5 s | **406 got no answer**; login p50 18 s, p95 45 s; `/health` waited up to **17 s** |
+| 5,000 logins over 10 s | **2,600 got no answer**; slowest login 114 s; `/health` waited up to **17.5 s** |
+| 500 logins from one address | **490 refused** (10 logins per 15 min per address) |
+| Pipeline, 60 users, model answers in 1.5 s | 11 users/min, 148 AI calls/min, **at most 4 calls in flight** (one per scoring lane, each user's calls one after another); 5,000 users ≈ **7.6 h** |
+| `pnpm worker --once` | its scoring lanes asked for the same user at the same time and all but one gave up: **1 call in flight** |
+
+Why: the password check (`scryptSync`, about 45 ms) ran on the API's only thread, so logins were checked one at a
+time and every other request waited behind them; and sign-in limits were per address only.

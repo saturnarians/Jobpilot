@@ -1147,3 +1147,7 @@ This work is being continued in `/mnt/data/jobpilot-git-work`, cloned from the e
 ## 2026-12-28 — Word and PDF download of the resume
 
 - GET /api/v1/resume/export?format=docx|pdf (json default unchanged), 60/h; renderBaseCv(resume) in tailoring/tailor.ts (shared with the CV check ATS read); cvFileName ASCII "Name-CV.ext". Buttons on /resume (Copy of your resume) and /resume/check. toPdf winAnsi now keeps base letters for non-Latin-1 (ọ→o, Ṣ→S), drops leftover tone marks, ₦→"NGN "; still "?" where no base letter. Test: tests/cv-download.integration.test.ts.
+
+## 2027-01-01 — performance: measure first
+
+- pnpm load:signin (scripts/load/signin-surge.ts + surge-lib.ts): N real logins, X-Forwarded-For per user (JOBPILOT_TRUST_PROXY=1) or --same-ip, bystanders on /health, event-loop lag from /metrics. pnpm load:pipeline (pipeline-throughput.ts + stand-in-model.ts): copy of sim db, chosen users due, worker in normal mode vs a stand-in OpenAI-compatible server with latency/max-parallel. Baseline in docs/operations/load-testing.md. Found: worker --once scoring lanes race on usersDue (held+1) and quit → 1 lane.

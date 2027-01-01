@@ -1,0 +1,97 @@
+/**
+ * Pipeline throughput: how fast the real worker scores many users with AI (docs/operations/load-testing.md#pipeline-throughput).
+ *
+ *   pnpm load:pipeline --db /tmp/jobpilot-sim-XXXX/sim.sqlite --users 500 --latency 1500
+ *
+ * Works on a copy of the simulator database (the original is never written). The first --users simulated users are
+ * made due for scoring; everyone else is not. A stand-in AI server (scripts/load/stand-in-model.ts) answers every
+ * call after --latency ms, like a hosted model; --max-parallel makes it refuse calls beyond a provider-style limit.
+ * Then the worker runs as in production until every chosen user is scored (then it is stopped), and the report says how many users, AI calls and repeated
+ * (identical) AI calls per minute the worker managed, and the peak number of AI calls in flight.
+ */
+import { spawn } from 'node:child_process';
+import { copyFileSync, existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
+import { setTimeout as delay } from 'node:timers/promises';
+import { parseArgs } from 'node:util';
+import Database from 'better-sqlite3';
+import { assertSimulatorDatabase } from './concurrent-lib.ts';
+import { startStandInModel } from './stand-in-model.ts';
+
+const { values } = parseArgs({ options: {
+  db: { type: 'string' }, users: { type: 'string', default: '200' }, latency: { type: 'string', default: '1500' },
+  lanes: { type: 'string' }, 'ai-per-user': { type: 'string', default: '15' }, 'max-parallel': { type: 'string' },
+  'max-minutes': { type: 'string', default: '9' }, out: { type: 'string' }, env: { type: 'string', multiple: true }, help: { type: 'boolean', default: false },
+} });
+const usage = 'Usage: pnpm load:pipeline --db <simulator sim.sqlite> [--users 200] [--latency 1500] [--lanes N] [--ai-per-user 15] [--max-parallel N] [--max-minutes 9] [--env NAME=value …] [--out result.json]';
+if (values.help) { console.log(usage); process.exit(0); }
+if (!values.db || !existsSync(values.db)) { console.error(usage); process.exit(2); }
+if (process.env.NODE_ENV === 'production') { console.error('Refusing to run with NODE_ENV=production.'); process.exit(2); }
+const users = Number(values.users), latency = Number(values.latency), aiPerUser = Number(values['ai-per-user']), maxMinutes = Number(values['max-minutes']);
+if (!Number.isInteger(users) || users < 1 || !(latency >= 0) || !Number.isInteger(aiPerUser) || !(maxMinutes > 0)) { console.error(usage); process.exit(2); }
+
+// 1. A private copy, with only the chosen users due.
+const directory = mkdtempSync(join(tmpdir(), 'jobpilot-pipeline-'));
+const copy = join(directory, 'sim.sqlite');
+console.log('Copying the simulator database …');
+copyFileSync(resolve(values.db), copy);
+const db = new Database(copy);
+db.pragma('journal_mode = WAL');
+db.pragma('busy_timeout = 15000');
+const emails = (db.prepare('SELECT email FROM users').all() as Array<{ email: string }>).map((row) => row.email);
+try { assertSimulatorDatabase(emails, users); } catch (error) { console.error((error as Error).message); rmSync(directory, { recursive: true, force: true }); process.exit(2); }
+const chosen = db.prepare(`SELECT DISTINCT s.user_id AS id FROM saved_searches s JOIN users u ON u.id = s.user_id
+  WHERE s.active = 1 ORDER BY CAST(substr(u.email, 5, instr(u.email, '@') - 5) AS INTEGER) LIMIT ?`).all(users) as Array<{ id: string }>;
+db.prepare("UPDATE saved_searches SET last_run_at = '9999-01-01T00:00:00.000Z'").run();
+const due = db.prepare('UPDATE saved_searches SET last_run_at = NULL WHERE user_id = ?');
+db.transaction(() => { for (const { id } of chosen) due.run(id); })();
+const startedAt = new Date().toISOString();
+
+// 2. The stand-in model and the worker.
+const model = await startStandInModel({ latencyMs: latency, ...(values['max-parallel'] ? { maxParallel: Number(values['max-parallel']) } : {}) });
+const extra = Object.fromEntries((values.env ?? []).map((pair) => [pair.slice(0, pair.indexOf('=')), pair.slice(pair.indexOf('=') + 1)]));
+const worker = spawn(process.execPath, ['--experimental-strip-types', '--no-warnings', 'apps/worker/src/main.ts'], {
+  stdio: ['ignore', 'ignore', 'inherit'],
+  env: { ...process.env, NODE_ENV: 'development', JOBPILOT_DB_PATH: copy,
+    JOBPILOT_LLM_PROVIDER: 'openai-compatible', JOBPILOT_LLM_BASE_URL: model.url, JOBPILOT_LLM_MODEL: 'stand-in', JOBPILOT_LLM_TIMEOUT_MS: '60000',
+    JOBPILOT_LLM_DAILY_CALL_LIMIT: '10000000', JOBPILOT_LLM_DAILY_CALLS_PER_USER: '100000', JOBPILOT_AI_SCORES_PER_USER_PER_DAY: String(aiPerUser),
+    ...(values.lanes ? { JOBPILOT_SCORING_CONCURRENCY: values.lanes } : {}), ...extra },
+});
+const exited = new Promise<number | null>((done) => worker.once('exit', (code) => done(code)));
+const start = performance.now();
+const doneCount = db.prepare('SELECT COUNT(DISTINCT user_id) AS n FROM saved_searches WHERE last_run_at >= ? AND last_run_at < ?');
+const progress: Array<[seconds: number, users: number, calls: number]> = [];
+let finished = false;
+while (!finished) {
+  const ended = await Promise.race([exited.then(() => true), delay(2_000).then(() => false)]);
+  const seconds = (performance.now() - start) / 1000;
+  const count = (doneCount.get(startedAt, '9999') as { n: number }).n;
+  progress.push([Math.round(seconds), count, model.stats.calls]);
+  // The worker runs as in production (continuously); it is stopped once every chosen user is scored.
+  finished = ended || count >= chosen.length;
+  if (ended) throw new Error('The worker exited early; see its output above.');
+  if (!finished && seconds > maxMinutes * 60) break;
+}
+worker.kill('SIGTERM');
+await exited;
+const seconds = (performance.now() - start) / 1000;
+const scored = (doneCount.get(startedAt, '9999') as { n: number }).n;
+await model.close();
+db.close();
+rmSync(directory, { recursive: true, force: true });
+
+// 3. Report.
+const perMinute = (count: number) => Math.round(count / Math.max(1, seconds) * 60);
+const summary = {
+  users: chosen.length, latencyMs: latency, aiPerUser, lanes: values.lanes ?? 'default', seconds: Math.round(seconds), finished: scored >= chosen.length,
+  usersScored: scored, usersPerMinute: perMinute(scored), aiCalls: model.stats.calls, aiCallsPerMinute: perMinute(model.stats.calls),
+  repeatedCalls: model.stats.repeats, peakParallelCalls: model.stats.peakParallel, byPurpose: model.stats.byPurpose, progress,
+  projected: { usersFor5000Hours: Number((5000 / Math.max(1, perMinute(scored)) / 60).toFixed(1)) },
+};
+console.log([
+  `${summary.usersScored} of ${summary.users} users scored in ${summary.seconds} s${summary.finished ? '' : ' (stopped at --max-minutes)'}; stand-in model answers in ${latency} ms`,
+  `Users: ${summary.usersPerMinute}/min. AI calls: ${summary.aiCalls} (${summary.aiCallsPerMinute}/min), ${summary.repeatedCalls} identical repeats, peak ${summary.peakParallelCalls} in flight.`,
+  `At this rate, 5,000 users take ${summary.projected.usersFor5000Hours} h.`,
+].join('\n'));
+if (values.out) writeFileSync(values.out, JSON.stringify(summary, null, 2));
