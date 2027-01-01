@@ -1,4 +1,4 @@
-/** Overview page (/dashboard): setup steps left, paste a job link, four key numbers, what needs you, the CV score, and shortcuts. */
+/** Overview page (/dashboard): setup steps left, paste a job link, four key numbers, what needs you, the CV score, deadlines closing soon, and shortcuts. */
 import { clientScript, icon, page } from './layout.ts';
 import { frame } from './list.ts';
 
@@ -34,6 +34,9 @@ ${kpi('kpi-started', 'Applications started', '/applications')}
 <p class="actions"><a class="button" href="/resume/check">Open CV check</a></p></div>
 <h3 id="cv-card-fixes-title">Biggest gains</h3><ol id="cv-card-fixes" class="action-list" aria-labelledby="cv-card-fixes-title"></ol>
 <p id="cv-card-none" class="empty" hidden>Nothing to fix. Check your CV against a job you like on the <a href="/jobs?view=recommended">jobs page</a>.</p></section>
+<section id="closing-card" hidden aria-labelledby="closing-card-title"><div class="split"><h2 id="closing-card-title">Closing soon</h2>
+<p class="actions"><a class="button secondary" href="/opportunities">All opportunities</a></p></div>
+<p id="closing-card-intro" class="muted"></p><ol id="closing-card-list" class="action-list" aria-labelledby="closing-card-title"></ol></section>
 <h2 class="group-title">What would you like to do?</h2><ul class="shortcuts">
 ${shortcut('/jobs?view=recommended', 'Matched jobs', 'Jobs scored against your resume', 'M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14zM16 16l5 5')}
 ${shortcut('/automation', 'Automation', 'Choose how much JobPilot does', 'M13 3 5 14h6l-1 7 8-11h-6z')}

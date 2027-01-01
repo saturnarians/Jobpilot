@@ -243,6 +243,25 @@ code { overflow-wrap: anywhere; }
 .cv-card-score { display: flex; align-items: baseline; gap: var(--jp-space-2); margin: 0 0 var(--jp-space-2); }
 .cv-card-score strong { font-size: var(--jp-text-title); font-variant-numeric: tabular-nums; }
 #cv-card meter { inline-size: min(100%, 320px); }
+/* Opportunities page and the Overview's Closing soon card (docs/features/opportunities.md) */
+.opportunity-list { list-style: none; margin: 0 0 var(--jp-space-7); padding: 0; display: grid; gap: var(--jp-space-6); }
+.opportunity h3 { margin: 0 0 var(--jp-space-1); }
+.opportunity h4 { margin: var(--jp-space-4) 0 var(--jp-space-2); font-size: var(--jp-text-md); }
+.deadline { font-weight: 600; font-variant-numeric: tabular-nums; }
+.deadline.urgent { color: var(--jp-color-danger); }
+.checklist { margin: 0; padding-left: var(--jp-space-7); }
+.grid-2 { display: grid; gap: var(--jp-space-4) var(--jp-space-6); grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr)); }
+#filters { display: grid; gap: var(--jp-space-5) var(--jp-space-7); grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr)); align-items: start; }
+#filters input[type="search"], #filters select { inline-size: 100%; }
+#filters label:not(.check), #filters legend { display: block; margin: 0 0 var(--jp-space-2); font-weight: 600; }
+.warn-row label { margin: 0; }
+.warn-row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--jp-space-2) var(--jp-space-4); }
+.warn-row select { inline-size: auto; }
+#read-form { justify-content: flex-start; margin-inline: 0; }
+#filters fieldset { display: flex; flex-wrap: wrap; gap: var(--jp-space-2) var(--jp-space-6); border: 0; margin: 0; padding: 0; }
+#filters fieldset legend { font-weight: 600; padding: 0; margin-bottom: var(--jp-space-1); }
+#filters label.check { align-items: center; }
+#filters label.check input { margin: 0; }
 .action-list li { padding: var(--jp-space-6) 0 var(--jp-space-6) var(--jp-space-6); border-left: 3px solid var(--jp-color-border); }
 .action-list li + li { margin-top: var(--jp-space-3); }
 .action-list li.high { border-left-color: var(--jp-color-accent); }

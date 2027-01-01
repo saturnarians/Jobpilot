@@ -36,6 +36,7 @@ import { createPrefillRuntime, mergeResumeFacts, type FillFact } from '../../../
 import { createPipelineService, createScoringService, readPipelineCaps } from '../../../packages/composition/src/scoring-runtime.ts';
 import { FillAccuracyService } from '../../../packages/browser-prefill/src/fill-accuracy.ts';
 import { OutreachService } from '../../../packages/outreach/src/outreach-service.ts';
+import { OpportunityService } from '../../../packages/opportunities/src/opportunity-service.ts';
 import { searchFromEnv } from '../../../packages/outreach/src/search.ts';
 import { readRetentionDays, SearchChatService } from '../../../packages/search-chat/src/search-chat-service.ts';
 import { readThresholds, SystemStatus } from '../../../packages/observability/src/status.ts';
@@ -165,6 +166,16 @@ export const outreach = new OutreachService(store, {
   generation: textGeneration,
   search: searchFromEnv(),
 });
+// Opportunities (docs/features/opportunities.md): scholarships, grants and fellowships from official pages. Pages are
+// read with rules, never AI, and nothing is ever written for the application. Tests read a fixed page on example.org.
+export const opportunities = new OpportunityService(store, {
+  fetchPage: process.env.NODE_ENV === 'test' && process.env.JOBPILOT_TEST_OPPORTUNITY_FIXTURE === '1'
+    ? async (url) => {
+      if (new URL(url).hostname !== 'scholarship.example.org') throw new Error('Test fixture reads only scholarship.example.org.');
+      return { finalUrl: url, html: OPPORTUNITY_FIXTURE_PAGE };
+    }
+    : (url) => fetchPublicJobPage(url),
+});
 // Search chat (docs/features/search-chat.md): describe the job you want; history kept 30 days; memory only on "yes".
 export const searchChat = new SearchChatService(store, { scoring, generation: textGeneration, retentionDays: readRetentionDays() });
 export const fillFacts = (userId: string, tenantId: string, facts: FillFact[]) => mergeResumeFacts(resumes, userId, tenantId, facts);
@@ -225,3 +236,11 @@ function googleSignInFromEnv(): GoogleSignInService | null {
     ...(testIssuer ? { issuer: testIssuer, allowInsecureIssuer: true } : {}),
   }));
 }
+
+/** The page JOBPILOT_TEST_OPPORTUNITY_FIXTURE=1 returns (tests only). Its dates are written relative to the run's year. */
+const OPPORTUNITY_FIXTURE_PAGE = `<html><head><title>Example Global Masters Scholarship</title><meta property="og:site_name" content="Example Foundation">
+<meta name="description" content="Fully funded master's study for African students."></head><body><h1>Example Global Masters Scholarship</h1>
+<p>This fully funded scholarship covers tuition and a living stipend for a Master's degree.</p>
+<p>Applications close on 15 March ${new Date().getUTCFullYear() + 1}.</p><p>There is no application fee.</p>
+<p>You will need a personal statement, two reference letters and your academic transcripts.</p>
+<p>Applications written with generative AI tools such as ChatGPT are not permitted and will be disqualified.</p></body></html>`;

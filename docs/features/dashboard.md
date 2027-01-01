@@ -57,3 +57,7 @@ That is why the Overview has no "submitted" number: neither source is complete a
 - Text is set as DOM text, never as HTML from data, under the same nonce-based CSP as the other pages.
 - Navigation is one sidebar: fixed from 1024px, a native popover below that, plus a bottom bar on phones. Less used pages are
   under *More tools*. **Go to…** (Ctrl K, or Cmd K on a Mac) finds a page by name.
+- Sidebar order: **Your workspace** (Overview, Find jobs, Opportunities, Queue, Applications, Form fills, Resume), **More
+  tools** (folded), **Admin** (admins only), then **Settings** (Account, Automation, Log out) at the bottom, where people
+  look for them on a phone. The phone's bottom bar stays Overview, Queue, Find jobs, Applications and More.
+- The Overview's **Closing soon** card lists up to 3 deadlines ([opportunities.md](opportunities.md)).
