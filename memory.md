@@ -1163,3 +1163,8 @@ This work is being continued in `/mnt/data/jobpilot-git-work`, cloned from the e
 - PostgresDatabase: int8/numeric as Number, booleans as 0/1, one parameter number per use, SERIALIZABLE with retry (40001/40P01), migrate under advisory lock 74797. Vector index: pgvector job_vectors + HNSW cosine (≤2000 dims).
 - Tests: JOBPILOT_TEST_POSTGRES + pnpm test:postgres [--browser]; each test clones template jobpilot_test_template (lock 74798). tests/support/test-db.ts gives tests one neutral SQL helper.
 - Ops: pnpm db:up|down|reset (podman or docker), pnpm db:copy-to-postgres (one transaction, row counts checked), backup uses pg_dump + drill into a scratch DB. Docs: docs/operations/postgres.md.
+
+## 2027-01-01 — load tests on PostgreSQL
+
+- load:signin and load:pipeline take --database-url (scripts/load/load-database.ts; the pipeline copies with CREATE DATABASE … TEMPLATE). Results in docs/operations/load-testing.md#on-postgresql: same as SQLite within noise, PostgreSQL 3–7% faster with 32 AI calls in flight. The bottlenecks are password checks per core and AI latency, not the database.
+- CI for PostgreSQL: production-image and live-checks start a pgvector container; postgres-integration installs the CV reader's Python packages, and the test runner removes DATABASE_URL so tests that start their own SQLite API stay on SQLite.
