@@ -123,3 +123,15 @@ time and every other request waited behind them; and sign-in limits were per add
 | 500 logins from one address | 490 refused | **498 signed in** |
 
 One core checks about 24 passwords a second; capacity grows with cores. Details: [accounts.md](../features/accounts.md#password-checks-under-load).
+
+## After: durable scoring claims, fair turns and the process split (same workspace, stand-in model at 1.5 s)
+
+| Pipeline test | AI calls/min | In flight | 5,000 users |
+|---|---|---|---|
+| Before (one worker, 4 lanes) | 148 | 4 | 7.6 h |
+| `--once` before / after | — / 153 | 1 / 4 | — |
+| Two `worker-ai` processes (`--processes 2`) | 294 | 8 | 3.8 h |
+| One process, 16 lanes (`--lanes 16`) | 476 | 16 | 2.3 h |
+
+Every run made the same 794 calls for the same 60 users: no user scored twice. With a real provider, its
+concurrency limit sets the ceiling (`--max-parallel`). Details: [orchestration.md](orchestration.md).

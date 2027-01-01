@@ -21,7 +21,7 @@ The usual bottleneck is **not** web traffic. It's Chromium (each form-filling br
 | **2. More worker lanes** (`JOBPILOT_PREFILL_CONCURRENCY` on `worker-browser`, `JOBPILOT_SCORING_CONCURRENCY` on `worker-ai`, `JOBPILOT_WORKER_CONCURRENCY` on `worker`; [worker-roles.md](worker-roles.md)) | Queue backlog with spare RAM | Nothing; `pnpm doctor` checks the RAM |
 | **3. PostgreSQL** | SQLite busy/lock errors, database latency over 500 ms in `pnpm admin status`, wanting managed backups or point-in-time recovery, or needing step 4 | Port the remaining migrations (the PostgreSQL adapter and CI job exist: docs/operations/postgres-migration-plan.md); a database to run or pay for |
 | **4. A second API instance + load balancing** | API CPU sustained above 70%, p95 latency over 1 s on light modules, or needing zero-downtime deploys | Needs step 3 first (SQLite can't be shared across instances or hosts). Caddy does the balancing. |
-| **5. Workers on other machines** | One machine can't hold enough browsers | Needs step 3; the leases already make several workers safe |
+| **5. Workers on other machines** | One machine can't hold enough browsers | Needs step 3; leases and durable scoring claims already make several workers safe ([orchestration.md](orchestration.md)) |
 | **6. Redis** | Only with evidence: rate-limit/session tables becoming hot in PostgreSQL, live updates via pub/sub, or queue polling measured as a bottleneck at thousands of jobs per minute | Another stateful service. PostgreSQL's `SELECT … FOR UPDATE SKIP LOCKED` carries queues a long way before BullMQ/Redis is worth it |
 
 ## Rough capacity of one server
