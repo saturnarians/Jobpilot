@@ -47,7 +47,7 @@ const startedAt = new Date().toISOString();
 const cleanUp = () => {
   // Only what this run made: sessions created since it started, and the sign-in rate-limit counters.
   db.prepare("DELETE FROM sessions WHERE created_at >= ? AND user_id IN (SELECT id FROM users WHERE email LIKE 'sim-%@sim.example')").run(startedAt);
-  db.prepare("DELETE FROM rate_limit_buckets WHERE bucket_key LIKE 'login:%' OR bucket_key LIKE 'login-email:%'").run();
+  db.prepare("DELETE FROM rate_limit_buckets WHERE bucket_key LIKE 'login%' OR bucket_key LIKE 'login-email:%'").run();
 };
 
 let api: ChildProcess | undefined;
