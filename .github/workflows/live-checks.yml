@@ -37,11 +37,16 @@ jobs:
       - name: Build and start the production image
         run: |
           docker build --target production -t jobpilot:production .
-          docker run -d --name api --read-only --tmpfs /tmp --cap-drop ALL --security-opt no-new-privileges:true \
+          # PostgreSQL + pgvector, as in deploy/compose.production.yml, on a network the API joins.
+          docker network create jp
+          docker run -d --name postgres --network jp -e POSTGRES_USER=jobpilot -e POSTGRES_PASSWORD=ci-only -e POSTGRES_DB=jobpilot \
+            pgvector/pgvector:0.8.2-pg18-trixie
+          for i in $(seq 1 30); do docker exec postgres pg_isready -U jobpilot -d jobpilot >/dev/null && break; sleep 1; done
+          docker run -d --name api --network jp --read-only --tmpfs /tmp --cap-drop ALL --security-opt no-new-privileges:true \
             -e APP_ORIGIN=$BASE \
             -e SMTP_HOST=smtp.invalid -e SMTP_USER=ci -e SMTP_PASSWORD=ci -e EMAIL_FROM='JobPilot <ci@example.com>' \
             -e JOBPILOT_DATA_ENCRYPTION_KEY="$(head -c 32 /dev/urandom | base64)" \
-            -e JOBPILOT_DB_PATH=/app/.data/jobpilot.sqlite -e CV_STORAGE_DIR=/app/.private/cvs \
+            -e DATABASE_URL=postgres://jobpilot:ci-only@postgres:5432/jobpilot -e CV_STORAGE_DIR=/app/.private/cvs \
             -e JOBPILOT_OPERATOR_NAME='JobPilot CI' -e JOBPILOT_PRIVACY_EMAIL=privacy@example.com \
             -e JOBPILOT_USER_RATE_LIMIT=100000 \
             -v jp_data:/app/.data -v jp_cvs:/app/.private/cvs -p 127.0.0.1:3000:3000 jobpilot:production
@@ -50,7 +55,7 @@ jobs:
 
       - name: Seed jobs and a verified account
         run: |
-          docker run --rm -v jp_data:/app/.data -v "$PWD/scripts/ci:/app/scripts/ci:ro" -e JOBPILOT_DB_PATH=/app/.data/jobpilot.sqlite \
+          docker run --rm --network jp -v "$PWD/scripts/ci:/app/scripts/ci:ro" -e DATABASE_URL=postgres://jobpilot:ci-only@postgres:5432/jobpilot \
             jobpilot:production node --experimental-strip-types scripts/ci/seed-jobs.ts 5000
           curl -fsS -H 'content-type: application/json' -H "origin: $BASE" \
             -d "{\"email\":\"$CHECK_EMAIL\",\"password\":\"$CHECK_PASSWORD\"}" $BASE/api/v1/auth/register

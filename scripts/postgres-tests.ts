@@ -22,6 +22,7 @@ const files = readdirSync('tests').filter((name) => name.endsWith('.test.ts')).m
   .sort();
 console.log(`Running ${files.length} test files on PostgreSQL.`);
 const result = spawnSync(process.execPath, ['--experimental-strip-types', '--no-warnings', '--test', '--test-concurrency=4', ...files], {
-  stdio: 'inherit', env: { ...process.env, JOBPILOT_TEST_POSTGRES: url },
+  // DATABASE_URL is removed: a test that starts its own API on a SQLite file must not be pointed at PostgreSQL.
+  stdio: 'inherit', env: { ...Object.fromEntries(Object.entries(process.env).filter(([name]) => name !== 'DATABASE_URL')), JOBPILOT_TEST_POSTGRES: url },
 });
 process.exit(result.status ?? 1);

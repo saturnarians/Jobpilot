@@ -122,7 +122,6 @@ jobs:
           --health-timeout 3s
           --health-retries 12
     env:
-      DATABASE_URL: postgres://jobpilot:jobpilot_local_only@localhost:5432/jobpilot
       # Each test clones its own database on this server (tests/support/test-postgres.ts).
       JOBPILOT_TEST_POSTGRES: postgres://jobpilot:jobpilot_local_only@localhost:5432/postgres
     steps:
@@ -138,14 +137,16 @@ jobs:
           version: 10.18.3
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
-      - name: Set up Python (collector on PostgreSQL)
+      - name: Set up Python (collector and CV reader)
         uses: actions/setup-python@v7
         with:
           python-version: '3.13'
       - name: Install collector dependencies
-        run: pip install -r services/collector/requirements.txt
+        run: pip install -r services/collector/requirements.txt -r services/brain/requirements.txt
       - name: Apply the PostgreSQL schema
         run: pnpm db:postgres:migrate
+        env:
+          DATABASE_URL: postgres://jobpilot:jobpilot_local_only@localhost:5432/jobpilot
       - name: Run the API and integration tests on PostgreSQL
         run: pnpm test:postgres
 
@@ -159,19 +160,24 @@ jobs:
         uses: actions/checkout@v7
       - name: Validate the production compose file
         run: |
-          printf 'JOBPILOT_HOSTNAME=203-0-113-5.sslip.io\nACME_EMAIL=ci@example.com\n' > deploy/.env.production
+          printf 'JOBPILOT_HOSTNAME=203-0-113-5.sslip.io\nACME_EMAIL=ci@example.com\nPOSTGRES_PASSWORD=ci-only\n' > deploy/.env.production
           docker compose -f deploy/compose.production.yml --env-file deploy/.env.production config --quiet
           rm deploy/.env.production
       - name: Build the production image
         run: docker build --target production -t jobpilot:production .
       - name: Start the API in production mode and check it serves
         run: |
-          docker run -d --name api --read-only --tmpfs /tmp --cap-drop ALL --security-opt no-new-privileges:true \
+          # PostgreSQL + pgvector, as in deploy/compose.production.yml, on a network the API joins.
+          docker network create jp
+          docker run -d --name postgres --network jp -e POSTGRES_USER=jobpilot -e POSTGRES_PASSWORD=ci-only -e POSTGRES_DB=jobpilot \
+            pgvector/pgvector:0.8.2-pg18-trixie
+          for i in $(seq 1 30); do docker exec postgres pg_isready -U jobpilot -d jobpilot >/dev/null && break; sleep 1; done
+          docker run -d --name api --network jp --read-only --tmpfs /tmp --cap-drop ALL --security-opt no-new-privileges:true \
             -e APP_ORIGIN=https://203-0-113-5.sslip.io -e JOBPILOT_TRUST_PROXY=1 \
             -e SMTP_HOST=smtp.invalid -e SMTP_USER=ci -e SMTP_PASSWORD=ci -e EMAIL_FROM='JobPilot <ci@example.com>' \
             -e JOBPILOT_DATA_ENCRYPTION_KEY="$(head -c 32 /dev/urandom | base64)" \
-            -e JOBPILOT_DB_PATH=/app/.data/jobpilot.sqlite -e CV_STORAGE_DIR=/app/.private/cvs \
-            -v jp_data:/app/.data -v jp_cvs:/app/.private/cvs -p 127.0.0.1:3000:3000 jobpilot:production
+            -e DATABASE_URL=postgres://jobpilot:ci-only@postgres:5432/jobpilot -e CV_STORAGE_DIR=/app/.private/cvs \
+            -v jp_cvs:/app/.private/cvs -p 127.0.0.1:3000:3000 jobpilot:production
           for i in $(seq 1 30); do curl -fsS http://127.0.0.1:3000/ready && break; sleep 1; done
           curl -fsS http://127.0.0.1:3000/ready
           curl -fsS -o /dev/null http://127.0.0.1:3000/signup
@@ -196,8 +202,13 @@ jobs:
           grep -q '"OK": 1' verify.txt
       - name: Production refuses to start without email configured
         run: |
-          ! docker run --rm -e APP_ORIGIN=https://x.sslip.io -e CV_STORAGE_DIR=/app/.private/cvs jobpilot:production 2>err.txt
+          ! docker run --rm --network jp -e APP_ORIGIN=https://x.sslip.io -e CV_STORAGE_DIR=/app/.private/cvs \
+            -e DATABASE_URL=postgres://jobpilot:ci-only@postgres:5432/jobpilot jobpilot:production 2>err.txt
           grep -q "Configure email in production" err.txt
+      - name: Production refuses to start without a database configured
+        run: |
+          ! docker run --rm -e APP_ORIGIN=https://x.sslip.io -e CV_STORAGE_DIR=/app/.private/cvs jobpilot:production 2>err.txt
+          grep -q "Set DATABASE_URL" err.txt
       - name: Logs on failure
         if: failure()
-        run: docker logs api || true
+        run: docker logs api || true; docker logs postgres 2>&1 | tail -30 || true
