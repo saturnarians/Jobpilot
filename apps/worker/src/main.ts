@@ -15,6 +15,7 @@ import { createAccountRuntime } from '../../../packages/composition/src/account-
 import { CvStorageService } from '../../../packages/storage/src/cv-storage.ts';
 import { readRetentionDays, SearchChatService } from '../../../packages/search-chat/src/search-chat-service.ts';
 import { Heartbeats, LoopTracker, pingHeartbeatUrl, readHeartbeatUrl } from '../../../packages/observability/src/heartbeats.ts';
+import { heartbeatName, parseWorkerRoles } from '../../../packages/observability/src/worker-roles.ts';
 import { errorReporterFromEnv } from '../../../packages/observability/src/errors.ts';
 import { tracerFromEnv } from '../../../packages/observability/src/traces.ts';
 import { createRemoteApplyRuntime } from '../../../packages/composition/src/remote-apply-runtime.ts';
@@ -25,6 +26,10 @@ import { vectorSearchFromEnv } from '../../../packages/vector-search/src/embedde
 import { embedWaitingJobs, VectorIndex } from '../../../packages/vector-search/src/vector-index.ts';
 
 const pollMs = readBoundedInteger(process.env.JOBPILOT_WORKER_POLL_MS, 1_000, 100, 30_000);
+// Which loops this process runs (docs/operations/worker-roles.md): all by default; e.g. only "ai" or only "browser".
+const roles = parseWorkerRoles(process.env.JOBPILOT_WORKER_ROLES);
+const runs = (role: typeof roles[number]) => roles.includes(role);
+const heartbeatService = heartbeatName(roles);
 const workerId = 'instant-apply:' + randomUUID();
 const store = new SqliteStore();
 const testFixture = process.env.NODE_ENV === 'test' && process.env.JOBPILOT_TEST_INSTANT_APPLY_FIXTURE === '1';
@@ -145,7 +150,7 @@ async function heartbeatLoop(): Promise<void> {
   while (!stopping) {
     const { loops: progress, stale } = loops.snapshot();
     try {
-      await heartbeats.beat('worker', workerId, workerStartedAt, { loops: progress, stale, extractionLanes, browserLanes, scoringLanes });
+      await heartbeats.beat(heartbeatService, workerId, workerStartedAt, { roles, loops: progress, stale, extractionLanes, browserLanes, scoringLanes });
       if (healthFile) await writeFile(healthFile, '');
     }
     catch (error) { failed('heartbeat_failed', error); }
@@ -352,11 +357,16 @@ async function runOnce(): Promise<void> {
 }
 
 async function main() {
-  log('info', 'worker_started', { pollMs, extractionLanes, browserLanes, scoringLanes, once: once ? 1 : 0, telegram: telegram ? telegram.config.mode : 'off', vectors: vectorConfig ? vectorConfig.embedder.model : 'off' });
+  log('info', 'worker_started', { roles: roles.join(','), pollMs, extractionLanes, browserLanes, scoringLanes, once: once ? 1 : 0, telegram: telegram ? telegram.config.mode : 'off', vectors: vectorConfig ? vectorConfig.embedder.model : 'off' });
   try {
     if (once) await runOnce();
-    else await Promise.all([...Array.from({ length: extractionLanes }, (_, lane) => extractionLane(lane)), ...Array.from({ length: scoringLanes }, (_, lane) => scoringLane(lane)), browserLoop(), schedulerLoop(), heartbeatLoop(),
-      remoteApplyLoop(), telegramPollLoop(), vectorLoop()]);
+    else await Promise.all([
+      heartbeatLoop(),
+      ...(runs('pages') ? Array.from({ length: extractionLanes }, (_, lane) => extractionLane(lane)) : []),
+      ...(runs('ai') ? [...Array.from({ length: scoringLanes }, (_, lane) => scoringLane(lane)), vectorLoop()] : []),
+      ...(runs('browser') ? [browserLoop(), remoteApplyLoop()] : []),
+      ...(runs('scheduler') ? [schedulerLoop(), telegramPollLoop()] : []),
+    ]);
     log('info', 'worker_stopping');
   } finally {
     await Promise.all([errorReporter.flush(), tracer.flush()]);

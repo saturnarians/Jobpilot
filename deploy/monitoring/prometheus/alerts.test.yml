@@ -16,7 +16,7 @@ tests:
           - exp_labels: { severity: critical, process: worker }
             exp_annotations:
               summary: The worker has not reported for 6m 20s.
-              action: "docker compose ... ps worker; logs --tail 200 worker. Nothing is being prepared or filled until it is back."
+              action: "docker compose ... ps worker worker-ai worker-browser; logs --tail 200 <the one that is down>. `pnpm admin status` names the role that stopped."
 
   - name: a module down for 3 minutes is critical; degraded backup does not raise the generic alert
     interval: 1m
