@@ -3,6 +3,7 @@
  * and other languages. Used only when a model is configured; any failure returns null and the rules decide.
  */
 import { aiFor, type GenerationRequest, type GeneratorConfig } from '../../generation/src/text-generation.ts';
+import { NO_ANSWER_CACHE, type AnswerCachePort } from '../../generation/src/answer-cache.ts';
 
 export type PageKind = 'JOB' | 'JOB_LIST' | 'OTHER';
 export interface PageToJudge { title: string | null; url: string; text: string }
@@ -28,14 +29,25 @@ export function buildPageKindRequest(page: PageToJudge): GenerationRequest {
   };
 }
 
-export function createPageJudge(generation: GeneratorConfig | null): ((page: PageToJudge, forUser?: string) => Promise<PageKind | null>) | undefined {
+/**
+ * Answers are shared through the answer cache (the page is public, the answer is the same for everyone): a link
+ * pasted by many people, say in a Telegram group, is judged once.
+ */
+export function createPageJudge(generation: GeneratorConfig | null, cache: AnswerCachePort = NO_ANSWER_CACHE): ((page: PageToJudge, forUser?: string) => Promise<PageKind | null>) | undefined {
   if (!generation) return undefined;
   return async (page, forUser) => {
     try {
       const ai = await aiFor(generation, forUser);
-      if (!ai || await ai.budget.consume({ purpose: 'PAGE_CHECK', userId: forUser ?? null }) !== 'OK') return null;
-      const answer = await ai.generator.generate(buildPageKindRequest(page), AbortSignal.timeout(Math.min(ai.timeoutMs, MAX_WAIT_MS)));
-      const { kind } = JSON.parse(answer.text) as { kind?: PageKind };
+      if (!ai) return null;
+      const request = buildPageKindRequest(page);
+      const { text } = await cache.answer({
+        request, model: ai.generator.model, userId: forUser ?? null,
+        ask: async () => await ai.budget.consume({ purpose: 'PAGE_CHECK', userId: forUser ?? null }) !== 'OK' ? null
+          : (await ai.generator.generate(request, AbortSignal.timeout(Math.min(ai.timeoutMs, MAX_WAIT_MS)))).text,
+        check: (answer) => { if (!KINDS.includes((JSON.parse(answer) as { kind?: PageKind }).kind as PageKind)) throw new Error('not a kind'); },
+      });
+      if (text === null) return null;
+      const { kind } = JSON.parse(text) as { kind?: PageKind };
       return kind && KINDS.includes(kind) ? kind : null;
     } catch { return null; }
   };
