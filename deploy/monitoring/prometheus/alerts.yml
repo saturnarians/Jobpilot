@@ -117,6 +117,14 @@ groups:
           summary: "{{ $labels.module }}: 95% of requests take up to {{ $value | humanizeDuration }}."
           action: "Database latency in `pnpm admin status`; CPU and disk in Grafana. (Modules that call an AI model or a browser are excluded.)"
 
+      - alert: JobPilotEventLoopBlocked
+        expr: max by (service) (jobpilot_nodejs_eventloop_lag_p99_seconds) > 0.2
+        for: 10m
+        labels: { severity: warning }
+        annotations:
+          summary: "{{ $labels.service }}: requests wait up to {{ $value | humanizeDuration }} for the event loop (p99)."
+          action: "Something holds the only thread (a synchronous call, a very large response, a slow SQLite query). See docs/operations/load-testing.md; CPU in Grafana."
+
       - alert: JobPilotAiBudgetNearlyUsed
         expr: jobpilot_ai_calls_today{kind="used"} / clamp_min(jobpilot_ai_calls_today{kind="limit"}, 1) > 0.9
         for: 5m

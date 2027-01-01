@@ -118,7 +118,10 @@ test('failed renewals drop to Free limits, and the Free plan stops at its monthl
     }
     await assert.rejects(ctx.billing.assertWithinLimit(ctx.b.userId, ctx.b.tenantId, 'draft'), (error: BillingError) => error.code === 'PLAN_LIMIT');
     await ctx.billing.assertWithinLimit(ctx.b.userId, ctx.b.tenantId, 'rehearsal');
-    ctx.setNow('2027-01-01T00:00:00.000Z'); // a new month resets the allowance
+    // A new month resets the allowance. The drafts above are saved with today's real date, so "next month" is computed
+    // from it (a fixed date here stopped working on the day it arrived).
+    const today = new Date();
+    ctx.setNow(new Date(Date.UTC(today.getUTCFullYear(), today.getUTCMonth() + 1, 1)).toISOString());
     await ctx.billing.assertWithinLimit(ctx.b.userId, ctx.b.tenantId, 'draft');
   } finally { ctx.store.close(); }
 });

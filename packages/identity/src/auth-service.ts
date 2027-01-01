@@ -1,4 +1,5 @@
-import { createHash, randomBytes, randomUUID, scryptSync, timingSafeEqual } from 'node:crypto';
+import { createHash, randomBytes, randomUUID } from 'node:crypto';
+import { PasswordBusyError, passwordHasherFromEnv, type PasswordHasher } from './password-hash.ts';
 import { LEGAL_VERSION } from '../../legal/src/legal.ts';
 import type { DatabasePort, QueryExecutor } from '../../persistence/src/database-port.ts';
 
@@ -8,7 +9,7 @@ const SESSION_MAX_MS = 1000 * 60 * 60 * 24 * 14;
 const ACCOUNT_TOKEN_TTL_MS = 1000 * 60 * 60;
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
-type IdentityErrorCode = 'VALIDATION' | 'AUTH_INVALID' | 'EMAIL_TAKEN' | 'SESSION_INVALID' | 'TOKEN_INVALID' | 'ACCOUNT_SUSPENDED';
+type IdentityErrorCode = 'VALIDATION' | 'AUTH_INVALID' | 'EMAIL_TAKEN' | 'SESSION_INVALID' | 'TOKEN_INVALID' | 'ACCOUNT_SUSPENDED' | 'BUSY';
 export type Role = 'USER' | 'ADMIN' | 'SUPERADMIN';
 /** Lowest to highest; each role can do everything the ones before it can. */
 export const ROLES: readonly Role[] = ['USER', 'ADMIN', 'SUPERADMIN'];
@@ -39,7 +40,22 @@ interface StoredUser {
 /** Authentication persistence is asynchronous and database-agnostic. */
 export class AuthService {
   private readonly database: DatabasePort;
-  constructor(database: DatabasePort) { this.database = database; }
+  readonly #passwords: PasswordHasher;
+  /** One hasher per process by default, so every AuthService shares the same limit on password checks at once. */
+  constructor(database: DatabasePort, passwords: PasswordHasher = sharedHasher()) { this.database = database; this.#passwords = passwords; }
+
+  /** True when a password check would be refused right now (HTTP 503 before any other work, see routes/auth.ts). */
+  get passwordChecksFull(): boolean { return this.#passwords.full; }
+
+  async #hash(password: string): Promise<string> {
+    try { return await this.#passwords.hash(password); } catch (error) { throw error instanceof PasswordBusyError ? new IdentityError('BUSY') : error; }
+  }
+  async #verify(password: string, stored: string): Promise<boolean> {
+    // Accounts that sign in only with Google have no usable hash: still do the same work, so timing tells nothing.
+    const usable = isUsablePasswordHash(stored);
+    try { return await this.#passwords.verify(password, usable ? stored : DUMMY_PASSWORD_HASH) && usable; }
+    catch (error) { throw error instanceof PasswordBusyError ? new IdentityError('BUSY') : error; }
+  }
 
   async register(emailInput: unknown, passwordInput: unknown): Promise<{ userId: string; tenantId: string; verification: IssuedAccountToken }> {
     const email = normalizeEmail(emailInput);
@@ -47,7 +63,7 @@ export class AuthService {
     const userId = randomUUID();
     const tenantId = randomUUID();
     const now = new Date().toISOString();
-    const passwordHash = hashPassword(passwordInput);
+    const passwordHash = await this.#hash(passwordInput);
     const verification = issueToken(userId, email, 'EMAIL_VERIFY');
     try {
       await this.database.transaction(async (tx) => {
@@ -91,7 +107,7 @@ export class AuthService {
     if (typeof emailInput !== 'string' || typeof passwordInput !== 'string') throw new IdentityError('AUTH_INVALID');
     const user = await this.database.queryOne<StoredUser>(`SELECT id, email, password_hash AS "passwordHash", tenant_id AS "tenantId",
       created_at AS "createdAt", email_verified_at AS "emailVerifiedAt", suspended_at AS "suspendedAt" FROM users WHERE email = $1`, [emailInput.trim().toLowerCase()]);
-    const passwordOkay = user ? verifyPassword(passwordInput, user.passwordHash) : verifyPassword(passwordInput, DUMMY_PASSWORD_HASH);
+    const passwordOkay = await this.#verify(passwordInput, user ? user.passwordHash : DUMMY_PASSWORD_HASH) && Boolean(user);
     if (!user || !passwordOkay || !user.emailVerifiedAt) throw new IdentityError('AUTH_INVALID');
     // Only reported after the password is proven, so suspension status is not an account-existence oracle.
     if (user.suspendedAt) throw new IdentityError('ACCOUNT_SUSPENDED');
@@ -102,7 +118,7 @@ export class AuthService {
   async confirmPassword(userId: string, tenantId: string, passwordInput: unknown): Promise<boolean> {
     const user = await this.database.queryOne<{ passwordHash: string }>('SELECT password_hash AS "passwordHash" FROM users WHERE id=$1 AND tenant_id=$2', [userId, tenantId]);
     if (typeof passwordInput !== 'string') return false;
-    return user ? verifyPassword(passwordInput, user.passwordHash) : verifyPassword(passwordInput, DUMMY_PASSWORD_HASH) && false;
+    return await this.#verify(passwordInput, user ? user.passwordHash : DUMMY_PASSWORD_HASH) && Boolean(user);
   }
 
   /** False for accounts created through Google sign-in that never set a password. */
@@ -154,9 +170,11 @@ export class AuthService {
     const token = requireToken(tokenInput);
     validatePassword(passwordInput);
     const now = new Date().toISOString();
+    // Hashed before the transaction, so a wait for a free password check never holds the database.
+    const passwordHash = await this.#hash(passwordInput);
     await this.database.transaction(async (tx) => {
       const row = await findAccountToken(tx, token, 'PASSWORD_RESET');
-      await tx.execute('UPDATE users SET password_hash = $1 WHERE id = $2', [hashPassword(passwordInput), row.userId]);
+      await tx.execute('UPDATE users SET password_hash = $1 WHERE id = $2', [passwordHash, row.userId]);
       await tx.execute('DELETE FROM sessions WHERE user_id = $1', [row.userId]);
       await tx.execute('UPDATE extension_access_tokens SET revoked_at = $1 WHERE user_id = $2 AND revoked_at IS NULL', [now, row.userId]);
       await tx.execute('UPDATE extension_authorization_codes SET consumed_at = $1 WHERE user_id = $2 AND consumed_at IS NULL', [now, row.userId]);
@@ -273,26 +291,18 @@ function normalizeEmail(value: unknown): string {
 function validatePassword(value: unknown): asserts value is string {
   if (typeof value !== 'string' || value.length < 12 || value.length > 256) throw new IdentityError('VALIDATION');
 }
-function hashPassword(password: string): string {
-  const salt = randomBytes(16).toString('hex');
-  return `${salt}:${scryptSync(password, salt, 64).toString('hex')}`;
-}
 /**
- * Stored for accounts that sign in only with Google. It has no `salt:hash` shape, so `verifyPassword` always
+ * Stored for accounts that sign in only with Google. It has no `salt:hash` shape, so a password check always
  * fails for it, while the NOT NULL column stays honest. Setting a password later goes through password reset.
  */
 export const UNUSABLE_PASSWORD_HASH = '!no-password';
 function isUsablePasswordHash(stored: string): boolean { return stored !== UNUSABLE_PASSWORD_HASH && stored.includes(':'); }
-function verifyPassword(password: string, stored: string): boolean {
-  const [salt, expectedHex] = stored.split(':');
-  if (!salt || !expectedHex) return false;
-  const actual = scryptSync(password, salt, 64);
-  const expected = Buffer.from(expectedHex, 'hex');
-  return actual.length === expected.length && timingSafeEqual(actual, expected);
-}
 export function hashToken(token: string): string { return createHash('sha256').update(token).digest('hex'); }
 function requireToken(value: unknown): string {
   if (typeof value !== 'string' || value.length < 32 || value.length > 256) throw new IdentityError('TOKEN_INVALID');
   return value;
 }
 const DUMMY_PASSWORD_HASH = `${'0'.repeat(32)}:${'0'.repeat(128)}`;
+
+let hasher: PasswordHasher | undefined;
+function sharedHasher(): PasswordHasher { return hasher ??= passwordHasherFromEnv(); }

@@ -26,11 +26,11 @@ ${google}
 <p id="dev" hidden class="muted">Development server (no email service configured): <a id="dev-link" href="#">verify this account now</a>.</p>
 <p class="muted">No email after a few minutes? <a href="/verify-email">Send it again</a>.</p></section>
 <p class="muted">Already have an account? <a href="/login?returnTo=%2Fdashboard">Sign in</a></p>`;
-  const script = `const form=document.getElementById('signup');const button=document.getElementById('submit');const status=document.getElementById('status');
+  const script = `const postRetrying=async(url,init,status)=>{for(let attempt=0;;attempt++){const response=await fetch(url,init);if(response.status!==503||attempt>=12)return response;status.textContent='Lots of people are signing in. Trying again in a moment…';const wait=(Number(response.headers.get('retry-after'))||3)*1000;await new Promise((done)=>setTimeout(done,wait*(1+Math.random())));}};const form=document.getElementById('signup');const button=document.getElementById('submit');const status=document.getElementById('status');
 form.addEventListener('submit',async(event)=>{event.preventDefault();const email=document.getElementById('email').value.trim();const password=document.getElementById('password').value;
 if(password!==document.getElementById('confirm').value){status.textContent='The two passwords do not match.';return;}
 button.disabled=true;status.textContent='Creating your account…';
-try{const response=await fetch('/api/v1/auth/register',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({email,password})});const result=await response.json().catch(()=>({}));
+try{const response=await postRetrying('/api/v1/auth/register',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({email,password})},status);const result=await response.json().catch(()=>({}));
 if(!response.ok)throw new Error(result.error?.message||'Could not create the account.');
 form.hidden=true;status.textContent='';document.getElementById('sent-to').textContent=email;document.getElementById('sent').hidden=false;
 const devToken=result.data?.developmentVerificationToken;if(devToken){document.getElementById('dev-link').href='/verify-email#token='+encodeURIComponent(devToken);document.getElementById('dev').hidden=false;}}

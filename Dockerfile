@@ -40,7 +40,8 @@ CMD ["python", "-m", "jobpilot_collector.collect_all", "--loop", "900"]
 # ---- Production runtime: no compilers, no tests, no dev dependencies. Chromium is for the worker's form
 # prefill (Stagehand); the API process never launches it. Debian's chromium package exists for amd64 and arm64.
 FROM node:26-bookworm-slim AS production
-ENV NODE_ENV=production HOST=0.0.0.0 PORT=3000 JOBPILOT_CHROME_PATH=/usr/bin/chromium
+ENV NODE_ENV=production HOST=0.0.0.0 PORT=3000 JOBPILOT_CHROME_PATH=/usr/bin/chromium \
+    UV_THREADPOOL_SIZE=8
 WORKDIR /app
 RUN apt-get update && apt-get install -y --no-install-recommends chromium fonts-liberation ca-certificates python3 python3-venv \
   && rm -rf /var/lib/apt/lists/*

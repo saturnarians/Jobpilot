@@ -111,3 +111,15 @@ and its capacity is lanes × RAM, see [scaling.md](scaling.md).
 
 Why: the password check (`scryptSync`, about 45 ms) ran on the API's only thread, so logins were checked one at a
 time and every other request waited behind them; and sign-in limits were per address only.
+
+## After: password checks off the main thread (same workspace and simulator)
+
+| Test | Before | After |
+|---|---|---|
+| `/health` slowest during 2,000 logins | 17 s | **37 ms** |
+| Event loop held (max) during 2,000 logins | 632 ms | **23–41 ms** |
+| 2,000 logins, API on 2 cores (`--no-pin`) | 406 no answer, site frozen | **all 2,000 signed in** in 46 s (44/s) |
+| 5,000 logins, 2 cores | 2,600 no answer | 3,172 signed in within the pages' minute of retrying (42/s); needs ~4 cores for all |
+| 500 logins from one address | 490 refused | **498 signed in** |
+
+One core checks about 24 passwords a second; capacity grows with cores. Details: [accounts.md](../features/accounts.md#password-checks-under-load).
