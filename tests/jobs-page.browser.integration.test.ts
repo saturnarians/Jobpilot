@@ -2,8 +2,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync } from 'node:fs';
-import { DatabaseSync } from 'node:sqlite';
 import { signUp, startApi } from './support/start-api.ts';
+import { testDb } from './support/test-db.ts';
 
 const chrome = [process.env.JOBPILOT_CHROME_PATH, process.env.CHROME_BIN, '/usr/bin/google-chrome', '/usr/bin/chromium-browser', '/usr/bin/chromium'].find((path) => path && existsSync(path));
 const skip = !chrome && 'no Chrome on this machine';
@@ -14,19 +14,18 @@ async function setup(t: test.TestContext, width: number) {
   t.after(() => api.stop());
   const cookie = await signUp(api.base, 'ada@example.com');
   const now = new Date().toISOString();
-  const db = new DatabaseSync(api.dbPath);
-  db.prepare(`INSERT INTO job_sources (id, name, feed_url, permission_basis, attribution, allowed_hosts_json, created_at, updated_at)
-    VALUES ('s', 'Acme', 'https://example.com', 'test', 'Acme careers', '[]', ?, ?)`).run(now, now);
-  const job = db.prepare(`INSERT INTO jobs (id, source_id, external_id, title, company, description, work_mode, location, apply_url, source_url, posted_at, first_seen_at, last_seen_at, content_hash, pay_min, pay_max, pay_currency, pay_period, pay_source)
-    VALUES (?, 's', ?, ?, ?, ?, ?, 'Lagos', ?, ?, ?, ?, ?, ?, 60000, 90000, 'USD', 'YEAR', 'STRUCTURED')`);
+  const db = await testDb(api);
+  await db.run(`INSERT INTO job_sources (id, name, feed_url, permission_basis, attribution, allowed_hosts_json, created_at, updated_at)
+    VALUES ('s', 'Acme', 'https://example.com', 'test', 'Acme careers', '[]', ?, ?)`, now, now);
+  const job = { run: (...values: unknown[]) => db.run(`INSERT INTO jobs (id, source_id, external_id, title, company, description, work_mode, location, apply_url, source_url, posted_at, first_seen_at, last_seen_at, content_hash, pay_min, pay_max, pay_currency, pay_period, pay_source)
+    VALUES (?, 's', ?, ?, ?, ?, ?, 'Lagos', ?, ?, ?, ?, ?, ?, 60000, 90000, 'USD', 'YEAR', 'STRUCTURED')`, ...values) };
   for (let i = 0; i < 25; i++) {
     const posted = new Date(Date.now() - i * 86_400_000).toISOString();
-    job.run(`job-${i}`, `${i}`, `Frontend Developer ${i}`, `Company ${i}`, `Build page ${i} with TypeScript and React. <b>Not bold</b>\n\n${'Long text. '.repeat(200)}`, i % 2 ? 'REMOTE' : 'ONSITE', `https://example.com/${i}/apply`, `https://example.com/${i}`, posted, now, now, `${i}`);
+    await job.run(`job-${i}`, `${i}`, `Frontend Developer ${i}`, `Company ${i}`, `Build page ${i} with TypeScript and React. <b>Not bold</b>\n\n${'Long text. '.repeat(200)}`, i % 2 ? 'REMOTE' : 'ONSITE', `https://example.com/${i}/apply`, `https://example.com/${i}`, posted, now, now, `${i}`);
   }
   // A one-pixel logo for the whole board, and its size.
-  db.prepare(`INSERT INTO company_details (source_id, company, employees, employees_year, logo_id, logo_type, logo_image) VALUES ('s', '', 1200, 2026, ?, 'image/png', ?)`)
-    .run('a'.repeat(64), Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64'));
-  db.close();
+  await db.run(`INSERT INTO company_details (source_id, company, employees, employees_year, logo_id, logo_type, logo_image) VALUES ('s', '', 1200, 2026, ?, 'image/png', ?)`, 'a'.repeat(64), Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64'));
+  await db.close();
   const call = (method: string, path: string, body?: unknown) => fetch(api.base + path, { method, headers: { cookie, origin: api.base, 'content-type': 'application/json' }, body: body ? JSON.stringify(body) : undefined });
   assert.equal((await call('PUT', '/api/v1/resume', { resume: { basics: { name: 'Ada', label: 'Frontend Developer' }, skills: [{ name: 'Web', keywords: ['TypeScript', 'React'] }] }, expectedVersion: 0 })).status, 200);
   assert.equal((await call('POST', '/api/v1/saved-searches', { name: 'Frontend', query: 'Frontend Developer', minScore: 1 })).status, 201);

@@ -62,7 +62,7 @@ The supported local setup uses the committed pnpm lockfile and native `better-sq
 - `GET /api/v1/instant-apply/sessions/:sessionId` returns the owner-scoped session and normalized extracted job fields. The review page is `/instant-apply/sessions/:sessionId`.
 - `POST /api/v1/instant-apply/sessions/:sessionId/retry` retries a failed extraction; `/cancel` cancels pending work.
 - Extraction prefers schema.org `JobPosting` JSON-LD, then falls back to page metadata. Retrieval is bounded to 1 MB, 8 seconds and three redirects. Only public HTTPS hostnames on port 443 are allowed; DNS A records are checked and pinned for each connection.
-- The Chrome extension is implemented in `apps/extension` (Manifest V3) and uses the same authenticated intake/session lifecycle. Load it unpacked in Chrome for local testing; see [`apps/extension/README.md`](./apps/extension/README.md). Production API processes only enqueue work; run `pnpm worker` as a separate process on the same host with the same `JOBPILOT_DB_PATH`. The SQLite file must remain on local durable storage and must never be shared across hosts or API replicas. The worker uses leases, bounded retries and a terminal dead-letter state. PostgreSQL, multi-host workers, browser-rendered extraction and ATS automation are not included.
+- The Chrome extension is implemented in `apps/extension` (Manifest V3) and uses the same authenticated intake/session lifecycle. Load it unpacked in Chrome for local testing; see [`apps/extension/README.md`](./apps/extension/README.md). Production API processes only enqueue work; run `pnpm worker` as a separate process with the same `DATABASE_URL` (or, in development, the same SQLite `JOBPILOT_DB_PATH`). The worker uses leases, bounded retries and a terminal dead-letter state.
 - Run `pnpm test:network` for the blocking hermetic HTTPS adapter acceptance suite. The separate public-page staging probes are non-blocking and configured through `JOBPILOT_STAGING_PROBE_URLS`; see [the network acceptance plan](./docs/instant-apply-network-acceptance.md).
 - IA-1/IA-2 automated Node 24/26 and Chromium browser checks pass on main. A manual Chrome unpacked-extension smoke test is still required. The extension currently allows local JobPilot origins only; production distribution requires reviewed origin/permission configuration.
 
@@ -99,7 +99,7 @@ Copy `.env.example` and set values through the environment. Never commit secrets
 - Installed `better-sqlite3` and `clamscan` executable.
 - `NODE_ENV=production`; this disables `x-dev-user-id` and enables Secure cookies.
 
-The local SQLite adapter is single-node oriented. For replicated/serverless deployment, use PostgreSQL and private object storage before launch. See [`docs/phase1-security-review.md`](./docs/phase1-security-review.md).
+Production runs on PostgreSQL with pgvector and pg_trgm (`DATABASE_URL`; [`docs/operations/postgres.md`](./docs/operations/postgres.md)). SQLite is the zero-setup development database. On Fedora, `pnpm db:up` starts a local PostgreSQL with podman. Several API hosts also need private object storage for CVs. See [`docs/phase1-security-review.md`](./docs/phase1-security-review.md).
 
 ## Job sources (331, all through official public APIs or documented feeds)
 
@@ -118,7 +118,7 @@ pip install -r services/collector/requirements.txt
 PYTHONPATH=services/collector python -m unittest discover -s tests/collector -v
 ```
 
-Set `JOBPILOT_FEED_URL`, `JOBPILOT_FEED_SOURCE_ID`, `JOBPILOT_FEED_ALLOWED_HOSTS`, `JOBPILOT_FEED_PERMISSION_BASIS`, `JOBPILOT_FEED_TERMS_URL`, `JOBPILOT_FEED_TERMS_REVIEWED_AT`, `JOBPILOT_FEED_ATTRIBUTION`, and `JOBPILOT_SOURCE_ENABLED=true` before running `PYTHONPATH=services/collector python -m jobpilot_collector.cli`. Use the same `JOBPILOT_DB_PATH` as the API for the local single-node setup. See [`docs/job-collection-engine.md`](./docs/job-collection-engine.md).
+Set `JOBPILOT_FEED_URL`, `JOBPILOT_FEED_SOURCE_ID`, `JOBPILOT_FEED_ALLOWED_HOSTS`, `JOBPILOT_FEED_PERMISSION_BASIS`, `JOBPILOT_FEED_TERMS_URL`, `JOBPILOT_FEED_TERMS_REVIEWED_AT`, `JOBPILOT_FEED_ATTRIBUTION`, and `JOBPILOT_SOURCE_ENABLED=true` before running `PYTHONPATH=services/collector python -m jobpilot_collector.cli`. Use the same `DATABASE_URL` (or, in development, `JOBPILOT_DB_PATH`) as the API. See [`docs/job-collection-engine.md`](./docs/job-collection-engine.md).
 
 Crawl4AI, Scrapling, and CloakBrowser are not installed or integrated; they remain optional and require source-specific justification and compatibility/policy checks. No source is activated without written permission/terms review. See [`docs/operations/source-review-remotive.md`](./docs/operations/source-review-remotive.md) for an example of a source deliberately not activated.
 
@@ -143,7 +143,7 @@ PYTHONPATH=services/collector python3 -m unittest discover -s tests/collector -v
 tsc --noEmit --target ES2022 --module NodeNext --moduleResolution NodeNext --strict --skipLibCheck --allowImportingTsExtensions --typeRoots /opt/nvm/versions/node/v22.16.0/lib/node_modules/ts-node/node_modules/@types
 ```
 
-CI verifies the native `better-sqlite3` install and test matrix. Email webhook contract behavior and ClamAV fail-closed behavior are covered with local mocks; neither a real email provider nor a real ClamAV scanner has been validated. The local SQLite backup/restore check can be run with `pnpm backup:check -- ./.data/jobpilot.sqlite /secure/path/backup.sqlite`; it does not prove production durability. See [`docs/operations/production-runbook.md`](./docs/operations/production-runbook.md) and [`docs/operations/postgres-migration-plan.md`](./docs/operations/postgres-migration-plan.md).
+CI verifies the native `better-sqlite3` install and test matrix. Email webhook contract behavior and ClamAV fail-closed behavior are covered with local mocks; neither a real email provider nor a real ClamAV scanner has been validated. The local SQLite backup/restore check can be run with `pnpm backup:check -- ./.data/jobpilot.sqlite /secure/path/backup.sqlite`; it does not prove production durability. See [`docs/operations/production-runbook.md`](./docs/operations/production-runbook.md) and [`docs/operations/postgres.md`](./docs/operations/postgres.md).
 
 ## Project plan
 

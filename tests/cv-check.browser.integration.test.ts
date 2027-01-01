@@ -3,7 +3,6 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync } from 'node:fs';
 import { signUp, startApi } from './support/start-api.ts';
-import { SqliteStore } from '../packages/persistence/src/sqlite-store.ts';
 
 const chrome = [process.env.JOBPILOT_CHROME_PATH, process.env.CHROME_BIN, '/usr/bin/google-chrome', '/usr/bin/chromium-browser', '/usr/bin/chromium'].find((path) => path && existsSync(path));
 
@@ -16,7 +15,7 @@ test('CV check page: score, fixes with Edit links into the editor, the overview 
       { name: 'Flutterwave', position: 'Intern', startDate: '2021-01', endDate: '2021-12', highlights: ['Responsible for payout workers'] }],
     skills: [{ name: 'Backend', keywords: ['TypeScript', 'Node.js'] }] };
   assert.equal((await fetch(`${api.base}/api/v1/resume`, { method: 'PUT', headers: { cookie, origin: api.base, 'content-type': 'application/json' }, body: JSON.stringify({ resume, expectedVersion: 0 }) })).status, 200);
-  const store = new SqliteStore(api.dbPath);
+  const store = await api.database();
   t.after(() => store.close());
   const now = new Date().toISOString();
   await store.execute(`INSERT INTO job_sources (id,name,feed_url,permission_basis,terms_url,terms_reviewed_at,attribution,allowed_hosts_json,enabled,created_at,updated_at)

@@ -27,7 +27,7 @@ test('the collector may add job columns before the API upgrades (019 and 024 are
 test('job cards: pay as published, fit for signed-in users, "score these with AI" within the cap', async (t) => {
   const api = await startApi({ JOBPILOT_LLM_PROVIDER: '', GEMINI_API_KEY: '' });
   t.after(() => api.stop());
-  const store = new SqliteStore(api.dbPath);
+  const store = await api.database();
   const now = new Date().toISOString();
   await store.execute(`INSERT INTO job_sources (id,name,feed_url,permission_basis,terms_url,terms_reviewed_at,attribution,allowed_hosts_json,enabled,created_at,updated_at)
     VALUES ('lever-acme','Acme','https://example.com/feed','Public API','https://example.com/terms',$1,'Acme','["example.com"]',1,$1,$1)`, [now]);

@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import { existsSync } from 'node:fs';
 import { seedDashboard } from './support/seed-dashboard.ts';
 import { signUp, startApi } from './support/start-api.ts';
+import { testDb } from './support/test-db.ts';
 
 const chrome = [process.env.JOBPILOT_CHROME_PATH, process.env.CHROME_BIN, '/usr/bin/google-chrome', '/usr/bin/chromium-browser', '/usr/bin/chromium'].find((path) => path && existsSync(path));
 const skip = !chrome && 'no Chrome on this machine';
@@ -14,7 +15,7 @@ async function setup(t: test.TestContext, width = 1280, seeded = true) {
   const api = await startApi();
   t.after(() => api.stop());
   const [name, value] = (await signUp(api.base, 'ada@example.com')).split('=') as [string, string];
-  if (seeded) seedDashboard(api.dbPath, 'ada@example.com');
+  if (seeded) { const db = await testDb(api); try { await seedDashboard(db, 'ada@example.com'); } finally { await db.close(); } }
   const browser = await chromium.launch({ executablePath: chrome!, args: ['--no-sandbox'] });
   t.after(() => browser.close());
   const context = await browser.newContext({ viewport: { width, height: 812 } });

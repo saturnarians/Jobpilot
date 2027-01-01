@@ -3,8 +3,8 @@ import assert from 'node:assert/strict';
 import { randomBytes } from 'node:crypto';
 import { createServer, type IncomingMessage } from 'node:http';
 import type { AddressInfo } from 'node:net';
-import { DatabaseSync } from 'node:sqlite';
 import { signUp, startApi } from './support/start-api.ts';
+import { testDb } from './support/test-db.ts';
 
 const GOOD_KEY = 'sk-mock-ada-0123456789abcdWXYZ';
 
@@ -64,11 +64,11 @@ test('own AI key: saved only after a working test, never shown again, used for t
   const savedText = await saved.text();
   assert.ok(!savedText.includes(GOOD_KEY), 'the key is never sent back');
   assert.match(savedText, /"keyEnding":"WXYZ"/);
-  const db = new DatabaseSync(api.dbPath);
+  const db = await testDb(api);
   try {
-    const row = db.prepare('SELECT api_key_enc AS enc FROM own_ai_keys').get() as { enc: string };
+    const row = await db.get('SELECT api_key_enc AS enc FROM own_ai_keys') as { enc: string };
     assert.ok(row.enc.startsWith('enc:v1:') && !row.enc.includes(GOOD_KEY));
-  } finally { db.close(); }
+  } finally { await db.close(); }
   assert.equal((await (await call(bo, 'GET', '/api/v1/own-ai')).json() as { data: { key: unknown } }).data.key, null, "Bo cannot see Ada's key");
   assert.equal((await call(bo, 'DELETE', '/api/v1/own-ai')).status, 404, "Bo cannot remove Ada's key");
 

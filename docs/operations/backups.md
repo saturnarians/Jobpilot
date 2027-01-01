@@ -1,6 +1,6 @@
 # Backups and restore
 
-A daily, encrypted, off-server copy of everything you can't recreate: the **SQLite database** and the **CV files**, in one snapshot so they always match. Tool: [restic](https://restic.net) (open source; encrypts and deduplicates, so daily copies cost little space). Runs as the `backup` service in `deploy/compose.production.yml`.
+A daily, encrypted, off-server copy of everything you can't recreate: the **database** (PostgreSQL via `pg_dump`; an install still on SQLite via SQLite's backup API) and the **CV files**, in one snapshot so they always match. Tool: [restic](https://restic.net) (open source; encrypts and deduplicates, so daily copies cost little space). Runs as the `backup` service in `deploy/compose.production.yml`.
 
 **Cheapest good option:** Cloudflare R2. Free up to 10 GB per month with no download (egress) fees, so a restore costs nothing. Backblaze B2, any S3-compatible storage, or another machine over SFTP also work.
 
@@ -8,7 +8,7 @@ A daily, encrypted, off-server copy of everything you can't recreate: the **SQLi
 
 | Backed up | Not backed up (keep in your password manager) |
 |---|---|
-| Database (online, consistent copy via SQLite's backup API, integrity-checked before upload) | `deploy/.env.production` (includes `JOBPILOT_DATA_ENCRYPTION_KEY`) |
+| Database (`pg_dump --format=custom`: one consistent snapshot while the app runs, read back with `pg_restore --list` before upload; on SQLite, the backup API plus an integrity check) | `deploy/.env.production` (includes `JOBPILOT_DATA_ENCRYPTION_KEY`) |
 | CV files | `deploy/.env.backup` (`RESTIC_PASSWORD`, storage keys) |
 | | Caddy certificates (re-issued automatically) |
 
@@ -52,9 +52,18 @@ The drill restores the latest backup to a scratch folder, checks the database's 
 ```bash
 C="docker compose -f deploy/compose.production.yml --env-file deploy/.env.production"
 $C run --rm backup restore            # or: restore <snapshot-id> from `snapshots`
-$C stop api worker collector backup   # nothing may write while you swap the data
+$C stop api worker worker-ai worker-browser collector   # nothing may write while you swap the data
 
-# Copy the restored files into the live volumes (as the app's user, uid 1000):
+# PostgreSQL: load the dump into a new database, then swap names. The old one is kept as jobpilot_before_restore.
+$C run --rm --entrypoint sh backup -c 'set -e
+  ADMIN="${DATABASE_URL%/*}/postgres"
+  psql "$ADMIN" -c "CREATE DATABASE jobpilot_restored"
+  pg_restore --no-owner --no-privileges --exit-on-error -d "${DATABASE_URL%/*}/jobpilot_restored" /staging/restore/staging/current/jobpilot.pgdump
+  psql "$ADMIN" -c "ALTER DATABASE jobpilot RENAME TO jobpilot_before_restore" -c "ALTER DATABASE jobpilot_restored RENAME TO jobpilot"'
+# Once the app checks out: psql … -c "DROP DATABASE jobpilot_before_restore"
+
+# CV files (and, on an install still on SQLite, the database file) go into the live volumes as uid 1000.
+# On PostgreSQL leave out the three jobpilot.sqlite lines.
 docker run --rm --user 1000:1000 \
   -v jobpilot-production_backup_staging:/staging \
   -v jobpilot-production_jobpilot_data:/data \
@@ -75,4 +84,4 @@ Recovery point: up to 24 hours of data can be lost (daily backups). For less, se
 
 ## Tested
 
-The `scanner-and-backups` workflow builds this image and, as the same non-root user with a read-only filesystem: backs up twice, checks the schedule, runs the drill, restores, compares the CV files byte for byte, and confirms that a CV missing from the backup fails the drill.
+The `scanner-and-backups` workflow builds this image and, as the same non-root user with a read-only filesystem: backs up twice, checks the schedule, runs the drill (SQLite; the PostgreSQL path — dump, drill into a scratch database that is then dropped, heartbeat — was run against PostgreSQL 18 with pgvector), restores, compares the CV files byte for byte, and confirms that a CV missing from the backup fails the drill.

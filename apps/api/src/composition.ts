@@ -12,7 +12,7 @@ import { MatchCoach } from '../../../packages/scoring/src/match-coach.ts';
 import { isAbsolute } from 'node:path';
 import { ApplicationService } from '../../../packages/applications/src/application-service.ts';
 import { AuthService } from '../../../packages/identity/src/auth-service.ts';
-import { SqliteStore } from '../../../packages/persistence/src/sqlite-store.ts';
+import { openDatabase } from '../../../packages/persistence/src/open-database.ts';
 import { ApiPersistence } from '../../../packages/persistence/src/api-persistence.ts';
 import { CvStorageService } from '../../../packages/storage/src/cv-storage.ts';
 import { CvImportService } from '../../../packages/cv-import/src/cv-import-service.ts';
@@ -49,7 +49,8 @@ import { ApiTokenService } from '../../../packages/identity/src/api-token-servic
 import { createRemoteApplyRuntime } from '../../../packages/composition/src/remote-apply-runtime.ts';
 import { logger } from './http/log.ts';
 
-export const store = new SqliteStore();
+/** SQLite or PostgreSQL (open-database.ts): DATABASE_URL picks PostgreSQL. */
+export const store = await openDatabase();
 export const persistence = new ApiPersistence(store);
 /** Hybrid search (docs/features/hybrid-search.md): null unless JOBPILOT_VECTOR_SEARCH is set. Misconfiguration stops start-up. */
 const vectorConfig = vectorSearchFromEnv();

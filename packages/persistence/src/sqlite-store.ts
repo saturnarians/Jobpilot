@@ -10,6 +10,7 @@ const betterSqliteModule: any = await import('better-sqlite3').catch(() => null)
 export class SqliteStore implements DatabasePort {
   private operationTail: Promise<void> = Promise.resolve();
   readonly db: any;
+  readonly dialect = 'sqlite' as const;
   readonly jobSearchIndex: boolean;
 
   constructor(filePath = process.env.JOBPILOT_DB_PATH || './.data/jobpilot.sqlite') {
@@ -244,7 +245,7 @@ class SqliteTransactionExecutor implements QueryExecutor {
 
 function prepareSqliteQuery(statement: string, parameters: readonly unknown[]): { statement: string; parameters: unknown[] } {
   const values: unknown[] = [];
-  const sqliteStatement = statement.replace(/\s+FOR UPDATE(?:\s+OF\s+[a-zA-Z_][\w]*)?\b/gi, '').replace(/\$(\d+)/g, (_placeholder, index: string) => {
+  const sqliteStatement = statement.replace(/\s+FOR UPDATE(?:\s+OF\s+[a-zA-Z_][\w]*)?(?:\s+SKIP LOCKED)?\b/gi, '').replace(/\$(\d+)/g, (_placeholder, index: string) => {
     const parameterIndex = Number(index) - 1;
     if (parameterIndex < 0 || parameterIndex >= parameters.length) {
       throw new Error('SQL placeholder has no matching parameter.');

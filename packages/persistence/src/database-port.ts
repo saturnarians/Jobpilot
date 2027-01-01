@@ -18,9 +18,12 @@ export interface QueryExecutor {
 
 /** Async persistence port shared by PostgreSQL and SQLite adapters. */
 export interface DatabasePort extends QueryExecutor {
+  /** Which database answers: the SQL is shared; the few dialect-specific parts (vector search) branch on this. */
+  readonly dialect?: 'sqlite' | 'postgres';
   /**
    * True when the job_search trigram index (migration 030, SQLite FTS5) exists and is kept current by triggers.
-   * Job search then narrows candidates through it; without it (PostgreSQL today) it scans as before.
+   * Job search then narrows candidates through it. PostgreSQL does not need it: trigram indexes on the jobs table
+   * answer the same LIKE matches directly (postgres/001_schema.sql).
    */
   readonly jobSearchIndex?: boolean;
   transaction<T>(work: (transaction: QueryExecutor) => Promise<T>): Promise<T>;

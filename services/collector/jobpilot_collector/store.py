@@ -7,14 +7,22 @@ from pathlib import Path
 from typing import Iterable
 from uuid import uuid4
 
+from .db import DatabaseError, PostgresConnection, database_url, table_exists
 from .models import NormalizedJob, SourcePolicy, dedupe_key, utc_now
 
 
 class JobStore:
-    """SQLite persistence shared with the single-node Node API in local development."""
+    """Jobs and sources, in the API's database: PostgreSQL when DATABASE_URL is set, else one SQLite file (db.py)."""
 
-    def __init__(self, db_path: str, migrations_dir: str | Path | None = None):
+    def __init__(self, db_path: str, migrations_dir: str | Path | None = None, *, url: str | None = None):
         self.db_path = db_path
+        if url:
+            # PostgreSQL: the API creates and migrates the schema (postgres/001_schema.sql); the collector only uses it.
+            self.connection = PostgresConnection(url)
+            if not table_exists(self.connection, "job_sources"):
+                self.connection.close()
+                raise RuntimeError("Database has no JobPilot schema; start the API once (it migrates PostgreSQL).")
+            return
         self.connection = sqlite3.connect(db_path, timeout=5)
         self.connection.row_factory = sqlite3.Row
         self.connection.execute("PRAGMA foreign_keys = ON")
@@ -75,7 +83,7 @@ class JobStore:
         )
         self.connection.commit()
 
-    def source_state(self, source_id: str) -> sqlite3.Row | None:
+    def source_state(self, source_id: str):
         return self.connection.execute("SELECT * FROM job_sources WHERE id = ?", (source_id,)).fetchone()
 
     def update_source_state(self, source_id: str, *, status: str, fetched_at: str | None = None,
@@ -134,7 +142,7 @@ class JobStore:
             self.connection.execute(
                 """INSERT INTO company_details (source_id, company, logo_url, logo_due_at) VALUES (?,?,?,?)
                 ON CONFLICT (source_id, company) DO UPDATE SET logo_url=excluded.logo_url, logo_due_at=excluded.logo_due_at
-                WHERE company_details.logo_url IS NOT excluded.logo_url""", (source_id, company, url, utc_now()))
+                WHERE company_details.logo_url IS DISTINCT FROM excluded.logo_url""", (source_id, company, url, utc_now()))
         else:
             self.connection.execute(
                 """UPDATE company_details SET logo_url=NULL, logo_due_at=NULL, logo_id=NULL, logo_type=NULL, logo_image=NULL
@@ -164,7 +172,8 @@ class JobStore:
             )
             self.connection.commit()
             return True
-        except sqlite3.OperationalError:
+        except DatabaseError:
+            self.connection.rollback()
             return False
 
     def record_run(self, source_id: str, *, started_at: str, status: str, http_status: int | None = None,

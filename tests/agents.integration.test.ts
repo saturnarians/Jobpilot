@@ -1,19 +1,18 @@
 /** Agents act for a user only when the server, the admins and the user allow it; each run is recorded as agent + user. */
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { DatabaseSync } from 'node:sqlite';
-import { SqliteStore } from '../packages/persistence/src/sqlite-store.ts';
 import { PipelineService } from '../packages/scoring/src/pipeline-service.ts';
 import { ScoringService } from '../packages/scoring/src/scoring-service.ts';
 import { signUp, startApi } from './support/start-api.ts';
+import { testDb } from './support/test-db.ts';
 
 test('switches at each level stop the agent for the right people', async (t) => {
   const api = await startApi();
   t.after(() => api.stop());
   const cookies = { admin: await signUp(api.base, 'admin@example.com'), ada: await signUp(api.base, 'ada@example.com'), ben: await signUp(api.base, 'ben@example.com'), peer: await signUp(api.base, 'peer@example.com') };
-  const db = new DatabaseSync(api.dbPath);
+  const db = await testDb(api);
   t.after(() => db.close());
-  db.exec("PRAGMA busy_timeout = 5000; UPDATE users SET role = 'ADMIN' WHERE email IN ('admin@example.com', 'peer@example.com')");
+  await db.exec("UPDATE users SET role = 'ADMIN' WHERE email IN ('admin@example.com', 'peer@example.com')");
   const call = async (cookie: string, method: string, path: string, body?: unknown) => {
     const response = await fetch(`${api.base}${path}`, { method, headers: { cookie, origin: api.base, 'content-type': 'application/json' }, body: body === undefined ? undefined : JSON.stringify(body) });
     return { status: response.status, ...await response.json() };
@@ -21,13 +20,15 @@ test('switches at each level stop the agent for the right people', async (t) => 
   for (const cookie of [cookies.ada, cookies.ben]) assert.equal((await call(cookie, 'POST', '/api/v1/saved-searches', { name: 'Backend', query: 'backend' })).status, 201);
   // Ada and Ben each have a match whose search prepares and fills automatically: one to prepare, one ready to fill.
   const now = new Date().toISOString();
-  db.exec(`INSERT INTO job_sources (id,name,feed_url,permission_basis,attribution,allowed_hosts_json,enabled,created_at,updated_at) VALUES ('s','S','https://feed.example/j','Test','S','["feed.example"]',1,'${now}','${now}');
+  await db.exec(`INSERT INTO job_sources (id,name,feed_url,permission_basis,attribution,allowed_hosts_json,enabled,created_at,updated_at) VALUES ('s','S','https://feed.example/j','Test','S','["feed.example"]',1,'${now}','${now}');
     UPDATE saved_searches SET auto_prepare = 1, auto_fill = 1`);
-  db.prepare(`INSERT INTO jobs (id,source_id,external_id,title,company,location,work_mode,description,apply_url,source_url,posted_at,first_seen_at,last_seen_at,content_hash,active)
-    VALUES ('job-1','s','1','Backend Engineer','Acme','Remote','REMOTE','TypeScript','https://jobs.example/1','https://jobs.example/1',?,?,?,'h',1)`).run(now, now, now);
-  const emailOf = (userId: string) => (db.prepare('SELECT email FROM users WHERE id = ?').get(userId) as { email: string }).email.split('@')[0];
+  await db.run(`INSERT INTO jobs (id,source_id,external_id,title,company,location,work_mode,description,apply_url,source_url,posted_at,first_seen_at,last_seen_at,content_hash,active)
+    VALUES ('job-1','s','1','Backend Engineer','Acme','Remote','REMOTE','TypeScript','https://jobs.example/1','https://jobs.example/1',?,?,?,'h',1)`, now, now, now);
+  // Emails by user id, read once after everyone signed up, so the checks below can stay synchronous.
+  const emails = new Map((await db.all<{ id: string; email: string }>('SELECT id, email FROM users')).map((row) => [row.id, row.email]));
+  const emailOf = (userId: string) => emails.get(userId)!.split('@')[0];
 
-  const store = new SqliteStore(api.dbPath);
+  const store = await api.database();
   t.after(() => store.close());
   const scoring = new ScoringService(store, {} as never);
   const due = async () => (await scoring.usersDue(0)).map((user) => emailOf(user.userId)).sort();
@@ -56,12 +57,12 @@ test('switches at each level stop the agent for the right people', async (t) => 
   assert.equal((await call(cookies.ada, 'PUT', '/api/v1/agents/scorer', { enabled: 'no' })).status, 400);
 
   // Preparer and filler, through the real pipeline.
-  const owners = db.prepare("SELECT s.id AS searchId, u.id AS userId, u.tenant_id AS tenantId FROM saved_searches s JOIN users u ON u.id = s.user_id ORDER BY u.email").all() as Array<{ searchId: string; userId: string; tenantId: string }>;
-  const columns = (db.prepare('PRAGMA table_info(application_queue)').all() as Array<{ name: string }>).map((column) => column.name);
+  const owners = await db.all('SELECT s.id AS "searchId", u.id AS "userId", u.tenant_id AS "tenantId" FROM saved_searches s JOIN users u ON u.id = s.user_id ORDER BY u.email') as Array<{ searchId: string; userId: string; tenantId: string }>;
+  const columns = await db.columns('application_queue');
   for (const owner of owners) {
     const values: Record<string, string | number> = { id: `q-${owner.userId}`, user_id: owner.userId, tenant_id: owner.tenantId, job_id: 'job-1', saved_search_id: owner.searchId, score: 8, status: 'QUEUED', created_at: now, updated_at: now };
     const names = Object.keys(values).filter((name) => columns.includes(name));
-    db.prepare(`INSERT INTO application_queue (${names.join(',')}) VALUES (${names.map(() => '?').join(',')})`).run(...names.map((name) => values[name]));
+    await db.run(`INSERT INTO application_queue (${names.join(',')}) VALUES (${names.map(() => '?').join(',')})`, ...names.map((name) => values[name]));
   }
   const prepared: string[] = [];
   const filled: string[] = [];
@@ -73,7 +74,7 @@ test('switches at each level stop the agent for the right people', async (t) => 
   assert.deepEqual(prepared, ['ben'], 'advance refuses too, not only the work list');
 
   // The filler, the same way: both have a job ready to fill, Ben has turned the filler off.
-  db.exec("PRAGMA foreign_keys = OFF; UPDATE application_queue SET status = 'READY', session_id = 'x', fill_state = NULL; UPDATE saved_searches SET candidate_profile_id = 'p'");
+  await db.withoutForeignKeys(() => db.exec("UPDATE application_queue SET status = 'READY', session_id = 'x', fill_state = NULL; UPDATE saved_searches SET candidate_profile_id = 'p'"));
   await call(cookies.ben, 'PUT', '/api/v1/agents/filler', { enabled: false });
   assert.deepEqual((await pipeline.usersWithWork()).map((user) => emailOf(user.userId)), ['ada']);
   for (const owner of owners) await pipeline.advance(owner.userId, owner.tenantId);

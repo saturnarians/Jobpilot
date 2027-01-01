@@ -8,6 +8,7 @@ from urllib.parse import urlparse
 from .models import CollectionError, SourcePolicy
 from .runner import Collector
 from .store import JobStore
+from .db import database_url
 
 
 def main() -> int:
@@ -39,10 +40,11 @@ def main() -> int:
         retention_days=int(os.environ.get("JOBPILOT_SOURCE_RETENTION_DAYS", "30")),
     )
     db_path = os.environ.get("JOBPILOT_DB_PATH", "./.data/jobpilot.sqlite")
-    if db_path != ":memory:":
+    url = database_url()
+    if db_path != ":memory:" and not url:
         Path(db_path).expanduser().resolve().parent.mkdir(parents=True, exist_ok=True)
     root = Path(__file__).resolve().parents[3]
-    store = JobStore(db_path, root / "packages" / "persistence" / "migrations")
+    store = JobStore(db_path, root / "packages" / "persistence" / "migrations", url=url)
     try:
         result = Collector(store, allow_loopback_http=os.environ.get("JOBPILOT_ALLOW_LOOPBACK_HTTP") == "1").run_json_feed(policy)
         print(result)

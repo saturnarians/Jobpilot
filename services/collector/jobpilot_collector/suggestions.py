@@ -13,7 +13,6 @@ from __future__ import annotations
 
 import json
 import re
-import sqlite3
 import time
 from datetime import datetime, timedelta, timezone
 from typing import Any, Callable
@@ -24,6 +23,7 @@ from .collect_all import HOST_SPACING_SECONDS, RegistrySource, build_source
 from .models import CollectionError, normalize_job
 from .providers import ProviderPayloadError, parse_payload, to_canonical
 from .store import JobStore
+from .db import DatabaseError, table_exists
 
 CHECKS_PER_PASS = 10
 MAX_ATTEMPTS = 5
@@ -42,8 +42,7 @@ def _iso(moment: datetime) -> str:
 
 
 def _table_exists(store: JobStore) -> bool:
-    row = store.connection.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='job_source_suggestions'").fetchone()
-    return row is not None
+    return table_exists(store.connection, "job_source_suggestions")
 
 
 def check_suggestions(store: JobStore, providers: dict[str, dict[str, Any]], registry_ids: set[str], *,
@@ -154,7 +153,8 @@ def added_sources(store: JobStore, providers: dict[str, dict[str, Any]], registr
     try:
         rows = store.connection.execute(
             "SELECT key, provider, board, region FROM job_source_suggestions WHERE status='ADDED' ORDER BY first_suggested_at").fetchall()
-    except sqlite3.OperationalError:
+    except DatabaseError:
+        store.connection.rollback()
         return []
     for row in rows:
         if row["provider"] not in providers or f"{row['provider']}-{row['board']}".lower() in listed:

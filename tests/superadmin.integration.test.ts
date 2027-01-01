@@ -7,6 +7,7 @@ import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { SqliteStore } from '../packages/persistence/src/sqlite-store.ts';
 import { signUp, startApi } from './support/start-api.ts';
+import { testDb } from './support/test-db.ts';
 
 const chrome = [process.env.JOBPILOT_CHROME_PATH, process.env.CHROME_BIN, '/usr/bin/google-chrome', '/usr/bin/chromium-browser', '/usr/bin/chromium'].find((path) => path && existsSync(path));
 const PASSWORD = 'correct horse battery staple';
@@ -15,8 +16,8 @@ async function setup(t: { after(fn: () => void): void }) {
   const api = await startApi();
   t.after(() => api.stop());
   const cookies = { boss: await signUp(api.base, 'boss@example.com'), admin: await signUp(api.base, 'admin@example.com'), user: await signUp(api.base, 'user@example.com') };
-  const sql = (text: string) => { const db = new DatabaseSync(api.dbPath); db.exec(text); db.close(); };
-  sql("UPDATE users SET role = 'SUPERADMIN' WHERE email = 'boss@example.com'; UPDATE users SET role = 'ADMIN' WHERE email = 'admin@example.com'");
+  const sql = async (text: string) => { const db = await testDb(api); try { await db.exec(text); } finally { await db.close(); } };
+  await sql("UPDATE users SET role = 'SUPERADMIN' WHERE email = 'boss@example.com'; UPDATE users SET role = 'ADMIN' WHERE email = 'admin@example.com'");
   const call = async (cookie: string, body?: unknown, headers: Record<string, string> = {}) => {
     const response = await fetch(`${api.base}/api/v1/admin/admins`, { method: body ? 'POST' : 'GET', headers: { cookie, origin: api.base, 'content-type': 'application/json', ...headers }, body: body ? JSON.stringify(body) : undefined });
     return { status: response.status, ...await response.json() };
@@ -44,7 +45,7 @@ test('API: only a superadmin with the right password changes admins, at once and
   // The web can neither make a superadmin nor touch one, and only verified, active accounts qualify.
   assert.equal((await call(cookies.boss, { ...promote, role: 'SUPERADMIN' })).status, 400);
   assert.match((await call(cookies.boss, { email: 'boss@example.com', role: 'USER', password: PASSWORD })).error.message, /only be changed on the server/);
-  sql("UPDATE users SET email_verified_at = NULL WHERE email = 'user@example.com'");
+  await sql("UPDATE users SET email_verified_at = NULL WHERE email = 'user@example.com'");
   assert.match((await call(cookies.boss, promote)).error.message, /verified email/);
 
   const audit = await (await fetch(`${api.base}/api/v1/admin/audit-log`, { headers: { cookie: cookies.boss } })).json();

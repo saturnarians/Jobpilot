@@ -3,7 +3,6 @@ import assert from 'node:assert/strict';
 import { Script } from 'node:vm';
 import { signUp, startApi } from './support/start-api.ts';
 import { toPdf } from '../packages/documents/src/document-export.ts';
-import { SqliteStore } from '../packages/persistence/src/sqlite-store.ts';
 
 const RESUME = {
   basics: { name: 'Ada Okafor', label: 'Backend Engineer', email: 'ada.okafor@example.com', phone: '+234 801 234 5678', location: { city: 'Lagos', countryCode: 'NG' },
@@ -33,7 +32,7 @@ test('the CV check over HTTP: score with edit links, the match with a job, and w
   assert.deepEqual(verbs.issues.map((issue) => [issue.path, issue.edit]), [['work.0.highlights.1', '/resume/experience#work-0']], '"Responsible for" flagged, with its edit link');
 
   // A job from the listings: its required skills, and what the CV lacks.
-  const store = new SqliteStore(api.dbPath);
+  const store = await api.database();
   t.after(() => store.close());
   const now = new Date().toISOString();
   await store.execute(`INSERT INTO job_sources (id,name,feed_url,permission_basis,terms_url,terms_reviewed_at,attribution,allowed_hosts_json,enabled,created_at,updated_at)

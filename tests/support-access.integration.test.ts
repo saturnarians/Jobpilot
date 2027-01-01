@@ -2,8 +2,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync } from 'node:fs';
-import { DatabaseSync } from 'node:sqlite';
 import { signUp, startApi } from './support/start-api.ts';
+import { testDb } from './support/test-db.ts';
 
 const chrome = [process.env.JOBPILOT_CHROME_PATH, process.env.CHROME_BIN, '/usr/bin/google-chrome', '/usr/bin/chromium-browser', '/usr/bin/chromium'].find((path) => path && existsSync(path));
 const PASSWORD = 'correct horse battery staple';
@@ -12,8 +12,8 @@ async function setup(t: { after(fn: () => void): void }) {
   const api = await startApi({ JOBPILOT_DATA_ENCRYPTION_KEY: Buffer.alloc(32, 7).toString('base64') });
   t.after(() => api.stop());
   const cookies = { boss: await signUp(api.base, 'boss@example.com'), admin: await signUp(api.base, 'admin@example.com'), ada: await signUp(api.base, 'ada@example.com') };
-  const sql = (text: string) => { const db = new DatabaseSync(api.dbPath); db.exec(text); db.close(); };
-  sql("UPDATE users SET role = 'SUPERADMIN' WHERE email = 'boss@example.com'; UPDATE users SET role = 'ADMIN' WHERE email = 'admin@example.com'");
+  const sql = async (text: string) => { const db = await testDb(api); try { await db.exec(text); } finally { await db.close(); } };
+  await sql("UPDATE users SET role = 'SUPERADMIN' WHERE email = 'boss@example.com'; UPDATE users SET role = 'ADMIN' WHERE email = 'admin@example.com'");
   const call = async (cookie: string, method: string, path: string, body?: unknown, support?: string) => {
     const response = await fetch(`${api.base}${path}`, { method, headers: { cookie, origin: api.base, 'content-type': 'application/json', ...(support ? { 'x-jobpilot-support': support } : {}) },
       body: body === undefined ? undefined : JSON.stringify(body) });
@@ -65,12 +65,12 @@ test('access ends by leaving, by time, by a role change, and belongs to one sess
   assert.equal((await call(cookies.admin, 'DELETE', `/api/v1/admin/support-access/${id}`)).status, 200);
   await ended(id);
   ({ id } = (await open(cookies.admin, 'ada@example.com')).data);
-  sql(`UPDATE support_access SET expires_at = '2020-01-01T00:00:00.000Z' WHERE id = '${id}'`);
+  await sql(`UPDATE support_access SET expires_at = '2020-01-01T00:00:00.000Z' WHERE id = '${id}'`);
   await ended(id);
   ({ id } = (await open(cookies.admin, 'ada@example.com')).data);
-  sql("UPDATE users SET role = 'ADMIN' WHERE email = 'ada@example.com'");
+  await sql("UPDATE users SET role = 'ADMIN' WHERE email = 'ada@example.com'");
   await ended(id);
-  sql("UPDATE users SET role = 'USER' WHERE email IN ('ada@example.com', 'admin@example.com')");
+  await sql("UPDATE users SET role = 'USER' WHERE email IN ('ada@example.com', 'admin@example.com')");
   await ended(id);
   assert.equal((await fetch(`${api.base}/api/v1/resume`, { headers: { 'x-jobpilot-support': id } })).status, 401, 'signed out');
 });

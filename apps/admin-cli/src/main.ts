@@ -33,7 +33,7 @@ import { existsSync, writeFileSync } from 'node:fs';
 import { userInfo } from 'node:os';
 import { pathToFileURL } from 'node:url';
 import { parseArgs } from 'node:util';
-import { SqliteStore } from '../../../packages/persistence/src/sqlite-store.ts';
+import { openDatabase } from '../../../packages/persistence/src/open-database.ts';
 import { SourceSuggestions, SuggestionError, SUGGESTION_STATUSES, type SuggestionStatus } from '../../../packages/persistence/src/source-suggestions.ts';
 import { ApiPersistence } from '../../../packages/persistence/src/api-persistence.ts';
 import { UserAdminError, UserAdminService, type UserSummary } from '../../../packages/identity/src/user-admin-service.ts';
@@ -94,7 +94,7 @@ export async function run(argv: string[], out: (line: string) => void = (line) =
   if (values.help || positionals.length === 0) { out(USAGE); return positionals.length === 0 && !values.help ? 2 : 0; }
 
   const actor = `cli:${safeUsername()}`;
-  const store = new SqliteStore();
+  const store = await openDatabase();
   try {
     const admin = new UserAdminService(store);
     const [area, command, reference, argument] = positionals;
@@ -320,7 +320,7 @@ export async function run(argv: string[], out: (line: string) => void = (line) =
   }
 }
 
-function accountRuntime(store: SqliteStore) {
+function accountRuntime(store: Awaited<ReturnType<typeof openDatabase>>) {
   return createAccountRuntime(store, { applicationAnswers: createPrefillRuntime(store).applicationAnswers, cvStorage: new CvStorageService(store) });
 }
 

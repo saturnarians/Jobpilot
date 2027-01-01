@@ -106,10 +106,10 @@ jobs:
 
   postgres-integration:
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 25
     services:
       postgres:
-        image: postgres:18-alpine
+        image: pgvector/pgvector:0.8.2-pg18-trixie
         env:
           POSTGRES_DB: jobpilot
           POSTGRES_USER: jobpilot
@@ -123,6 +123,8 @@ jobs:
           --health-retries 12
     env:
       DATABASE_URL: postgres://jobpilot:jobpilot_local_only@localhost:5432/jobpilot
+      # Each test clones its own database on this server (tests/support/test-postgres.ts).
+      JOBPILOT_TEST_POSTGRES: postgres://jobpilot:jobpilot_local_only@localhost:5432/postgres
     steps:
       - name: Checkout
         uses: actions/checkout@v7
@@ -136,9 +138,15 @@ jobs:
           version: 10.18.3
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
-      - name: Apply PostgreSQL baseline migration
+      - name: Set up Python (collector on PostgreSQL)
+        uses: actions/setup-python@v7
+        with:
+          python-version: '3.13'
+      - name: Install collector dependencies
+        run: pip install -r services/collector/requirements.txt
+      - name: Apply the PostgreSQL schema
         run: pnpm db:postgres:migrate
-      - name: Verify PostgreSQL adapter and schema
+      - name: Run the API and integration tests on PostgreSQL
         run: pnpm test:postgres
 
   production-image:

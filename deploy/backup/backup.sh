@@ -1,6 +1,6 @@
 #!/bin/sh
-# JobPilot backups (docs/operations/backups.md): the SQLite database and the CV files, encrypted by restic and
-# stored off this server (Cloudflare R2, Backblaze B2, any S3, or another machine over SFTP).
+# JobPilot backups (docs/operations/backups.md): the database (PostgreSQL via pg_dump, or an install still on SQLite)
+# and the CV files, encrypted by restic and stored off this server (Cloudflare R2, Backblaze B2, any S3, or SFTP).
 #
 #   backup.sh            run daily at BACKUP_TIME (UTC), forever (the container's default)
 #   backup.sh now        one backup now; exit 0 on success
@@ -15,6 +15,9 @@
 set -eu
 
 DB="${JOBPILOT_DB_PATH:-/data/jobpilot.sqlite}"
+# PostgreSQL when DATABASE_URL is set (as for the app); SQLite otherwise.
+PG="${DATABASE_URL:-}"
+DUMP="jobpilot.pgdump"
 CV_DIR="${CV_DIR:-/cvs}"
 STAGING="${BACKUP_STAGING_DIR:-/staging}"
 HOST_TAG="jobpilot"
@@ -32,10 +35,15 @@ ensure_repository() {
   fi
 }
 
+sql() {
+  # One statement against the live database, either kind; prints the result.
+  if [ -n "$PG" ]; then psql "$PG" -X -q -t -A -v ON_ERROR_STOP=1 -c "$1"; else sqlite3 -cmd ".timeout 5000" "$DB" "$1"; fi
+}
+
 record_heartbeat() {
   # Read by the status report and the JobPilotBackupMissing alert. Best effort: the backup itself already succeeded.
   now=$(date -u +%Y-%m-%dT%H:%M:%SZ)
-  sqlite3 -cmd ".timeout 5000" "$DB" "INSERT INTO service_heartbeats (service, instance, started_at, last_seen_at, details_json)
+  sql "INSERT INTO service_heartbeats (service, instance, started_at, last_seen_at, details_json)
     VALUES ('backup', 'backup-container', '$now', '$now', '{\"snapshot\":\"$1\",\"cvFiles\":$2}')
     ON CONFLICT (service) DO UPDATE SET started_at = excluded.started_at, last_seen_at = excluded.last_seen_at,
     details_json = excluded.details_json;" 2>/dev/null || log warn backup_heartbeat_not_recorded
@@ -48,14 +56,20 @@ record_heartbeat() {
 
 run_backup() {
   configured || die backup_not_configured "set RESTIC_REPOSITORY and RESTIC_PASSWORD in deploy/.env.backup"
-  [ -f "$DB" ] || die backup_failed "database not found at $DB"
+  [ -n "$PG" ] || [ -f "$DB" ] || die backup_failed "database not found at $DB"
   ensure_repository
   started=$(date +%s)
   rm -rf "$STAGING/current" && mkdir -p "$STAGING/current"
-  # SQLite's online backup API: a consistent copy while the API and worker keep writing (safe with WAL).
-  sqlite3 -cmd ".timeout 10000" "$DB" ".backup '$STAGING/current/jobpilot.sqlite'" || die backup_failed "database snapshot failed"
-  check=$(sqlite3 "$STAGING/current/jobpilot.sqlite" "PRAGMA integrity_check;" 2>&1 | head -1)
-  [ "$check" = "ok" ] || die backup_failed "snapshot failed its integrity check: $check"
+  if [ -n "$PG" ]; then
+    # pg_dump reads one consistent snapshot while the app keeps writing. Custom format: compressed, restorable per table.
+    pg_dump "$PG" --format=custom --no-owner --no-privileges --file "$STAGING/current/$DUMP" || die backup_failed "pg_dump failed"
+    pg_restore --list "$STAGING/current/$DUMP" >/dev/null || die backup_failed "the dump cannot be read back"
+  else
+    # SQLite's online backup API: a consistent copy while the API and worker keep writing (safe with WAL).
+    sqlite3 -cmd ".timeout 10000" "$DB" ".backup '$STAGING/current/jobpilot.sqlite'" || die backup_failed "database snapshot failed"
+    check=$(sqlite3 "$STAGING/current/jobpilot.sqlite" "PRAGMA integrity_check;" 2>&1 | head -1)
+    [ "$check" = "ok" ] || die backup_failed "snapshot failed its integrity check: $check"
+  fi
   cv_files=$(find "$CV_DIR" -type f 2>/dev/null | wc -l | tr -d ' ')
   # Both in one snapshot, so the database and the CV files always match each other.
   output=$(restic backup --host "$HOST_TAG" --tag jobpilot --json --quiet "$STAGING/current" "$CV_DIR" 2>&1) || die backup_failed "restic backup failed: $(printf '%s' "$output" | tail -c 300 | tr '"\n' "' ")"
@@ -75,18 +89,31 @@ drill() {
   target="$STAGING/drill"
   rm -rf "$target" && mkdir -p "$target"
   restic restore latest --host "$HOST_TAG" --target "$target" --quiet || die drill_failed "restore failed"
-  restored_db="$target$STAGING/current/jobpilot.sqlite"
-  [ -f "$restored_db" ] || die drill_failed "no database in the latest backup"
-  check=$(sqlite3 "$restored_db" "PRAGMA integrity_check;" | head -1)
-  [ "$check" = "ok" ] || die drill_failed "restored database failed its integrity check: $check"
-  users=$(sqlite3 "$restored_db" "SELECT COUNT(*) FROM users;")
-  documents=$(sqlite3 "$restored_db" "SELECT COUNT(*) FROM cv_documents;")
+  if [ -f "$target$STAGING/current/$DUMP" ]; then
+    # PostgreSQL: restore into a scratch database on the same server, read it, then drop it. Live data is untouched.
+    scratch="jobpilot_drill_$(date +%s)"
+    psql "$PG" -X -q -v ON_ERROR_STOP=1 -c "CREATE DATABASE $scratch" || die drill_failed "could not create a scratch database"
+    scratch_url=$(printf '%s' "$PG" | sed "s#/[^/?]*\\(?.*\\)\\{0,1\\}\$#/$scratch\\1#")
+    if ! pg_restore --no-owner --no-privileges --exit-on-error -d "$scratch_url" "$target$STAGING/current/$DUMP" 2>/dev/null; then
+      psql "$PG" -X -q -c "DROP DATABASE IF EXISTS $scratch WITH (FORCE)"; die drill_failed "the dump did not restore"
+    fi
+    query() { psql "$scratch_url" -X -q -t -A -c "$1"; }
+  else
+    restored_db="$target$STAGING/current/jobpilot.sqlite"
+    [ -f "$restored_db" ] || die drill_failed "no database in the latest backup"
+    check=$(sqlite3 "$restored_db" "PRAGMA integrity_check;" | head -1)
+    [ "$check" = "ok" ] || die drill_failed "restored database failed its integrity check: $check"
+    query() { sqlite3 "$restored_db" "$1"; }
+  fi
+  users=$(query "SELECT COUNT(*) FROM users;")
+  documents=$(query "SELECT COUNT(*) FROM cv_documents;")
   files=$(find "$target$CV_DIR" -type f 2>/dev/null | wc -l | tr -d ' ')
   # Every CV the restored database knows about must be among the restored files.
   missing=0
-  for key in $(sqlite3 "$restored_db" "SELECT storage_key FROM cv_documents;"); do
+  for key in $(query "SELECT storage_key FROM cv_documents;"); do
     [ -f "$target$CV_DIR/$key" ] || missing=$((missing + 1))
   done
+  [ -n "${scratch:-}" ] && psql "$PG" -X -q -c "DROP DATABASE IF EXISTS $scratch WITH (FORCE)"
   rm -rf "$target"
   [ "$missing" -eq 0 ] || die drill_failed "$missing CV file(s) listed in the database are missing from the backup"
   log info drill_passed "\"users\":$users,\"cvDocuments\":$documents,\"cvFiles\":$files"
@@ -97,8 +124,13 @@ restore() {
   target="$STAGING/restore"
   rm -rf "$target" && mkdir -p "$target"
   restic restore "${1:-latest}" --host "$HOST_TAG" --target "$target" --quiet || die restore_failed "restore failed"
-  db="$target$STAGING/current/jobpilot.sqlite"
-  [ "$(sqlite3 "$db" "PRAGMA integrity_check;" | head -1)" = "ok" ] || die restore_failed "restored database failed its integrity check"
+  if [ -f "$target$STAGING/current/$DUMP" ]; then
+    db="$target$STAGING/current/$DUMP"
+    pg_restore --list "$db" >/dev/null || die restore_failed "the restored dump cannot be read"
+  else
+    db="$target$STAGING/current/jobpilot.sqlite"
+    [ "$(sqlite3 "$db" "PRAGMA integrity_check;" | head -1)" = "ok" ] || die restore_failed "restored database failed its integrity check"
+  fi
   log info restore_ready "\"database\":\"$db\",\"cvs\":\"$target$CV_DIR\",\"next\":\"docs/operations/backups.md#restore\""
 }
 

@@ -1,7 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
-import { SqliteStore } from '../packages/persistence/src/sqlite-store.ts';
 import { signUp, startApi } from './support/start-api.ts';
 
 test('accuracy API: review a fill, see your own numbers; the operator view is admin-only', async (t) => {
@@ -10,7 +9,7 @@ test('accuracy API: review a fill, see your own numbers; the operator view is ad
   const cookie = await signUp(api.base, 'rev@example.com');
   const headers = { cookie, origin: api.base, 'content-type': 'application/json' };
 
-  const store = new SqliteStore(api.dbPath);
+  const store = await api.database();
   const user = (await store.queryOne<{ id: string; tenantId: string }>(`SELECT id, tenant_id AS "tenantId" FROM users WHERE email = 'rev@example.com'`))!;
   const sessionId = randomUUID();
   const runId = randomUUID();

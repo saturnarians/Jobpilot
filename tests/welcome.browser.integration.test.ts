@@ -2,9 +2,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync } from 'node:fs';
-import { DatabaseSync } from 'node:sqlite';
 import { toPdf } from '../packages/documents/src/document-export.ts';
 import { signUp, startApi } from './support/start-api.ts';
+import { testDb } from './support/test-db.ts';
 
 const chrome = [process.env.JOBPILOT_CHROME_PATH, process.env.CHROME_BIN, '/usr/bin/google-chrome', '/usr/bin/chromium-browser', '/usr/bin/chromium'].find((path) => path && existsSync(path));
 const skip = !chrome && 'no Chrome on this machine';
@@ -39,15 +39,16 @@ async function setup(t: test.TestContext) {
 }
 
 test('a new account uploads a resume, saves searches, chooses how to apply and applies to its first matches', { skip }, async (t) => {
-  const { base, dbPath, page, errors, get } = await setup(t);
+  const ctx = await setup(t);
+  const { base, page, errors, get } = ctx;
   const now = new Date().toISOString();
-  const db = new DatabaseSync(dbPath);
-  db.prepare(`INSERT INTO job_sources (id, name, feed_url, permission_basis, attribution, allowed_hosts_json, created_at, updated_at)
-    VALUES ('s', 'Acme', 'https://example.com', 'test', 'Acme careers', '[]', ?, ?)`).run(now, now);
-  const job = db.prepare(`INSERT INTO jobs (id, source_id, external_id, title, company, description, work_mode, location, apply_url, source_url, first_seen_at, last_seen_at, content_hash)
-    VALUES (?, 's', ?, ?, 'Acme', 'Build web pages with TypeScript, React, CSS and HTML.', 'REMOTE', 'Lagos', ?, ?, ?, ?, ?)`);
-  for (const [id, title] of [['good', 'Frontend Developer'], ['senior', 'Senior Frontend Developer']] as const) job.run(id, id, title, `https://example.com/${id}/apply`, `https://example.com/${id}`, now, now, id);
-  db.close();
+  const db = await testDb(ctx);
+  await db.run(`INSERT INTO job_sources (id, name, feed_url, permission_basis, attribution, allowed_hosts_json, created_at, updated_at)
+    VALUES ('s', 'Acme', 'https://example.com', 'test', 'Acme careers', '[]', ?, ?)`, now, now);
+  const job = { run: (...values: unknown[]) => db.run(`INSERT INTO jobs (id, source_id, external_id, title, company, description, work_mode, location, apply_url, source_url, first_seen_at, last_seen_at, content_hash)
+    VALUES (?, 's', ?, ?, 'Acme', 'Build web pages with TypeScript, React, CSS and HTML.', 'REMOTE', 'Lagos', ?, ?, ?, ?, ?)`, ...values) };
+  for (const [id, title] of [['good', 'Frontend Developer'], ['senior', 'Senior Frontend Developer']] as const) await job.run(id, id, title, `https://example.com/${id}/apply`, `https://example.com/${id}`, now, now, id);
+  await db.close();
 
   await page.goto(`${base}/dashboard`).catch(() => {}); // The redirect can interrupt the first load.
   await page.waitForURL('**/welcome');

@@ -79,7 +79,7 @@ test('Chrome: the page explains, offers another link, and "use it anyway" contin
   const api = await startApi();
   t.after(() => api.stop());
   const cookie = await signUp(api.base, 'ada@example.com');
-  const store = new SqliteStore(api.dbPath);
+  const store = await api.database();
   t.after(() => store.close());
   const user = (await store.queryOne<{ id: string; tenantId: string }>(`SELECT id, tenant_id AS "tenantId" FROM users`))!;
   const service = new InstantApplyService(store, { validateUrl: async (url) => new URL(url), extract: async () => REFUSED });
