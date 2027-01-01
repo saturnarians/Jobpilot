@@ -55,7 +55,9 @@
     "dev:worker": "node --env-file-if-exists=.env --experimental-strip-types apps/worker/src/main.ts",
     "telegram:webhook": "node --env-file-if-exists=.env --experimental-strip-types scripts/telegram-webhook.ts",
     "mcp": "node --env-file-if-exists=.env --experimental-strip-types --no-warnings apps/mcp/src/main.ts",
-    "test:remote-apply": "node --experimental-strip-types --test tests/remote-apply.test.ts tests/telegram.test.ts tests/mcp-server.test.ts tests/remote-apply-api.integration.test.ts"
+    "test:remote-apply": "node --experimental-strip-types --test tests/remote-apply.test.ts tests/telegram.test.ts tests/mcp-server.test.ts tests/remote-apply-api.integration.test.ts",
+    "load:signin": "node --experimental-strip-types --no-warnings scripts/load/signin-surge.ts",
+    "load:pipeline": "node --experimental-strip-types --no-warnings scripts/load/pipeline-throughput.ts"
   },
   "dependencies": {
     "@browserbasehq/stagehand": "^4.5.0",

@@ -1,0 +1,123 @@
+/**
+ * A sign-in surge: many simulated users log in at once (docs/operations/load-testing.md#sign-in-surge).
+ *
+ *   pnpm sim:users --users 5000 --jobs 10000 --keep
+ *   pnpm load:signin --db /tmp/jobpilot-sim-XXXX/sim.sqlite --users 2000
+ *   pnpm load:signin --db … --users 500 --same-ip        # everyone behind one address, like a mobile network (CGNAT)
+ *
+ * Each user logs in once with their real simulator password, so every request runs the real password check. Logins
+ * start over --ramp seconds. Meanwhile "bystanders" call /health every 100 ms: if the password check holds the API's
+ * only thread, their wait shows it. Each user gets their own address through X-Forwarded-For (the API trusts it from
+ * loopback, as behind Caddy), unless --same-ip. Sessions and rate-limit counters it made are removed at the end.
+ * It refuses any database whose users are not all simulator users.
+ */
+import { spawn, spawnSync, type ChildProcess } from 'node:child_process';
+import { availableParallelism } from 'node:os';
+import { existsSync, writeFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+import { setTimeout as delay } from 'node:timers/promises';
+import { parseArgs } from 'node:util';
+import Database from 'better-sqlite3';
+import { assertSimulatorDatabase, percentile } from './concurrent-lib.ts';
+import { fakeAddress, summarizeSurge, surgeTable, type SurgeSample } from './surge-lib.ts';
+
+const { values } = parseArgs({ options: {
+  db: { type: 'string' }, users: { type: 'string', default: '1000' }, ramp: { type: 'string', default: '5' },
+  port: { type: 'string', default: '3101' }, 'same-ip': { type: 'boolean', default: false }, out: { type: 'string' },
+  bystanders: { type: 'string', default: '5' }, help: { type: 'boolean', default: false },
+} });
+const usage = 'Usage: pnpm load:signin --db <simulator sim.sqlite> [--users 1000] [--ramp 5] [--same-ip] [--bystanders 5] [--port 3101] [--out result.json]';
+if (values.help) { console.log(usage); process.exit(0); }
+if (!values.db || !existsSync(values.db)) { console.error(`${usage}\nMake a database first: pnpm sim:users --users 5000 --jobs 10000 --keep`); process.exit(2); }
+if (process.env.NODE_ENV === 'production') { console.error('Refusing to run with NODE_ENV=production.'); process.exit(2); }
+const users = Number(values.users), ramp = Number(values.ramp), bystanders = Number(values.bystanders);
+if (!Number.isInteger(users) || users < 1 || users > 50_000 || !(ramp >= 0 && ramp <= 600) || !Number.isInteger(bystanders) || bystanders < 0 || bystanders > 50) {
+  console.error(`${usage}\n--users 1–50000, --ramp 0–600, --bystanders 0–50.`); process.exit(2);
+}
+const dbPath = resolve(values.db);
+
+const db = new Database(dbPath);
+db.pragma('busy_timeout = 15000');
+const people = db.prepare("SELECT email FROM users WHERE email LIKE 'sim-%@sim.example'").all() as Array<{ email: string }>;
+const all = db.prepare('SELECT email FROM users').all() as Array<{ email: string }>;
+try { assertSimulatorDatabase(all.map((person) => person.email), users); } catch (error) { console.error((error as Error).message); process.exit(2); }
+const chosen = people.map((person) => person.email).sort((a, b) => Number(a.slice(4, -12)) - Number(b.slice(4, -12))).slice(0, users);
+const startedAt = new Date().toISOString();
+const cleanUp = () => {
+  // Only what this run made: sessions created since it started, and the sign-in rate-limit counters.
+  db.prepare("DELETE FROM sessions WHERE created_at >= ? AND user_id IN (SELECT id FROM users WHERE email LIKE 'sim-%@sim.example')").run(startedAt);
+  db.prepare("DELETE FROM rate_limit_buckets WHERE bucket_key LIKE 'login:%'").run();
+};
+
+let api: ChildProcess | undefined;
+const base = `http://127.0.0.1:${values.port}`;
+const stop = async () => {
+  if (!api || api.exitCode !== null) return;
+  const exited = new Promise((done) => api?.once('exit', done));
+  api.kill('SIGTERM');
+  if (await Promise.race([exited.then(() => true), delay(10_000).then(() => false)]) === false) { api.kill('SIGKILL'); await exited; }
+};
+process.once('SIGINT', () => { void stop().finally(() => { cleanUp(); process.exit(130); }); });
+
+try {
+  cleanUp();
+  const pin = process.platform === 'linux' && availableParallelism() >= 2 && spawnSync('taskset', ['-V']).status === 0;
+  // The API gets every core but one: the password check can use several threads, as on a real server.
+  const apiCores = pin ? `0-${Math.max(0, availableParallelism() - 2)}` : '';
+  const args = [...(pin ? ['-c', apiCores, process.execPath] : []), '--experimental-strip-types', '--no-warnings', 'apps/api/src/server.ts'];
+  api = spawn(pin ? 'taskset' : process.execPath, args, { stdio: ['ignore', 'ignore', 'inherit'],
+    env: { ...process.env, NODE_ENV: 'development', ENABLE_DEV_AUTH: 'false', JOBPILOT_DB_PATH: dbPath, PORT: values.port, HOST: '127.0.0.1',
+      JOBPILOT_TRUST_PROXY: '1', JOBPILOT_METRICS_TOKEN: 'load-test-metrics-token-0123456789' } });
+  if (pin) spawnSync('taskset', ['-cp', String(availableParallelism() - 1), String(process.pid)], { stdio: 'ignore' });
+  for (let attempt = 0; ; attempt++) {
+    try { if ((await fetch(`${base}/health`)).ok) break; } catch { /* starting */ }
+    if (attempt > 300 || api.exitCode !== null) throw new Error(`The API at ${base} did not answer /health.`);
+    await delay(100);
+  }
+  console.log(`${pin ? `API on cores ${apiCores}, load generator on the last core.` : 'No CPU pinning: results are pessimistic.'} ${users} logins over ${ramp} s${values['same-ip'] ? ', all from one address' : ''} …`);
+
+  const logins: SurgeSample[] = [];
+  const health: number[] = [];
+  let running = true;
+  const start = performance.now();
+  const watchers = Array.from({ length: bystanders }, async () => {
+    while (running) {
+      const before = performance.now();
+      try { await (await fetch(`${base}/health`, { signal: AbortSignal.timeout(60_000) })).arrayBuffer(); } catch { /* counted as slow */ }
+      health.push(performance.now() - before);
+      await delay(100);
+    }
+  });
+  await Promise.all(chosen.map(async (email, index) => {
+    await delay((index / users) * ramp * 1000);
+    const number = Number(email.slice(4, -12));
+    const before = performance.now();
+    let status = 0;
+    try {
+      const response = await fetch(`${base}/api/v1/auth/login`, {
+        method: 'POST', signal: AbortSignal.timeout(120_000),
+        headers: { 'content-type': 'application/json', origin: base, 'x-forwarded-for': values['same-ip'] ? '102.89.0.1' : fakeAddress(index) },
+        body: JSON.stringify({ email, password: `simulated password ${number} long enough` }),
+      });
+      await response.arrayBuffer();
+      status = response.status;
+    } catch { status = 0; }
+    logins.push([before - start, performance.now() - before, status]);
+  }));
+  const seconds = (performance.now() - start) / 1000;
+  running = false;
+  await Promise.all(watchers);
+
+  const metrics = await (await fetch(`${base}/metrics`, { headers: { authorization: 'Bearer load-test-metrics-token-0123456789' } })).text().catch(() => '');
+  const lagP99 = Number(/^jobpilot_nodejs_eventloop_lag_p99_seconds(?:{[^}]*})? (\S+)/m.exec(metrics)?.[1] ?? NaN);
+  const lagMax = Number(/^jobpilot_nodejs_eventloop_lag_max_seconds(?:{[^}]*})? (\S+)/m.exec(metrics)?.[1] ?? NaN);
+  const sorted = health.sort((a, b) => a - b);
+  const summary = summarizeSurge(logins, seconds, { p50: percentile(sorted, 0.5), p95: percentile(sorted, 0.95), max: Math.round(sorted.at(-1) ?? 0), samples: sorted.length },
+    { p99Ms: Math.round(lagP99 * 1000), maxMs: Math.round(lagMax * 1000) }, { users, ramp, sameIp: values['same-ip'] });
+  console.log(`\n${surgeTable(summary)}`);
+  if (values.out) writeFileSync(values.out, JSON.stringify(summary, null, 2));
+} finally {
+  await stop();
+  cleanUp();
+  db.close();
+}
