@@ -1,5 +1,8 @@
 import { createHash, randomUUID } from 'node:crypto';
-import { chmodSync, copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, unlinkSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdirSync, readFileSync, unlinkSync } from 'node:fs';
+// Request paths use the promise versions, so a slow disk never holds the API's only thread; the two account-export
+// helpers at the bottom stay synchronous because their port is synchronous, and they run rarely.
+import { chmod, copyFile, mkdtemp, readFile, rm, unlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { basename, extname, isAbsolute, join, resolve, sep } from 'node:path';
 import type { DatabasePort } from '../../persistence/src/database-port.ts';
@@ -96,9 +99,9 @@ export class CvStorageService {
     }
     const pdfKey = pdf ? `${randomUUID()}.pdf` : null;
     const pdfPath = pdfKey ? this.pathFor(pdfKey) : null;
-    writeFileSync(path, bytes, { flag: 'wx', mode: 0o600 });
+    await writeFile(path, bytes, { flag: 'wx', mode: 0o600 });
     try {
-      if (pdf && pdfPath) writeFileSync(pdfPath, pdf, { flag: 'wx', mode: 0o600 });
+      if (pdf && pdfPath) await writeFile(pdfPath, pdf, { flag: 'wx', mode: 0o600 });
       const now = new Date().toISOString();
       await this.database.execute(`INSERT INTO cv_documents(id, user_id, tenant_id, original_name, storage_key, mime_type, size_bytes, sha256, scan_status, created_at,
           pdf_storage_key, pdf_size_bytes, pdf_sha256)
@@ -107,8 +110,8 @@ export class CvStorageService {
           pdfKey, pdf ? pdf.length : null, pdf ? sha256(pdf) : null]);
       return { id, originalName, mimeType, sizeBytes: bytes.length, scanStatus, createdAt: now, pdfAvailable: mimeType === PDF || pdf !== null, pdfName: pdfName(originalName) };
     } catch (error) {
-      try { unlinkSync(path); } catch { /* best-effort cleanup of bytes if metadata insert fails */ }
-      if (pdfPath) { try { unlinkSync(pdfPath); } catch { /* same */ } }
+      await unlink(path).catch(() => { /* best-effort cleanup of bytes if metadata insert fails */ });
+      if (pdfPath) await unlink(pdfPath).catch(() => { /* same */ });
       throw error;
     }
   }
@@ -137,7 +140,7 @@ export class CvStorageService {
     const deleted = await this.database.execute(
       'DELETE FROM cv_documents WHERE id=$1 AND user_id=$2 AND tenant_id=$3', [documentId,userId,tenantId]);
     if (!deleted.changes) throw new CvStorageError('NOT_FOUND');
-    for (const path of paths) { try { unlinkSync(path); } catch { /* metadata deletion must not disclose other users' objects */ } }
+    for (const path of paths) await unlink(path).catch(() => { /* metadata deletion must not disclose other users' objects */ });
   }
 
   /**
@@ -151,7 +154,7 @@ export class CvStorageService {
     const choice = this.#choose(row, format);
     if (!choice) throw new CvStorageError('PDF_UNAVAILABLE');
     let bytes: Buffer;
-    try { bytes = readFileSync(this.pathFor(choice.key)); } catch { throw new CvStorageError('NOT_FOUND'); }
+    try { bytes = await readFile(this.pathFor(choice.key)); } catch { throw new CvStorageError('NOT_FOUND'); }
     return { bytes, fileName: choice.fileName, mimeType: choice.mimeType };
   }
 
@@ -165,12 +168,12 @@ export class CvStorageService {
     if (!row) return null;
     const choice = this.#choose(row, 'pdf') ?? this.#choose(row, 'original');
     if (!choice) return null;
-    const directory = mkdtempSync(join(tmpdir(), 'jobpilot-upload-'));
-    chmodSync(directory, 0o700);
+    const directory = await mkdtemp(join(tmpdir(), 'jobpilot-upload-'));
+    await chmod(directory, 0o700);
     const path = join(directory, choice.fileName);
-    copyFileSync(this.pathFor(choice.key), path);
-    chmodSync(path, 0o600);
-    return { path, cleanup: async () => { rmSync(directory, { recursive: true, force: true }); } };
+    await copyFile(this.pathFor(choice.key), path);
+    await chmod(path, 0o600);
+    return { path, cleanup: () => rm(directory, { recursive: true, force: true }) };
   }
 
   async #owned(userId: string, tenantId: string, documentId: string): Promise<OwnedRow | null> {

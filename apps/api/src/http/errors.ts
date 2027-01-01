@@ -50,6 +50,11 @@ export function sendError(response: ServerResponse, error: unknown, requestId: s
     const status = error.code === 'NOT_FOUND' ? 404 : error.code === 'SUPERADMIN_REQUIRED' || error.code === 'FORBIDDEN' ? 403 : error.code === 'VALIDATION' ? 400 : 409;
     return send(response, status, { error: { code: error.code, message: error.message } });
   }
+  if (error instanceof IdentityError && error.code === 'BUSY') {
+    // Too many password checks waiting: ask the browser to try again shortly (the sign-in pages do, with jitter).
+    response.setHeader('retry-after', '3');
+    return send(response, 503, { error: { code: 'BUSY', message: 'Lots of people are signing in right now. Please try again in a few seconds.' } });
+  }
   if (error instanceof IdentityError && error.code === 'ACCOUNT_SUSPENDED') {
     return send(response, 403, { error: { code: 'ACCOUNT_SUSPENDED', message: 'This account is suspended. Contact support if you think this is a mistake.' } });
   }

@@ -82,3 +82,19 @@ tests:
             exp_annotations:
               summary: No successful database backup in the last 26 hours.
               action: "Run scripts/backup-restore-check.mjs (see docs/operations/production-runbook.md) and check its timer."
+
+  - name: an event loop held over 200 ms (p99) for 10 minutes warns; a short spike does not
+    interval: 1m
+    input_series:
+      - series: 'jobpilot_nodejs_eventloop_lag_p99_seconds{service="api"}'
+        values: '0.01 0.9 0.01 0.35x12'
+    alert_rule_test:
+      - { eval_time: 2m, alertname: JobPilotEventLoopBlocked, exp_alerts: [] }
+      - { eval_time: 8m, alertname: JobPilotEventLoopBlocked, exp_alerts: [] }
+      - eval_time: 14m
+        alertname: JobPilotEventLoopBlocked
+        exp_alerts:
+          - exp_labels: { severity: warning, service: api }
+            exp_annotations:
+              summary: "api: requests wait up to 350ms for the event loop (p99)."
+              action: "Something holds the only thread (a synchronous call, a very large response, a slow SQLite query). See docs/operations/load-testing.md; CPU in Grafana."

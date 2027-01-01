@@ -4,6 +4,7 @@
  * the browser origin is enforced, and rate limits apply per client rather than to everyone behind the proxy.
  */
 import test from 'node:test';
+import { SIGN_IN_LIMITS } from '../apps/api/src/http/sign-in-limits.ts';
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
@@ -72,8 +73,13 @@ test('behind the proxy, rate limits are per client, not shared by everyone', asy
   const register = (client: string, n: number) => fetch(`${api.base}/api/v1/auth/register`, { method: 'POST',
     headers: { 'content-type': 'application/json', origin: ORIGIN, 'x-forwarded-for': client },
     body: JSON.stringify({ email: `user${n}@example.com`, password: 'correct horse battery staple' }) });
-  const statuses = [];
-  for (let n = 0; n < 6; n++) statuses.push((await register('198.51.100.20', n)).status);
-  assert.deepEqual(statuses, [202, 202, 202, 202, 202, 429], 'five sign-ups an hour per client');
-  assert.equal((await register('198.51.100.21', 99)).status, 202, 'a different person behind the same proxy is unaffected');
+  // Generous per address (a mobile network puts many people behind one), tight per email.
+  const perAddress = SIGN_IN_LIMITS.register.perAddress;
+  const statuses = await Promise.all(Array.from({ length: perAddress + 1 }, (_, n) => register('198.51.100.20', n).then((response) => response.status)));
+  assert.equal(statuses.filter((status) => status === 202).length, perAddress, `${perAddress} sign-ups an hour per address`);
+  assert.equal(statuses.filter((status) => status === 429).length, 1);
+  assert.equal((await register('198.51.100.21', 999)).status, 202, 'a different person behind the same proxy is unaffected');
+  const sameEmail = [];
+  for (let n = 0; n < SIGN_IN_LIMITS.register.perEmail + 1; n++) sameEmail.push((await register(`198.51.100.${30 + n}`, 500)).status);
+  assert.deepEqual(sameEmail, [...Array(SIGN_IN_LIMITS.register.perEmail).fill(202), 429], 'the same email is limited from any address');
 });
