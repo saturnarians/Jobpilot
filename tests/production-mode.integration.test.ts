@@ -83,3 +83,26 @@ test('behind the proxy, rate limits are per client, not shared by everyone', asy
   for (let n = 0; n < SIGN_IN_LIMITS.register.perEmail + 1; n++) sameEmail.push((await register(`198.51.100.${30 + n}`, 500)).status);
   assert.deepEqual(sameEmail, [...Array(SIGN_IN_LIMITS.register.perEmail).fill(202), 429], 'the same email is limited from any address');
 });
+
+test('a stranger guessing at an account does not lock its owner out, and guesses from many networks are still capped', async (t) => {
+  const api = await startApi({
+    NODE_ENV: 'production', APP_ORIGIN: ORIGIN, JOBPILOT_TRUST_PROXY: '1',
+    EMAIL_DELIVERY_URL: 'http://127.0.0.1:9/unreachable', EMAIL_DELIVERY_TOKEN: 'unused',
+    JOBPILOT_DATA_ENCRYPTION_KEY: Buffer.alloc(32, 7).toString('base64'),
+  });
+  t.after(() => api.stop());
+  const guess = async (client: string) => (await fetch(`${api.base}/api/v1/auth/login`, { method: 'POST',
+    headers: { 'content-type': 'application/json', origin: ORIGIN, 'x-forwarded-for': client },
+    body: JSON.stringify({ email: 'owner@example.com', password: 'not the right password' }) })).status;
+  const count = (statuses: number[], status: number) => statuses.filter((each) => each === status).length;
+  const { perEmailAndNetwork, perEmail } = SIGN_IN_LIMITS.login;
+
+  // One machine, a new IPv6 address in its own /64 every time, trying more often than the whole per-email limit.
+  const stranger = await Promise.all(Array.from({ length: perEmail + 5 }, (_, n) => guess(`2001:db8:1:2::${(n + 1).toString(16)}`)));
+  assert.equal(count(stranger, 401), perEmailAndNetwork);
+  assert.equal(count(stranger, 429), perEmail + 5 - perEmailAndNetwork);
+  assert.equal(await guess('198.51.100.40'), 401, 'the owner, elsewhere, still gets their password checked');
+
+  const spread = await Promise.all(Array.from({ length: perEmail }, (_, n) => guess(`203.0.113.${n + 1}`)));
+  assert.equal(count(spread, 401), perEmail - perEmailAndNetwork - 1, 'every network together stays under the per-email limit');
+});

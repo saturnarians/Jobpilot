@@ -3,7 +3,7 @@ import { auth, extensionAuth, isProduction } from '../composition.ts';
 import { rateLimit, send, setSessionCookie, clearSessionCookie, readJson, rememberedSession } from '../http/http.ts';
 import { deliverAccountExistsNotice, deliverAccountToken, sendInBackground } from '../application/account-tokens.ts';
 import { NEXT, type PublicContext, type SessionContext } from './context.ts';
-import { SIGN_IN_LIMITS, emailLimitKey } from '../http/sign-in-limits.ts';
+import { SIGN_IN_LIMITS, emailLimitKey, networkOf } from '../http/sign-in-limits.ts';
 import { IdentityError } from '../../../../packages/identity/src/auth-service.ts';
 
 async function limited(response: Parameters<typeof rateLimit>[0], kind: keyof typeof SIGN_IN_LIMITS, name: string, ip: string, email: unknown): Promise<boolean> {
@@ -11,6 +11,8 @@ async function limited(response: Parameters<typeof rateLimit>[0], kind: keyof ty
   if ((kind === 'register' || kind === 'login') && auth.passwordChecksFull) throw new IdentityError('BUSY');
   const limit = SIGN_IN_LIMITS[kind];
   return await rateLimit(response, `${name}:${ip}`, limit.perAddress, limit.windowMs)
+    // Before the per-email limit, so tries refused here do not count against the account's owner.
+    && (!('perEmailAndNetwork' in limit) || await rateLimit(response, emailLimitKey(`${name}:${networkOf(ip)}`, email), limit.perEmailAndNetwork, limit.windowMs))
     && await rateLimit(response, emailLimitKey(name, email), limit.perEmail, limit.windowMs);
 }
 
