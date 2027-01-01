@@ -6,6 +6,7 @@
  * own key gets their provider and their own daily cap; everyone else gets the platform model and its shared budget.
  * Call sites resolve with aiFor(config, userId) and then use only the result.
  */
+import { AnswerCache, answerCacheDays, NO_ANSWER_CACHE, type AnswerCachePort } from '../../generation/src/answer-cache.ts';
 import {
   aiLimitsFromEnv, DailyCallBudget, generatorFromEnv, GenerationUnavailableError,
   type GenerationRequest, type GenerationResponse, type GeneratorConfig, type TextGenerationPort,
@@ -53,4 +54,16 @@ export function withOwnKeys(platform: GeneratorConfig | null, store: DatabasePor
   }
   const base = platform ?? { generator: NO_PLATFORM_MODEL, budget: new DailyCallBudget(0), timeoutMs: OWN_AI_TIMEOUT_MS };
   return { generator: base.generator, budget: base.budget, timeoutMs: base.timeoutMs, forUser };
+}
+
+/**
+ * One answer cache per process over the shared database (docs/features/ai-answer-cache.md), so every runtime in it
+ * (scoring, page checks, field maps) reuses the same remembered answers. JOBPILOT_AI_CACHE=off turns it off.
+ */
+const answerCaches = new WeakMap<DatabasePort, AnswerCachePort>();
+export function answerCacheFor(store: DatabasePort, env: Record<string, string | undefined> = process.env): AnswerCachePort {
+  if (env.JOBPILOT_AI_CACHE?.trim().toLowerCase() === 'off') return NO_ANSWER_CACHE;
+  let cache = answerCaches.get(store);
+  if (!cache) answerCaches.set(store, cache = new AnswerCache(store, { ttlDays: answerCacheDays(env) }));
+  return cache;
 }

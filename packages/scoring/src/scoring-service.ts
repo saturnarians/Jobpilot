@@ -17,7 +17,8 @@ import { PLACE_KEY, placeKeys } from '../../persistence/src/place-filter.ts';
 import { homePlaces, matchPlace, modeFits, wantedPlaces, type Place, type PlaceMatch } from '../../matching/src/places.ts';
 import type { ResumeService } from '../../resume/src/resume-service.ts';
 import { aiFor, GenerationUnavailableError, type GeneratorConfig } from '../../generation/src/text-generation.ts';
-import { aiFitScore, buildScoringProfile, jobHash, rulesScore, rulesToTen, type ScorableJob, type ScoringProfile } from './scoring.ts';
+import { askFit, buildFitRequest, buildScoringProfile, jobHash, parseFit, rulesScore, rulesToTen, type ScorableJob, type ScoringProfile } from './scoring.ts';
+import { NO_ANSWER_CACHE, type AnswerCachePort } from '../../generation/src/answer-cache.ts';
 
 /** LOCAL: every arrangement except remote. */
 export type WorkMode = '' | 'REMOTE' | 'HYBRID' | 'ONSITE' | 'LOCAL';
@@ -53,7 +54,8 @@ export type NoMatchReason =
   | { reason: 'FEW_RESULTS'; found: number }
   | { reason: 'BELOW_MINIMUM'; best: number; minimum: number };
 export interface PassOptions { minScore?: number; candidateLimit?: number; aiPerPass?: number; searchIds?: string[] }
-export interface PassResult { searches: number; candidates: number; reused: number; rulesScored: number; aiScored: number; queued: number; aiStoppedBecause: string | null }
+/** aiReused: AI scores answered from the answer cache (no call, no budget); they are counted in aiScored too. */
+export interface PassResult { searches: number; candidates: number; reused: number; rulesScored: number; aiScored: number; aiReused: number; queued: number; aiStoppedBecause: string | null }
 
 export interface Recommendation {
   id: string; title: string; company: string; location: string | null; workMode: string | null; applyUrl: string | null; sourceUrl: string | null;
@@ -84,6 +86,8 @@ export interface ScoringDeps {
    * Null: no limit for such users. A resume's own country always wins.
    */
   defaultCountry?: string | null;
+  /** Remembered fit answers (answer-cache.ts): the same profile and job text to the same model is not asked twice. */
+  answerCache?: AnswerCachePort;
   now?: () => Date;
 }
 
@@ -206,7 +210,7 @@ export class ScoringService {
   async runPass(userId: string, tenantId: string, options: PassOptions = {}): Promise<PassResult> {
     const active = (await this.listSearches(userId, tenantId)).filter((search) => search.active);
     const searches = active.filter((search) => !options.searchIds || options.searchIds.includes(search.id));
-    const result: PassResult = { searches: searches.length, candidates: 0, reused: 0, rulesScored: 0, aiScored: 0, queued: 0, aiStoppedBecause: null };
+    const result: PassResult = { searches: searches.length, candidates: 0, reused: 0, rulesScored: 0, aiScored: 0, aiReused: 0, queued: 0, aiStoppedBecause: null };
     if (!searches.length) return result;
 
     const resume = (await this.deps.resumes.get(userId, tenantId))?.resume;
@@ -262,7 +266,7 @@ export class ScoringService {
    * rules estimate. Counters are added to `result`.
    */
   private async scoreAndStore(userId: string, tenantId: string, profile: ScoringProfile, jobs: ScorableJob[], aiPerPass: number,
-    result: Pick<PassResult, 'reused' | 'rulesScored' | 'aiScored' | 'aiStoppedBecause'>): Promise<Map<string, { score: number; method: 'AI' | 'RULES' }>> {
+    result: Pick<PassResult, 'reused' | 'rulesScored' | 'aiScored' | 'aiStoppedBecause'> & { aiReused?: number }): Promise<Map<string, { score: number; method: 'AI' | 'RULES' }>> {
     // Stored scores that are still valid.
     const stored = new Map((await this.database.query<{ jobId: string; score: number; method: string; rulesScore: number; profileHash: string; jobHash: string }>(
       `SELECT job_id AS "jobId", score, method, rules_score AS "rulesScore", profile_hash AS "profileHash", job_hash AS "jobHash"
@@ -287,18 +291,25 @@ export class ScoringService {
     for (const item of toScore) {
       let saved: { score: number; method: 'AI' | 'RULES'; model: string | null; reasons: string[]; missing: string[] } | null = null;
       if (ai && aiLeft > 0 && item.rules >= RULES_FLOOR_FOR_AI && !result.aiStoppedBecause) {
-        const decision = await ai.budget.consume({ purpose: 'SCORING', userId });
-        // USER_SHARE: this user's share of today's AI calls is used (drafting counts too); GLOBAL_BUDGET: everyone's is.
-        if (decision !== 'OK') result.aiStoppedBecause = decision === 'USER_LIMIT' ? 'USER_SHARE' : 'GLOBAL_BUDGET';
-        else {
-          try {
-            const fit = await aiFitScore(ai.generator, profile, item.job, ai.timeoutMs);
-            saved = { score: fit.score, method: 'AI', model: fit.model, reasons: fit.reasons, missing: fit.missing };
-            aiLeft--; result.aiScored++;
-          } catch (error) {
-            // One bad answer is skipped; a provider outage stops AI for this pass (rules estimates continue).
-            if (!(error instanceof GenerationUnavailableError) || error.reason !== 'INVALID_OUTPUT') result.aiStoppedBecause = error instanceof GenerationUnavailableError ? error.reason : 'PROVIDER_ERROR';
+        const request = buildFitRequest(profile, item.job);
+        try {
+          // A remembered answer for the same question costs no call and no budget (answer-cache.ts).
+          const { text, from } = await (this.deps.answerCache ?? NO_ANSWER_CACHE).answer({ request, model: ai.generator.model, userId, check: (answer: string) => { parseFit(answer); },
+            ask: async () => {
+              const decision = await ai.budget.consume({ purpose: 'SCORING', userId });
+              // USER_SHARE: this user's share of today's AI calls is used (drafting counts too); GLOBAL_BUDGET: everyone's is.
+              if (decision !== 'OK') { result.aiStoppedBecause = decision === 'USER_LIMIT' ? 'USER_SHARE' : 'GLOBAL_BUDGET'; return null; }
+              return (await askFit(ai.generator, request, ai.timeoutMs)).text;
+            } });
+          if (text !== null) {
+            const fit = parseFit(text);
+            saved = { score: fit.score, method: 'AI', model: ai.generator.model, reasons: fit.reasons, missing: fit.missing };
+            result.aiScored++;
+            if (from === 'cache') result.aiReused = (result.aiReused ?? 0) + 1; else aiLeft--;
           }
+        } catch (error) {
+          // One bad answer is skipped; a provider outage stops AI for this pass (rules estimates continue).
+          if (!(error instanceof GenerationUnavailableError) || error.reason !== 'INVALID_OUTPUT') result.aiStoppedBecause = error instanceof GenerationUnavailableError ? error.reason : 'PROVIDER_ERROR';
         }
       }
       if (!saved) {

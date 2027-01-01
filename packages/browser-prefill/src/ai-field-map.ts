@@ -10,6 +10,7 @@
  * and then applies the normal rules (sensitive questions stay with the user, selects need an exact option).
  */
 import { aiFor, GenerationUnavailableError, type GeneratorConfig, type GenerationRequest } from '../../generation/src/text-generation.ts';
+import type { AnswerCachePort } from '../../generation/src/answer-cache.ts';
 import type { FieldMapper } from './prefill-rehearsal.ts';
 
 export const FIELD_MAP_PROMPT_VERSION = 'field-map-v1';
@@ -60,32 +61,38 @@ const MAX_CACHED_MAPS = 500;
 
 /**
  * A FieldMapper backed by the configured model and its daily call budget. Null when no model is configured.
- * Answers are remembered in memory, so filling the same form again (a review, then the approved submit) makes no new
- * call. Only labels and fact names are kept, never values; a changed form, fact name, model or user asks again.
+ * With the answer cache (the worker and API pass one), a map is shared by everyone who meets the same form with the
+ * same fact names, across processes and restarts: only labels and fact names are in the question, never values.
+ * Without it, answers are remembered in this process for this user, so a review then the approved submit make one call.
  */
-export function createAiFieldMapper(config: GeneratorConfig | null): FieldMapper | null {
+export function createAiFieldMapper(config: GeneratorConfig | null, cache?: AnswerCachePort): FieldMapper | null {
   if (!config) return null;
-  const cache = new Map<string, ReturnType<typeof parseFieldMap>>();
+  const local = new Map<string, ReturnType<typeof parseFieldMap>>();
   return async (fields, factKeys, forUser) => {
     if (!fields.length || !factKeys.length) return [];
     // Out of today's budget (the user's share or everyone's): the rules-only plan stands.
     const ai = await aiFor(config, forUser);
     if (!ai) return [];
     const request = buildFieldMapRequest(fields, factKeys);
-    const cacheKey = JSON.stringify([forUser ?? null, ai.generator.model, request.userContent]);
-    const known = cache.get(cacheKey);
-    if (known) return known;
-    if (await ai.budget.consume({ purpose: 'FORM_MAPPING', userId: forUser ?? null }) !== 'OK') return [];
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), ai.timeoutMs);
-    try {
-      const response = await ai.generator.generate(request, controller.signal);
-      const map = parseFieldMap(response.text, new Set(fields.map((field) => field.index)), new Set(factKeys));
-      if (cache.size >= MAX_CACHED_MAPS) cache.delete(cache.keys().next().value!);
-      cache.set(cacheKey, map);
-      return map;
-    } finally {
-      clearTimeout(timer);
+    const indexes = new Set(fields.map((field) => field.index)), keys = new Set(factKeys);
+    const ask = async (): Promise<string | null> => {
+      if (await ai.budget.consume({ purpose: 'FORM_MAPPING', userId: forUser ?? null }) !== 'OK') return null;
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), ai.timeoutMs);
+      try { return (await ai.generator.generate(request, controller.signal)).text; } finally { clearTimeout(timer); }
+    };
+    if (cache) {
+      const { text } = await cache.answer({ request, model: ai.generator.model, userId: forUser ?? null, ask, check: (answer) => { parseFieldMap(answer, indexes, keys); } });
+      return text === null ? [] : parseFieldMap(text, indexes, keys);
     }
+    const cacheKey = JSON.stringify([forUser ?? null, ai.generator.model, request.userContent]);
+    const known = local.get(cacheKey);
+    if (known) return known;
+    const text = await ask();
+    if (text === null) return [];
+    const map = parseFieldMap(text, indexes, keys);
+    if (local.size >= MAX_CACHED_MAPS) local.delete(local.keys().next().value!);
+    local.set(cacheKey, map);
+    return map;
   };
 }

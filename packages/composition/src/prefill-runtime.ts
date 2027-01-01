@@ -16,7 +16,7 @@ import { ResumeService } from '../../resume/src/resume-service.ts';
 import { resumeFillFields } from '../../resume/src/resume.ts';
 import { SecretBox } from '../../security/src/secret-box.ts';
 import { createAiFieldMapper } from '../../browser-prefill/src/ai-field-map.ts';
-import { aiFromEnv, ownKeyConfig } from './ai-runtime.ts';
+import { aiFromEnv, answerCacheFor, ownKeyConfig } from './ai-runtime.ts';
 import { OwnAiKeyService, ownAiOptionsFromEnv } from '../../own-ai/src/own-ai-service.ts';
 import { stepChooserFor } from '../../step-chooser/src/step-chooser.ts';
 import { InstantApplyService } from '../../instant-apply/src/instant-apply-service.ts';
@@ -76,7 +76,7 @@ export function createPrefillRuntime(store: DatabasePort, env: Record<string, st
     // Any-site filling: the same public-address check as job-page extraction (HTTPS, public IPv4 only).
     isPublicUrl: overrides.isPublicUrl ?? (async (url) => { try { await validateJobUrl(url); return true; } catch { return false; } }),
     // AI field mapping (labels and fact names only); needs a configured model and JOBPILOT_PREFILL_AI_MAPPING=true.
-    mapFields: env.JOBPILOT_PREFILL_AI_MAPPING === 'true' ? createAiFieldMapper(aiFromEnv(store, env)) : null,
+    mapFields: env.JOBPILOT_PREFILL_AI_MAPPING === 'true' ? createAiFieldMapper(aiFromEnv(store, env), answerCacheFor(store, env)) : null,
     // Same inputs as the extension's fill-data: confirmed facts, resume fields and drafts approved for the pinned profile version.
     loadInputs: async ({ sessionId, userId, tenantId }) => {
       const profile = await candidateProfiles.getSessionProfile(userId, tenantId, sessionId);

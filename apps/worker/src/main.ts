@@ -8,7 +8,7 @@ import { SqliteStore } from '../../../packages/persistence/src/sqlite-store.ts';
 import { InstantApplyService } from '../../../packages/instant-apply/src/instant-apply-service.ts';
 import type { JobExtractionResult } from '../../../packages/extraction/src/job-posting-extractor.ts';
 import { createPageJudge } from '../../../packages/extraction/src/page-kind.ts';
-import { aiFromEnv } from '../../../packages/composition/src/ai-runtime.ts';
+import { aiFromEnv, answerCacheFor } from '../../../packages/composition/src/ai-runtime.ts';
 import { createPrefillRuntime } from '../../../packages/composition/src/prefill-runtime.ts';
 import { createPipelineService, createScoringService } from '../../../packages/composition/src/scoring-runtime.ts';
 import { createAccountRuntime } from '../../../packages/composition/src/account-runtime.ts';
@@ -67,7 +67,7 @@ const service = new InstantApplyService(store, testFixture ? {
       },
     };
   },
-} : { askPageKind: createPageJudge(generation) });
+} : { askPageKind: createPageJudge(generation, answerCacheFor(store)) });
 
 // Prefill rehearsals run here too; the API only queues them. Each lane is one Chrome.
 const prefillRuntime = createPrefillRuntime(store);
@@ -292,7 +292,7 @@ async function scoreUser({ userId, tenantId }: { userId: string; tenantId: strin
   try {
     const result = await traced('score', () => scoring.runPass(userId, tenantId), () => true);
     if (result.searches) await recordAgentRun(store, 'scorer', userId, `Checked ${result.candidates} job${result.candidates === 1 ? '' : 's'}, queued ${result.queued}`);
-    log('info', 'recommendations_pass', { candidates: result.candidates, reused: result.reused, ai: result.aiScored, rules: result.rulesScored,
+    log('info', 'recommendations_pass', { candidates: result.candidates, reused: result.reused, ai: result.aiScored, aiFromCache: result.aiReused, rules: result.rulesScored,
       queued: result.queued, aiStopped: result.aiStoppedBecause ?? 'none' });
     scoringHeld.delete(userId);
   } catch (error) {
@@ -308,6 +308,7 @@ async function schedulerTick(): Promise<boolean> {
     lastChatPurge = Date.now();
     const purged = await searchChats.purgeExpired();
     await purgeAgentRuns(store);
+    await answerCacheFor(store).purgeExpired?.();
     if (purged) log('info', 'search_chats_purged', { chats: purged });
   }
   if (Date.now() - lastCoachSweep > 60 * 60_000) {
