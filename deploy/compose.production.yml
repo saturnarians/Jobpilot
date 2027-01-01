@@ -1,4 +1,4 @@
-# Production stack for one server: Caddy (HTTPS) → API, plus the worker (three processes by role). SQLite on a local volume (ADR-0002).
+# Production stack for one server: Caddy (HTTPS) → API, the worker (three processes by role) and PostgreSQL with pgvector (ADR-0003).
 # Run from the repository root:  docker compose -f deploy/compose.production.yml --env-file deploy/.env.production up -d --build
 # Create deploy/.env.production first with deploy/init.sh. See docs/operations/deploy-without-domain.md.
 name: jobpilot-production
@@ -13,6 +13,10 @@ x-app: &app
   env_file: .env.production
   environment: &app-environment
     NODE_ENV: production
+    # PostgreSQL with pgvector (docs/operations/postgres.md). The password comes from deploy/.env.production.
+    DATABASE_URL: postgres://jobpilot:${POSTGRES_PASSWORD:?add POSTGRES_PASSWORD to deploy/.env.production (docs/operations/postgres.md)}@postgres:5432/jobpilot
+    JOBPILOT_DB_POOL_SIZE: "10"
+    # Only for the one-off copy from an older SQLite install (pnpm db:copy-to-postgres); not used otherwise.
     JOBPILOT_DB_PATH: /app/.data/jobpilot.sqlite
     CV_STORAGE_DIR: /app/.private/cvs
     # CV uploads are scanned by the clamav service below; without a verdict the upload is refused.
@@ -32,6 +36,46 @@ x-app: &app
     options: { max-size: 10m, max-file: "5", labels: "com.docker.compose.service" }
 
 services:
+  # PostgreSQL 18 with pgvector (meaning search) and pg_trgm (fast "contains" search), on a local volume.
+  # Not published: only the containers on this network reach it. Tuned for a 4 GB server; see docs/operations/postgres.md.
+  postgres:
+    image: pgvector/pgvector:0.8.2-pg18-trixie
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: jobpilot
+      POSTGRES_DB: jobpilot
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?add POSTGRES_PASSWORD to deploy/.env.production}
+    command:
+      - postgres
+      - -c
+      - max_connections=${POSTGRES_MAX_CONNECTIONS:-150}
+      - -c
+      - shared_buffers=${POSTGRES_SHARED_BUFFERS:-512MB}
+      - -c
+      - effective_cache_size=${POSTGRES_EFFECTIVE_CACHE_SIZE:-1536MB}
+      - -c
+      - work_mem=16MB
+      - -c
+      - maintenance_work_mem=128MB
+      - -c
+      - idle_in_transaction_session_timeout=60s
+      - -c
+      - statement_timeout=${POSTGRES_STATEMENT_TIMEOUT:-30s}
+    volumes:
+      - postgres_data:/var/lib/postgresql # the PostgreSQL 18 image keeps its data under /var/lib/postgresql/18
+    shm_size: 256mb
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U jobpilot -d jobpilot"]
+      interval: 10s
+      timeout: 5s
+      start_period: 30s
+      retries: 5
+    mem_limit: ${POSTGRES_MEMORY_LIMIT:-1536m}
+    security_opt: [no-new-privileges:true]
+    logging:
+      driver: json-file
+      options: { max-size: 10m, max-file: "5", labels: "com.docker.compose.service" }
+
   caddy:
     image: caddy:2
     restart: unless-stopped
@@ -54,11 +98,14 @@ services:
     <<: *app
     environment:
       <<: *app-environment
+      JOBPILOT_DB_POOL_SIZE: "20"
       # Only Caddy reaches the API (no published port), so X-Forwarded-For can be trusted.
       JOBPILOT_TRUST_PROXY: "1"
     expose: ["3000"]
-    # default: Caddy, ClamAV, the worker. converter: Gotenberg only (no internet on that network).
+    # default: Caddy, ClamAV, the worker, PostgreSQL. converter: Gotenberg only (no internet on that network).
     networks: [default, converter]
+    depends_on:
+      postgres: { condition: service_healthy }
 
   # The worker is three processes by role (docs/operations/worker-roles.md), so AI and Chrome fail, restart and
   # scale on their own, and Chrome's memory can never starve the API. Each reports its own heartbeat.
@@ -81,7 +128,7 @@ services:
     tmpfs: [/tmp:size=512m]
     mem_limit: ${WORKER_MEMORY_LIMIT:-512m}
     depends_on:
-      api: { condition: service_healthy }
+      api: { condition: service_healthy } # the API migrates the database first
 
   # Scoring matches with the model and job embeddings: mostly waiting on the AI provider.
   worker-ai:
@@ -89,6 +136,7 @@ services:
     environment:
       <<: *worker-environment
       JOBPILOT_WORKER_ROLES: ai
+      JOBPILOT_DB_POOL_SIZE: "12" # one connection per scoring lane, and some
     mem_limit: ${WORKER_AI_MEMORY_LIMIT:-1g} # the local embedding model, when vector search is on, uses ~200 MB
 
   # Chrome form filling and remote apply. 300–500 MB per lane (JOBPILOT_PREFILL_CONCURRENCY): size the limit to match.
@@ -169,7 +217,8 @@ services:
       - path: .env.backup
         required: false
     environment:
-      JOBPILOT_DB_PATH: /data/jobpilot.sqlite
+      DATABASE_URL: postgres://jobpilot:${POSTGRES_PASSWORD:?add POSTGRES_PASSWORD to deploy/.env.production}@postgres:5432/jobpilot
+      JOBPILOT_DB_PATH: /data/jobpilot.sqlite # used only when DATABASE_URL is empty (an install still on SQLite)
       CV_DIR: /cvs
       RESTIC_CACHE_DIR: /cache
       BACKUP_STAGING_DIR: /staging
@@ -197,9 +246,7 @@ services:
     # A pass every 15 minutes; each source only fetches when its own cooldown (6-24 h) has passed.
     command: ["python", "-m", "jobpilot_collector.collect_all", "--loop", "900"]
     environment:
-      JOBPILOT_DB_PATH: /app/.data/jobpilot.sqlite
-    volumes:
-      - jobpilot_data:/app/.data
+      DATABASE_URL: postgres://jobpilot:${POSTGRES_PASSWORD:?add POSTGRES_PASSWORD to deploy/.env.production}@postgres:5432/jobpilot
     read_only: true
     tmpfs: [/tmp:size=64m]
     cap_drop: [ALL]
@@ -217,6 +264,7 @@ networks:
     internal: true
 
 volumes:
+  postgres_data:
   jobpilot_data:
   jobpilot_cvs:
   clamav_signatures:

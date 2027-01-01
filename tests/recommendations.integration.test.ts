@@ -1,6 +1,5 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { SqliteStore } from '../packages/persistence/src/sqlite-store.ts';
 import { signUp, startApi } from './support/start-api.ts';
 
 test('recommendations API: saved search → refresh → queue → prepare → dismiss', async (t) => {
@@ -17,7 +16,7 @@ test('recommendations API: saved search → refresh → queue → prepare → di
   assert.equal((await fetch(`${api.base}/api/v1/recommendations`)).status, 401);
   await call('PUT', '/api/v1/resume', { expectedVersion: 0, resume: { basics: { name: 'Lin', label: 'Backend Engineer' }, skills: [{ name: 'TypeScript', keywords: ['Node.js', 'PostgreSQL'] }] } });
 
-  const store = new SqliteStore(api.dbPath);
+  const store = await api.database();
   const now = new Date().toISOString();
   await store.execute(`INSERT INTO job_sources (id,name,feed_url,permission_basis,terms_url,terms_reviewed_at,attribution,allowed_hosts_json,enabled,created_at,updated_at)
     VALUES ('greenhouse-fixture','Fixture','https://example.com/feed','Public API','https://example.com/terms',$1,'Fixture','["example.com"]',1,$1,$1)`, [now]);
@@ -77,7 +76,7 @@ test('pipeline API: consent-gated automation and bulk actions with a daily cap',
     return { status: response.status, body: await response.json() };
   };
   await call('PUT', '/api/v1/resume', { expectedVersion: 0, resume: { basics: { name: 'Kim', label: 'Backend Engineer' }, skills: [{ name: 'TypeScript' }] } });
-  const store = new SqliteStore(api.dbPath);
+  const store = await api.database();
   const now = new Date().toISOString();
   await store.execute(`INSERT INTO job_sources (id,name,feed_url,permission_basis,terms_url,terms_reviewed_at,attribution,allowed_hosts_json,enabled,created_at,updated_at)
     VALUES ('fixture','Fixture','https://example.com/feed','Public API','https://example.com/terms',$1,'Fixture','["example.com"]',1,$1,$1)`, [now]);

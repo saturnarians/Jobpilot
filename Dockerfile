@@ -24,7 +24,7 @@ COPY packages/theme ./packages/theme
 RUN pnpm theme:build
 
 # ---- Job collector (deploy/compose.production.yml service "collector"): polls the sources in
-# services/collector/sources/registry.json and writes jobs into the shared SQLite volume.
+# services/collector/sources/registry.json and writes jobs into PostgreSQL (DATABASE_URL).
 FROM python:3.15-slim AS collector
 ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 JOBPILOT_DB_PATH=/app/.data/jobpilot.sqlite
 WORKDIR /app/services/collector
@@ -52,6 +52,8 @@ RUN python3 -m venv .venv && .venv/bin/pip install --no-cache-dir -r services/br
 COPY package.json ./
 COPY apps ./apps
 COPY packages ./packages
+# One-time database tools (docs/operations/postgres.md): schema migration and the SQLite → PostgreSQL copy.
+COPY scripts/migrate-postgres.ts scripts/copy-sqlite-to-postgres.ts ./scripts/
 COPY --from=theme-build /app/packages/theme/dist ./packages/theme/dist
 RUN mkdir -p /app/.data /app/.private/cvs && chown -R node:node /app/.data /app/.private
 USER node

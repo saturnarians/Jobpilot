@@ -4,7 +4,7 @@ import { purgeAgentRuns, recordAgentRun } from '../../../packages/agents/src/age
 import { MatchCoach } from '../../../packages/scoring/src/match-coach.ts';
 import { setTimeout as delay } from 'node:timers/promises';
 import { writeFile } from 'node:fs/promises';
-import { SqliteStore } from '../../../packages/persistence/src/sqlite-store.ts';
+import { openDatabase } from '../../../packages/persistence/src/open-database.ts';
 import { InstantApplyService } from '../../../packages/instant-apply/src/instant-apply-service.ts';
 import type { JobExtractionResult } from '../../../packages/extraction/src/job-posting-extractor.ts';
 import { createPageJudge } from '../../../packages/extraction/src/page-kind.ts';
@@ -31,7 +31,7 @@ const roles = parseWorkerRoles(process.env.JOBPILOT_WORKER_ROLES);
 const runs = (role: typeof roles[number]) => roles.includes(role);
 const heartbeatService = heartbeatName(roles);
 const workerId = 'instant-apply:' + randomUUID();
-const store = new SqliteStore();
+const store = await openDatabase();
 const testFixture = process.env.NODE_ENV === 'test' && process.env.JOBPILOT_TEST_INSTANT_APPLY_FIXTURE === '1';
 let failOnceAttempts = 0;
 

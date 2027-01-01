@@ -1,12 +1,18 @@
 /**
- * Meaning vectors of jobs, in SQLite with the sqlite-vec extension (docs/features/hybrid-search.md).
+ * Meaning vectors of jobs (docs/features/hybrid-search.md): in PostgreSQL with pgvector, or in SQLite with the
+ * sqlite-vec extension.
  *
- * `job_embeddings` (migration 046) says which jobs have a vector and for which posting text; `job_vectors` is a
- * vec0 virtual table holding the vectors, created here once the model's vector size is known. All SQL goes
- * through the store's own methods, so it is serialized with every other database call.
+ * `job_embeddings` (migration 046) says which jobs have a vector and for which posting text; `job_vectors` holds the
+ * vectors, created here once the model's vector size is known: a pgvector `vector(N)` table with an HNSW index
+ * (cosine), or a sqlite-vec vec0 virtual table. All SQL goes through the store's own methods.
  */
 import { createRequire } from 'node:module';
-import type { SqliteStore } from '../../persistence/src/sqlite-store.ts';
+import type { DatabasePort } from '../../persistence/src/database-port.ts';
+
+type Store = DatabasePort & { readonly dialect?: 'sqlite' | 'postgres'; readonly db?: unknown };
+/** pgvector's HNSW index takes vectors of up to 2,000 numbers; longer ones are searched exactly (slower, still right). */
+const HNSW_MAX = 2000;
+const vectorText = (vector: Float32Array) => `[${Array.from(vector).join(',')}]`;
 import { jobText, type Embedder } from './embedder.ts';
 
 const require = createRequire(import.meta.url);
@@ -18,13 +24,18 @@ export interface VectorCounts { embedded: number; waiting: number; model: string
 const MAX_DIMENSIONS = 8192;
 
 export class VectorIndex {
-  readonly #store: SqliteStore;
+  readonly #store: Store;
+  readonly #pg: boolean;
   #dimensions: number | null = null;
 
-  private constructor(store: SqliteStore) { this.#store = store; }
+  private constructor(store: Store) { this.#store = store; this.#pg = store.dialect === 'postgres'; }
 
-  /** Loads sqlite-vec into the store's connection. Throws a clear error if the extension cannot load. */
-  static open(store: SqliteStore): VectorIndex {
+  /**
+   * PostgreSQL: pgvector is created by the schema (001_schema.sql), checked in prepare(). SQLite: loads sqlite-vec
+   * into the store's connection, with a clear error if the extension cannot load.
+   */
+  static open(store: Store): VectorIndex {
+    if (store.dialect === 'postgres') return new VectorIndex(store);
     try {
       (require('sqlite-vec') as { load(db: unknown): void }).load(store.db);
     } catch (error) {
@@ -41,6 +52,23 @@ export class VectorIndex {
     if (!Number.isInteger(dimensions) || dimensions < 1 || dimensions > MAX_DIMENSIONS) throw new Error(`Unsupported vector size ${dimensions}.`);
     const meta = Object.fromEntries((await this.#store.query<{ key: string; value: string }>('SELECT key, value FROM job_vector_meta')).map((row) => [row.key, row.value]));
     const same = meta.model === model && Number(meta.dimensions) === dimensions;
+    if (this.#pg) {
+      if (!await this.#store.queryOne(`SELECT 1 AS ok FROM pg_extension WHERE extname = 'vector'`)) throw new Error('Hybrid search needs the pgvector extension (CREATE EXTENSION vector).');
+      const table = `CREATE TABLE IF NOT EXISTS job_vectors (vec_rowid BIGINT PRIMARY KEY REFERENCES job_embeddings(vec_rowid) ON DELETE CASCADE, embedding vector(${dimensions}) NOT NULL)`;
+      const index = dimensions <= HNSW_MAX ? 'CREATE INDEX IF NOT EXISTS job_vectors_hnsw ON job_vectors USING hnsw (embedding vector_cosine_ops)' : null;
+      await this.#store.transaction(async (tx) => {
+        if (!same) {
+          await tx.execute('DROP TABLE IF EXISTS job_vectors');
+          await tx.execute('DELETE FROM job_embeddings');
+          await tx.execute(`INSERT INTO job_vector_meta(key, value) VALUES ('model', $1), ('dimensions', $2)
+            ON CONFLICT(key) DO UPDATE SET value = excluded.value`, [model, String(dimensions)]);
+        }
+        await tx.execute(table);
+        if (index) await tx.execute(index);
+      });
+      this.#dimensions = dimensions;
+      return !same;
+    }
     if (!same) {
       await this.#store.transaction(async (tx) => {
         await tx.execute('DROP TABLE IF EXISTS job_vectors');
@@ -67,6 +95,18 @@ export class VectorIndex {
   async upsert(items: Array<{ jobId: string; contentHash: string; vector: Float32Array }>, now: string): Promise<void> {
     const dimensions = this.#requireDimensions();
     for (const item of items) if (item.vector.length !== dimensions) throw new Error(`Vector size ${item.vector.length}, expected ${dimensions}.`);
+    if (this.#pg) {
+      await this.#store.transaction(async (tx) => {
+        for (const item of items) {
+          const row = await tx.queryOne<{ rowid: number }>(`INSERT INTO job_embeddings(job_id, content_hash, embedded_at) VALUES ($1, $2, $3)
+            ON CONFLICT (job_id) DO UPDATE SET content_hash = excluded.content_hash, embedded_at = excluded.embedded_at RETURNING vec_rowid AS rowid`,
+          [item.jobId, item.contentHash, now]);
+          await tx.execute(`INSERT INTO job_vectors(vec_rowid, embedding) VALUES ($1, $2::vector)
+            ON CONFLICT (vec_rowid) DO UPDATE SET embedding = excluded.embedding`, [row!.rowid, vectorText(item.vector)]);
+        }
+      });
+      return;
+    }
     await this.#store.transaction(async (tx) => {
       for (const item of items) {
         const existing = await tx.queryOne<{ rowid: number }>('SELECT vec_rowid AS rowid FROM job_embeddings WHERE job_id = $1', [item.jobId]);
@@ -85,6 +125,11 @@ export class VectorIndex {
 
   /** Removes vectors of jobs that closed or were deleted. Returns how many. */
   async prune(limit = 1_000): Promise<number> {
+    // PostgreSQL: the vector row goes with its job_embeddings row (ON DELETE CASCADE).
+    if (this.#pg) {
+      return (await this.#store.execute(`DELETE FROM job_embeddings WHERE vec_rowid IN (SELECT e.vec_rowid FROM job_embeddings e LEFT JOIN jobs j ON j.id = e.job_id
+        WHERE j.id IS NULL OR j.active = 0 LIMIT $1)`, [limit])).changes;
+    }
     return this.#store.transaction(async (tx) => {
       const gone = await tx.query<{ rowid: number }>(`SELECT e.vec_rowid AS rowid FROM job_embeddings e LEFT JOIN jobs j ON j.id = e.job_id
         WHERE j.id IS NULL OR j.active = 0 LIMIT $1`, [limit]);
@@ -100,10 +145,17 @@ export class VectorIndex {
   async nearest(vector: Float32Array, k: number): Promise<Neighbour[]> {
     const dimensions = this.#requireDimensions();
     if (vector.length !== dimensions) throw new Error(`Vector size ${vector.length}, expected ${dimensions}.`);
+    const limit = Math.max(1, Math.min(Math.floor(k), 500));
+    if (this.#pg) {
+      // <=> is cosine distance; ORDER BY it with LIMIT uses the HNSW index.
+      const rows = await this.#store.query<{ jobId: string; distance: number }>(`SELECT e.job_id AS "jobId", v.embedding <=> $1::vector AS distance
+        FROM job_vectors v JOIN job_embeddings e ON e.vec_rowid = v.vec_rowid ORDER BY v.embedding <=> $1::vector LIMIT $2`, [vectorText(vector), limit]);
+      return rows.map((row) => ({ jobId: row.jobId, similarity: Math.max(0, Math.min(1, 1 - Number(row.distance))) }));
+    }
     const rows = await this.#store.query<{ jobId: string; distance: number }>(`WITH knn AS (
         SELECT rowid, distance FROM job_vectors WHERE embedding MATCH $1 AND k = $2
       ) SELECT e.job_id AS "jobId", knn.distance FROM knn JOIN job_embeddings e ON e.vec_rowid = knn.rowid ORDER BY knn.distance`,
-      [Buffer.from(vector.buffer, vector.byteOffset, vector.byteLength), Math.max(1, Math.min(Math.floor(k), 500))]);
+      [Buffer.from(vector.buffer, vector.byteOffset, vector.byteLength), limit]);
     return rows.map((row) => ({ jobId: row.jobId, similarity: Math.max(0, Math.min(1, 1 - Number(row.distance))) }));
   }
 

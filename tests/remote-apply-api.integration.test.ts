@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { DatabaseSync } from 'node:sqlite';
 import { signUp, startApi } from './support/start-api.ts';
+import { testDb } from './support/test-db.ts';
 import { apiTokenAllows } from '../apps/api/src/http/api-token-scopes.ts';
 
 const BOT_TOKEN = '123456789:AAEhBP0av18Ilaqwerty-ZZpQx_1234567890';
@@ -25,11 +25,11 @@ test('personal access tokens reach only the request API and job search, and stop
   assert.match(issued.token, /^jp_pat_[A-Za-z0-9_-]{43}$/);
   const listed = await (await session('GET', '/api/v1/api-tokens')).text();
   assert.ok(!listed.includes(issued.token), 'the token is shown once');
-  const db = new DatabaseSync(api.dbPath);
+  const db = await testDb(api);
   try {
-    const row = db.prepare('SELECT token_hash AS hash FROM api_tokens WHERE id=?').get(issued.id) as { hash: string };
+    const row = await db.get('SELECT token_hash AS hash FROM api_tokens WHERE id=?', issued.id) as { hash: string };
     assert.notEqual(row.hash, issued.token);
-  } finally { db.close(); }
+  } finally { await await db.close(); }
 
   assert.equal((await withToken(issued.token, 'GET', '/api/v1/jobs?limit=1')).status, 200);
   const remote = await withToken(issued.token, 'POST', '/api/v1/remote-apply/requests', { url: 'https://jobs.lever.co/acme/0f1e2d3c-4b5a-6978-8a9b-0c1d2e3f4a5b' });
@@ -91,11 +91,11 @@ test('without a bot the Telegram routes say so; with one, the webhook checks its
   assert.equal((await hook(SECRET, update)).status, 200);
   assert.equal((await hook(SECRET, update)).status, 200, 'a retried delivery is acknowledged');
   assert.equal((await hook(SECRET, { not: 'an update' })).status, 200, 'unknown payloads are acknowledged, not stored');
-  const db = new DatabaseSync(on.dbPath);
+  const db = await testDb(on);
   try {
-    const rows = db.prepare('SELECT update_id AS id FROM telegram_updates').all() as Array<{ id: number }>;
+    const rows = await db.all('SELECT update_id AS id FROM telegram_updates') as Array<{ id: number }>;
     assert.deepEqual(rows.map((row) => row.id), [4242]);
-  } finally { db.close(); }
+  } finally { await await db.close(); }
 
   const owner = await signUp(on.base, 'tg-on@example.com');
   const code = await fetch(`${on.base}/api/v1/telegram/link-code`, { method: 'POST', headers: { cookie: owner, origin: on.base } });

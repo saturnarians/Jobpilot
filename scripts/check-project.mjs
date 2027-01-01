@@ -15,7 +15,7 @@ const required = [
   'tests/application-service.test.ts', 'tests/identity.test.ts', 'tests/api.integration.test.ts', 'tests/application-persistence.test.ts', 'tests/cv-storage.test.ts',
   'packages/persistence/migrations/002_job_discovery.sql', 'packages/persistence/migrations/003_matching_and_operations.sql', 'packages/matching/src/matching.ts', 'packages/automation/src/adapter-registry.ts', 'services/collector/pyproject.toml',
   'services/collector/jobpilot_collector/runner.py', 'services/collector/jobpilot_collector/models.py',
-  'services/collector/jobpilot_collector/store.py', 'tests/collector/test_collector.py', 'tests/matching.test.ts', 'tests/automation.test.ts', 'packages/automation/src/application-settings.ts', 'tests/application-settings.test.ts', 'scripts/jobpilot-cli.mjs', 'scripts/backup-restore-check.mjs', 'scripts/load-smoke.mjs', 'docs/operations/production-runbook.md', 'docs/operations/postgres-migration-plan.md', 'docs/operations/source-review-remotive.md', 'tsconfig.json',
+  'services/collector/jobpilot_collector/store.py', 'tests/collector/test_collector.py', 'tests/matching.test.ts', 'tests/automation.test.ts', 'packages/automation/src/application-settings.ts', 'tests/application-settings.test.ts', 'scripts/jobpilot-cli.mjs', 'scripts/backup-restore-check.mjs', 'scripts/load-smoke.mjs', 'docs/operations/production-runbook.md', 'docs/operations/postgres.md', 'docs/operations/source-review-remotive.md', 'tsconfig.json',
 ];
 const root = new URL('../', import.meta.url).pathname;
 const missing = [];

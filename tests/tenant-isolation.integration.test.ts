@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { DatabaseSync } from 'node:sqlite';
 import { signUp, startApi } from './support/start-api.ts';
+import { testDb } from './support/test-db.ts';
 
 /**
  * Cross-account sweep (docs/operations/security-checks.md). Ada creates one of every kind of resource; Ben then
@@ -81,12 +81,12 @@ test('another account can never read or change your data through any id-bearing 
   const ok = <T extends { status: number; text: string }>(result: T, what: string): T => { assert.ok(result.status < 300, `${what}: ${result.status} ${result.text.slice(0, 200)}`); return result; };
 
   // Ada's data: one of everything.
-  const db = new DatabaseSync(api.dbPath);
+  const db = await testDb(api);
   const now = new Date().toISOString();
-  db.prepare(`INSERT INTO job_sources (id,name,feed_url,permission_basis,attribution,allowed_hosts_json,enabled,created_at,updated_at) VALUES ('s','S','https://feed.example/j','Test fixture','S','["feed.example"]',1,?,?)`).run(now, now);
-  db.prepare(`INSERT INTO jobs (id,source_id,external_id,title,company,location,work_mode,description,apply_url,source_url,posted_at,first_seen_at,last_seen_at,content_hash,active)
-    VALUES ('job-1','s','1','Backend Engineer','Example Co','Remote','REMOTE','TypeScript APIs','https://jobs.example/apply/1','https://jobs.example/1',?,?,?,'h',1)`).run(now, now, now);
-  db.close();
+  await db.run(`INSERT INTO job_sources (id,name,feed_url,permission_basis,attribution,allowed_hosts_json,enabled,created_at,updated_at) VALUES ('s','S','https://feed.example/j','Test fixture','S','["feed.example"]',1,?,?)`, now, now);
+  await db.run(`INSERT INTO jobs (id,source_id,external_id,title,company,location,work_mode,description,apply_url,source_url,posted_at,first_seen_at,last_seen_at,content_hash,active)
+    VALUES ('job-1','s','1','Backend Engineer','Example Co','Remote','REMOTE','TypeScript APIs','https://jobs.example/apply/1','https://jobs.example/1',?,?,?,'h',1)`, now, now, now);
+  await db.close();
   const ids: Record<string, string> = {};
   ids.fact = ok(await a('POST', '/api/v1/profile/facts', { key: 'skills', value: 'TypeScript' }), 'fact').json.data.id;
   ids.profile = ok(await a('POST', '/api/v1/candidate-profiles', { name: 'Backend', facts: [{ factId: ids.fact }], cvDocumentIds: [] }), 'profile').json.data.id;
@@ -108,12 +108,11 @@ test('another account can never read or change your data through any id-bearing 
   ids.remote = ok(await a('POST', '/api/v1/remote-apply/requests', { url: 'https://example.com/jobs/ada-remote' }), 'remote apply').json.data.id;
   ids.token = ok(await a('POST', '/api/v1/api-tokens', { name: 'Ada laptop', scopes: ['applications:read'] }), 'api token').json.data.id;
   // A match-coach suggestion for Ada's search (the coach creates these in the worker).
-  const coachDb = new DatabaseSync(api.dbPath);
-  const owner = coachDb.prepare('SELECT user_id AS userId, tenant_id AS tenantId FROM saved_searches WHERE id = ?').get(ids.search) as { userId: string; tenantId: string };
+  const coachDb = await testDb(api);
+  const owner = await coachDb.get('SELECT user_id AS "userId", tenant_id AS "tenantId" FROM saved_searches WHERE id = ?', ids.search) as { userId: string; tenantId: string };
   ids.suggestion = '0e4f5a6b-7c8d-4e9f-a0b1-c2d3e4f5a6b7';
-  coachDb.prepare(`INSERT INTO match_suggestions (id, user_id, tenant_id, saved_search_id, kind, change_json, expected_matches, created_at) VALUES (?, ?, ?, ?, 'LOWER_MINIMUM', '{"minScore":6}', 3, ?)`)
-    .run(ids.suggestion, owner.userId, owner.tenantId, ids.search, new Date().toISOString());
-  coachDb.close();
+  await coachDb.run(`INSERT INTO match_suggestions (id, user_id, tenant_id, saved_search_id, kind, change_json, expected_matches, created_at) VALUES (?, ?, ?, ?, 'LOWER_MINIMUM', '{"minScore":6}', 3, ?)`, ids.suggestion, owner.userId, owner.tenantId, ids.search, new Date().toISOString());
+  await coachDb.close();
   for (const [name, value] of Object.entries(ids)) assert.ok(value, `${name} id`);
 
   // Everything except the export's own timestamp.

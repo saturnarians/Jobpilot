@@ -2,7 +2,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync } from 'node:fs';
-import { SqliteStore } from '../packages/persistence/src/sqlite-store.ts';
 import { InstantApplyService } from '../packages/instant-apply/src/instant-apply-service.ts';
 import { signUp, startApi } from './support/start-api.ts';
 
@@ -20,7 +19,7 @@ test('the job page shows the review and its Submit button queues the approved su
     assert.ok(response.ok, `${method} ${path}: ${response.status}`);
     return (await response.json() as { data: { id: string } }).data;
   };
-  const store = new SqliteStore(api.dbPath);
+  const store = await api.database();
   t.after(() => store.close());
   const user = (await store.queryOne<{ id: string; tenantId: string }>(`SELECT id, tenant_id AS "tenantId" FROM users`))!;
   const intake = new InstantApplyService(store, { validateUrl: async (url) => new URL(url), extract: async (sourceUrl) => ({ method: 'JSON_LD', contentHash: 'hash',

@@ -2,8 +2,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync } from 'node:fs';
-import { DatabaseSync } from 'node:sqlite';
 import { signUp, startApi } from './support/start-api.ts';
+import { testDb } from './support/test-db.ts';
 
 const chrome = [process.env.JOBPILOT_CHROME_PATH, process.env.CHROME_BIN, '/usr/bin/google-chrome', '/usr/bin/chromium-browser', '/usr/bin/chromium'].find((path) => path && existsSync(path));
 
@@ -13,9 +13,9 @@ test('signed out: every app page sends you to sign in; signed in: your own dashb
   t.after(() => api.stop());
   await signUp(api.base, 'user@example.com');
   await signUp(api.base, 'admin@example.com');
-  const db = new DatabaseSync(api.dbPath);
-  db.prepare("UPDATE users SET role = 'ADMIN' WHERE email = 'admin@example.com'").run();
-  db.close();
+  const db = await testDb(api);
+  await db.run("UPDATE users SET role = 'ADMIN' WHERE email = 'admin@example.com'");
+  await db.close();
   const browser = await chromium.launch({ executablePath: chrome!, args: ['--no-sandbox'] });
   t.after(() => browser.close());
 

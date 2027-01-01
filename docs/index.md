@@ -86,7 +86,7 @@ Every agent must follow this sequence:
 | [`docs/job-collection-engine.md`](job-collection-engine.md) | Source registry, collection pipeline, adapter responsibilities, activation rules |
 | [`docs/phase1-security-review.md`](phase1-security-review.md) | Implemented identity/storage controls and security work still required |
 | [`docs/operations/production-runbook.md`](operations/production-runbook.md) | Production deployment posture, release gates, incidents, backups and operational checks |
-| [`docs/operations/postgres-migration-plan.md`](operations/postgres-migration-plan.md) | Deferred future scale-out evaluation; not an active production prerequisite |
+| [`docs/operations/postgres.md`](operations/postgres.md) | PostgreSQL + pgvector + pg_trgm: the production database, local setup on Fedora, tests, schema changes, moving from SQLite (ADR-0005) |
 | [`docs/operations/source-review-remotive.md`](operations/source-review-remotive.md) | Source-specific terms review and activation decision |
 
 **Authority when documents disagree:**
@@ -193,7 +193,7 @@ Do not guess silently. Record the conflict, the affected files/behavior, the ris
 - Async persistence contract: `packages/persistence/src/database-port.ts`; SQLite adapter: `packages/persistence/src/sqlite-store.ts`.
 - HTTP-facing repository boundary: `packages/persistence/src/api-persistence.ts`.
 - M4 API-boundary implementation and verification tracking: [PR #17](https://github.com/saturnarians/Jobpilot/pull/17) and `docs/PROJECT_STATUS.md`.
-- PostgreSQL adapter, local setup and baseline schema are deferred future-scale references only: `docs/operations/postgres-migration-plan.md`, `docs/operations/postgres-local-development.md`, `packages/persistence/postgres/001_baseline.sql`.
+- PostgreSQL is the production database (ADR-0005): `docs/operations/postgres.md`, `packages/persistence/postgres/001_schema.sql`. SQLite remains the zero-setup development and test database.
 
 
 ## M4.3 — Separate-process worker and SQLite outbox

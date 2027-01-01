@@ -1,6 +1,6 @@
 # ADR-0002: Single-instance SQLite deployment
 
-**Status:** Accepted
+**Status:** Superseded by ADR-0005 (PostgreSQL with pgvector) on 2027-01-01
 **Date:** 2026-11-27
 
 ## Context
@@ -51,7 +51,7 @@ Re-evaluate this decision when measured evidence shows sustained SQLite busy/loc
 ## References
 - `docs/architecture/system-architecture.md`
 - `docs/operations/production-runbook.md`
-- `docs/operations/postgres-migration-plan.md`
+- `docs/operations/postgres.md`
 - `PHASES.md`
 
 ## 2026-11-27 amendment — same-host worker process

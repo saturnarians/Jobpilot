@@ -78,6 +78,8 @@ EMAIL_FROM="$EMAIL_FROM"
 
 # Encrypts sensitive saved answers (docs/operations/encryption-keys.md).
 JOBPILOT_DATA_ENCRYPTION_KEY=$(random_base64 32)
+# The PostgreSQL password (docs/operations/postgres.md). Only the app's containers reach the database; no port is published.
+POSTGRES_PASSWORD=$(head -c 32 /dev/urandom | od -An -tx1 | tr -d ' \n')
 # For scripts and monitoring calling /api/v1/admin/*; people use an ADMIN account instead.
 JOBPILOT_ADMIN_TOKEN=$(random_base64 32 | tr '+/' '-_' | tr -d '=')
 

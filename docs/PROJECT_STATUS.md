@@ -218,7 +218,7 @@ Items 1–4 of section 5 come before any real user's data is stored. Item 5 come
 | `docs/automation-safety.md` and `docs/adr/0001-hybrid-human-supervised-execution.md` | Automation safety rules and accepted execution decision. |
 | `docs/adr/0002-single-instance-sqlite.md` | Accepted single-instance SQLite deployment decision. |
 | `docs/features/job-preparation/` | Job Preparation M0–M3 architecture, domain model, API, generation policy, migration plan and test matrix. |
-| `docs/operations/production-runbook.md` / `docs/operations/postgres-migration-plan.md` | Operational release procedures and deferred PostgreSQL migration reference. |
+| `docs/operations/production-runbook.md` / `docs/operations/postgres.md` | Operational release procedures and the PostgreSQL production database (ADR-0005). |
 | `docs/phase1-security-review.md` | Identity/storage controls and remaining security verification. |
 | `docs/internal/readiness/PRD.md`, `docs/architecture.md`, `docs/schema.md`, `docs/DB.md` | Internal Launch Readiness Registry only; not platform-wide JobPilot contracts. |
 

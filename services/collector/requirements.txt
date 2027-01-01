@@ -1,1 +1,3 @@
 httpx>=0.27,<1
+# PostgreSQL (DATABASE_URL). Binary wheels: no compiler or libpq needed in the image.
+psycopg[binary]>=3.2,<4

@@ -28,6 +28,7 @@ from .models import CollectionError, SourcePolicy, normalize_job
 from .providers import ProviderPayloadError, allowed_hosts, feed_url, has_more_pages, parse_payload, to_canonical
 from .runner import Collector
 from .store import JobStore
+from .db import database_url
 from .monitoring import ping_heartbeat, read_heartbeat_url
 
 DEFAULT_REGISTRY = Path(__file__).resolve().parents[1] / "sources" / "registry.json"
@@ -269,7 +270,9 @@ def main(argv: list[str] | None = None) -> int:
         return 0
 
     db_path = os.environ.get("JOBPILOT_DB_PATH", "./.data/jobpilot.sqlite")
-    Path(db_path).expanduser().resolve().parent.mkdir(parents=True, exist_ok=True)
+    url = database_url()  # PostgreSQL when DATABASE_URL is set (db.py), as for the API
+    if not url:
+        Path(db_path).expanduser().resolve().parent.mkdir(parents=True, exist_ok=True)
     root = Path(__file__).resolve().parents[3]
     if args.loop is not None and args.loop < 60:
         print("--loop must be at least 60 seconds.", file=sys.stderr)
@@ -284,7 +287,7 @@ def main(argv: list[str] | None = None) -> int:
     providers = load_providers(args.registry)
     registry_ids = {source.policy.source_id for source in load_registry(args.registry)}
     while True:
-        store = JobStore(db_path, root / "packages" / "persistence" / "migrations")
+        store = JobStore(db_path, root / "packages" / "persistence" / "migrations", url=url)
         try:
             suggested: list[RegistrySource] = []
             checked: dict[str, int] = {}

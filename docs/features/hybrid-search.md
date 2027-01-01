@@ -8,9 +8,9 @@ Off by default. Free to run: an open model inside JobPilot, or Ollama on your ow
 
 ```mermaid
 flowchart LR
-  Q[Search: 'api services'] --> W[Word search<br/>SQLite FTS5 + LIKE]
+  Q[Search: 'api services'] --> W[Word search<br/>pg_trgm indexes · SQLite FTS5]
   Q --> E[Embed the search<br/>384 numbers]
-  E --> V[sqlite-vec: nearest 100 jobs]
+  E --> V[pgvector HNSW · sqlite-vec: nearest 100 jobs]
   V --> F[Same filters as the word search<br/>location, pay, excluded words, duplicates<br/>minus jobs the words found]
   W --> R1[Word matches, each with its reason]
   F --> R2[Similar to your search, with % similar]
@@ -43,7 +43,7 @@ when a posting changes; vectors of closed jobs are removed. All settings are in 
 | Piece | Where | Notes |
 |---|---|---|
 | Embedding model | `packages/vector-search/src/embedder.ts` | `local`: transformers.js (Apache-2.0, optional dependency) running ONNX Runtime. `openai-compatible`: any `/v1/embeddings` server. Vectors are normalized. nomic and e5 models get their task prefixes. |
-| Vector index | `packages/vector-search/src/vector-index.ts` | sqlite-vec (MIT/Apache-2.0) `vec0` table with cosine distance, in the same SQLite file. `job_embeddings` (migration 046) records each job's posting hash, so changed postings are embedded again. |
+| Vector index | `packages/vector-search/src/vector-index.ts` | On PostgreSQL: pgvector `job_vectors` with an HNSW cosine index (when the model has ≤ 2,000 dimensions; above that an exact scan). On SQLite: sqlite-vec (MIT/Apache-2.0) `vec0` table with cosine distance. `job_embeddings` (migration 046) records each job's posting hash, so changed postings are embedded again. |
 | Background embedding | worker loop `vectors` | 32 jobs per batch; on a model error it retries after 5 minutes. |
 | Similar jobs | `packages/vector-search/src/similar-jobs.ts` | Nearest 100 above `JOBPILOT_VECTOR_MIN_SIMILARITY` (default 0.5), then `listJobs` with `similarIds`: every filter, duplicates hidden, word matches removed. The search's vector is cached for 10 minutes. |
 | Match reasons | `wordMatchReason` in `packages/matching/src/roles.ts` | Same terms, same order as the SQL, so a listed job always has a reason. |
@@ -61,7 +61,7 @@ everything again. With 10,000 jobs, the local model takes a few minutes on a sma
   or Ollama, nothing leaves the server.
 - **Not used for matching (yet).** Saved searches and the fit score still use words. Meaning could widen matches
   later, after the similarity floor is tuned on real searches.
-- **SQLite only.** The vector index uses a SQLite extension; on Postgres it would be pgvector instead.
+- **Two index engines.** pgvector on PostgreSQL (production), sqlite-vec on SQLite (development). `tests/postgres.integration.test.ts` checks nearest, prune and rebuild on pgvector.
 - sqlite-vec is pre-1.0 (0.1.x): its file format may change on an upgrade, which at worst means re-embedding.
 
 ## Tests

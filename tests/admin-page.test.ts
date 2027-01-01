@@ -1,8 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync } from 'node:fs';
-import { DatabaseSync } from 'node:sqlite';
 import { signUp, startApi } from './support/start-api.ts';
+import { testDb } from './support/test-db.ts';
 
 const chrome = [process.env.JOBPILOT_CHROME_PATH, process.env.CHROME_BIN, '/usr/bin/google-chrome', '/usr/bin/chromium-browser', '/usr/bin/chromium'].find((path) => path && existsSync(path));
 
@@ -11,9 +11,9 @@ test('/admin: the pages are shells; only admins get their data', async (t) => {
   t.after(() => api.stop());
   const user = await signUp(api.base, 'user@example.com');
   const admin = await signUp(api.base, 'admin@example.com');
-  const db = new DatabaseSync(api.dbPath);
-  db.prepare("UPDATE users SET role = 'ADMIN' WHERE email = 'admin@example.com'").run();
-  db.close();
+  const db = await testDb(api);
+  await db.run("UPDATE users SET role = 'ADMIN' WHERE email = 'admin@example.com'");
+  await db.close();
 
   for (const [path, headings] of [['', ['Modules']], ['/queues', ['Queues', 'Background processes']], ['/users', ['Users and retention', 'Retention by signup week']], ['/results', ['Matches per user', 'Form filling']],
     ['/sources', ['Job sources']], ['/agents', ['Allow or block an agent']], ['/accounts', ['Open an account', 'Admins']], ['/audit', ['Audit log']]] as const) {
@@ -40,12 +40,12 @@ test('the admin pages in Chrome: reports, agent switch, audit log, old links, an
   const api = await startApi({});
   t.after(() => api.stop());
   const cookies = { admin: await signUp(api.base, 'admin@example.com'), user: await signUp(api.base, 'user@example.com') };
-  const db = new DatabaseSync(api.dbPath);
-  db.prepare("UPDATE users SET role = 'ADMIN' WHERE email = 'admin@example.com'").run();
+  const db = await testDb(api);
+  await db.run("UPDATE users SET role = 'ADMIN' WHERE email = 'admin@example.com'");
   const now = new Date().toISOString();
-  for (const [id, status] of [['Good board', 'OK'], ['Broken board', 'FETCH_FAILED']]) db.prepare(`INSERT INTO job_sources (id, name, feed_url, permission_basis, attribution, allowed_hosts_json, enabled, last_status, last_fetched_at, created_at, updated_at)
-    VALUES (?, ?, 'https://example.com', 'test', 'x', '[]', 1, ?, ?, ?, ?)`).run(id, id, status, now, now, now);
-  db.close();
+  for (const [id, status] of [['Good board', 'OK'], ['Broken board', 'FETCH_FAILED']]) await db.run(`INSERT INTO job_sources (id, name, feed_url, permission_basis, attribution, allowed_hosts_json, enabled, last_status, last_fetched_at, created_at, updated_at)
+    VALUES (?, ?, 'https://example.com', 'test', 'x', '[]', 1, ?, ?, ?, ?)`, id, id, status, now, now, now);
+  await db.close();
   const { chromium } = await import('playwright');
   const browser = await chromium.launch({ executablePath: chrome!, args: ['--no-sandbox'] });
   t.after(() => browser.close());

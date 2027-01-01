@@ -17,7 +17,8 @@ import { existsSync, mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { promisify } from 'node:util';
-import { SqliteStore } from '../packages/persistence/src/sqlite-store.ts';
+import { openDatabase } from '../packages/persistence/src/open-database.ts';
+import { freshTestDatabase, testPostgresUrl } from './support/test-postgres.ts';
 import { AuthService } from '../packages/identity/src/auth-service.ts';
 import { InstantApplyService } from '../packages/instant-apply/src/instant-apply-service.ts';
 import { extractJobPostingFromHtml } from '../packages/extraction/src/job-posting-extractor.ts';
@@ -36,10 +37,10 @@ const [backend, remoteSomewhere, usOnly, pastry] = JOBS as [typeof JOBS[0], type
 const CONSENT = { version: PIPELINE_CONSENT_VERSION, prepare: true, fill: true };
 
 /** The collector exactly as it runs on a server: its own process and its own code, writing the shared database file. */
-async function collect(site: JourneySite, dbPath: string): Promise<string> {
+async function collect(site: JourneySite, database: Record<string, string>): Promise<string> {
   const { stdout } = await promisify(execFile)(python, ['-m', 'jobpilot_collector.cli'], {
     cwd: join(ROOT, 'services', 'collector'), timeout: 60_000,
-    env: { ...process.env, JOBPILOT_DB_PATH: dbPath, JOBPILOT_FEED_URL: site.feedUrl, JOBPILOT_FEED_SOURCE_ID: 'lever-acme', JOBPILOT_FEED_NAME: 'Acme',
+    env: { ...process.env, ...database, JOBPILOT_FEED_URL: site.feedUrl, JOBPILOT_FEED_SOURCE_ID: 'lever-acme', JOBPILOT_FEED_NAME: 'Acme',
       JOBPILOT_FEED_ALLOWED_HOSTS: '127.0.0.1', JOBPILOT_FEED_PERMISSION_BASIS: 'Test feed served on this machine', JOBPILOT_FEED_ATTRIBUTION: 'Acme (test)',
       JOBPILOT_FEED_TERMS_URL: `${site.base}/terms`, JOBPILOT_FEED_TERMS_REVIEWED_AT: '2026-12-01T00:00:00Z',
       JOBPILOT_SOURCE_ENABLED: 'true', JOBPILOT_ALLOW_LOOPBACK_HTTP: '1' },
@@ -50,12 +51,16 @@ async function collect(site: JourneySite, dbPath: string): Promise<string> {
 async function journey(t: test.TestContext, autopilot: boolean) {
   const site = await startJourneySite();
   t.after(() => site.close());
+  // One database for the collector and everything else: a new SQLite file, or a new PostgreSQL database when
+  // JOBPILOT_TEST_POSTGRES is set (the collector then writes to PostgreSQL too).
   const dbPath = join(mkdtempSync(join(tmpdir(), 'jobpilot-journey-')), 'jobpilot.sqlite');
-  const store = new SqliteStore(dbPath);
-  t.after(() => store.close());
+  const postgres = testPostgresUrl() ? await freshTestDatabase() : null;
+  const database: Record<string, string> = postgres ? { DATABASE_URL: postgres.url, JOBPILOT_DB_PATH: dbPath } : { DATABASE_URL: '', JOBPILOT_DATABASE: 'sqlite', JOBPILOT_DB_PATH: dbPath };
+  const store = await openDatabase({ ...process.env, NODE_ENV: 'test', ...database }, dbPath);
+  t.after(async () => { await store.close(); await postgres?.drop(); });
 
   // 1. Find jobs: the real collector reads the feed.
-  assert.match(await collect(site, dbPath), /'status': 'SUCCESS'.*'inserted': 4/s);
+  assert.match(await collect(site, database), /'status': 'SUCCESS'.*'inserted': 4/s);
   const stored = await store.query<{ id: string; title: string; applyUrl: string }>(`SELECT id, title, apply_url AS "applyUrl" FROM jobs WHERE source_id = 'lever-acme' AND active = 1 ORDER BY title`);
   assert.deepEqual(stored.map((job) => [job.title, job.applyUrl]).sort(), JOBS.map((job) => [job.title, publicUrl(job)]).sort(), 'every posting saved with its apply link');
   const jobId = (job: typeof backend) => stored.find((row) => row.title === job.title)!.id;
@@ -108,8 +113,9 @@ async function journey(t: test.TestContext, autopilot: boolean) {
   };
   await tick();
 
-  const sessions = await store.query<{ id: string; sourceUrl: string; status: string; title: string | null }>(`SELECT id, source_url AS "sourceUrl", status,
-    json_extract(job_json, '$.title') AS title FROM instant_apply_sessions WHERE user_id = $1 ORDER BY source_url`, [userId]);
+  const sessions = (await store.query<{ id: string; sourceUrl: string; status: string; jobJson: string | null }>(`SELECT id, source_url AS "sourceUrl", status,
+    job_json AS "jobJson" FROM instant_apply_sessions WHERE user_id = $1 ORDER BY source_url`, [userId]))
+    .map(({ jobJson, ...session }) => ({ ...session, title: jobJson ? (JSON.parse(jobJson) as { title?: string }).title ?? null : null }));
   assert.deepEqual(sessions.map((session) => session.sourceUrl).sort(), [publicUrl(backend), publicUrl(remoteSomewhere)].sort(), 'only matches are prepared, from the collector\'s links');
   for (const session of sessions) {
     assert.equal(session.status, 'EXTRACTED');
