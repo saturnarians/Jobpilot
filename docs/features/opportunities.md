@@ -39,8 +39,14 @@ Left out on purpose:
    only, size and time limits. Social networks and job boards are refused.
 2. JobPilot reads the page with **rules, not AI** (`packages/opportunities/src/page-reader.ts`):
    - **Name and provider:** from the page's title and site name.
-   - **Deadline:** the earliest future date in a sentence about a deadline. Numeric dates like 03/04/2027 are skipped
-     because day and month order differs by country. "Rolling basis" counts as rolling.
+   - **Deadline:** the earliest future date in a sentence about a deadline. "Rolling basis" counts as rolling. Dates
+     can be written three ways:
+     - **Month as a word** ("15 March 2027", "March 15, 2027") or **year first** (2027-03-15): read as is.
+     - **Numbers only, one possible reading** (25/03/2027, 12/31/2027; 25 and 31 can't be months): read as is.
+     - **Numbers only, two possible readings** (03/04/2027 is 3 April day first, or March 4 month first): filled in
+       by the site's convention and flagged on the form ("could be 3 April 2027 or 4 March 2027"). .gov, .edu, .mil,
+       .us and .ph sites are month first; every other site, including .gov.ng and .ac.uk, is day first. You confirm
+       or change the date before saving.
    - **Fee:** "no application fee" means none; "application fee" means there is one.
    - **AI rule:** only an explicit statement counts.
    - **Level:** only when the page names exactly one.

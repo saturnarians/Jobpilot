@@ -1,18 +1,43 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readdirSync, readFileSync } from 'node:fs';
-import { datesIn, findAiPolicy, findDeadline, findFee, findRequirements, guessKind, guessLevel, readProgramPage } from '../packages/opportunities/src/page-reader.ts';
+import { dateOrderFor, datesIn, findAiPolicy, findDates, findDeadline, findFee, findRequirements, guessKind, guessLevel, readProgramPage } from '../packages/opportunities/src/page-reader.ts';
 import { officialUrl, OpportunityError } from '../packages/opportunities/src/opportunity-service.ts';
 
-test('written dates are read; numeric day/month dates are not guessed', () => {
-  assert.deepEqual(datesIn('Apply by 15th March 2027, or March 20, 2027, or 2027-04-01.'), ['2027-03-15', '2027-03-20', '2027-04-01']);
-  assert.deepEqual(datesIn('Closes 03/04/2027'), [], 'day and month order differs by country');
+test('written dates are read', () => {
+  assert.deepEqual(datesIn('Apply by 15th March 2027, or March 20, 2027, or 2027-04-01, or 2027/04/02.'), ['2027-03-15', '2027-03-20', '2027-04-01', '2027-04-02']);
   assert.deepEqual(datesIn('31 February 2027'), [], 'not a real day');
+});
+
+test('numbers-only dates: one reading is read as is; two readings follow the site and are flagged', () => {
+  assert.deepEqual(findDates('Closes 25/03/2027.'), [{ iso: '2027-03-25', index: 7, written: '25/03/2027', other: null }], '25 cannot be a month');
+  assert.deepEqual(datesIn('Closes 12/31/2027', 'DMY'), ['2027-12-31'], '31 cannot be a month, even on a day-first site');
+  assert.deepEqual(datesIn('Closes 15.03.2027 or 15-03-2027'), ['2027-03-15', '2027-03-15']);
+  const [dayFirst] = findDates('Closes 03/04/2027', 'DMY');
+  assert.deepEqual([dayFirst!.iso, dayFirst!.other], ['2027-04-03', '2027-03-04'], '3 April, or March 4');
+  const [monthFirst] = findDates('Closes 03/04/2027', 'MDY');
+  assert.deepEqual([monthFirst!.iso, monthFirst!.other], ['2027-03-04', '2027-04-03']);
+  assert.equal(findDates('Closes 04/04/2027')[0]!.other, null, 'the same day either way');
+  assert.deepEqual(datesIn('Ref 10/20/30/2027 or 3/4/27'), [], 'not a date, or a two-digit year');
+  assert.deepEqual(datesIn('Closes 31/02/2027'), [], 'not a real day either way');
+});
+
+test('the site address decides day or month first', () => {
+  assert.equal(dateOrderFor('www.nsf.gov'), 'MDY');
+  assert.equal(dateOrderFor('admissions.stanford.edu'), 'MDY');
+  assert.equal(dateOrderFor('www.chevening.org'), 'DMY');
+  assert.equal(dateOrderFor('www.ukri.org.uk'), 'DMY');
+  assert.equal(dateOrderFor('tetfund.gov.ng'), 'DMY', 'a Nigerian government site');
+  const page = (url: string) => readProgramPage({ url, today: '2027-01-01', html: '<h1>Study Grant</h1><p>The application deadline is 03/04/2027.</p>' });
+  assert.deepEqual([page('https://funder.gov.ng/g').deadline, page('https://funder.gov.ng/g').deadlineCheck],
+    ['2027-04-03', { written: '03/04/2027', read: '2027-04-03', other: '2027-03-04' }]);
+  assert.equal(page('https://www.nsf.gov/g').deadline, '2027-03-04');
+  assert.equal(readProgramPage({ url: 'https://a.example.org/', today: '2027-01-01', html: '<p>Deadline: 25/03/2027.</p>' }).deadlineCheck, null, 'one reading: nothing to check');
 });
 
 test('the deadline is the earliest future date in a sentence about a deadline', () => {
   const text = 'Study starts 1 September 2027.\nApplications close on 15 January 2027 at noon.\nResults in May 2027.';
-  assert.equal(findDeadline(text, '2027-01-01'), '2027-01-15');
+  assert.equal(findDeadline(text, '2027-01-01')?.iso, '2027-01-15');
   assert.equal(findDeadline(text, '2027-01-20'), null, 'a passed deadline is not the deadline');
   assert.equal(findDeadline('The programme begins 1 October 2027.', '2027-01-01'), null, 'no deadline sentence, no guess');
 });

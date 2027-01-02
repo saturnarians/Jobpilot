@@ -27,8 +27,22 @@ export interface DraftListing {
   applicationFee: Fee;
   aiPolicy: AiPolicy;
   requirements: string[];
+  /**
+   * Set when the deadline was written in numbers only and could be read two ways (03/04/2027): the date chosen by the
+   * site's convention, and the text as written, so the form can ask the user to check it.
+   */
+  deadlineCheck: { written: string; read: string; other: string } | null;
   /** What the reader could not find, in plain words, so the form can ask for it. */
   missing: string[];
+}
+
+/** Day or month first. Most of the world writes the day first; the US (and the Philippines) the month. */
+export type DateOrder = 'DMY' | 'MDY';
+export interface FoundDate { iso: string; index: number; written: string; /** The other reading, when both are real days. */ other: string | null }
+
+/** The convention a site most likely uses, from its address: .gov, .edu, .mil, .us and .ph are month first. */
+export function dateOrderFor(hostname: string): DateOrder {
+  return /\.(us|gov|edu|mil|ph)$/i.test(hostname) ? 'MDY' : 'DMY';
 }
 
 const MONTHS = ['january', 'february', 'march', 'april', 'may', 'june', 'july', 'august', 'september', 'october', 'november', 'december'];
@@ -53,30 +67,49 @@ export function isoDate(year: number, month: number, day: number): string | null
   return date.toISOString().slice(0, 10);
 }
 
-/** Written dates in a piece of text, in order. Numeric dates like 03/04/2027 are skipped: their order differs by country. */
-export function datesIn(text: string): string[] {
-  const found: Array<[number, string]> = [];
+/**
+ * Dates in a piece of text, in order: written months ("15 March 2027", "March 15, 2027"), year first (2027-03-15,
+ * 2027/03/15), and numbers only (25/03/2027, 03.04.2027). A numbers-only date with a part over 12 has one reading.
+ * When both parts are 12 or less it has two; `order` picks one and `other` keeps the second, so it can be checked.
+ */
+export function findDates(text: string, order: DateOrder = 'DMY'): FoundDate[] {
+  const found: FoundDate[] = [];
   for (const [pattern, parts] of DATE_PATTERNS) {
     for (const match of text.matchAll(pattern)) {
       const [day, month, year] = parts(match);
       const iso = isoDate(year, monthIndex(month), day);
-      if (iso) found.push([match.index ?? 0, iso]);
+      if (iso) found.push({ iso, index: match.index ?? 0, written: match[0], other: null });
     }
   }
-  for (const match of text.matchAll(/\b(20\d\d)-(\d\d)-(\d\d)\b/g)) {
+  for (const match of text.matchAll(/\b(20\d\d)[-/](\d{1,2})[-/](\d{1,2})\b/g)) {
     const iso = isoDate(Number(match[1]), Number(match[2]) - 1, Number(match[3]));
-    if (iso) found.push([match.index ?? 0, iso]);
+    if (iso) found.push({ iso, index: match.index ?? 0, written: match[0], other: null });
   }
-  return found.sort((a, b) => a[0] - b[0]).map(([, iso]) => iso);
+  // Numbers only, day/month/year or month/day/year, with the same separator twice. Years are always four digits.
+  for (const match of text.matchAll(/(?<![\d./-])(\d{1,2})([./-])(\d{1,2})\2(20\d\d)(?![\d./-]*\d)/g)) {
+    const [first, second, year] = [Number(match[1]), Number(match[3]), Number(match[4])];
+    const dayFirst = isoDate(year, second - 1, first);
+    const monthFirst = isoDate(year, first - 1, second);
+    if (!dayFirst && !monthFirst) continue;
+    const both = dayFirst && monthFirst && dayFirst !== monthFirst;
+    const iso = both ? (order === 'DMY' ? dayFirst : monthFirst)! : (dayFirst ?? monthFirst)!;
+    found.push({ iso, index: match.index ?? 0, written: match[0], other: both ? (order === 'DMY' ? monthFirst : dayFirst) : null });
+  }
+  return found.sort((a, b) => a.index - b.index);
+}
+
+/** The dates in a piece of text as ISO days (day first for numbers-only dates). */
+export function datesIn(text: string, order: DateOrder = 'DMY'): string[] {
+  return findDates(text, order).map((date) => date.iso);
 }
 
 /**
  * The deadline: the earliest date on or after today in a sentence that talks about a deadline. A page that only
  * mentions dates elsewhere (start of study, results) gives no deadline, so the user types it from the page.
  */
-export function findDeadline(text: string, today: string): string | null {
+export function findDeadline(text: string, today: string, order: DateOrder = 'DMY'): FoundDate | null {
   const candidates = text.split(/(?<=[.!?\n])\s+/).filter((sentence) => DEADLINE_WORDS.test(sentence))
-    .flatMap((sentence) => datesIn(sentence)).filter((date) => date >= today).sort();
+    .flatMap((sentence) => findDates(sentence, order)).filter((date) => date.iso >= today).sort((a, b) => a.iso.localeCompare(b.iso));
   return candidates[0] ?? null;
 }
 
@@ -157,12 +190,14 @@ export function readProgramPage(input: { url: string; html: string; today: strin
   const host = new URL(input.url).hostname.replace(/^www\./, '');
   const provider = clip(meta(html, 'og:site_name') ?? host, 200)!;
   const rolling = ROLLING.test(text);
-  const deadline = rolling ? null : findDeadline(text, input.today);
+  const found = rolling ? null : findDeadline(text, input.today, dateOrderFor(host));
+  const deadline = found?.iso ?? null;
   const draft: DraftListing = {
     officialUrl: input.url, kind: guessKind(text, title), title, provider,
     summary: clip(meta(html, 'og:description') ?? meta(html, 'description'), 2000), deadline, rolling,
     amount: findAmount(text), level: guessLevel(text), countries: null,
-    applicationFee: findFee(text), aiPolicy: findAiPolicy(text), requirements: findRequirements(text), missing: [],
+    applicationFee: findFee(text), aiPolicy: findAiPolicy(text), requirements: findRequirements(text),
+    deadlineCheck: found?.other ? { written: found.written, read: found.iso, other: found.other } : null, missing: [],
   };
   if (!title) draft.missing.push('the name of the program');
   if (!deadline && !rolling) draft.missing.push('the deadline (copy it from the page)');

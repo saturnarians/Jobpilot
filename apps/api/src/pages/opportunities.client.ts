@@ -110,9 +110,15 @@ function fill(draft: DraftListing) {
   field<HTMLSelectElement>('add-ai').value = draft.aiPolicy;
   field<HTMLTextAreaElement>('add-requirements').value = draft.requirements.join('\n');
   field<HTMLTextAreaElement>('add-summary').value = draft.summary ?? '';
+  const notes: string[] = [];
+  if (draft.deadlineCheck) {
+    const long = (iso: string) => new Date(`${iso}T00:00:00Z`).toLocaleDateString(undefined, { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' });
+    notes.push(`Check the deadline: the page says ${draft.deadlineCheck.written}, which could be ${long(draft.deadlineCheck.read)} or ${long(draft.deadlineCheck.other)}. We filled in ${long(draft.deadlineCheck.read)}.`);
+  }
+  if (draft.missing.length) notes.push(`Check the page for ${draft.missing.join('; ')}.`);
   const missing = byId('add-missing');
-  missing.hidden = draft.missing.length === 0;
-  missing.textContent = draft.missing.length ? `Check the page for ${draft.missing.join('; ')}.` : '';
+  missing.hidden = notes.length === 0;
+  missing.textContent = notes.join(' ');
   form.hidden = false;
   field<HTMLInputElement>('add-title-input').focus();
 }
