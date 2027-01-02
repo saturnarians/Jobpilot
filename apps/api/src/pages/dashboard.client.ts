@@ -1,6 +1,7 @@
 /** Browser script of the Overview page (dashboard.ts). Only `import type` works here: nothing is bundled. */
 import type { Dashboard } from '../application/dashboard.ts';
 import type { CvCheck } from '../../../../packages/ats-cv-check/src/check.ts';
+import type { Listing } from '../../../../packages/opportunities/src/opportunity-service.ts';
 
 const { byId, el, api, start, messageOf } = app;
 const SHOWN = 3;
@@ -37,7 +38,22 @@ void start(async () => {
   if (suggestion) { byId('coach').dataset.id = suggestion.id; byId('coach-message').textContent = suggestion.message; }
   // Not waited for: the rest of the page never depends on the CV score.
   if (data.resume.exists) void showCvScore();
+  void showClosingSoon();
 });
+
+/** The next deadlines: saved opportunities first, then ones matching the Opportunities page's defaults. Hidden when none. */
+async function showClosingSoon() {
+  try {
+    const { data } = await api<{ data: { items: Listing[]; warnDays: number } }>('/api/v1/opportunities/closing-soon');
+    if (!data.items.length) return;
+    byId('closing-card-intro').textContent = `Deadlines in the next ${data.warnDays} days. You write each application yourself.`;
+    byId('closing-card-list').replaceChildren(...data.items.map((item) => el('li', [
+      el('a', item.title, { href: item.officialUrl, rel: 'noopener noreferrer', target: '_blank' }),
+      el('p', `${item.provider} · ${item.daysLeft === 0 ? 'closes today' : item.daysLeft === 1 ? 'closes tomorrow' : `${item.daysLeft} days left`}${item.saved ? ' · saved' : ''}`, { class: 'muted' }),
+    ], item.daysLeft !== null && item.daysLeft <= 3 ? { class: 'high' } : {})));
+    byId('closing-card').hidden = false;
+  } catch { /* the card stays hidden; the Opportunities page says what went wrong */ }
+}
 
 const LEVELS: Record<CvCheck['level'], string> = { ENTRY: 'Entry level', MID: 'Mid level', SENIOR: 'Senior' };
 

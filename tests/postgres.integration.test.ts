@@ -3,6 +3,7 @@
  * JOBPILOT_TEST_POSTGRES set to a server with pgvector and pg_trgm; each test gets its own database.
  */
 import test from 'node:test';
+import { readdirSync } from 'node:fs';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { PostgresDatabase, prepareStatement } from '../packages/persistence/src/postgres-database.ts';
@@ -55,8 +56,10 @@ test('migrating: two processes starting at once apply the schema once', { skip }
   const a = new PostgresDatabase(url.toString(), { maxConnections: 1 }), b = new PostgresDatabase(url.toString(), { maxConnections: 1 });
   t.after(async () => { await a.close(); await b.close(); await admin.unsafe(`DROP DATABASE IF EXISTS ${name} WITH (FORCE)`); await admin.end(); });
   const [first, second] = await Promise.all([a.migrate(), b.migrate()]);
-  assert.deepEqual([first, second].map((applied) => applied.length).sort(), [0, 1], 'one applied the schema, the other found it done');
-  assert.equal((await a.queryOne<{ v: number }>('SELECT MAX(version) AS v FROM schema_migrations'))!.v, 49);
+  const files = readdirSync(new URL('../packages/persistence/postgres/', import.meta.url)).filter((file) => /^\d{3}_.*\.sql$/.test(file)).length;
+  assert.deepEqual([first, second].map((applied) => applied.length).sort((x, y) => x - y), [0, files], 'one applied every file, the other found them done');
+  const latest = Math.max(49, ...readdirSync(new URL('../packages/persistence/postgres/', import.meta.url)).map((file) => Number(file.slice(0, 3))).filter((n) => n > 1));
+  assert.equal((await a.queryOne<{ v: number }>('SELECT MAX(version) AS v FROM schema_migrations'))!.v, latest);
   assert.deepEqual(await a.migrate(), [], 'a restart changes nothing');
 });
 

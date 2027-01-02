@@ -23,12 +23,13 @@ import { sendHtml, send } from '../http/http.ts';
 import { sendThemeStylesheet } from '../http/theme-assets.ts';
 import { sendPwaFile } from '../http/pwa.ts';
 import { sendReplayScript } from '../http/replay.ts';
+import { renderOpportunitiesPage } from '../pages/opportunities.ts';
 import { NEXT, type PublicContext } from './context.ts';
 
 /** Signed-in pages without parameters. */
 const APP_PAGES: Record<string, () => { html: string; nonce: string }> = {
   '/welcome': renderWelcomePage, '/dashboard': renderDashboardPage, '/queue': renderQueuePage, '/applications': renderApplicationsPage, '/form-fills': renderFormFillsPage,
-  '/automation': renderAutomationPage, '/automation/agents': renderAgentsPage, '/jobs': renderJobsPage, '/jobs/chat': renderSearchChatPage, '/resume': renderResumePage,
+  '/automation': renderAutomationPage, '/automation/agents': renderAgentsPage, '/jobs': renderJobsPage, '/jobs/chat': renderSearchChatPage, '/opportunities': renderOpportunitiesPage, '/resume': renderResumePage,
   '/resume/experience': renderResumeExperiencePage, '/resume/skills': renderResumeSkillsPage, '/resume/cv': renderResumeCvPage, '/resume/check': renderResumeCheckPage, '/resume/profiles': renderResumeProfilesPage,
   '/account': renderAccountPage, '/account/ai': renderAccountAiPage,
   '/account/connections': renderAccountConnectionsPage, '/account/data': renderAccountDataPage, 

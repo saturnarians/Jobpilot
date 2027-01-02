@@ -1168,3 +1168,11 @@ This work is being continued in `/mnt/data/jobpilot-git-work`, cloned from the e
 
 - load:signin and load:pipeline take --database-url (scripts/load/load-database.ts; the pipeline copies with CREATE DATABASE … TEMPLATE). Results in docs/operations/load-testing.md#on-postgresql: same as SQLite within noise, PostgreSQL 3–7% faster with 32 AI calls in flight. The bottlenecks are password checks per core and AI latency, not the database.
 - CI for PostgreSQL: production-image and live-checks start a pgvector container; postgres-integration installs the CV reader's Python packages, and the test runner removes DATABASE_URL so tests that start their own SQLite API stay on SQLite.
+
+## 2027-01-01 — Opportunities (scholarships, grants, fellowships), PR 1
+
+- /opportunities page, packages/opportunities (page-reader.ts rules only, opportunity-service.ts), routes/opportunities.ts, migration 050 on both databases. Shared listings (user_id NULL) come only from admins; a user's paste is private (user_id set, so export and deletion cover it).
+- Never drafts, fills or submits for an opportunity: tests/opportunities.test.ts checks the package imports nothing that writes, and that no route does. The AI rule is stored per listing (BANNED/DISCLOSE/ALLOWED/NOT_STATED); NOT_STATED is shown as "assume not allowed".
+- Open = deadline >= today (UTC) or rolling. An unknown deadline is never saved.
+- Nav: Settings group (Account, Automation, Log out) at the bottom, Admin above it; Opportunities after Find jobs; phone bottom bar unchanged. Closing soon card on the Overview.
+- PR 2: eligibility match, weekly plan, re-check page.
